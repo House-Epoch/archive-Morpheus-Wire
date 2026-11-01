@@ -79,15 +79,15 @@ test('asked for directly, the board is delivered, previewed and linkable (no boa
   void s;
 });
 
-test('a board result carries an inline JPEG preview of at most 1024 px', async t => {
+test('a board result carries an inline WebP preview from the cached derivative', async t => {
   const { call, boardId } = await storedBoard(t);
   const r = await call('get_media_delivery', { project_id: PROJECT, media_id: boardId });
   const image = r.content.find(c => c.type === 'image');
   assert.ok(image, 'an image content block');
-  assert.equal(image.mimeType, 'image/jpeg');
+  assert.equal(image.mimeType, 'image/webp');
   const m = await sharp(Buffer.from(image.data, 'base64')).metadata();
-  assert.equal(m.format, 'jpeg');
-  assert.ok(Math.max(m.width, m.height) <= 1024, m.width + 'x' + m.height);
+  assert.equal(m.format, 'webp');
+  assert.ok(Math.max(m.width, m.height) <= 480, m.width + 'x' + m.height);
 });
 
 test('the storyboard frames stay visible: listed on their time points, previewed and deliverable', async t => {

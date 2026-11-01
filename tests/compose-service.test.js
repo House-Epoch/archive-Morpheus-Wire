@@ -215,7 +215,7 @@ test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent
   assert.throws(() => assemblyPlan({ clips: [], output: 'x' }), /no_clips/);
 
   const runs = [];
-  const runFfmpeg = async args => { runs.push(args); await writeFile(args.at(-1), Buffer.from('assembled-mp4')); };
+  const runFfmpeg = async args => { if (!args.includes('-frames:v')) runs.push(args); await writeFile(args.at(-1), Buffer.from('assembled-mp4')); }; // the inline poster-frame cut is not a render
   const { s, put, call } = await wired(t, { runFfmpeg });
   assert.deepEqual(mp4Info(fakeMp4({ seconds: 15 })), { has_audio: true, duration_s: 15 });
   assert.deepEqual(mp4Info(fakeMp4({ seconds: 5, audio: false })), { has_audio: false, duration_s: 5 });

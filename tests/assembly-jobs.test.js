@@ -33,7 +33,7 @@ test('real native render has a durable receipt, frozen audio, safe replay and do
   const paused = new Promise(r => { release = r; });
   const run = ffmpegRunner({});
   const ctx = { repo, owner: users[0], storyAtom: { requiredMedia: async () => ({}), linkMedia: async () => ({ held: false }), raiseFlag: async () => ({}) },
-    runFfmpeg: async (...args) => { runs++; await paused; return run(...args); } };
+    runFfmpeg: async (...args) => { if (!args[0].includes('-frames:v')) runs++; await paused; return run(...args); } }; // the inline poster-frame cut is not a render
   await callNativeMedia(ctx, { owner: users[0], scopes }, 'set_master_audio', { ...scope, media_id: song, duration_sec: 1 });
   const request = { ...scope, clips: [clip,clip] };
   const [first, concurrent] = await Promise.all([

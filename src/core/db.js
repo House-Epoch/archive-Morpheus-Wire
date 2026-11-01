@@ -1,4 +1,4 @@
-import {chatPreviewRows, MEDIA_LINK_TTL_SECONDS} from './chat-preview.js';
+import {chatPreviewRows, chatDerivative, MEDIA_LINK_TTL_SECONDS} from './chat-preview.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
@@ -118,6 +118,12 @@ export function repository(db) {
       const bytes = Buffer.from(await data.arrayBuffer());
       if (!bytes.length || bytes.length > maxBytes) throw fail('Source media invalid', 422);
       return bytes;
+    },
+    // The cached private WebP derivative of one stored original (created once by render(bytes), then reused): its bytes.
+    derivative: async (path, render) => {
+      const { data, error } = await storage().download(await chatDerivative(storage(), path, render, chatThumbCache));
+      if (error || !data) throw fail('Storage unavailable', 502);
+      return Buffer.from(await data.arrayBuffer());
     },
     // Deletes one storage object (a short-lived generation copy). Never a media row.
     remove: async path => {
