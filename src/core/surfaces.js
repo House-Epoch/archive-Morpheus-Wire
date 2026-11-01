@@ -157,11 +157,37 @@ const PLAIN = {
   not_found: () => 'Not found for this person and project. Check the ids (project_id, workspace_id, wave_id, job_id, media_id).',
   idempotency_conflict: () => 'This idempotency_key was already used for a different request. Use a new key for a new request.',
 };
-// Which route refused and which graph fields it lacks (a preset refusal): the only parts of error.details that are shown.
+// The plain sentence for a refusal code, or null when none is written (the caller then shows the code).
+export const plainOf = (code, details) => (PLAIN[code] ? PLAIN[code](details) : null);
+// The parts of error.details that are shown (preset refusals: route and missing; review refusals: item, checks, missing;
+// input refusals: node, role, input). Plain objects only, bounded: keys are snake_case words, values are short strings, numbers,
+// booleans or small lists/objects of those (3 levels at most), the whole at most 2000 characters. Keys that can carry raw provider
+// text or secrets are never passed on.
+const HIDDEN_KEY = /^(raw|body|response|stack|token|secret|authorization|headers?|url|uri|text|prompt|provider_.*|.*_(token|secret|key|url|text|body|response))$/;
+const cleanString = v => v.replace(/[\u0000-\u001f]/g, ' ').slice(0, 200);
+function cleanDetail(v, depth) {
+  if (typeof v === 'string') return cleanString(v);
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'boolean' || v === null) return v;
+  if (depth >= 3) return undefined;
+  if (Array.isArray(v)) return v.slice(0, 20).map(x => cleanDetail(x, depth + 1)).filter(x => x !== undefined);
+  if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+    const out = {};
+    for (const [k, x] of Object.entries(v).slice(0, 20)) {
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(k) || HIDDEN_KEY.test(k)) continue;
+      const c = cleanDetail(x, depth + 1);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
+  }
+  return undefined;
+}
 export function detailsOf(error) {
   const d = error?.details;
-  if (!d || typeof d !== 'object' || !Array.isArray(d.missing) || !d.missing.every(m => typeof m === 'string')) return undefined;
-  return { ...(typeof d.route === 'string' ? { route: d.route } : {}), missing: d.missing.slice(0, 20) };
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return undefined;
+  const clean = cleanDetail(d, 0);
+  if (!clean || !Object.keys(clean).length || JSON.stringify(clean).length > 2000) return undefined;
+  return clean;
 }
 export function envelope(code, error) {
   if (!DOMAIN_CODES[code]) {
