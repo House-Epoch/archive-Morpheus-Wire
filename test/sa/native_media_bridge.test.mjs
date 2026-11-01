@@ -296,3 +296,24 @@ test('a Morpheus Wire refusal keeps its code, reason, field and problems; a conf
     assert.equal(e.code,'MORPHEUS_OPERATION_FAILED');return true;
   });
 });
+test('image and link blocks from Morpheus Wire reach the client after the text block, unchanged, with and without an output schema',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token;
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const image={type:'image',data:'iVBORw0KGgo=',mimeType:'image/png'},link={type:'resource_link',uri:'https://example.test/board.png',name:'director_board'};
+  const nativeData={project_id:x.p.id,state:'ready',boards:[{slot:'director_board',role:'board'}]};
+  const call=async tool=>{
+    const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+      const p=JSON.parse(init.body);
+      return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[tool]}
+        :{data:nativeData,summary:'Boards ready',content:[{type:'text',text:'dropped: text is data/summary'},image,{type:'bogus',x:1},{type:'image',data:5},link]});
+    }}});
+    return (await bridge(headers,{id:1,method:'tools/call',params:{name:'morpheus_plan_boards',arguments:{project_id:x.p.id}}})).body.result;
+  };
+  const plain=await call(descriptor('plan_boards'));
+  assert.equal(plain.content[0].type,'text');
+  assert.deepEqual(plain.content.slice(1),[image,link]);
+  assert.equal(plain.structuredContent.boards[0].slot,'director_board','boards are not filtered');
+  const schema=await call({...descriptor('plan_boards'),outputSchema:{type:'object'}});
+  assert.deepEqual(schema.content.slice(1),[image,link]);
+  assert.deepEqual(schema.structuredContent,nativeData);
+});

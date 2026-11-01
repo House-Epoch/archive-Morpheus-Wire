@@ -65,6 +65,10 @@ const allow=new Set(NATIVE_MEDIA_NAMES);
 const PREFIX='morpheus_';
 export const APPROVAL_RECOVERY_GUIDANCE='After uncertain delivery, read status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery forward the unchanged saved decision again. Ambiguous delivery and consumed grants cannot be retried; retry_delivery never records new person evidence or submits provider work.';
 const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves support story_atom_approval present/confirm/status/retry_delivery, and approve in one call when the person delegated approval in the chat (delegated_in_chat:true). Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
+// Non-text MCP content blocks Morpheus Wire returns beside its data (pictures, links) cross unchanged; text stays in data/summary.
+const PASS_BLOCKS=new Set(['image','resource_link','resource']);
+const blocksOf=content=>Array.isArray(content)?content.filter(b=>b&&typeof b==='object'&&PASS_BLOCKS.has(b.type)&&(b.type!=='image'||(typeof b.data==='string'&&typeof b.mimeType==='string'))):[];
+const MAX_RESPONSE_BYTES=16*1024*1024;   // inline image blocks are base64 in the same JSON body
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
@@ -92,7 +96,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     let raw;
     try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
     metric.response_bytes=Buffer.byteLength(raw);
-    if(raw.length>1024*1024)fail('INVALID_MEDIA_RESPONSE');
+    if(raw.length>MAX_RESPONSE_BYTES)fail('INVALID_MEDIA_RESPONSE');
     let data;try{data=JSON.parse(raw);}catch{fail('INVALID_MEDIA_RESPONSE');}
     if(!r.ok){
       // Morpheus Wire's refusal reason is passed on: its code (the token before any ':'), a plain message, the field at fault and
@@ -183,7 +187,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
         alternative_widget:{tool:'story_atom_approve',arguments:b}}
         :{kind:'await_approval',tool:'story_atom_approve',arguments:b};
     }
-    return {result,tool,nativeData:out.data};
+    return {result,tool,nativeData:out.data,blocks:blocksOf(out.content)};
   }
   return {catalog,invoke,status:()=>({...health,...(lastRequest?{last_request:{...lastRequest}}:{})}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
 }

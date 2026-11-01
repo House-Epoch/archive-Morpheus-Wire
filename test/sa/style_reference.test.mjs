@@ -190,7 +190,7 @@ test('POST /internal/graph_fields: style reference, STYLE LINE, location slice o
   assert.equal((await call({ workspace_id: ws.id }, stranger.id)).status, 404, 'another owner gets the same answer as a missing project');
 });
 
-test('board media (role board, slot director_board) never reaches node galleries, thumbnails or time points; frames stay', () => {
+test('board media (role board, slot director_board) is shown like any other: node galleries and time points keep it beside frames', () => {
   const graph = { nodes: [{ id: 'location_lantern_room', type: 'L4.LOCATION', label: 'Lantern room' }],
     timepoints: [{ id: tp(1), index: 0, label: 'Entering' }], edges: [] };
   const nodes = [{ id: 'location_lantern_room', kind: 'locations', time_points: [tp(1)], fields: {} }];
@@ -206,8 +206,8 @@ test('board media (role board, slot director_board) never reaches node galleries
   ];
   const data = decorateGraphMedia(graph, { media: media_, links, previews }, [], nodes, tps);
   const ids = list => list.map(x => x.media_id);
-  assert.deepEqual(ids(data.nodes[0].media || []), []);
-  assert.equal(data.nodes[0].thumbnail_url, undefined);
-  assert.deepEqual(ids(data.timepoints[0].media), [media(1)], 'only the frame is a time point media');
+  assert.deepEqual(ids(data.nodes[0].media || []), [media(3), media(4)], 'director board and board links reach the node gallery');
+  assert.ok(data.nodes[0].thumbnail_url);
+  assert.deepEqual(ids(data.timepoints[0].media), [media(1), media(2)], 'the frame and the board are both time point media');
   assert.match(data.timepoints[0].thumbnail_url, /media_0{31}1\.webp/);
 });

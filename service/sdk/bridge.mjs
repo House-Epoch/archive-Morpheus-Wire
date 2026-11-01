@@ -58,6 +58,8 @@ const jsonResult = out => {
   return { content:[{type:'text',text:typeof out==='string'?out:out?.content_text||JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
 };
 
+// Picture/link blocks from Morpheus Wire ride after the text block, unchanged.
+const withBlocks=(direct,blocks)=>blocks.length?{[DIRECT_RESULT]:{...direct[DIRECT_RESULT],content:[...direct[DIRECT_RESULT].content,...blocks]}}:direct;
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
@@ -280,18 +282,18 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     }
     if(name.startsWith('studio_')) return studioOperations.invoke(who,name,a,token);
     if(name.startsWith('morpheus_')){
-      const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
+      const {result,tool,nativeData,blocks}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
       if(tool.outputSchema){
         // A native output schema governs only its original data. Keep that data
         // byte-for-byte equivalent as structuredContent, including strict or $ref
         // schemas; SDK receipt/continuation guidance remains model-visible text.
         const guidance={summary:result.summary,media_operation:result.media_operation,...(result.next_action?{next_action:result.next_action}:{})};
-        return {[DIRECT_RESULT]:{structuredContent:nativeData,
+        return withBlocks({[DIRECT_RESULT]:{structuredContent:nativeData,
           content:[{type:'text',text:JSON.stringify({native_result:nativeData,sdk_continuation:guidance,note:'Use the SDK continuation tool names below; native structuredContent is unchanged.'})}],
-          ...(result._meta?{_meta:result._meta}:{})}};
+          ...(result._meta?{_meta:result._meta}:{})}},blocks);
       }
-      return result;
+      return blocks.length?withBlocks({[DIRECT_RESULT]:jsonResult(await publicizeProjectReferences(store,who.user_id,result))},blocks):result;
     }
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
