@@ -124,8 +124,17 @@ async function directApproval(ctx,user,a,w){
 async function jobApproval(ctx,user,a,ws){
   if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
   if(a.wave_id)fail('INVALID_APPROVAL');
+  let hash=a.manifest_hash,version=a.expected_version;
+  if(hash===undefined&&version===undefined){
+    // The prepared job's own binding, read through the native media path as this same user.
+    if(typeof ctx.readJob!=='function')fail('MORPHEUS_NOT_CONFIGURED');
+    const job=await ctx.readJob({project_id:a.project_id,job_id:a.job_id});
+    if(!job||job.job_id!==a.job_id)fail('APPROVAL_CONTEXT_MISMATCH');
+    hash=job.manifest_hash;version=job.version;
+  }
+  if(!/^[a-f0-9]{64}$/.test(hash||'')||!Number.isInteger(version)||version<1)fail('INVALID_APPROVAL');
   let res;
-  try{res=await ctx.morpheus.approveWave(user,{project_id:a.project_id,workspace_id:ws.id,job_id:a.job_id});}
+  try{res=await ctx.morpheus.approveWave(user,{project_id:a.project_id,job_id:a.job_id,manifest_hash:hash,expected_version:version});}
   catch(e){
     const r=e?.refusal;
     if(e?.message!=='MORPHEUS_REJECTED'||!r)throw e;
@@ -133,10 +142,11 @@ async function jobApproval(ctx,user,a,ws){
     throw Object.assign(Error(code),{detail:{...(r.code?{code:r.code}:{}),...(r.message?{message:r.message,reason:r.message}:{}),...(r.details?{details:r.details}:{}),http_status:e.status}});
   }
   const data=res&&typeof res==='object'?res:{};
-  const status=data.status??data.state??null,credits=data.credits??data.estimate_credits??null;
-  const out={job_id:data.job_id??a.job_id,route:data.route??null,status,credits,project_id:a.project_id,workspace_id:ws.id};
-  const text='Approved job '+out.job_id+(out.route?' on route '+out.route:'')+(status?', status '+status:'')+(credits!==null?', credits '+credits:'')+'. This approves only this job.';
-  return {text,...out,instructions:text+' Read the job with morpheus_read_provider_job and report the result to the person.'};
+  const credits=data.credits??data.price?.estimate_credits??null;
+  const out={job_id:data.job_id??a.job_id,route:data.route??null,status:data.status??null,credits,
+    ...(data.price?{price:data.price}:{}),project_id:a.project_id,workspace_id:ws.id};
+  const text=typeof data.summary==='string'&&data.summary?data.summary:'Approved job '+out.job_id+(out.route?' on route '+out.route:'')+(out.status?', status '+out.status:'')+(credits!==null?', credits '+credits:'')+'.';
+  return {text,...out,...(data.job?{job:data.job}:{}),instructions:text+' This approves only this job. Read it with morpheus_read_provider_job and report the result to the person.'};
 }
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');

@@ -28,23 +28,35 @@ test('native media names: the four new tools are served, the retired estimate_wa
   assert.equal(new Set(NATIVE_MEDIA_NAMES).size, NATIVE_MEDIA_NAMES.length);
 });
 
-test('approve with job_id calls approve_wave with the job and returns the media answer text-first', async () => {
-  const { store, user, project, workspace } = await fixture(), sent = [];
-  const morpheus = { approveWave: async (u, b) => { sent.push([u, b]); return { job_id: JOB, route: 'cast_edit', status: 'approved', credits: 4 }; },
+const HASH = 'd'.repeat(64);
+test('approve with job_id reads the prepared job, sends exactly {project_id, job_id, manifest_hash, expected_version}, and returns the media answer text-first', async () => {
+  const { store, user, project, workspace } = await fixture(), sent = [], reads = [];
+  const morpheus = { approveWave: async (u, b) => { sent.push([u, b]); return { job_id: JOB, route: 'cast_edit', status: 'approved', price: { estimate_credits: 4, unit: 'Higgsfield credits' }, credits: 4,
+      summary: 'Job ' + JOB + ' on route cast_edit is approved (4 Higgsfield credits). The queue submits it once.', job: { job_id: JOB } }; },
     reviewWave: async () => assert.fail('no wave read for a job') };
-  const ctx = { store, morpheus, scopes: SCOPES };
+  const readJob = async x => { reads.push(x); return { job_id: JOB, project_id: project.id, manifest_hash: HASH, version: 3 }; };
+  const ctx = { store, morpheus, readJob, scopes: SCOPES };
   const base = { action: 'approve', project_id: project.id, workspace_id: workspace.id, job_id: JOB };
   const out = await conversationApproval(ctx, user.id, { ...base, delegated_in_chat: true });
-  assert.deepEqual(sent, [[user.id, { project_id: project.id, workspace_id: workspace.id, job_id: JOB }]]);
-  assert.match(out.text, /^Approved job job_c+ on route cast_edit, status approved, credits 4/);
-  assert.deepEqual([out.job_id, out.route, out.status, out.credits], [JOB, 'cast_edit', 'approved', 4]);
+  assert.deepEqual(reads, [{ project_id: project.id, job_id: JOB }]);
+  assert.deepEqual(sent, [[user.id, { project_id: project.id, job_id: JOB, manifest_hash: HASH, expected_version: 3 }]]);
+  assert.match(out.text, /^Job job_c+ on route cast_edit is approved \(4 Higgsfield credits\)/);
+  assert.deepEqual([out.job_id, out.route, out.status, out.credits, out.price.unit], [JOB, 'cast_edit', 'approved', 4, 'Higgsfield credits']);
+  // the caller's own binding is used as given and the job is not read
+  reads.length = 0; sent.length = 0;
+  await conversationApproval(ctx, user.id, { ...base, delegated_in_chat: true, manifest_hash: 'e'.repeat(64), expected_version: 5 });
+  assert.equal(reads.length, 0);
+  assert.deepEqual(sent[0][1], { project_id: project.id, job_id: JOB, manifest_hash: 'e'.repeat(64), expected_version: 5 });
+  sent.length = 0;
   await assert.rejects(conversationApproval(ctx, user.id, base), /APPROVAL_DELEGATION_REQUIRED/);
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, job_id: 'job_x', delegated_in_chat: true }), /INVALID_APPROVAL/);
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, action: 'present' }), /INVALID_APPROVAL/);
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, wave_id: 'wave_' + 'a'.repeat(32), delegated_in_chat: true }), /INVALID_APPROVAL/);
-  assert.equal(sent.length, 1);
+  await assert.rejects(conversationApproval(ctx, user.id, { ...base, delegated_in_chat: true, manifest_hash: 'short', expected_version: 1 }), /INVALID_APPROVAL/);
+  await assert.rejects(conversationApproval({ ...ctx, readJob: async () => ({ job_id: 'job_' + 'f'.repeat(32), manifest_hash: HASH, version: 1 }) }, user.id, { ...base, delegated_in_chat: true }), /APPROVAL_CONTEXT_MISMATCH/);
+  assert.equal(sent.length, 0);
   const schema = tool('story_atom_approval').inputSchema;
-  assert.ok(schema.properties.job_id);
+  assert.ok(schema.properties.job_id && schema.properties.manifest_hash && schema.properties.expected_version);
   assert.ok(!schema.required.includes('wave_id'));
   assert.match(tool('story_atom_approval').description, /cast_edit/);
 });
@@ -53,7 +65,7 @@ test('a media refusal on a job approval keeps its code, message and details', as
   const { store, user, project, workspace } = await fixture();
   const client = morpheusClient({ url: 'http://media.test', serviceToken: 't', fetchImpl: async () =>
     Response.json({ code: 'JOB_NOT_APPROVABLE', message: 'The job is not prepared.', details: { route: 'cast_edit', missing: ['prompt'] } }, { status: 409 }) });
-  const ctx = { store, morpheus: client, scopes: SCOPES };
+  const ctx = { store, morpheus: client, readJob: async () => ({ job_id: JOB, manifest_hash: HASH, version: 2 }), scopes: SCOPES };
   await assert.rejects(conversationApproval(ctx, user.id, { action: 'approve', project_id: project.id, workspace_id: workspace.id, job_id: JOB, delegated_in_chat: true }),
     e => e.message === 'JOB_NOT_APPROVABLE' && e.detail.message === 'The job is not prepared.' && e.detail.details.missing[0] === 'prompt' && e.detail.http_status === 409);
 });
