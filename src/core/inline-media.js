@@ -52,7 +52,8 @@ async function previewOf(ctx, project_id, media_id) {
     // metadata is caller-supplied at upload: a poster counts only inside this media item's own storage folder.
     const folder = String(media.object_path || '').replace(/[^/]*$/, '');
     const named = media.metadata?.poster_path || media.metadata?.thumbnail_path;
-    const poster = folder && typeof named === 'string' && named.startsWith(folder) && !named.includes('..') ? named : null;
+    const base = typeof named === 'string' && named.startsWith(folder) ? named.slice(folder.length) : null;
+    const poster = folder && base && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(base) && !base.includes('..') ? folder + base : null;
     if (IMAGE.test(mime) || (mime.startsWith('video/') && poster)) return { block: keep(key, await previewBlock(await ctx.repo.download(IMAGE.test(mime) ? media.object_path : poster))) };
     return mime.startsWith('video/') ? { link_only: media_id } : { skip: true };
   } catch (error) { return { error: media_id + ' (' + (error.message || 'unavailable') + ')' }; }
