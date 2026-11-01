@@ -1,0 +1,58 @@
+// Instruction contract: the text a host receives (both initialize surfaces, the served skill, every tool description)
+// carries the seven operator-flow headings in order and none of the retired phrases.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { startStoryAtom } from '../helpers/sa_server.mjs';
+import { createHostInstructions } from '../../service/sdk/host-instructions.mjs';
+import { SKILL, REINFORCEMENT, TOOLS } from '../../service/sa/tools.mjs';
+
+const HEADINGS = ['STYLE REFERENCE', 'COVER', 'CAST IMAGES', 'STORYBOARDS', 'DIRECTOR BOARD', 'CLIPS', 'ASSEMBLY'];
+const FORBIDDEN = [/own Higgsfield/i, /never disclose/i, /(six|6) (approved )?sketches/i, /lock(s)? the style sheet/i, /stays internal/i,
+  /BOARD_INTERNAL/i, /five-minute link/i, /never a chat yes/i, /gpt-image-2([^.]|$)/i, /Seedream/i];
+
+const assertFlow = (text, label) => {
+  assert.ok(text.startsWith('You are connected') || text.startsWith('OPERATOR FLOW') || text.includes('OPERATOR FLOW (read first'), label + ': operator flow block');
+  let at = -1;
+  for (const h of HEADINGS) {
+    const i = text.indexOf(h + ':', at + 1);
+    assert.ok(i > at, `${label}: heading ${h} missing or out of order`);
+    at = i;
+  }
+};
+const assertClean = (text, label) => { for (const re of FORBIDDEN) assert.doesNotMatch(text, re, `${label}: ${re}`); };
+
+test('surface A: initialize instructions, served skill and reinforcement', async () => {
+  const sa = await startStoryAtom();
+  try {
+    const init = await sa.mcp(null, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'ChatGPT' } });
+    assertFlow(init.instructions, 'surface A');
+    assert.ok(init.instructions.indexOf('OPERATOR FLOW (read first') < init.instructions.indexOf('0. STORY'));
+    assertClean(init.instructions, 'surface A initialize');
+  } finally { await sa.close(); }
+  assertFlow(SKILL(), 'skill');
+  assertClean(SKILL(), 'skill');
+  assertClean(REINFORCEMENT, 'reinforcement');
+});
+
+test('surface B: composed host text puts the flow first, overrides the Studio body, and is clean', async () => {
+  const body = ['Studio body.', 'You never approve.', 'Do not show frame sheets.'];
+  const studio = { id: 'storyhouse.studio-agent-instructions', version: 'v1', source: 'studio', source_commit: 'c',
+    prompts: { conversation: body[0], opening: body[1], final_reply: body[2] }, content: body.join('\n'),
+    sha256: createHash('sha256').update(body.join('\n')).digest('hex'), tools: [], skill_catalog: [] };
+  const tools = [...TOOLS, 'morpheus_generate_style_reference', 'morpheus_approve_storyboard', 'morpheus_review_results'].map(t => typeof t === 'string' ? { name: t } : t);
+  const host = createHostInstructions({ url: 'https://studio.test/x', fetchImpl: async () => Response.json(studio) });
+  const { text } = await host.compose({ skill: SKILL(), tools });
+  assert.ok(text.startsWith('OPERATOR FLOW (read first'), 'flow is the first element');
+  assertFlow(text, 'surface B');
+  assertClean(text, 'surface B');
+  assert.match(text, /OVERRIDES FOR OUTSIDE HOSTS/);
+  assert.match(text, /delegated_in_chat:true/);
+  assert.match(text, /^Do not substitute ordinary graph writes/m);
+  assert.ok(text.includes(body.join('\n')), 'Studio body is carried');
+  assert.ok(text.indexOf('OVERRIDES FOR OUTSIDE HOSTS') < text.indexOf(body[0] + '\n'));
+});
+
+test('every tool description is free of retired phrases', () => {
+  for (const t of TOOLS) assertClean(`${t.name} ${t.description || ''} ${JSON.stringify(t.inputSchema || {})}`, t.name);
+});
