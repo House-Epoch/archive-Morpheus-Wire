@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {canonicalJson} from '../press.js';
 import {projectId,workspaceId,waveId} from '../ids.js';
 import {prepareWaveItem} from '../tools/execution.js';
+import {detailsOf} from '../surfaces.js';
 const scope={project_id:projectId,workspace_id:workspaceId,wave_id:waveId};
 export const reviewWaveInput=z.object(scope).strict();
 export const confirmWaveInput=z.object({...scope,presentation_id:z.string().regex(/^approval_[a-f0-9]{64}\.[a-f0-9]{24}$/),
@@ -42,8 +43,9 @@ export async function prepareApprovedWave(ctx,w,{wait=PREPARE_WAIT_MS}={}){
         const r=(await prepareWaveItem(ctx,{project_id:w.project_id,wave_id:w.wave_id,item,idempotency_key:prepareKey(w.wave_id,item)})).data;
         results.push({item,state:r?.state??null,job_id:r?.job_id??null});
       }catch(error){
-        ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code:error.message});
-        results.push({item,error:error.message});
+        const details=detailsOf(error);
+        ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code:error.message,...(details?{details}:{})});
+        results.push({item,error:error.message,code:error.message,reason:details?.missing?'The graph does not give '+details.missing.join(', ')+(details.route?' for '+details.route:'')+'.':(error.details?.reason??error.message),...(details?{details}:{})});
       }
     }
     return true;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
+import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
@@ -12,6 +12,7 @@ import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
+import { PRESET_ROUTES } from '../prompts/route-prompts.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 import { GROUNDING_SENTENCE, assertGroundingFits, boardTimePointsOf, groundingMedia, linkGrounding } from '../execution/grounding.js';
@@ -371,6 +372,18 @@ export async function itemGraph(ctx, p, request) {
     wardrobe: raw.wardrobe ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
     location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
+}
+// The same required-field check prepare_wave_item makes, run before the wave is frozen: null when the item can be prepared, else
+// { code, reason, details: { route, missing } }. Routes that build their own inputs (storyboard, clip, cast_cells) are not preset item routes.
+export async function preflightItem(ctx, p, item) {
+  if (!PRESET_ROUTES.has(item.route) || item.route === 'storyboard') return null;
+  const request = { workspace_id: p.workspace_id, node: item.node };
+  const graph = await itemGraph(ctx, p, request);
+  try { await presetFields(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, route: item.route, node: item.node, graph }, false); return null; }
+  catch (error) {
+    if (error.message !== 'preset_field_missing') throw error;
+    return { code: 'preset_field_missing', reason: 'The graph does not give ' + error.details.missing.join(', ') + ' for ' + item.route + ' of ' + item.node + '.', details: error.details };
+  }
 }
 export const executionTools = [
   { ...read, name: 'list_provider_tools', title: 'Read connected provider tools', openWorld: true,

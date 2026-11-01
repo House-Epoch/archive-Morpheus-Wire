@@ -126,7 +126,7 @@ async function storyAnswer(ctx, p, node) {
 }
 // Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for whatever
 // is still unset. `style`: the caller leaves the STYLE REFERENCE to the graph, so the answer is read even when every field is set.
-async function presetFields(ctx, p, style) {
+export async function presetFields(ctx, p, style) {
   const fields = { ...(p.graph ?? {}) };
   const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
   const answer = unset.length || style ? await storyAnswer(ctx, p, p.node ?? null) : {};
