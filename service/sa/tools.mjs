@@ -26,6 +26,7 @@ import { styleReference } from './media-inputs.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 import { statesAction } from './states.mjs';
+import { completeAnnotations } from './annotations.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
@@ -195,7 +196,7 @@ export const TOOLS = [
     _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
     description: 'Widget only: the person pressed APPROVE, a frame regenerate / CONFIRM DECISIONS, or REBASE.',
     inputSchema: obj({ ticket: s('The widget ticket from the preview _meta.'), payload: { type: 'object', description: 'What the person pressed.' } }, ['ticket']) },
-];
+].map(completeAnnotations);
 export const PERSON_ONLY = new Set(['story_atom_press']);
 
 // The window loop (next/submit) belongs to the graph-build engine and the Studio. Outside hosts build the graph with
