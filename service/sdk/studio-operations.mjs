@@ -23,7 +23,7 @@ export function createStudioOperations({instructionsUrl,serviceToken,fetchImpl=f
     if(!configured)throw fail('STUDIO_NOT_CONFIGURED');
     let r;try { r=await fetchImpl(new URL(path,base),{method:body===undefined?'GET':'POST',headers:headers(token),redirect:'error',signal:AbortSignal.timeout(path==='catalog'?5000:125000),...(body===undefined?{}:{body:JSON.stringify(body)})}); } catch {throw fail('STUDIO_UNAVAILABLE');}
     const value=await r.json().catch(()=>null);
-    if(!r.ok) { const code=typeof value?.error==='string'?value.error.toUpperCase():'STUDIO_OPERATION_FAILED';throw fail(/^[A-Z][A-Z0-9_]{0,100}$/.test(code)?code:'STUDIO_OPERATION_FAILED'); }
+    if(!r.ok) { const raw=value?.details?.error ?? value?.error; const code=typeof raw==='string'?raw.toUpperCase():'STUDIO_OPERATION_FAILED'; const safe=/^[A-Z][A-Z0-9_]{0,100}$/.test(code)?code:'STUDIO_OPERATION_FAILED'; const detail=value?.details?.detail ?? value?.detail; const err=fail(safe); if(typeof detail==='string'&&detail)err.message=safe+': '+detail; throw err; }
     if(!value || typeof value!=='object')throw fail('INVALID_STUDIO_RESPONSE');
     return value;
   };

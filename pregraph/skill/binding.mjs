@@ -159,13 +159,14 @@ export const bindingPrompts = defs => bindingTier1s(defs);
 
 // ---------------------------------------------------------------- Tier 2: one snapshot per round
 /** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
+const SNAP_ROSTER_KINDS = Object.freeze(['characters', 'locations', 'props', 'wardrobe', 'time_of_day']);
 function makeSnap(defs, g, { kinds = null } = {}) {
   const nodes = [...g.nodes.values()].filter(n => !kinds || kinds.includes(n.kind)).map(({ id, kind, name }) => ({ id, kind, name }));
   const byKind = new Map();
   for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
   const formats = new Map();
   const snap = {
-    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs }),
+    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs, kinds: kinds ?? SNAP_ROSTER_KINDS }),
     ids: new Set(nodes.map(n => n.id)), names: new Set(nodes.map(n => nameKey(n.name)).filter(Boolean)),
     idsFor: { of: kinds => uniq(kinds.flatMap(k => byKind.get(k) ?? [])), tps: g.tps.map(t => t.id) },
     format: callType => { if (!formats.has(callType)) formats.set(callType, answerFormat(defs, callType, snap.idsFor)); return formats.get(callType); },
@@ -894,6 +895,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         callType: 'binding_characters_wave1', model: config?.repairModel, system: CHAR_WAVE1_SYSTEM,
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
+        cacheKey: cacheKey('binding_characters_wave1', CHAR_WAVE1_SYSTEM, ''),
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
@@ -903,7 +905,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
       callType: 'binding_characters_wave1', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
       duration_ms: Date.now() - t0, started_at: started.toISOString(), completed_at: new Date().toISOString(),
       ok: Boolean(parsed), parsed_ok: Boolean(parsed), project,
-      usage: out?.usage ?? {}, cost: out?.cost ?? 0,
+      usage: out?.usage ?? { input: out?.input ?? 0, output: out?.output ?? 0, cached: out?.cached ?? 0, uncached: out?.uncached ?? 0 }, cost: out?.cost ?? 0,
     });
     const sameAs = parsed?.same_as && validNearby.has(parsed.same_as) ? parsed.same_as : null;
     const personaOf = parsed?.persona_of && validNearby.has(parsed.persona_of) ? parsed.persona_of : null;
@@ -944,7 +946,8 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
     if (!comp1.has(root)) comp1.set(root, []);
     comp1.get(root).push(n.id);
   }
-  const survivingRoots = [...comp1.keys()].map(id => byId.get(id)).filter(Boolean);
+  const countTp = id => g.nodes.get(id)?.time_points?.length ?? 0;
+  const survivingRoots = [...comp1.values()].map(members => byId.get(bestMember(members, nameOf, countTp) ?? members[0])).filter(Boolean);
   const w1RolesById = new Map(w1Results.map(r => [r.id, r.role]));
 
   // Wave 2 format: cross-scene / surviving character root reduction
@@ -987,6 +990,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         callType: 'binding_characters_wave2', model: config?.repairModel, system: CHAR_WAVE2_SYSTEM,
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w2', target: mine, candidate_roots: candidatePayload }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
+        cacheKey: cacheKey('binding_characters_wave2', CHAR_WAVE2_SYSTEM, ''),
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
@@ -996,7 +1000,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
       callType: 'binding_characters_wave2', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
       duration_ms: Date.now() - t0, started_at: started.toISOString(), completed_at: new Date().toISOString(),
       ok: Boolean(parsed), parsed_ok: Boolean(parsed), project,
-      usage: out?.usage ?? {}, cost: out?.cost ?? 0,
+      usage: out?.usage ?? { input: out?.input ?? 0, output: out?.output ?? 0, cached: out?.cached ?? 0, uncached: out?.uncached ?? 0 }, cost: out?.cost ?? 0,
     });
     const sameAs = parsed?.same_as && validRoots.has(parsed.same_as) ? parsed.same_as : null;
     const personaOf = parsed?.persona_of && validRoots.has(parsed.persona_of) ? parsed.persona_of : null;
@@ -1037,12 +1041,14 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
   const groups = [];
   for (const [root, rawMembers] of compMap.entries()) {
     if (rawMembers.length < 2) continue;
+    const canonId = bestMember(rawMembers, nameOf, id => g.nodes.get(id)?.time_points?.length ?? 0) ?? root;
     const sorted = [...rawMembers].sort((a, b) => {
+      if (a === canonId && b !== canonId) return -1;
+      if (b === canonId && a !== canonId) return 1;
       if (a === root && b !== root) return -1;
       if (b === root && a !== root) return 1;
       return nameOf(b).length - nameOf(a).length;
     });
-    const canonId = sorted[0];
     groups.push({
       canonical: String(nameOf(canonId)).trim(),
       members: sorted,
@@ -1130,6 +1136,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM,
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
+        cacheKey: cacheKey('binding_locations_wave1', LOC_WAVE1_SYSTEM, ''),
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
@@ -1181,6 +1188,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM,
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w2', target: mine, candidate_roots: others }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
+        cacheKey: cacheKey('binding_locations_wave2', LOC_WAVE2_SYSTEM, ''),
         effort, maxTokens: 400, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
@@ -1220,12 +1228,14 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
   const groups = [];
   for (const [root, rawMembers] of compMap.entries()) {
     if (rawMembers.length < 2) continue;
+    const canonId = bestMember(rawMembers, nameOf, id => g.nodes.get(id)?.time_points?.length ?? 0) ?? root;
     const sorted = [...rawMembers].sort((a, b) => {
+      if (a === canonId && b !== canonId) return -1;
+      if (b === canonId && a !== canonId) return 1;
       if (a === root && b !== root) return -1;
       if (b === root && a !== root) return 1;
       return nameOf(b).length - nameOf(a).length;
     });
-    const canonId = sorted[0];
     groups.push({
       canonical: String(nameOf(canonId)).trim(),
       members: sorted,
