@@ -1,5 +1,6 @@
 // External agents run Studio operations, never Studio's conversation model.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import {openHostFile,spoolDelivery} from './external-files.mjs';
 
 export const EXTERNAL_PERSON = Symbol('studio.external.person');
@@ -129,7 +130,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     return verifyPerson(req);
   };
   const getCatalog = () => ({contract:'studio.external-agent/v1',source_commit:sourceCommit,tools:modelTools(),api_operations:apiCatalog(app),
-    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Pre-graph architecture: Stage 1 (Time Graph) cuts the script into 8-second time points (~25 tokens each) and extracts raw per-moment characters, locations, props, wardrobe, dialogue, actions and mentions independently per moment (duplicates, short names and unresolved pronouns after Stage 1 are expected); Stage 2 (Graph Binding) then binds all time points together into canonical identities, location hierarchies and dialogue/action/wardrobe owners, followed by Enrichment (sa-enrich) for visual fields and states. Do not flag or try to manually repair unmerged raw nodes during Stage 1—let Binding and Enrichment finish first. Outside Web Studio there are no UI cards or buttons: drive the entire workflow conversationally in text as much or as little as the person wants, approve waves and single jobs in one call via story_atom_approval (action: "approve", delegated_in_chat: true) and approve Studio confirmation operations in one call via studio_action (action: "approve", delegated_in_chat: true) or present/confirm, and always show every input and output image inline in chat using its seven-day HTTPS link (display.markdown).',
+    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Pre-graph architecture: Stage 1 (Time Graph) cuts the script into 8-second time points (~25 tokens each) and extracts raw per-moment characters, locations, props, wardrobe, dialogue, actions and mentions independently per moment (duplicates, short names and unresolved pronouns after Stage 1 are expected); Stage 2 (Graph Binding) then binds all time points together into canonical identities, location hierarchies and dialogue/action/wardrobe owners, followed by Enrichment (sa-enrich) for visual fields and states. Do not flag or try to manually repair unmerged raw nodes during Stage 1—let Binding and Enrichment finish first. Outside Web Studio there are no Studio UI cards or buttons: drive the entire workflow conversationally in text as much or as little as the person wants, approve waves and single jobs in one call via story_atom_approval (action: "approve", delegated_in_chat: true) and approve Studio confirmation operations in one call via studio_action (action: "approve", delegated_in_chat: true) or present/confirm, and show every input and output image with its seven-day HTTPS link (the MCP App widget renders the picture in the conversation; on ChatGPT include display.markdown in your reply, and on Claude include display.link_markdown instead—never use ![...](...) or <...>-wrapped URLs in Claude replies).',
     handoffs:[{capability:'provider_credentials',url:publicOrigin+'/studio',reason:'Account credentials stay in the signed-in provider connection UI.'},{capability:'host_chat',reason:'The external host supplies its own chat agent.'}],
     delivery:'Binary results stream to private temporary files and return unguessable seven-day HTTPS links (2 GiB service-wide concurrent delivery quota). Signed editor links remain canonical and also last seven days. Host file objects support Studio attachments up to 25 MiB and editor media up to 300 MiB; provider credentials are never forwarded to download hosts. Project media also uses existing get_media_delivery seven-day links.'});
 
@@ -181,7 +182,13 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     const release=()=>{if(released)return;released=true;deliveryBytes-=disk.bytes;void disk.cleanup().catch(()=>{});};
     try{boundedSet(deliveries,ticket,{file:disk.file,mime,until,release});}catch(e){release();throw e;}
     const timer=setTimeout(()=>{deliveries.delete(ticket);release();},604800000);timer.unref?.();
-    return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,mime_type:mime,bytes:disk.bytes,expires_at:new Date(until).toISOString()};
+    return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,ticket,mime_type:mime,bytes:disk.bytes,expires_at:new Date(until).toISOString()};
+  };
+  const inlinePreview = async dl => {
+    if (!dl?.ticket || !/^image\/(png|jpeg|webp|gif)$/.test(dl.mime_type || '') || !(dl.bytes > 0 && dl.bytes <= 4*1024*1024)) return null;
+    const saved = deliveries.get(dl.ticket);
+    if (!saved?.file) return null;
+    try { return { type:'image', mimeType:dl.mime_type, data:(await readFile(saved.file)).toString('base64') }; } catch { return null; }
   };
   // Canonical review is read from the same saved object, never supplied by the model.
   const review = async(person,op) => {
@@ -202,7 +209,45 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     const tools=modelTools().map(t=>t.function ?? t), tool=tools.find(t=>t.name===body.name);
     if (!tool || !object(body.arguments)) throw bad(400,'invalid_studio_tool');
     guardScopes(person,!READ_TOOLS.has(body.name));
-    const out=await executeTool(person,body); const d=out?.data; if (d && typeof d==='object') { if (Array.isArray(d.explore)) { await Promise.all(d.explore.map(async item => { if (!item?.id || item.url) return; const dl=await request(person,{method:'GET',url:'/studio-api/explore/'+encodeURIComponent(item.id)}).catch(()=>null); if (dl?.delivery_url) { item.url=dl.delivery_url; item.expires_at=dl.expires_at; item.markdown=`![${item.label || item.id}](${dl.delivery_url})`; } })); const first=d.explore.find(x=>x?.url); if (first && !d.display) d.display={url:first.url,expires_at:first.expires_at,markdown:d.explore.filter(x=>x?.markdown).map(x=>x.markdown).join('\n\n')}; } if (Array.isArray(d.sketches)) { await Promise.all(d.sketches.map(async item => { const imgId=item?.image_id || item?.id; if (!imgId || item.url) return; const dl=await request(person,{method:'GET',url:'/studio-api/images/'+encodeURIComponent(imgId)+'/file'}).catch(()=>null); if (dl?.delivery_url) { item.url=dl.delivery_url; item.expires_at=dl.expires_at; item.markdown=`![${item.title || imgId}](${dl.delivery_url})`; } })); const first=d.sketches.find(x=>x?.url); if (first && !d.display) d.display={url:first.url,expires_at:first.expires_at,markdown:d.sketches.filter(x=>x?.markdown).map(x=>x.markdown).join('\n\n')}; } } res.json(out);
+    const out=await executeTool(person,body); const d=out?.data;
+    if (d && typeof d==='object') {
+      const blocks=[], items=[];
+      const decorateList = async (list, pathOf, labelOf) => {
+        if (!Array.isArray(list)) return;
+        const results = await Promise.all(list.map(async item => {
+          const key = pathOf(item);
+          if (!key || item.url) return null;
+          const dl = await request(person,{method:'GET',url:key}).catch(()=>null);
+          if (!dl?.delivery_url) return null;
+          const label = String(labelOf(item)).replace(/[\[\]\r\n]/g,' ').trim() || 'Image';
+          item.url = dl.delivery_url; item.expires_at = dl.expires_at;
+          item.markdown = `![${label}](${dl.delivery_url})`;
+          item.link_markdown = `[Open ${label}](${dl.delivery_url})`;
+          const preview = await inlinePreview(dl);
+          return { label, url: dl.delivery_url, expires_at: dl.expires_at, markdown: item.markdown, link_markdown: item.link_markdown, preview };
+        }));
+        for (const r of results.filter(Boolean)) {
+          if (r.preview && blocks.length < 8) blocks.push(r.preview);
+          items.push({ label: r.label, url: r.url, ...(r.preview ? { preview: r.preview } : {}) });
+        }
+        const valid = list.filter(x => x?.url);
+        if (valid.length && !d.display) {
+          d.display = {
+            url: valid[0].url, expires_at: valid[0].expires_at,
+            markdown: valid.map(x => x.markdown).join('\n\n'),
+            link_markdown: valid.map(x => x.link_markdown).join(' · '),
+            instruction: 'The MCP App widget renders the image preview directly in the conversation. On ChatGPT, include display.markdown in your reply. On Claude (which blocks external Markdown images in replies), use display.link_markdown instead.'
+          };
+        }
+      };
+      await decorateList(d.explore, item => item?.id ? '/studio-api/explore/'+encodeURIComponent(item.id) : null, item => item.label || item.id);
+      await decorateList(d.sketches, item => { const imgId = item?.image_id || item?.id; return imgId ? '/studio-api/images/'+encodeURIComponent(imgId)+'/file' : null; }, item => item.title || item.image_id || item.id);
+      if (items.length) {
+        out._meta = { ...out._meta, 'morpheus/media_delivery': { url: items[0].url, mime_type: items[0].preview?.mimeType || 'image/png', ...(items[0].preview ? { preview: items[0].preview } : {}), ...(items.length > 1 ? { items } : {}) } };
+      }
+      if (blocks.length) out._blocks = blocks;
+    }
+    res.json(out);
   }));
   app.post(PREFIX+'/invoke',json,route(async(req,res) => {
     const person=await identity(req), op=resolveOperation(apiCatalog(app),req.body);
@@ -240,11 +285,14 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     finally { capabilities.delete(cap); }
     res.json({presentation_id:b.presentation_id,status:saved.state,result:saved.result});
   }));
-  app.get(PREFIX+'/delivery/:ticket',route(async(req,res) => {
+  const serveDelivery = route(async(req,res) => {
     expire(deliveries);const item=deliveries.get(req.params.ticket);
     if(!item) throw bad(404,'delivery_expired');
-    res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'});
+    const inline=/^image\/(png|jpeg|webp|gif)$/.test(item.mime||'');
+    res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':inline?'inline':'attachment'});
     await new Promise((resolve,reject)=>res.sendFile(item.file,{dotfiles:'allow'},e=>e?reject(e):resolve()));
-  }));
+  });
+  app.get(PREFIX+'/delivery/:ticket',serveDelivery);
+  app.get(PREFIX+'/d/:ticket',serveDelivery);
   return {catalog:getCatalog,close:()=>{for(const v of deliveries.values())v.release?.();deliveries.clear();}};
 }
