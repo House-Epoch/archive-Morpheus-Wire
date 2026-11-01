@@ -1,4 +1,5 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
+import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
 import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
@@ -103,8 +104,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     try{return widget=readFileSync(widgetFile,'utf8');}
     catch(e){if(!devMode||e?.code!=='ENOENT')throw e;return DEV_WIDGET_PLACEHOLDER;}
   };
-  const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
+  const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update('mcp-app-v1:'+html()).digest('hex').slice(0,12)+'.html';
   const widgetMeta = () => ({
+    ui:{prefersBorder:true,csp:{connectDomains:streamUrl?[new URL(streamUrl).origin]:[],resourceDomains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]}},
     'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',
     'openai/widgetPrefersBorder':true,
     'openai/widgetCSP':{connect_domains:streamUrl?[new URL(streamUrl).origin]:[],resource_domains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]},
@@ -373,12 +375,13 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='tools/list'){
           let media=[],studio=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
           try{studio=await studioOperations.toolCatalog();}catch{/* Studio outage never hides the graph tools. */}
-          result({tools:[...hostTools(null),...aliases,...media,...studio].map(completeAnnotations).map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...hostTools(null),...aliases,...media,...studio].map(completeAnnotations).map(t=>['get_media_delivery','morpheus_get_media_delivery'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
-        else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
+        else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html;profile=mcp-app'},{uri:MEDIA_URI,name:'Saved project media',mimeType:'text/html;profile=mcp-app'}]});
         else if(m.method==='resources/read'){
+          if(m.params?.uri===MEDIA_URI){result({contents:[{uri:MEDIA_URI,mimeType:'text/html;profile=mcp-app',text:MEDIA_HTML,_meta:{...widgetMeta(),'openai/widgetDescription':'The owned saved project image and its private original download link.'}}]});continue;}
           if(!/^ui:\/\/morpheus-wire\/workspace(?:-[a-f0-9]+)?\.html$/.test(m.params?.uri||''))throw error('NO_SUCH_RESOURCE');
-          result({contents:[{uri:m.params.uri,mimeType:'text/html+skybridge',text:html(),_meta:widgetMeta()}]});
+          result({contents:[{uri:m.params.uri,mimeType:'text/html;profile=mcp-app',text:html(),_meta:widgetMeta()}]});
         }else if(m.method==='tools/call'){
           const a=m.params?.arguments||{},name=m.params?.name,t0=Date.now();
           try {
