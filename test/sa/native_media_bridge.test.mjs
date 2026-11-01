@@ -10,7 +10,7 @@ const all=['projects:read','projects:write','media:read','media:write'];
 
 test('generic media delivery preserves native inline content and model-visible original link',async()=>{
   const x=await fixture(),image={type:'image',mimeType:'image/webp',data:'cHJldmlldw=='};
-  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{fetchImpl:async(_url,init)=>{
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
     const body=JSON.parse(init.body);
     if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('get_media_delivery')]});
     assert.equal(body.name,'get_media_delivery');
@@ -20,6 +20,12 @@ test('generic media delivery preserves native inline content and model-visible o
   const out=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:1,method:'tools/call',params:{name:'get_media_delivery',arguments:{project_id:x.p.id,asset_id:'media_'+'1'.repeat(32)}}})).body.result;
   assert.equal(out.isError,undefined);assert.equal(out.structuredContent.url,'https://storage.example/original.png');
   assert.deepEqual(out.content.find(c=>c.type==='image'),image);
+  assert.deepEqual(out._meta['morpheus/media_delivery'].preview,image);
+  const catalog=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:2,method:'tools/list'})).body.result;
+  const uri=catalog.tools.find(t=>t.name==='get_media_delivery')._meta.ui.resourceUri;
+  const resource=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:3,method:'resources/read',params:{uri}})).body.result.contents[0];
+  assert.equal(resource.mimeType,'text/html;profile=mcp-app');
+  assert.match(resource.text,/morpheus\/media_delivery/);
   assert.equal(out.structuredContent.display.markdown,'![Saved project image](<https://storage.example/original.png>)');
 });
 test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{

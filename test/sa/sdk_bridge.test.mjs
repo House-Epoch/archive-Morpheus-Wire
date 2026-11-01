@@ -217,6 +217,8 @@ test('navigator stream ticket stays widget-only and CSP allows only its configur
  const catalog=(await bridge(x.headers,{id:2,method:'resources/list'})).body.result;
  const resource=(await bridge(x.headers,{id:3,method:'resources/read',params:{uri:catalog.resources[0].uri}})).body.result;
  assert.deepEqual(resource.contents[0]._meta['openai/widgetCSP'].connect_domains,['https://sa.example']);
+ assert.equal(resource.contents[0].mimeType,'text/html;profile=mcp-app');
+ assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains,['https://sa.example']);
 });
 
 test('connection verification probes the public SSE route without exposing its ticket',async()=>{

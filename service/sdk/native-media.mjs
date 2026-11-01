@@ -174,6 +174,8 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     // agent: Roxy. Tool image blocks can be hidden in host activity; provide a visible reply embed.
     if(native==='get_media_delivery' && /^image\//.test(out.data.mime_type||'') && typeof out.data.url==='string' && out.data.url.startsWith('https://')) {
+      const preview=blocksOf(out.content).find(b=>b.type==='image');
+      result._meta={...result._meta,'morpheus/media_delivery':{url:out.data.url,mime_type:out.data.mime_type,...(preview?{preview}:{})}};
       result.display={markdown:'![Saved project image](<'+out.data.url.replace(/[<>\r\n]/g,encodeURIComponent)+'>)',
         instruction:'Include this exact image Markdown in your final reply. The tool image is model input and may be hidden from the person. Do not claim displayed unless you render the image in the reply.'};
     }
