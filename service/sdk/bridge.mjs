@@ -1,5 +1,6 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
+import {bootstrapUI} from './ui-bootstrap.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
 import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
@@ -100,8 +101,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   // and resources/read, with a placeholder page; it is not cached, so a widget built while the service runs is served.
   const html = () => {
     if(widget!=null)return widget;
-    if(deps.widgetHtml!=null)return widget=deps.widgetHtml;
-    try{return widget=readFileSync(widgetFile,'utf8');}
+    if(deps.widgetHtml!=null)return widget=bootstrapUI(deps.widgetHtml);
+    try{return widget=bootstrapUI(readFileSync(widgetFile,'utf8'));}
     catch(e){if(!devMode||e?.code!=='ENOENT')throw e;return DEV_WIDGET_PLACEHOLDER;}
   };
   const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update('mcp-app-v1:'+html()).digest('hex').slice(0,12)+'.html';
