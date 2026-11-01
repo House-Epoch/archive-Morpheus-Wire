@@ -66,12 +66,36 @@ test('a style reference needs a media style node; the workspace style is only wh
   const { store, project_id } = await fixture();
   const bare = await createWorkspace(store, { project_id, name: 'Bare', output: 'film' });
   assert.equal(bare.media_style, null);
-  await assert.rejects(linkMedia(store, { project_id, link_id: link(3), node: bare.id, media_id: media(3), role: 'style_ref', workspace_id: bare.id, slot: 'style_reference' }), /NO_STYLE_NODE/);
   await assert.rejects(linkMedia(store, { project_id, link_id: link(4), node: 'location_lantern_room', media_id: media(4), role: 'style_ref', slot: 'style_reference' }), /NO_STYLE_NODE/);
   // the workspace refuses a style reference of its own, and picks the media style node instead
   await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: bare.id, style_ref: media(5) }), /INVALID_WORKSPACE/);
   const styled = await setWorkspaceStyle(store, { project_id, workspace_id: bare.id, media_style: 'media_style_neon' });
   assert.equal(styled.media_style, 'media_style_neon');
+});
+
+test('a fresh story with no media style: the first workspace style_ref link files the look node and points the workspace at it', async () => {
+  const fx = await projectWithTimePoints(2);
+  const { store, project_id } = fx;
+  assert.equal((await store.list('sa_nodes', { project_id, kind: 'media_style' })).length, 0);
+  const ws = await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
+  const out = await linkMedia(store, { project_id, link_id: link(30), node: ws.id, media_id: media(30), role: 'style_ref', workspace_id: ws.id, slot: 'style_reference' });
+  const styles = await store.list('sa_nodes', { project_id, kind: 'media_style' });
+  assert.equal(styles.length, 1);
+  assert.equal(out.node, styles[0].id);
+  assert.equal((await store.get('sa_workspaces', { project_id, id: ws.id })).media_style, styles[0].id);
+  const read = await styleReference(store, project_id, ws.id);
+  assert.equal(read.style_ref, media(30));
+  assert.equal(read.media_style, styles[0].id);
+  // a second link reuses the node (no duplicate look) and replaces the picture
+  await linkMedia(store, { project_id, link_id: link(31), node: ws.id, media_id: media(31), role: 'style_ref', workspace_id: ws.id, slot: 'style_reference' });
+  assert.equal((await store.list('sa_nodes', { project_id, kind: 'media_style' })).length, 1);
+  assert.equal((await styleReference(store, project_id, ws.id)).style_ref, media(31));
+  // the same call by the media-intake door (assign.node = the workspace id), as Morpheus Wire hands it over
+  const { mediaIntake } = await import('../../service/sa/media-intake.mjs');
+  const ws2 = await createWorkspace(store, { project_id, name: 'Second', output: 'film' });
+  const viaIntake = await mediaIntake(store, { project_id, link_id: link(32), media_id: media(32), role: 'style_ref', slot: 'style_reference', workspace_id: ws2.id, assign: { node: ws2.id } });
+  assert.equal(viaIntake.ok, true);
+  assert.equal((await styleReference(store, project_id, ws2.id)).style_ref, media(32), 'a later workspace uses the project default look');
 });
 
 test('legacy workspace style_ref is read only when the media style holds no style reference', async () => {

@@ -9,7 +9,8 @@
 // everything built on the old base stale (rule 11, along born_from).
 import { isTimePoint } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
-import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
+import { getWorkspace, setWorkspaceStyle, MEDIA_ID_RE } from './workspaces.mjs';
+import { changeGraph } from './pass.mjs';
 import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
@@ -48,11 +49,27 @@ const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra)
 
 // The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
 // Wire sends it, resolves to the media style that workspace uses (or the core default); any other node must be a media_style.
+// A workspace with no media style yet (a fresh story) gets "The story look" filed through the same forms the Studio uses
+// (story_atom_change media_style), and the workspace is told to use it: the first style reference never fails for a missing node.
+const STORY_LOOK = 'The story look';
+const PLAIN_LOOK_LINE = "The look of the person's style reference picture.";
+async function ensureStyleNode(store, project_id, workspace_id) {
+  const first = async () => (await store.list('sa_nodes', { project_id, kind: 'media_style' }))[0]?.id ?? null;
+  let id = await first();
+  if (!id) {
+    await changeGraph(store, { project_id, forms: { media_style: [{ name: STORY_LOOK, style_line: PLAIN_LOOK_LINE, description: PLAIN_LOOK_LINE }] } });
+    id = await first();
+  }
+  if (!id) fail('NO_STYLE_NODE');
+  await setWorkspaceStyle(store, { project_id, workspace_id, media_style: id });
+  return id;
+}
 async function styleNodeOf(store, project_id, node, workspace_id) {
   let id = node;
   if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) {
     const ws = await getWorkspace(store, project_id, node);
     id = ws.media_style || (await getProject(store, project_id)).default_media_style || null;
+    if (!id) id = await ensureStyleNode(store, project_id, node);
   }
   const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
   if (row?.kind !== 'media_style') fail('NO_STYLE_NODE');
