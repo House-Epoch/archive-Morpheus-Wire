@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "9fc731b1c563bad2f6b7961ad01fe091561b7f28",
+  "commit": "017ba295ac542d1d53fabd9f0dd6a2675ea16d84",
   "files": {
     "src/core/app.js": "9feaa71926c3d8747554f30cf9d91b46802fad1ae934a7a244db462eb4a4ba9d",
     "src/core/board-policy.js": "f1b1290c7bb99db997d39408cbcd4dc198ef5d4058926dfd4d8cf19e16a6a6bd",
@@ -50,7 +50,7 @@
     "src/core/hosts.js": "f7c8674953f976eb67e2106b950f13ef6f5196601e8961d39cde5c3e2bd2e33e",
     "src/core/identification.js": "a3ee6b20a77a5a54367e39aa23243d0fd84245aa165c96d39451f1e69b61a06d",
     "src/core/ids.js": "ffd130069b888207ad52920d7eb5138d06e596e3cedd9b1cd4583232c051167f",
-    "src/core/inline-media.js": "7f02419b42d2ba17213a700d8c232a5726a6b200d96fdc911d83ec15a4aed86d",
+    "src/core/inline-media.js": "d126c5d3c2487e872041eed4f711e0968246392cc21bb23b0eef595e1dac7f0a",
     "src/core/intake.js": "9b52faab152833774a91e21d3d5ca2a8edf6b5be04f5ef91985865747fc003d8",
     "src/core/internal.js": "d843d37d40dcf4f34fcd5fef8bbe2da0969881315c3174f131fb4a353f53fbdb",
     "src/core/log.js": "972763f0315db902611a00bbe528838d83f66ccc8478ce83fc0cdbca43001e18",

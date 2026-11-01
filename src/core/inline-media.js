@@ -72,7 +72,16 @@ async function contentOf(ctx, project_id, media_id, budget) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
     if (media.status !== 'ready' || media.variant !== 'clean') return { skip: true };
     const mime = String(media.mime_type || '');
-    if (IMAGE.test(mime)) return { blocks: [imageBlock(await ctx.repo.derivative(media.object_path))], notes: [] };
+    if (IMAGE.test(mime)) {
+      const blocks = [imageBlock(await ctx.repo.derivative(media.object_path))];
+      const uri = await Promise.resolve(ctx.repo.preview?.(media.object_path)).catch(() => null);
+      if (typeof uri === 'string' && uri.startsWith('http')) {
+        const size = Number(media.size) || 0;
+        const name = String(media.object_path || '').split('/').pop() || media_id;
+        blocks.push({ type: 'resource_link', uri, name, title: media.metadata?.label || name, mimeType: mime, ...(size ? { size } : {}) });
+      }
+      return { blocks, notes: [] };
+    }
     const video = mime.startsWith('video/');
     if (!video && !mime.startsWith('audio/')) return { skip: true };
     const blocks = [], notes = [];
