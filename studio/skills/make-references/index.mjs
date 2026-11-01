@@ -46,7 +46,7 @@ export async function makeReferences({ ctx, run = runTool, ...input } = {}) {
 /** What the chat agent is told about the walk of a finished references wave. */
 export const REVIEW_REFERENCES = {
   name: 'make-references-review',
-  description: 'Walks a finished references wave: results reads every picture as one list with one total; submit records keep or redo for each item. Only the redone pictures are made again, as one wave the person approves.',
+  description: 'Walks a finished references wave: results reads every picture as one list with one total; submit records keep or redo for each item. Only the redone pictures are made again, as one wave the person approves. REVIEW ASSIST: review each item against the time point\'s verbatim text, sheets and states, style reference, continuity and final_prompt; tell the person per item what matches and what contradicts and propose keep or redo with a note; advisory, the person decides, never auto-keep or spend on your own.',
   input_schema: {
     type: 'object',
     properties: {

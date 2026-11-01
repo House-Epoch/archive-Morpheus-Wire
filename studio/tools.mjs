@@ -599,7 +599,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'review',
-    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
+    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. REVIEW ASSIST: judge each item vs verbatim text, sheets, style reference, continuity, final_prompt; advise keep or redo; the person decides, never auto-keep.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       decisions: { type: 'array', maxItems: 500,

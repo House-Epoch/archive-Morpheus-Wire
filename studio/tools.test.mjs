@@ -54,7 +54,7 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   for (const t of TOOLS) {
     assert.equal(t.params.type, 'object', t.name);
     assert.equal(t.params.additionalProperties, false, t.name);
-    assert.ok(t.description.length < 260, t.name);
+    assert.ok(t.description.length < 360, t.name); // 260 + the REVIEW ASSIST: sentence on review
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());

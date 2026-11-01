@@ -47,7 +47,7 @@ export async function buildStoryboard({ ctx, run = runTool, ...input } = {}) {
 /** What the chat agent is told about reviewing the storyboard frames. */
 export const REVIEW_STORYBOARD = {
   name: 'build-storyboard-review',
-  description: 'Reviews the storyboard frames of one wave: results reads the frames as one list with one total; submit keeps or redoes each frame, and only rejected frames are redone. The storyboard is approved (approve_storyboard) once every frame is kept; clips wait for kept frames and an approved storyboard, by design.',
+  description: 'Reviews the storyboard frames of one wave: results reads the frames as one list with one total; submit keeps or redoes each frame, and only rejected frames are redone. The storyboard is approved (approve_storyboard) once every frame is kept; clips wait for kept frames and an approved storyboard, by design. REVIEW ASSIST: review each item against the time point\'s verbatim text, sheets and states, style reference, continuity and final_prompt; tell the person per item what matches and what contradicts and propose keep or redo with a note; advisory, the person decides, never auto-keep or spend on your own.',
   input_schema: {
     type: 'object',
     properties: {

@@ -40,3 +40,30 @@ test('build-storyboard skill names the storyboard approval (approve_storyboard)'
   assert.ok(sb);
   assert.match(sb.text, /approve_storyboard/);
 });
+
+// Review assist contract: the review skills tell the agent to review results automatically, advisory only.
+const STUDIO = dirname(fileURLToPath(import.meta.url));
+const REVIEW_SKILL_FILES = [
+  join(STUDIO, 'chat-skills', 'review-storyboard.md'),
+  join(STUDIO, 'chat-skills', 'review-references.md'),
+  join(SKILLS, 'build-storyboard', 'SKILL.md'),
+  join(SKILLS, 'make-references', 'SKILL.md'),
+];
+const REVIEW_ASSIST_PHRASES = ['REVIEW ASSIST', 'without being asked', 'verbatim text', 'continuity', 'final_prompt', 'the person decides', 'never auto-keep'];
+
+for (const file of REVIEW_SKILL_FILES) {
+  test(`review skill carries the REVIEW ASSIST contract: ${file.split(/[\/]/).slice(-2).join('/')}`, () => {
+    const text = readFileSync(file, 'utf8');
+    for (const p of REVIEW_ASSIST_PHRASES) assert.ok(text.includes(p), `missing "${p}"`);
+    for (const re of FORBIDDEN) assert.doesNotMatch(text, re);
+  });
+}
+
+test('review tool descriptors carry a REVIEW ASSIST: sentence', async () => {
+  const { REVIEW_STORYBOARD } = await import('./skills/build-storyboard/index.mjs');
+  const { REVIEW_REFERENCES } = await import('./skills/make-references/index.mjs');
+  const { TOOLS } = await import('./tools.mjs');
+  const review = TOOLS.find(t => t.name === 'review');
+  assert.ok(review, 'review tool found');
+  for (const d of [REVIEW_STORYBOARD, REVIEW_REFERENCES, review]) assert.ok(d.description.includes('REVIEW ASSIST:'), d.name);
+});
