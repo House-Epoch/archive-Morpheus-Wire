@@ -45,6 +45,14 @@ const where = (p) => {
 const linkInput = ({ project_id, idempotency_key, label, ...link }) => link;
 
 export const mediaTools = [
+  {
+    name:'delete_project_media', title:'Delete project media', bucket:'media_drive', scope:['projects:write','media:write'], mutation:true, destructive:true,
+    description:'Permanently erase media and production records for an owned project after explicit person confirmation. Active jobs block deletion. Story and Studio data are handled by their owners.',
+    run:async(ctx,p)=>{
+      if(p.confirm_project_id!==p.project_id) throw Object.assign(Error('project_delete_confirmation_required'),{status:400});
+      return {data:{project_id:p.project_id,...await ctx.repo.deleteProject(ctx.owner,p.project_id,{dry_run:p.dry_run})},summary:p.dry_run?'Media deletion is ready.':'Project media permanently deleted.'};
+    },
+  },
   styleImportTool,
   explorationImportTool,
   {

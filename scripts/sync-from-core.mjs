@@ -8,5 +8,5 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const sdk = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const core = path.resolve(process.env.MORPHEUS_CORE_DIR || process.argv[2] || path.join(sdk, '..', 'morpheus-cloud-mcp'));
+import { existsSync } from 'node:fs'; const defaultCore = existsSync(path.join(sdk, '..', 'morpheus-media')) ? path.join(sdk, '..', 'morpheus-media') : path.join(sdk, '..', 'morpheus-cloud-mcp'); const core = path.resolve(process.env.MORPHEUS_CORE_DIR || process.argv[2] || defaultCore);
 execFileSync(process.execPath, [path.join(core, 'scripts', 'sync-core.mjs'), sdk], { cwd: core, stdio: 'inherit' });

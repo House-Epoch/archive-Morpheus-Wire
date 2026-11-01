@@ -32,6 +32,7 @@ export function openaiVideoPrompter(env, fetchImpl = globalThis.fetch) {
     const r = await fetchImpl((env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses', {
       method: 'POST', headers: { authorization: 'Bearer ' + env.OPENAI_API_KEY, 'content-type': 'application/json' }, signal: AbortSignal.timeout(120000),
       body: JSON.stringify({ model, reasoning: { effort: VIDEO_PROMPT_EFFORT }, instructions,
+        prompt_cache_key: 'morpheus-video-prompt:' + createHash('sha256').update(String(instructions ?? '')).digest('hex').slice(0, 16),
         input: [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify(slices) }, { type: 'input_image', image_url: 'data:image/png;base64,' + small.toString('base64'), detail: 'high' }] }],
         max_output_tokens: 6000 }),
     });
