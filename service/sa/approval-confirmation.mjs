@@ -23,6 +23,20 @@ export function personAnswer(quote){
   if(no.has(normalized)||/^(?:no|nope|nah)(?: (?:please|thanks|thank you|please don't|please do not|don't|do not|not now|not yet))?$/.test(normalized))return 'no';
   return null;
 }
+// Morpheus prepares the approved items itself and answers with preparation {complete, items, prepared, refused[], results[]}. A refused item is
+// never hidden: each carries the item, its code (from the media error), the reason and the missing fields when Morpheus names them.
+export function preparationOf(res){
+  const p=res?.preparation;
+  if(!p||typeof p!=='object')return null;
+  const refused=(Array.isArray(p.refused)?p.refused:[]).filter(x=>x&&typeof x==='object').map(x=>{
+    const d=x.details&&typeof x.details==='object'?x.details:{};
+    const code=x.code??x.error??null,reason=x.reason??x.message??d.reason??d.message??null;
+    const missing=x.missing??x.missing_fields??d.missing??d.missing_fields??d.fields??(d.field?[d.field]:null);
+    return {...x,item:x.item??null,code,...(reason?{reason}:{}),...(missing?{missing}:{})};
+  });
+  return {...p,refused};
+}
+const refusedNote=p=>p?.refused?.length?' '+p.refused.length+' of '+(p.items??'?')+' items were REFUSED at preparation (see preparation.refused: item, code, reason, missing fields); fix those inputs and the refused items are not made.':'';
 function validWave(w,a){
   if(!w||w.project_id!==a.project_id||w.workspace_id!==a.workspace_id||w.wave_id!==a.wave_id
     ||!/^[a-f0-9]{64}$/.test(w.manifest_hash)||!Number.isInteger(w.version)||w.version<1
@@ -70,8 +84,9 @@ async function rowOf(ctx,user,a){
 async function forwardDecision(ctx,user,a,reserved,w){
   const r=reserved.result;
   try{
-    const result=validWave(await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id}),a);
-    return receipt(reserved,result);
+    const raw=await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id});
+    const result=validWave(raw,a),preparation=preparationOf(raw),out=receipt(reserved,result);
+    return preparation?{...out,preparation,instructions:out.instructions+refusedNote(preparation)}:out;
   }catch(e){
     // A 4xx can follow grant consumption. Never reset jobs; persist rejection only while
     // this exact attempt still owns an unused grant. Keep that fact across read outages.
@@ -98,9 +113,9 @@ async function directApproval(ctx,user,a,w){
     try{result=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:a.workspace_id,wave_id:a.wave_id}),a);}
     catch{return {...view(w),outcome:'delivery_unknown',instructions:'Approval delivery is unconfirmed. Read the wave state (read_wave) before doing anything; do not repeat approval or submit provider jobs from this result.'};}
   }
-  const ok=approved(binding,result);
-  return {...view(result),outcome:ok?'approved':'not_approved',
-    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (the result may name an item it refused). Continue with the next step of the flow.'
+  const ok=approved(binding,result),preparation=preparationOf(result);
+  return {...view(result),...(preparation?{preparation}:{}),outcome:ok?'approved':'not_approved',
+    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
 export async function conversationApproval(ctx,user,a){

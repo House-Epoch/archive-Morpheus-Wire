@@ -151,7 +151,18 @@ export async function locationSlice(store, project_id, nodeId) {
 }
 
 // An age said in words, as written: "mid-twenties", "late teens", "in her forties", "elderly". Null when none is said.
-const AGE_WORDS = /\b(?:(?:early|mid|late)[- ]?)?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:elderly|middle[- ]aged|young adult|teenage|teenager|child|infant|toddler)\b/i;
+const AGE_WORDS = /\b(?:(?:early|mid|late)[- ]?)?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b|\b(?:elderly|middle[- ]aged|young adult|adult|teenage|teenager|teen|adolescent|preteen|child|infant|toddler|senior)\b/i;
+// The clothing phrase a text names ("black driver's coat"), as the Studio's fill-media-fields reads it (studio/chat-tools/fill-fields.mjs clothingIn).
+const CLOTHING = 'clothes|clothing|outfit|attire|garments|coat|jacket|dress|shirt|t-shirt|tee|blouse|sweater|jumper|cardigan|hoodie|vest|trousers|pants|jeans|skirt|shorts|suit|uniform|overalls|apron|tunic|robe|gown|cloak|parka|raincoat|scarf|hat|gloves|boots|shoes|sneakers|heels';
+const CLOTH_PHRASE_RE = new RegExp(`((?:[A-Za-z'’-]+ ){0,3})(${CLOTHING})s?\\b`, 'i');
+const LEAD_STOP = new Set(['a', 'an', 'the', 'her', 'his', 'their', 'its', 'wearing', 'wears', 'wore', 'in', 'and', 'with', 'of']);
+const clothingIn = text => {
+  const m = CLOTH_PHRASE_RE.exec(typeof text === 'string' ? text : '');
+  if (!m) return null;
+  const before = m[1].trim().split(/\s+/).filter(Boolean);
+  while (before.length && LEAD_STOP.has(before[0].toLowerCase())) before.shift();
+  return [...before, m[2]].join(' ');
+};
 const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] ?? null : null);
 
 /**
@@ -169,19 +180,31 @@ export async function identityFields(store, project_id, nodeId) {
     [n, base].filter(Boolean).some(c => Array.isArray(c.media) && c.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role)))
   );
   const rawAppearance = clean(n.fields?.appearance) ?? clean(base?.fields?.appearance) ?? clean(n.fields?.picture) ?? clean(base?.fields?.picture);
-  const appearance = rawAppearance ?? (hasImage ? (clean(n.description) ?? clean(base?.description) ?? 'as shown in the reference portrait') : null);
-  const own = Number(n.fields?.age);
-  const statedAge = n.fields?.age != null && n.fields.age !== '' && Number.isFinite(own)
-    ? own
-    : (splitLook(appearance)?.age ?? agePhrase(n.fields?.age) ?? agePhrase(appearance) ?? splitLook(n.description)?.age ?? agePhrase(n.description));
+  // Enrichment writes a look as species, skin, hair_color and eyes, never as appearance text: with no appearance, the look is composed
+  // from them (the identity's own, else its base's), the way the Studio reads them (studio/story-look.mjs castLine).
+  const look = key => clean(n.fields?.[key]) ?? clean(base?.fields?.[key]);
+  const composedLook = [look('species'), look('skin') && `skin ${look('skin')}`, look('hair_color') && `hair ${look('hair_color')}`, look('eyes') && `eyes ${look('eyes')}`].filter(Boolean).join(', ') || null;
+  const description = clean(n.description) ?? clean(base?.description);
+  const appearance = rawAppearance ?? composedLook ?? (hasImage ? (description ?? 'as shown in the reference portrait') : null);
+  // Age: a number when one is stated (numeric field, or digits in a text), else the age as worded in the field ("adult", "child", "mid-twenties"), else one read from the appearance or description.
+  const ageField = n.fields?.age;
+  const ageText = typeof ageField === 'string' ? ageField : null;
+  const ageNumber = ageField != null && ageField !== '' && Number.isFinite(Number(ageField)) ? Number(ageField) : null;
+  const statedAge = ageNumber ?? splitLook(ageText)?.age ?? agePhrase(ageText) ?? clean(ageText)
+    ?? splitLook(rawAppearance)?.age ?? agePhrase(rawAppearance) ?? splitLook(n.description)?.age ?? agePhrase(n.description);
   const age = statedAge ?? (hasImage ? 'as shown in the reference portrait' : null);
   const owners = new Set([n.id, base?.id].filter(Boolean));
-  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => owners.has(id)))
-    .map(w => [clean(w.name), clean(w.fields?.appearance)].filter(Boolean).join(': ')).filter(Boolean).join('; ') || null;
-  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? splitLook(appearance)?.wardrobe ?? appearance ?? (hasImage ? 'as shown in the reference portrait' : null);
+  // Wardrobe, wherever enrichment puts it: wardrobe nodes worn_by the identity or born_from it (child edges), then wardrobe_* fields on the node,
+  // then the wardrobe field, then the clothing the appearance or description names.
+  const childIds = new Set((await Promise.all([...owners].map(id => store.list('sa_edges', { project_id, parent_id: id })))).flat().map(e => e.child_id));
+  const wardrobeLine = w => [clean(w.name), clean(w.fields?.appearance) ?? clean(w.description)].filter(Boolean).join(': ');
+  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && (asIds(w.fields?.worn_by).some(id => owners.has(id)) || childIds.has(w.id)))
+    .map(wardrobeLine).filter(Boolean).join('; ') || null;
+  const wardrobeFields = [n, base].filter(Boolean).flatMap(c => Object.entries(c.fields ?? {}).filter(([k]) => /^wardrobe_/.test(k))
+    .map(([k, v]) => { const t = clean(typeof v === 'string' ? v : null); return t ? `${k.slice('wardrobe_'.length).replace(/_/g, ' ')}: ${t}` : null; }).filter(Boolean)).join('; ') || null;
+  const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? wardrobeFields
+    ?? clothingIn(rawAppearance) ?? clothingIn(description) ?? rawAppearance ?? (hasImage ? 'as shown in the reference portrait' : null);
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
-  // look fields (enrichment): the identity's own, else its base's
-  const look = key => clean(n.fields?.[key]) ?? clean(base?.fields?.[key]);
   const motion = (await motionOf(store, project_id, nodes, [...owners])).map(motionLine).filter(Boolean).join('; ') || null;
   return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark,
     ...Object.fromEntries(['species', 'skin', 'hair_color', 'eyes'].map(k => [k, look(k)]).filter(([, v]) => v)), ...(motion ? { motion } : {}) };
@@ -189,7 +212,7 @@ export async function identityFields(store, project_id, nodeId) {
 
 /**
  * A prop's slice for its prop prompt (propSliceFill reads these four names): name, description, material, details.
- * description = the node's description, details = its stated appearance, material = fields.material (no form asks for it yet,
+ * description = the node's description (else its description/look/summary field), details = its stated appearance (else details field), material = fields.material (no form asks for it yet,
  * so it is null until one does). People are stripped from every text. Returns null when node is not a prop.
  */
 export async function propSlice(store, project_id, nodeId) {
@@ -197,7 +220,13 @@ export async function propSlice(store, project_id, nodeId) {
   const p = nodes.find(n => n.id === canonOf(nodeId) && n.kind === PROP);
   if (!p) return null;
   const text = v => stripPeople(v, nodes.filter(n => n.kind === CAST).map(n => n.name));
-  return { name: clean(p.name), description: text(p.description), material: text(p.fields?.material), details: text(p.fields?.appearance) };
+  // The look a prop prompt needs, as the Studio reads it: description = the node description, else its description / look / summary field; details = its
+  // appearance, else its details field; with neither, the appearance fills description and the notes text is the last resort.
+  const f = p.fields ?? {};
+  const first = (...vs) => vs.map(text).find(Boolean) ?? null;
+  const details = first(f.appearance, f.details);
+  const description = first(p.description, f.description, f.look, f.summary) ?? (details ? null : first(f.notes));
+  return { name: clean(p.name), description, material: text(f.material), details };
 }
 
 /**
