@@ -106,7 +106,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   }
   const at = new Date().toISOString();
   const link = { link_id, node, media_id, role, ...(slot ? { slot } : {}), workspace_id, time_point, rebase, at, stale: false };
-  const result = { ok: true, node, media_id, snap_back: null, stale: [] };
+  const result = { ok: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
   if (target.table === 'sa_projects') {
     // the project cover (2:3) hangs on the project node
     if (role === 'cover') await store.update('sa_projects', { id: project_id }, { cover_media_id: media_id });
@@ -124,12 +124,12 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
         const others = target.row.media.filter(l => l !== same).map(l => (same.superseded && replaces(l) ? { ...l, superseded: true } : l));
         // Handed again as the base, it becomes the base (a re-hand never drops it back), so its own words no longer make it stale.
         await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, rebase: Boolean(same.rebase || rebase), stale: false, stale_reason: null, superseded: false, at }] });
-        return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
+        return { ok: true, duplicate: true, refreshed: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
       }
       const patch = { ...(rebase && !same.rebase ? { rebase: true } : {}), ...(slot && same.slot !== slot ? { slot } : {}) };
       if (Object.keys(patch).length) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, ...patch } : l)) });
       if (patch.slot) await fillSheet(store, project_id, target, slot, media_id, same.stale);
-      return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
+      return { ok: true, duplicate: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
     }
     const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });

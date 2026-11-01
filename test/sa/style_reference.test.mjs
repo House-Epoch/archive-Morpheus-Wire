@@ -96,6 +96,12 @@ test('a fresh story with no media style: the first workspace style_ref link file
   const viaIntake = await mediaIntake(store, { project_id, link_id: link(32), media_id: media(32), role: 'style_ref', slot: 'style_reference', workspace_id: ws2.id, assign: { node: ws2.id } });
   assert.equal(viaIntake.ok, true);
   assert.equal((await styleReference(store, project_id, ws2.id)).style_ref, media(32), 'a later workspace uses the project default look');
+  // Morpheus Wire records the link under the node named in resolved_node: the workspace id re-homes onto the media_style node, on both doors and on a re-hand.
+  assert.equal(out.resolved_node, styles[0].id);
+  assert.equal(viaIntake.node, ws2.id, 'node keeps the assign node');
+  assert.equal(viaIntake.resolved_node, styles[0].id, 'the intake answer names the media_style node');
+  const again = await linkMedia(store, { project_id, link_id: link(32), node: ws2.id, media_id: media(32), role: 'style_ref', workspace_id: ws2.id, slot: 'style_reference' });
+  assert.equal(again.resolved_node, styles[0].id);
 });
 
 test('legacy workspace style_ref is read only when the media style holds no style reference', async () => {
