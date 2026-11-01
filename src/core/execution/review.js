@@ -75,7 +75,7 @@ export async function reviewRows(ctx, project_id, wave) {
       const ready = (job.outputs || []).find(o => o.status === 'ready');
       const time_point = association.time_point ?? null;
       rows.push({ ...base, item: job_id, role: association.role ?? route, time_point,
-        preview: routeOf(route)?.wave === 'references' && ready ? { media_id: ready.media_id } : null,
+        preview: ['references', 'outputs', 'cover'].includes(routeOf(route)?.wave) && ready ? { media_id: ready.media_id } : null,
         redo: { node, route, time_point, time_points: association.time_points } });
     }
   }

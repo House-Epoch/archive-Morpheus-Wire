@@ -18,7 +18,7 @@ export const INLINE_EMBED_MAX_BYTES = 8 * 1024 * 1024, INLINE_EMBED_REPLY_BYTES 
 // Tools whose results name media the caller should see: the ones that create or finish media, read results, link or list.
 export const INLINE_TOOLS = new Set([
   'generate_style_reference', 'explore_image', 'import_style_reference', 'import_exploration_image', 'finalize_media_upload',
-  'compose_board_sheets', 'compose_director_board', 'prepare_style_transfer', 'assemble_workspace',
+  'compose_board_sheets', 'compose_director_board', 'prepare_style_transfer', 'assemble_workspace', 'read_assembly',
   'read_wave', 'review_results', 'read_provider_job', 'collect_provider_job', 'link_stored_result', 'get_execution_updates',
   'link_node_media', 'list_node_media', 'list_media', 'get_media_delivery',
 ]);
@@ -120,4 +120,30 @@ export async function inlineMedia(ctx, tool, args, result) {
     ...(errors.length ? ['Preview unavailable for ' + errors.join('; ') + '; the link is unchanged.'] : []),
   ];
   return [...blocks, ...(text.length ? [{ type: 'text', text: text.join(' ') }] : [])];
+}
+
+// Signed 7-day delivery URLs and MIME types for each inline media item returned to Story Atom's SDK bridge.
+export async function inlineDeliveries(ctx, tool, args, result) {
+  if (!INLINE_TOOLS.has(tool.name)) return [];
+  const project_id = result.data?.project_id ?? args?.project_id;
+  const ids = [...mediaIdsIn(result.data)].slice(0, INLINE_MAX_IMAGES);
+  if (!project_id || !ids.length) return [];
+  const out = [];
+  for (const media_id of ids) {
+    try {
+      const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
+      if (media.status !== 'ready' || media.variant !== 'clean') continue;
+      const mime_type = String(media.mime_type || '');
+      if (!IMAGE.test(mime_type) && !mime_type.startsWith('video/') && !mime_type.startsWith('audio/')) continue;
+      const url = await Promise.resolve(ctx.repo.preview?.(media.object_path)).catch(() => null);
+      const name = String(media.object_path || '').split('/').pop() || media_id;
+      out.push({
+        media_id,
+        mime_type,
+        label: media.metadata?.label || media.metadata?.details?.crop || name,
+        ...(typeof url === 'string' && url.startsWith('http') ? { url } : {}),
+      });
+    } catch { /* skip unavailable item */ }
+  }
+  return out;
 }
