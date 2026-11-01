@@ -13,6 +13,30 @@ export const linkWindow = seconds => {
 };
 export const chatThumbnailPath = path => path + '.chat-preview.webp';
 
+// The cached WebP derivative of one immutable original: created once, then reused (also after a restart). render(originalBytes)
+// makes the WebP bytes (default: the chat thumbnail of an image); a video poster passes its own. Returns the derivative's path.
+export const chatThumbnailWebp=input=>sharp(input,{limitInputPixels:80_000_000})
+  .rotate().resize({width:CHAT_THUMBNAIL.width,withoutEnlargement:true}).webp({quality:CHAT_THUMBNAIL.quality}).toBuffer();
+export function chatDerivative(storage, path, render=chatThumbnailWebp, readyCache=new Map()) {
+  let preparing=readyCache.get(path);
+  if(!preparing){
+    preparing=(async()=>{
+      const thumb=chatThumbnailPath(path);
+      const already=await storage.download(thumb);
+      if(already.error || !already.data) {
+        const original=await storage.download(path);
+        if(original.error || !original.data)throw original.error||Error('Media unavailable');
+        const bytes=await render(Buffer.from(await original.data.arrayBuffer()));
+        const uploaded=await storage.upload(thumb,bytes,{contentType:'image/webp',upsert:true});
+        if(uploaded.error)throw uploaded.error;
+      }
+      return thumb;
+    })().catch(e=>{readyCache.delete(path);throw e;});
+    readyCache.set(path,preparing);
+  }
+  return preparing;
+}
+
 export async function signedChatPreview(storage, item, readyCache = new Map()) {
   const path=item.object_path;
   if(!path || item.status !== 'ready' || item.variant === 'tagged') return null;
@@ -22,27 +46,7 @@ export async function signedChatPreview(storage, item, readyCache = new Map()) {
     if(error)throw error;
     return data.signedUrl;
   }
-  let preparing=readyCache.get(path);
-  if(!preparing){
-    preparing=(async()=>{
-      const thumb=chatThumbnailPath(path);
-      // A process restart reuses the private derivative without a second conversion.
-      const already=await storage.download(thumb);
-      if(already.error || !already.data) {
-        const original=await storage.download(path);
-        if(original.error || !original.data)throw original.error||Error('Media unavailable');
-        const input=Buffer.from(await original.data.arrayBuffer());
-        const bytes=await sharp(input,{limitInputPixels:80_000_000})
-          .rotate().resize({width:CHAT_THUMBNAIL.width,withoutEnlargement:true})
-          .webp({quality:CHAT_THUMBNAIL.quality}).toBuffer();
-        const uploaded=await storage.upload(thumb,bytes,{contentType:'image/webp',upsert:true});
-        if(uploaded.error)throw uploaded.error;
-      }
-      return thumb;
-    })().catch(e=>{readyCache.delete(path);throw e;});
-    readyCache.set(path,preparing);
-  }
-  const thumb=await preparing;
+  const thumb=await chatDerivative(storage,path,undefined,readyCache);
   const {data,error}=await storage.createSignedUrl(thumb,MEDIA_LINK_TTL_SECONDS);
   if(error)throw error;
   return data.signedUrl;
