@@ -20,6 +20,9 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "prepare_wave_item",
   "retry_failed_image_job",
   "link_stored_result",
+  "delete_project_media",
+  "reserve_media_upload",
+  "finalize_media_upload",
   "import_style_reference",
   "import_exploration_image",
   "import_audio",
@@ -54,12 +57,12 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
   get_media_delivery:' For images, include the returned display.markdown in your reply so the person sees the image. An image tool block alone is not proof that ChatGPT displayed it. Never say "shown above" without rendering it in your reply.',
-  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
+  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (include the returned display.markdown in your reply) and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
   generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
   prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
-  explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it; the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
+  explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it inline in your reply using display.markdown; the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
   approve_storyboard:' Records the approval of one storyboard board once every frame of it is kept in review; spends nothing, and the clip of that board can then start.',
-  review_results:' Lists generated pictures and results for per-item review.',
+  review_results:' Lists generated pictures and results for per-item review. Include the returned display.markdown in your reply so the person sees the pictures.',
   submit_review:' Per-item decision on a reference image or result: keep (approve) or redo, with a note giving the reason. Text only; one decision per item.',
 });
 const allow=new Set(NATIVE_MEDIA_NAMES);
@@ -178,6 +181,16 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       result._meta={...result._meta,'morpheus/media_delivery':{url:out.data.url,mime_type:out.data.mime_type,...(preview?{preview}:{})}};
       result.display={markdown:'![Saved project image](<'+out.data.url.replace(/[<>\r\n]/g,encodeURIComponent)+'>)',
         instruction:'Include this exact image Markdown in your final reply. The tool image is model input and may be hidden from the person. Do not claim displayed unless you render the image in the reply.'};
+    } else if(!result.display && ['generate_style_reference','explore_image','compose_director_board','read_wave','review_results','read_provider_job','collect_provider_job'].includes(native)) {
+      const links=blocksOf(out.content).filter(b=>b.type==='resource_link'&&typeof b.uri==='string'&&b.uri.startsWith('https://')&&(!b.mimeType||/^image\//.test(b.mimeType)));
+      const urls=[...(typeof out.data.url==='string'&&out.data.url.startsWith('https://')&&(!out.data.mime_type||/^image\//.test(out.data.mime_type))?[{label:out.data.role||'Generated image',url:out.data.url}]:[]),
+        ...links.map(b=>({label:b.title||b.name||'Generated image',url:b.uri}))];
+      if(urls.length){
+        const preview=blocksOf(out.content).find(b=>b.type==='image');
+        result._meta={...result._meta,'morpheus/media_delivery':{url:urls[0].url,mime_type:out.data.mime_type||links[0]?.mimeType||'image/png',...(preview?{preview}:{})}};
+        result.display={markdown:urls.map(u=>'!['+String(u.label).replace(/[\[\]\r\n]/g,' ')+'](<'+u.url.replace(/[<>\r\n]/g,encodeURIComponent)+'>)').join('\n\n'),
+          instruction:'Include this exact image Markdown in your final reply. The tool image is model input and may be hidden from the person. Do not claim displayed unless you render the image in the reply.'};
+      }
     }
     // Only genuine native approval bindings produce an approval-preview action.
     // The preview does not press APPROVE and cannot spend credits.

@@ -337,4 +337,11 @@ test('image and link blocks from Morpheus Wire reach the client after the text b
   const schema=await call({...descriptor('plan_boards'),outputSchema:{type:'object'}});
   assert.deepEqual(schema.content.slice(1),[image,link]);
   assert.deepEqual(schema.structuredContent,nativeData);
+  const explore=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[descriptor('explore_image',true)]}
+      :{data:{project_id:x.p.id,media_id:'media_'+'9'.repeat(32)},summary:'Exploration image ready',content:[image,{type:'resource_link',uri:'https://storage.example/explore.png',name:'media_'+'9'.repeat(32),title:'Explore image',mimeType:'image/png'}]});
+  }});
+  const expOut=await explore.invoke(x.who,'morpheus_explore_image',{project_id:x.p.id});
+  assert.equal(expOut.result.display.markdown,'![Explore image](<https://storage.example/explore.png>)');
 });

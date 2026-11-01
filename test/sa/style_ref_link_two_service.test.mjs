@@ -15,7 +15,7 @@ import { currentLinks } from '../../service/sa/stale.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const MW = resolve(process.env.MW1_DIR || resolve(root, '../mw1'));
+const MW = resolve(process.env.MW1_DIR || (existsSync(resolve(root, '../morpheus-media/tests/stack.js')) ? resolve(root, '../morpheus-media') : resolve(root, '../mw1')));
 const present = existsSync(resolve(MW, 'tests/stack.js')) && existsSync(resolve(MW, 'node_modules/@electric-sql/pglite'));
 const skip = present ? false : 'Morpheus Wire checkout (with node_modules) not found (set MW1_DIR)';
 const mw = rel => import(pathToFileURL(resolve(MW, rel)).href);
