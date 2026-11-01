@@ -1,8 +1,8 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "00de0e97045964c83c2448e837ef524accc7419c",
+  "commit": "63df1aaca58ed694307f7cdcf644dba1488635cb",
   "files": {
-    "src/core/app.js": "fb5e440ad7c8046a1bc3a586b5ea2a0d58e5b744ec7ec53d1d60e740bcca382b",
+    "src/core/app.js": "9feaa71926c3d8747554f30cf9d91b46802fad1ae934a7a244db462eb4a4ba9d",
     "src/core/board-policy.js": "f1b1290c7bb99db997d39408cbcd4dc198ef5d4058926dfd4d8cf19e16a6a6bd",
     "src/core/chat-preview.js": "a3b13f077408a10382231b943a4984e03fcc0caca0e8992cbfe7736a171e5ba3",
     "src/core/compose/assembly.js": "f08e93b943f6f88e6e3c48bf7960c3145121b5af6f9b0d5a8115d758d42b0fff",
@@ -39,7 +39,7 @@
     "src/core/execution/openai-images.js": "c68a7b9bf75bd23893cd36a62ed45af7368c5689555104a915010b9c0eaa209f",
     "src/core/execution/preset-links.js": "f20affefb5877a0aa8024e9ad995d7d37967bbb0fcd49412312fe360bed4c6cf",
     "src/core/execution/provider-io.js": "835e073b64b94f4ff18ad8a829a8dea40e697154ce0f49e9b337a1c40c446b10",
-    "src/core/execution/provider-output.js": "904a9e5cb33c94df432f016b409bafe0ce2c2871a6db13844d72dd934df0ae80",
+    "src/core/execution/provider-output.js": "5170ef24bbe07335fc6c7b5a30f41d2771bef9ed5fcd80d141f41ae21465c190",
     "src/core/execution/provider-session.js": "a2d91b0e3ba6cfd2cae602c4a4f4e6d03efbcaed818192ecad3c7a81fd3c327f",
     "src/core/execution/replicate-images.js": "4f00ed54fa6e423ec7f173377e1276932c8a80e3eff387bbec02fe86296920ef",
     "src/core/execution/review.js": "1a75e0b54efc37cfc81e2238540e13e4b1082b74e7aa073d6fc48f33af6ccc2c",
@@ -52,10 +52,11 @@
     "src/core/inline-media.js": "7f02419b42d2ba17213a700d8c232a5726a6b200d96fdc911d83ec15a4aed86d",
     "src/core/intake.js": "9b52faab152833774a91e21d3d5ca2a8edf6b5be04f5ef91985865747fc003d8",
     "src/core/internal.js": "d843d37d40dcf4f34fcd5fef8bbe2da0969881315c3174f131fb4a353f53fbdb",
+    "src/core/log.js": "3c83b2ab12d88e4fe2ee2ce107fa5be541c70f858ad9b392fbb7a02facc89aac",
     "src/core/markdown.js": "e9b1b4bea0b58a855ffad6c1025f3371578aa2ce06d397113dd66332b0b73aec",
     "src/core/native-media.js": "b93b9b59870d3ecfde71c5793dd4c92e2418a2ee5ea83155c497f2b96d43e9a9",
-    "src/core/oauth.js": "1faba41b03b7aa19bb6a6d90681dd4f7b9625a7f81dcf6d2048ad0ee00f9c6af",
-    "src/core/operator-flow.js": "43d379ce4729e5c984fcb81fcffb0c3a5b1459f94c906e7e2dc9d223a1e386bb",
+    "src/core/oauth.js": "e4d765a10486a891a6bce2f9b206e29bbeca1c2457d11471a2626dc8587c7f31",
+    "src/core/operator-flow.js": "93cbcc4696c9bcdc1ef013f44e8b9b9da2a33e90d488e5c194893c997dbdffc1",
     "src/core/orchestration-skills.js": "f43c63cbb3e95aea08ce59e431c98d760b5364ca62ab98ce38175fbe19ff3741",
     "src/core/press.js": "e8bc07212fe5887dbac306e568e8027be81f8ec9f3f33b68a97c4c821bf7c552",
     "src/core/prompts/presets.js": "d4b93621d2aadf5a9169b0b61e213b4126e4f52622b8f0611b13bf43d5e0c75b",
@@ -69,13 +70,13 @@
     "src/core/tools/compose.js": "0f4ae13eb50b79cd8daf8f6bef67534a63789fc1e2d14eff5a1f5f14dc17a38e",
     "src/core/tools/data.js": "9b1f50f96edd935414f52ecfd59a1ce2e61b91ea509fd7f8f0b66b448723bad8",
     "src/core/tools/doctrine.js": "d7ce0ccb703458181ffdc2b58e0fa957cec5199f9564d6b7db64655f6c3ee659",
-    "src/core/tools/execution.js": "2d0c0374dbf976016039ef718dd1de82827230dd2de23d7f7545a9e1994f271a",
+    "src/core/tools/execution.js": "e77488e84ca72efa28e00952ae3724fb3d275e7710d3b0cdb35f91c9349cee70",
     "src/core/tools/flags.js": "06ce2d479ce56c101470f39690d2acd02609d61df91834ef0f889e0c5f64e311",
     "src/core/tools/graph-notes.js": "7e46703e6d44720d106ca7f252bf13e071d82c89f8ceee8bf18969c7cc2604a7",
-    "src/core/tools/index.js": "6f09f841a6998f3330715957c86be3c4e7f4133bebd9153f2aba718c2c6c5880",
-    "src/core/tools/media.js": "95eccb9672b5bc805c819aa9b955a70c30719257e715a241ffbf92e176a52c04",
+    "src/core/tools/index.js": "a85f6c392717cce34929b322805ca3673bd2ca0d5b9f16407e88fb6ee31b2d51",
+    "src/core/tools/media.js": "437fa7a8782932e9aea5a12b8eda650918809c24012cbeadb9d6b88a8f4398ae",
     "src/core/tools/schemas.js": "95ec27605e736bee1d499591c448cd6033851a1bfeb426d566ba897420ead1b8",
     "src/core/tools/system.js": "6eb5399580ebab70cd2709800128a2c0cb83cb826da1b752084a95f410321c31",
-    "src/core/tools/waves.js": "3b0122187563cce4317a714e8da75c2844439ea3284b05ad7d8801a6adc18bda"
+    "src/core/tools/waves.js": "9f45448aca5936ec5d675c9eb1c1f4632f84456822b1bda0348b1645bf36a1e2"
   }
 }

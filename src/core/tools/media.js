@@ -160,7 +160,7 @@ export const mediaTools = [
     },
   },
   {
-    name: 'unlink_node_media', title: 'Unlink media', bucket: 'media_drive', scope: 'projects:write', render: 'receipt', mutation: true,
+    name: 'unlink_node_media', destructive: true, title: 'Unlink media', bucket: 'media_drive', scope: 'projects:write', render: 'receipt', mutation: true,
     description: 'Stop one link being current (by link_id); the version before it becomes current again. Nothing is deleted: the media and the link stay in version history.',
     run: async (ctx, p) => ({ data: await gate(ctx, 'node_unlink', p), summary: 'The link is no longer current; it stays in version history.', view: { project_id: p.project_id, tab: 'media' } }),
   },

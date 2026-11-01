@@ -50,6 +50,15 @@ const INVOKING = { link_node_media: ['Linking the media…', 'Media linked'], li
 const PICK_FIRST = ' Works on the Story Atom project chosen in this conversation.';
 const describe = t => t.description + (t.mutation && t.input?.shape?.project_id ? PICK_FIRST : '');
 
+// The single place MCP annotations are built for every tool this service advertises (also bridged by Story Atom as morpheus_*).
+// Hosts skip the per-call approval prompt only for readOnlyHint:true. A read-only tool is never destructive; a repeatable write is idempotent.
+const NOT_IDEMPOTENT = new Set(['reserve_media_upload']);
+export const annotationsFor = t => {
+  const readOnlyHint = Boolean(t.readOnly) && !t.mutation;
+  return { title: t.title, readOnlyHint, destructiveHint: readOnlyHint ? false : Boolean(t.destructive),
+    idempotentHint: readOnlyHint || !NOT_IDEMPOTENT.has(t.name), openWorldHint: Boolean(t.openWorld) };
+};
+
 export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {
   const securitySchemes = t.scopes.length || t.name !== 'service_status' ? [{ type: 'oauth2', scopes: t.scopes }] : [{ type: 'noauth' }];
   const meta = { securitySchemes, ...(t.fileParams ? { 'openai/fileParams': t.fileParams } : {}) };
@@ -70,7 +79,7 @@ export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {
     title: t.title,
     description: describe(t),
     inputSchema: z.toJSONSchema(t.inputFor ? t.inputFor(profile) : t.input, { target: 'draft-7', io: 'input' }),
-    annotations: { title: t.title, readOnlyHint: Boolean(t.readOnly), destructiveHint: Boolean(t.destructive), idempotentHint: !t.mutation || t.name !== 'reserve_media_upload', openWorldHint: Boolean(t.openWorld) },
+    annotations: annotationsFor(t),
     securitySchemes,
     ...(entry && icon ? { icons: [icon] } : {}),
     _meta: meta,

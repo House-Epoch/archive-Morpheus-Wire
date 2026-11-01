@@ -1,3 +1,4 @@
+import { logLine } from './log.js';
 import { executionApprovalRoutes } from './execution/approval.js';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
@@ -94,7 +95,7 @@ function instructions(profile) {
 export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, higgsfield } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
-  const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
+  const log = entry => { if (!config.test) logLine(entry); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
   transcribe ??= whisperTranscriber(env);
   // OpenAI Images for the cast sheet cells (execution/openai-images.js); null when OPENAI_API_KEY is not set.
@@ -144,7 +145,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
       if (config.test) return;
       // For /mcp: the JSON-RPC methods and the client's protocol version, so a host's rejected call is identifiable.
       const rpc = req.path === '/mcp' ? { rpc: [req.body].flat().map(m => m?.method || (m?.result ? 'response' : '?')).join(',').slice(0, 120), pv: (req.get('mcp-protocol-version') || '').slice(0, 20) } : {};
-      console.log(JSON.stringify({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start, ...rpc }));
+      logLine({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start, ...rpc });
     });
     // No proxy-header trust: the ingress must keep req.ip meaningful.
     const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
@@ -216,7 +217,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     // Back to the homepage address the sign-in started on: each address keeps its own sign-in.
     let home = config.homepage || config.issuer;
     const back = (status, reason) => res.redirect(302, home + '/#/connectors?tab=media&provider=' + p.id + '&status=' + status + (reason ? '&reason=' + encodeURIComponent(reason) : ''));
-    const failed = error => { if (!config.test) console.log(JSON.stringify({ event: 'provider_callback_failed', provider: p.id, code: error.message, detail: error.detail })); back('error', safeError(error)); };
+    const failed = error => { if (!config.test) logLine({ event: 'provider_callback_failed', provider: p.id, code: error.message, detail: error.detail, error }); back('error', safeError(error)); };
     const denied = req.query.error ? (req.query.error === 'access_denied' ? 'denied' : 'error') : null;
     const code = String(req.query.code || ''), state = String(req.query.state || '');
     let auth = null;
@@ -252,12 +253,12 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
         const input = tool.input.parse(args);
         const ran = await tool.run(ctx, input);
         const result = resolved ? { ...ran, summary: 'Workspace ' + resolved + ' (the project\'s only workspace). ' + (ran.summary ?? '') } : ran;
-        if (!config.test) console.log(JSON.stringify({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' }));
+        if (!config.test) logLine({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' });
         const out = render({ tool, result, profile, config });
         out.content.push(...await inlineMedia(ctx, tool, input, result));
         return out;
       } catch (error) {
-        if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
+        if (!config.test) logLine({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code, error });
         if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
         return renderError({ tool, profile, message: safeError(error), error });
       }

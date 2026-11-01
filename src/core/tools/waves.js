@@ -137,7 +137,7 @@ export const reviewTools = [
   {
     name: 'review_results', title: 'Review results of a wave', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
     description: 'One finished wave\'s results as one list: every output to review, with its checks, flags and decision so far. References show a preview; a storyboard row shows its four frames; the composed director board is a visible media item (list_media). ' +
-      'One total: rows, passed, flagged, credits spent, and the credits of the redo already proposed for this wave. Writes nothing.',
+      'One total: rows, passed, flagged, credits spent, and the credits of the redo already proposed for this wave. Writes nothing. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
     input: z.object(reviewScope).strict(),
     run: async (ctx, p) => {
       const data = await reviewResults(ctx, p);
@@ -149,7 +149,7 @@ export const reviewTools = [
   {
     name: 'submit_review', title: 'Submit review of a wave', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
     description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, each item priced from the route table and waiting for approval (story_atom_approval). ' +
-      'Nothing runs before approval. A keep is only for a row whose checks passed.',
+      'Nothing runs before approval. A keep is only for a row whose checks passed. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
     input: z.object({ ...reviewScope, decisions: z.array(decision).min(1).max(500) }).strict(),
     run: async (ctx, p) => {
       const data = await submitReview(ctx, p);
@@ -159,7 +159,7 @@ export const reviewTools = [
   },
   {
     name: 'approve_storyboard', title: 'Approve a storyboard', bucket: 'media_drive', scope: ['projects:write'], render: 'wave', mutation: true,
-    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start. The director board is then composed and formats the clip prompt.',
+    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start. The director board is then composed and formats the clip prompt. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId, board: nodeId }).strict(),
     run: async (ctx, p) => {
       const data = await approveStoryboard(ctx, p);
