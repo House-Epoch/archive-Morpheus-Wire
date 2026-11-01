@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inlineMedia } from './inline-media.js';
+import { inlineMedia, inlineDeliveries } from './inline-media.js';
 import { descriptor, toolByName } from './tools/index.js';
 import { SCOPES } from './config.js';
 import { isUserId } from './ids.js';
@@ -88,5 +88,6 @@ export async function callNativeMedia(deps,{owner,scopes},name,args={}){
   const result=await tool.run(ctx,input);
   // Story Atom's bridge forwards a top-level content array (image blocks) next to data, summary and meta.
   const content=await inlineMedia(ctx,tool,input,result);
-  return content.length?{...result,content}:result;
+  const deliveries=content.length?await inlineDeliveries(ctx,tool,input,result):[];
+  return content.length?{...result,content,...(deliveries.length?{deliveries}:{})}:result;
 }
