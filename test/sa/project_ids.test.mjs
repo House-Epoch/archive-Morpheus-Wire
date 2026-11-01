@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createProject, createUser, ownedProject } from '../../service/sa/projects.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
+import { createCommitStore } from '../../service/sa/store/commit.mjs';
+
+test('listing projects in production commit mode does not hydrate their graphs', async () => {
+  const base=createMemoryStore();
+  await base.insert('sa_projects',{id:'project_shelf',owner_id:'user_owner',name:'Shelf'});
+  await base.insert('sa_nodes',{project_id:'project_shelf',id:'character_a',fields:{}});
+  const store=createCommitStore({base});
+  const listed=await callTool({store},'user_owner','story_atom_projects',{action:'list'});
+  assert.equal(listed.projects[0].project_id,'project_shelf');
+  assert.deepEqual(store.stats().loaded,[]);
+  await assert.rejects(ownedProject(store,'other','project_shelf'),/NO_SUCH_PROJECT/);
+  await store.update('sa_projects',{id:'project_shelf'},{name:'Updated'});
+  assert.equal((await callTool({store},'user_owner','story_atom_projects',{action:'list'})).projects[0].name,'Updated');
+});
 
 test('new project IDs are opaque and stable while the name-derived key remains an owner-scoped alias', async () => {
   const store = createMemoryStore();
