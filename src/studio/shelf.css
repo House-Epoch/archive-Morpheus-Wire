@@ -1,5 +1,10 @@
 /* Project shelf: typographic covers on a plank. Specific enough to win over studio.css. */
 .st-shelf-page { --plank-h: 26px; }
+.st-delete-dialog { width: min(440px, calc(100vw - 48px)); padding: 28px; border: 1px solid #565b78; border-radius: 16px; color: #eef0ff; background: #121522; }
+.st-delete-dialog::backdrop { background: #05060bba; }
+.st-delete-dialog label { display: grid; gap: 10px; margin: 24px 0; }
+.st-delete-dialog input { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #737991; border-radius: 8px; color: inherit; background: #090c15; }
+.st-delete-dialog .splash-link { margin-left: 16px; }
 .st-shelf-page .st-case { height: auto; flex: none; padding-bottom: 6px; }
 .st-shelf-page .st-row { align-content: start; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 22px; }
 .st-shelf-page .st-item { padding-bottom: var(--plank-h); margin-bottom: 18px; }
