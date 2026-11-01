@@ -2,7 +2,7 @@ import { NANO, routeOf, tablePrice } from './routes.js';
 import { providerById } from '../providers.js';
 import { NATIVE_VIDEO_TOOLS } from './native-higgsfield.js';
 import { providerReportedAmount } from './provider-io.js';
-import { coded } from './waves.js';
+import { coded, NATIVE_UNIT, UNIT } from './waves.js';
 
 // NATIVE ROUTES (Nik D-20261031-122). If the person connected a provider, the agent MAY name it; otherwise Morpheus Wire makes the media on
 // its OWN routes, server side, with its own keys:
@@ -57,7 +57,7 @@ export function nativeSpec(ctx, selection, { route, params, seconds = null }) {
   if (selection.source !== 'native') return null;
   const credits = tablePrice(params, seconds);
   return { engine: selection.engine, credential: 'server', owner: ctx.owner, route, model: params.model ?? null,
-    estimate: { credits, unit: 'Higgsfield credits', source: 'route_table' } };
+    estimate: { credits, unit: selection.engine === 'replicate' ? NATIVE_UNIT : UNIT, source: 'route_table' } };
 }
 
 // One engine session shape (tools(), call()) for a job: the person's own provider session, or the native engine. Replicate has no session

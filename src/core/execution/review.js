@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
 import { notReadyOf, routeNotReady, routeOf } from './routes.js';
 import { isBoardLink, isInternalMedia } from '../board-policy.js';
-import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
+import { unitOf, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
 
 // Review of a finished wave (MEDIA_LOCKED §2 WALK ALL RESULTS and ONE APPROVAL; §7 storyboard review and approval).
 //   1. The person sees one list of everything the wave made, and one total (count, credits spent, credits of the redo).
@@ -113,10 +113,10 @@ export async function reviewResults(ctx, { project_id, wave_id }) {
   const redo = redoId ? await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id: redoId }) : null;
   const flagged = rows.filter(r => r.checks !== 'passed' || r.flags.length > 0).length;
   return {
-    project_id, workspace_id: wave.workspace_id, wave_id, wave: wave.wave, title: WAVES[wave.wave].title, unit: UNIT,
+    project_id, workspace_id: wave.workspace_id, wave_id, wave: wave.wave, title: WAVES[wave.wave].title, unit: unitOf(wave.items),
     rows: rows.map(r => ({ ...publicRow(r), decision: decided.get(r.item)?.decision ?? null })),
     total: { rows: rows.length, passed: rows.length - flagged, flagged, credits_spent, redo_rows: redo ? redo.items.length : 0,
-      redo_credits: redo ? round2(Number(redo.estimate_credits)) : 0, unit: UNIT },
+      redo_credits: redo ? round2(Number(redo.estimate_credits)) : 0, unit: unitOf(wave.items) },
     redo,
   };
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KINDS, UNIT, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
+import { KINDS, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
 import { withFinalPrompts } from '../execution/jobs.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
@@ -71,11 +71,13 @@ async function generateAll(ctx, p) {
   const laterText = later.map(l => l.item ? l.item + ' (' + l.code + ': ' + l.details.missing.join(', ') + ')' : l.wave + ' (' + l.reason + ')').join(', ');
   if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted, ...(identities ? { identities } : {}) },
     summary: (later.length ? 'Nothing can be priced yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' No approval is needed.' };
+  // The wave is labelled by what it holds: the one kind its items share, else the earliest kind among them (items keep their own stage).
+  const kind = GENERATE_ALL_WAVES.find(k => unique.some(i => i.wave_kind === k));
   const frozen = unique.map(({ wave_kind: _kind, ...item }) => item);
-  const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: 'output', items: frozen, idempotency_key: p.idempotency_key });
+  const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: kind, items: frozen, idempotency_key: p.idempotency_key });
   const e = estimate(w.items);
   const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
-  return { data: { ...w, handle: w.wave_id, unit: UNIT, total: { estimate_credits: Number(w.estimate_credits), unit: UNIT, items: w.items.length }, counts, later, unrouted, ...(identities ? { identities } : {}),
+  return { data: { ...w, handle: w.wave_id, unit: e.unit, total: { estimate_credits: Number(w.estimate_credits), unit: e.unit, items: w.items.length }, counts, later, unrouted, ...(identities ? { identities } : {}),
     price_source: e.price_source, list: lines, approve: approve(w) },
   summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
     (identities?.explored.length ? String.fromCharCode(10) + 'First pictures made and linked: ' + identities.explored.map(e => e.node).join(', ') + '.' : '') +

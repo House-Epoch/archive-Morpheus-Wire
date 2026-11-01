@@ -17,6 +17,11 @@ export const WAVES = Object.freeze({
   output: { title: 'Output media' }, rebuild: { title: 'Rebuild stale media' },
 });
 export const UNIT = 'Higgsfield credits';
+// The unit names the engine that makes the media. Images run on the native Replicate route unless the person names a connected provider
+// (native.js selectRoute, known only at prepare), so an image is priced in plain credits, the wording the web Studio uses; only a wave whose
+// every item is non-image (clips, voiceover) runs on Higgsfield and says so.
+export const NATIVE_UNIT = 'credits';
+export const unitOf = items => ((items ?? []).some(i => i.tool === 'generate_image') ? NATIVE_UNIT : UNIT);
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
 // A refusal whose message is its own code (style_not_confirmed, storyboard_not_approved, ...), with the reason in details.
 export const coded = (code, status = 409, details = {}) => Object.assign(Error(code), { status, category: 'invalid_input', details: { reason: code, ...details } });
@@ -183,7 +188,7 @@ export function reuseStates(items) {
   return { items: items.filter(it => !(it.of_node && served.has(it.node))), reused: [...served].map(([node, source]) => ({ node, source })) };
 }
 
-export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: UNIT, price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });
+export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: unitOf(items), price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });
 
 // The prepare request of one wave item, read from the item the wave stored (its priced record, from Story Atom's required_media).
 // Route, node, parent, time point, tool and the priced params are the item's own, so the route is the item's route, never the

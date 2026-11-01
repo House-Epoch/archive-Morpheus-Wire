@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {reviewWaveInput,confirmWaveInput,approveWaveInput,reviewConversationWave,confirmConversationWave,approveFrozenWave} from './execution/conversation-approval.js';
-import { coded } from './execution/waves.js';
+import { coded, UNIT } from './execution/waves.js';
 import { tablePrice } from './execution/routes.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
@@ -43,8 +43,9 @@ async function approveCardJob({ repo }, owner, p, refuse) {
 const agentApproveJob = async (deps, owner, p) => {
   const { view, params } = await approveCardJob(deps, owner, p, j => coded('route_not_card_job', 409, { job_id: p.job_id, route: j.spec?.route ?? null }));
   const credits = view.native?.estimate?.credits ?? tablePrice(params);
-  return { job_id: view.job_id, route: view.route, status: view.state, price: { estimate_credits: credits, unit: 'Higgsfield credits' }, credits,
-    summary: 'Job ' + view.job_id + ' on route ' + view.route + ' is ' + view.state + (credits != null ? ' (' + credits + ' Higgsfield credits)' : '') + '. The queue submits it once.', job: view };
+  const unit = view.native?.estimate?.unit ?? UNIT;
+  return { job_id: view.job_id, route: view.route, status: view.state, price: { estimate_credits: credits, unit }, credits,
+    summary: 'Job ' + view.job_id + ' on route ' + view.route + ' is ' + view.state + (credits != null ? ' (' + credits + ' ' + unit + ')' : '') + '. The queue submits it once.', job: view };
 };
 // The card press's owner: the person's session token when given (a bad one is 401, as on /mcp), else a Story Atom user id.
 async function pressOwner(req, deps) {
