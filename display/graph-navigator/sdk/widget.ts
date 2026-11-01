@@ -252,9 +252,11 @@ function hydrateFromHost(event?:Event){
   hydrate(meta);
 }
 window.addEventListener('openai:set_globals',hydrateFromHost);
+window.addEventListener('morpheus:tool-result',event=>hydrate((event as CustomEvent).detail));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else void connect();});
 window.addEventListener('pagehide',()=>{saveView();closed=true;stop();});
 window.addEventListener('pageshow',()=>{closed=false;if(spec&&!controller)void connect();});
 hydrateFromHost();
+hydrate((window as Window & {__morpheusToolResult?:unknown}).__morpheusToolResult);
 
 
