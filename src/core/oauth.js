@@ -1,3 +1,4 @@
+import { logLine } from './log.js';
 import { z } from 'zod';
 import { SCOPES, callback } from './config.js';
 import { challenge, hash, nonce } from './db.js';
@@ -51,7 +52,7 @@ export function oauthRoutes(app, repo, config) {
   // Rejections are logged with the callback's origin and path (never codes, states or tokens) so a host's new
   // callback shape shows up in the logs instead of as a bare 400.
   const where = uri => { try { const u = new URL(uri); return (u.origin + u.pathname).slice(0, 200); } catch { return String(uri).slice(0, 80); } };
-  const rejected = (step, error, detail) => { if (!config.test) console.log(JSON.stringify({ event: 'oauth_rejected', step, error, ...detail })); };
+  const rejected = (step, error, detail) => { if (!config.test) logLine({ event: 'oauth_rejected', step, error, ...detail }); };
 
   // Dynamic registration. Every client is public and uses PKCE, whatever auth method it asked for.
   app.post(['/oauth/register', '/register'], handOff(307), async (req, res) => {
