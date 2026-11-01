@@ -23,9 +23,11 @@ export async function executeExternalTool({person,project,ctx,name,args,message,
     }});
   }
   let result;
-  try { result=await runTool({...ctx,store:turnStore,message,onLateToolResult:undefined},name,args); }
+  try { result=await runTool({...ctx,store:turnStore,message,external:true,onLateToolResult:undefined},name,args); }
   catch(error) { if(project)await log([...before,formatResult(call,{ok:false,data:{error:'studio_tool_failed'}}).row]).catch(()=>{});throw error; }
   let saved=!project;
+  if (name==='projects' && args.action==='delete' && result?.ok && result.data?.deleted)
+    return {...result,external_receipt:{call_id:call.id,project_id:project,status:'project_deleted',retry_operation:false}};
   // One append keeps call/result pairs adjacent even when other hosts execute concurrently.
   if(project){try{await log([...before,formatResult(call,result).row]);saved=true;}catch{/* Never replay an operation merely to recover its receipt. */}}
   if(result?.ok){try{await ctx.invalidateStoryCache?.();}catch{/* cache invalidation is advisory */}}

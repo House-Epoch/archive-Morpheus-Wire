@@ -7,6 +7,14 @@ const secret='s'.repeat(40),token='t'.repeat(43),scopes=['projects:read','projec
 const person={id:'owner',email:'owner@example.test',scopes,[EXTERNAL_BEARER]:token};
 const auth={authorization:'Bearer '+token,'x-studio-service-authorization':'Bearer '+secret,'content-type':'application/json'};
 
+test('successful project deletion never recreates its erased chat with an external receipt',async()=>{
+  let writes=0;
+  const result=await executeExternalTool({person,project:'project_p',ctx:{store:{appendChat:async()=>{writes++;}}},
+    name:'projects',args:{action:'delete',project_id:'project_p',confirm_project_id:'project_p'},
+    runTool:async ctx=>{assert.equal(ctx.external,true);return {ok:true,data:{deleted:true}};},formatResult:()=>{throw Error('must not persist after deletion');}});
+  assert.equal(writes,0);assert.equal(result.external_receipt.status,'project_deleted');
+});
+
 test('OAuth identity uses the verified connection owner and confirmed account',async()=>{
   let digest,owner;
   const verify=createExternalIdentity({profileFor:async t=>{assert.equal(t,token);return {user_id:'native_owner',scopes};},connectionFor:async h=>{digest=h;return {owner_user_id:'owner',resource:'https://sdk.test/mcp'};},userFor:async id=>{owner=id;return {id,email_confirmed_at:'2026-01-01'};},audiences:new Set(['https://sdk.test/mcp'])});

@@ -164,6 +164,10 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [deleting, setDeleting] = useState<StudioProject | null>(null);
+  const [deleteName, setDeleteName] = useState('');
+  const deleteDialog = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => { if (deleting && !deleteDialog.current?.open) deleteDialog.current?.showModal(); }, [deleting]);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -229,6 +233,18 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   };
 
   const q = query.trim().toLowerCase();
+  const deleteProject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleting || deleteName !== deleting.name) return;
+    const project = deleting;
+    setSaving(true); setError('');
+    try {
+      await studio(token, '/projects/' + encodeURIComponent(project.project_id), {method:'DELETE',body:JSON.stringify({confirm_project_id:project.project_id})});
+      setProjects(all => (all ?? []).filter(p => p.project_id !== project.project_id));
+      setDeleting(null); setDeleteName('');
+    } catch (error) { setError(error instanceof Error ? error.message : 'The project could not be deleted.'); }
+    finally { setSaving(false); }
+  };
   const archivedCount = (projects ?? []).filter(p => p.archived).length;
   const shown = sortProjects((projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q))), projects ?? [], sort);
   const chooseSort = (v: SortKey) => { setSort(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* storage unavailable */ } };
@@ -327,6 +343,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
                       <div className="st-menu" role="menu">
                         <button type="button" role="menuitem" autoFocus data-testid={'tape-rename-' + p.project_id} onClick={() => { setMenu(null); setRenaming(p.project_id); }}>Rename</button>
                         <button type="button" role="menuitem" data-testid={'tape-archive-' + p.project_id} onClick={() => { setMenu(null); void patch(p.project_id, { archived: !p.archived }); }}>{p.archived ? 'Unarchive' : 'Archive'}</button>
+                        <button type="button" role="menuitem" onClick={() => {setMenu(null); setDeleteName(''); setDeleting(p);}}>Delete permanently…</button>
                       </div>
                     ) : null}
                   </>
@@ -339,6 +356,15 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           for (let i = 0; i < cells.length; i += size) rows.push(cells.slice(i, i + size));
           return rows.map((r, i) => <div className="st-row" key={i}>{r}<span className="st-plank" aria-hidden="true" /></div>);
         })() : null}
+        {deleting ? <dialog ref={deleteDialog} aria-labelledby="delete-project-title" className="st-delete-dialog" onCancel={e=>{if(saving)e.preventDefault();else setDeleting(null);}}>
+          <form onSubmit={deleteProject} className="st-empty">
+            <h2 id="delete-project-title">Permanently delete {deleting.name}?</h2>
+            <p>This erases the story, conversations and media. It cannot be undone. Account and operational audit records remain.</p>
+            <label>Type the project name to confirm<input autoFocus value={deleteName} onChange={e=>setDeleteName(e.target.value)} disabled={saving}/></label>
+            <button type="submit" className="splash-button" disabled={saving || deleteName!==deleting.name}>{saving?'Deleting…':'Delete permanently'}</button>
+            <button type="button" className="splash-link" disabled={saving} onClick={()=>setDeleting(null)}>Cancel</button>
+          </form>
+        </dialog> : null}
       </section>
     </div>
   );

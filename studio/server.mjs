@@ -14,6 +14,7 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
+import { deleteStudioProject } from './project-deletion.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -1089,6 +1090,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
     saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
+    deleteProject: (id, confirmation, dryRun = false) => deleteStudioProject({db:studioDb,person,project:id,confirmation,dryRun,
+      sa:(name,args)=>mcp(person,'sa').then(c=>c.call(name,args)),media:(name,args)=>media.call(name,args)}),
     // The project's workspace or its look changed (a chat turn, or a card's Approve press): the first conversation's header reads it
     // again, and a turn the page is streaming shows it at once (conversation_updated, as a bound conversation's change does).
     workspaceChanged: async () => {
@@ -1381,6 +1384,11 @@ app.post('/studio-api/projects', route(async (req, res) => {
 }));
 app.get('/studio-api/projects/:id', route(async (req, res) => {
   res.json(await findProject(await personFor(req), req.params.id));
+}));
+app.delete('/studio-api/projects/:id', route(async (req,res)=>{
+  const person=await personFor(req);
+  const project=await findProject(person,req.params.id);
+  res.json(await chatCtx(person,null).deleteProject(project.project_id,req.body?.confirm_project_id));
 }));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const person = await personFor(req);

@@ -434,8 +434,9 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename (Studio name), archive, unarchive, making; confirm_story on their yes.',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story'] }, project_id: PID_NOTE,
+    description: 'List, open, create, rename, archive, unarchive, making; confirm_story on their yes. delete_preview checks readiness. delete permanently erases the selected project story, chats and media only after the person explicitly confirms that exact project; pass its exact project id as confirm_project_id. Account and operational audit records remain.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
+      confirm_project_id:{type:'string'},
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
@@ -447,6 +448,11 @@ const BASE_TOOLS = [
         return sa(ctx, 'story_atom_projects', { action: 'create', name: a.name.trim() });
       }
       const project_id = needProject(ctx, a);
+      if (a.action === 'delete' || a.action === 'delete_preview') {
+        if (!ctx.external) throw new Error('use_project_menu: delete this project from its website menu');
+        if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404,'not_found');
+        return ctx.deleteProject(project_id,a.confirm_project_id,a.action==='delete_preview');
+      }
       if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
       if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });
