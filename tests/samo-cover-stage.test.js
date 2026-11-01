@@ -4,10 +4,13 @@ import {stages, workflowContract} from '../src/core/tools/doctrine.js';
 import {ROUTES} from '../src/core/execution/routes.js';
 import {WAVES, STAGE} from '../src/core/execution/waves.js';
 
-// The project cover lives in the graph, owned by Story Atom; the Studio runs it (Rule-Clear-Authority detail 10).
-// Morpheus Wire has no cover stage, route or wave.
-test('no cover stage, route or wave in Morpheus Wire; references still wait only for the media style', () => {
+// Owner flow: the cover is a STAGE after the style reference and before cast images, made through Story Atom (story_atom_projects
+// action cover). Morpheus Wire has no cover route or wave.
+test('the cover is a stage, with no cover route or wave in Morpheus Wire; references wait for the media style', () => {
   assert.ok(!stages.some(s=>s.id==='project_cover'));
+  assert.ok(stages.some(s=>s.id==='cover'));
+  const order=stages.map(s=>s.id);
+  assert.ok(order.indexOf('media_style')<order.indexOf('cover') && order.indexOf('cover')<order.indexOf('references'),'style reference, cover, then cast images');
   assert.equal(ROUTES.cover_edit,undefined);
   assert.equal(WAVES.cover,undefined);
   assert.equal(STAGE.cover,undefined);
@@ -26,11 +29,12 @@ test('queue and dispatch status stay independent and never imply approved spend'
   assert.equal(contract.native_engine_execution,false);
 });
 
-test('the deployed agent skill keeps cast references free of any cover gate and names the cover\'s owner', async()=>{
+test('the deployed agent skill makes the cover a stage after the style reference, through Story Atom, with no cover wave', async()=>{
   const {readFileSync}=await import('node:fs');
   const content=readFileSync(new URL('../skills/morpheus-workflow-orchestrator/SKILL.md',import.meta.url),'utf8');
-  assert.match(content,/cast references can be proposed, approved and produced while the cover is still being explored/);
-  assert.match(content,/Never demand cover completion/);
-  assert.match(content,/The project cover belongs to Story Atom and the Studio/);
+  assert.match(content,/The cover comes after the style reference and before cast images/);
+  assert.match(content,/story_atom_projects` action `cover`/);
+  assert.match(content,/There is no cover wave and no cover route in this connector/);
+  assert.doesNotMatch(content,/Never demand cover completion|not a mandatory gate|never a required completion gate/i);
   assert.doesNotMatch(content,/cover_edit/);
 });

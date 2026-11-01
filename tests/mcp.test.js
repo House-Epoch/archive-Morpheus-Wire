@@ -59,7 +59,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gemini-cli', version: '1' } }, { client: 'gemini' });
     const instructions = init.body.result.instructions;
     assert.match(instructions, /Story Atom owns the story graph/);
-    assert.match(instructions, /APPROVE/); assert.match(instructions, /480p/);
+    assert.match(instructions, /request_wave_approval/); assert.match(instructions, /480p/);
     assert.doesNotMatch(instructions, /vault|graph_node|morpheus_story_atom/);
     assert.ok(init.body.result.capabilities.prompts);
     const SKILL_ORDER = ['morpheus_media_style', 'morpheus_generate_references', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
@@ -68,7 +68,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [
       ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
-      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
+      ['morpheus_generate_references', ['cast_turnaround', 'Nano Banana 2.1', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
       ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
       ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'grounding video']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],

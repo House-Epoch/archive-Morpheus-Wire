@@ -24,10 +24,10 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
 
 ## What it does
 
-- **Route table** (`src/core/execution/routes.js`): which model makes which generation, at what shape and price. Seedream
-  5 Flash for cast turnarounds and prop grids; Nano Banana 2.1 for every edit and multi-ingredient image (GPT Image 2.5
-  flare medium fallback); GPT Image 2.5 flare high for comic pages; Seedance 2.5 omni_reference 480p with native audio
-  for clips; text2speech_v2 (ElevenLabs) for voiceover.
+- **Route table** (`src/core/execution/routes.js`): which model makes which generation, at what shape and price. Nano
+  Banana 2.1 (Replicate) for every image except the first exploration and the style reference, which are Z-Image
+  (GPT Image 2.5 flare high is a fallback only on a connected provider); Seedance 2.5 omni_reference 480p with native audio
+  for clips (Morpheus Wire's Higgsfield key by default); text2speech_v2 (ElevenLabs) for voiceover.
 - **Required media waves** of one workspace (`estimate_wave`, `request_wave_approval`, `read_wave`): items come from Story
   Atom's `required_media` or `stale_set`, priced from the route table. APPROVE arrives from Story Atom's widget at
   `POST /internal/approve` with the press's one-time `press_id`. No ceiling, no ledger.
@@ -44,7 +44,7 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
   `link_media`, `raise_flag`, `frame_flag`, `rebase_choices`, `verify_token`, `verify_press`, over the shared `SERVICE_TOKEN` and the
   person's user id (`X-User-Id`, `user_<name>`). While Story Atom is unreachable, handoffs are held in `mwcp_outbox`.
 - **Editor rebuild**: a verified REBASE press (`POST /internal/rebase_choices`) creates the ordered rebuild of everything
-  stale (references → cover → storyboards → video/comic → audio), approved as it is made and paid as it runs. Its key is
+  stale (references → storyboards → video/comic → audio), approved as it is made and paid as it runs. Its key is
   `rebase_<sha256(project_id, workspace_id, choices, base_version, stale_set)>`: the same press retried is the same wave,
   a new edit is a new one.
 - **OAuth**: with `SA_INTERNAL_URL` and `SERVICE_TOKEN` set, `/mcp` and the homepage session accept the one shared token
