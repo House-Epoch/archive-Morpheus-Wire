@@ -37,7 +37,7 @@ The entry calls the chat tool `wave` with `{ action: 'request_approval', wave: '
 ## What runs inside
 Routes per MEDIA_LOCKED §4 and §8. Each step's prompt is the verbatim text from the Story House location node (168:2299, 168:2304, 168:2309; parameters 422:2381).
 
-1. **Step 1, top-down dollhouse (16:9), Seedream 5 Flash, text only.** No style image. Prompt: the style line, then:
+1. **Step 1, top-down dollhouse (16:9), Nano Banana 2.1, text only.** No style image. Prompt: the style line, then:
 
    > Dollhouse cutaway seen from exactly 90 degrees above: [LOCATION NAME], with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: [GRAPH CONTENTS TAGS]. Neutral overcast light, no shadows, no people, plain white surround, no labels.
 
@@ -53,7 +53,7 @@ Routes per MEDIA_LOCKED §4 and §8. Each step's prompt is the verbatim text fro
 4. **Checks and storage.** Each output: valid file, right ratio, not blank; one retry, then flagged. Stored unmarked. Linked with its role and parent.
 5. **No drift analysis.** There is no automatic layout check and no fallback on step 3 (Nik, 2026-10-24). The person reviews step 3. If they reject it, they may keep step 1 as the top-down.
 
-Model route note: the locked spec (MEDIA_LOCKED §8) puts location step 1 on Seedream 5 Flash and steps 2 and 3 on Nano Banana 2.1. The Story House board text 422:2381 still says Nano Banana 2.1 for all three steps; the locked decision wins.
+Model route note: all three steps run on Nano Banana 2.1 via Replicate (`google/nano-banana-2.1`) with google_search and image_search on, at 1K. GPT Image 2.5 may be named only as a fallback.
 
 ## Rules it keeps
 - Nothing is generated before approval.

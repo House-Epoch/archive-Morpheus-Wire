@@ -63,7 +63,7 @@ The steps the chat follows come back in `check` as `steps` (`FILL_STEPS` in `stu
 
 ## What runs inside
 - `check`: one read of the node (`story_atom_node`, the same read as the graph node tool). No model call.
-- `explore`: `ctx.explore(options)` in the server (`chatCtx`), which calls OpenAI `gpt-image-2` at quality `low`, size `1024x1024`, one image per option. Limits: at most 4 images per call and 24 per person per day. Each image costs output tokens times 30 per million USD, logged per image. Not Higgsfield. The image is an exploration only: it is never uploaded to Morpheus Wire, never linked to a node, never a reference or a job input.
+- `explore`: `ctx.explore(options)` in the server (`chatCtx`), which makes the sketches on Replicate (Z-Image Turbo when there is no input image; Nano Banana 2.1 at 1K when there is one; `studio/explore-images.mjs`), one image per option. Limits: at most 4 images per call and 24 per person per day. Each image's cost is logged. The image is an exploration only: it is never uploaded to Morpheus Wire, never linked to a node, never a reference or a job input.
 - `write`: a status read, a start of the Graph Note loop if it is not running, then one note through the same path as the graph note tool. The Graph Note mesh does the rest (its models and effort are in the graph note skill).
 - `receipt`: one read of the note's outcome.
 

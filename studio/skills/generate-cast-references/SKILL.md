@@ -45,7 +45,7 @@ Morpheus Wire `src/core/compose/cast-cells.js` (route `cast_cells`, a code route
 1. **Inputs.** The person's fields from Story Atom; the style reference (image 1, its STYLE REFERENCE band copy); the approved portrait (image 2) when the person picked one: their own base picture, of this workspace, and for a character under eighteen only once the safety look passed it. Refused before anything is made when a field or the style is missing (`preset_field_missing`, `style_not_confirmed`).
 2. **Step 1, two pictures:** the FRONT (full body, 9:16) and the PORTRAIT (three-quarter face, 1:1), each from image 1 and image 2.
 3. **Step 2, five pictures:** BACK (9:16), EYES (wide), LEFT and RIGHT PROFILE and BACK OF HEAD (4:3), each from the style reference and the step 1 front and portrait (images 2 and 3), so every cell is the same person in the same clothes. Each prompt asks for one person in a single view.
-4. **Model:** GPT Image 2.5 (`gpt-image-2.5-flare`) on the OpenAI Images API, quality low, at the supported size nearest the cell (1024x1536, 1024x1024, 1536x1024). About $0.006 a picture at cost.
+4. **Model:** Nano Banana 2.1 on Replicate (`google/nano-banana-2.1`) with google_search and image_search on, at 2K for cast references. GPT Image 2.5 (`gpt-image-2.5-flare`) may be used only as a fallback.
 5. **Checks:** each picture decodes and is not blank, or the run stops and a flag is raised.
 6. **Place and cut:** each picture is fitted to its cell (cover, centered) and placed into the guide; the sheet is cut at the same cells (computed from the guide's own lines, Morpheus Wire `guides.js`), so each piece is exactly its picture.
 7. **Age variants and states** (later steps) keep their own routes: an edit of the identity's sheet (Nano Banana 2.1).
@@ -58,7 +58,7 @@ The approval request is the only step this skill touches. Steps 1 to 6 run in Mo
 - Stored originals carry no tags; each keeps a private name-tagged copy for generation (store both, EJ 2026-10-26), never shown.
 - Every piece is linked with its role and parent identity. The node icon is the portrait piece, never a state.
 - One run per approved item, at most one retry after a failure (route `max_jobs` 2); a second approval is needed after that.
-- The single-edit sheet (Seedream 5 Flash, MEDIA_LOCKED §3 and §8) stays in the code as `cast_turnaround` for when that route can be reached; the wave uses `cast_cells`. MEDIA_LOCKED in the vault still describes the single edit: EJ updates it.
+- The wave uses `cast_cells`; the older single-edit sheet route is not used by the wave.
 
 ## Errors and what they mean
 Coded refusals this skill can return (all from code that exists today):

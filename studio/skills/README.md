@@ -19,6 +19,8 @@ Every media skill is chat-triggerable. Each one estimates first and writes nothi
 - **build-storyboard** (`build-storyboard/`, entry `buildStoryboard()`): storyboard frames for up to four consecutive time points (8 s each); the person approves the frames; the composed board stays internal. Doc: [build-storyboard/SKILL.md](build-storyboard/SKILL.md).
 - **make-references** (`make-references/`, entry `makeReferences()`): the orchestrating pipeline. Confirms the chosen states, prices every missing reference as one wave, and asks for one approval. Doc: [make-references/SKILL.md](make-references/SKILL.md).
 
+Production order: style reference -> cover -> cast images (or Generate all) -> storyboards -> director board (internal) -> clips -> assembly. Images run on Nano Banana 2.1 via Replicate (google_search and image_search on; cast and storyboards 2K, others 1K); GPT Image 2.5 is a fallback only. A storyboard is 4 cells, 8 s per time point; it is approved (`approve_storyboard`) once every frame is kept, and clips wait for kept frames and an approved storyboard by design.
+
 How the media skills connect: suggest-states -> make-references, which runs the reference steps of cast, location and prop as one wave (the three reference skills are its single-kind forms). build-storyboard runs after the references it uses (make-references, or the cast and location skills).
 
 Conversation-driven operation: the chat agent runs these skills from what the person says; each SKILL.md has a "Conversation-driven operation" section. Today, pre-graph is wired to chat through `build_graph`. The media entry modules are not yet registered as chat tools of their own; they make the same calls the chat already has (`wave`, `states`, `review`), so the chat can run them now.

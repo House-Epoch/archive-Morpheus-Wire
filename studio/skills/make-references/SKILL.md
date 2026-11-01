@@ -52,7 +52,7 @@ The steps of MEDIA_LOCKED §2, in order:
 1. **Confirm states.** Only the chosen states. (`states` tool, `confirm`.)
 2. **Diff.** The wave counts the items that are missing or changed, and skips the current ones.
 3. **Dependency tree.** A child waits for its parent's approved picture and its stored original. A state is never made from another state.
-4. **Price.** Per item and total, from the route table (Seedream 5 Flash for cast base turnaround, prop base and prop grid, location step 1; Nano Banana 2.1 for variants, all states, location steps 2 and 3, and any re-edit).
+4. **Price.** Per item and total, from the route table (Nano Banana 2.1 on Replicate with google_search and image_search on: cast references and storyboards at 2K, everything else at 1K; GPT Image 2.5 only as a fallback).
 5. **One approval.** The card. Nothing runs before the person's Approve.
 6. **Generate, check, store, dissect, link, stream.** Each item in Morpheus Wire, as described in the four reference skills. One retry on a failed check, then flagged.
 7. **Walk all results.** One list, one total. A rejected item is redone alone (MEDIA_LOCKED §2).

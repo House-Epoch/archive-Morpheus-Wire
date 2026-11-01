@@ -3,7 +3,7 @@ name: generate-prop-references
 description: Makes the reference pictures of chosen props: an isolated 1:1 base from text, and for props with states one state grid cut into equal cells. Lowest priority; cheap and fast. The person approves on the card, which shows the price, before anything is made.
 type: skill
 status: built
-tags: [studio, media, references, props, seedream, locked]
+tags: [studio, media, references, props, locked]
 relatedTo: [make-references, generate-cast-references, generate-location-references, suggest-states]
 ---
 
@@ -35,9 +35,9 @@ The entry calls the chat tool `wave` with `{ action: 'request_approval', wave: '
 
 ## What runs inside
 Routes per MEDIA_LOCKED §5 and §8.
-1. **Base (1:1), Seedream 5 Flash, text only.** Prompt: the style line, the preset prop prompt (isolated, 3/4 view, no labels, plain white surround), then the prop slice. No template, no style image.
+1. **Base (1:1), Nano Banana 2.1 (Replicate, 1K), text only.** Prompt: the style line, the preset prop prompt (isolated, 3/4 view, no labels, plain white surround), then the prop slice. No template, no style image.
    - Preset prop prompt: the verbatim text is on the Story House board, prop section (node 424:2381). It is not yet copied into the repo. Open item. The Morpheus Wire route currently uses its own wording (`propBasePrompt`, `wt-mw-locked/src/core/prompts/presets.js`), marked INFERRED in that file.
-2. **State grid, Seedream 5 Flash, one edit.** Image 1 is the base; it is the only image. The prompt lists each state's change in cell order and the rows x columns. Columns = ceil(square root of N), rows = ceil(N / columns), N = states plus the base, equal square cells, spare cells white.
+2. **State grid, Nano Banana 2.1, one edit.** Image 1 is the base; it is the only image. The prompt lists each state's change in cell order and the rows x columns. Columns = ceil(square root of N), rows = ceil(N / columns), N = states plus the base, equal square cells, spare cells white.
 3. **Cut and store.** The program cuts equal cells. Each cell is checked (valid file, right ratio, not blank; one retry, then flagged), stored unmarked and linked with its role.
 
 ## Rules it keeps
