@@ -181,6 +181,7 @@ test('generate_all: one list, one total, one handle (a wave id); review_wave and
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   sa.state.tokens.set(s.token, { user_id: users[0] });
   const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
+  sa.state.graph = { ...sa.state.graph, style_line: 'Oil paint.', name: 'Subject', appearance: 'red coat', age: '38', wardrobe: 'red coat', look: 'brass key' };
   sa.require(users[0], PROJECT, WS, [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' }, { node: 'prop_key', slot: 'prop_base', kind: 'prop' }]);
   const g = ok(await call('generate_all', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'generate-all-0001' }));
   assert.match(g.handle, /^wave_[0-9a-f]{32}$/);

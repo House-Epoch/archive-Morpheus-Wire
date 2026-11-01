@@ -50,7 +50,8 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   app.post('/internal/graph_note_write', (req, res) => { if (!state.graphNotes) return res.status(404).json({ error: 'not_found' }); state.notes.push({ path: 'direct', user: req.get('x-user-id'), ...req.body }); res.json({ path: 'direct', schema_version: 1, project_id: req.body.project_id, request_id: req.body.origin?.request_id ?? null, written: 1, rejected: 0, rejected_kinds: [], changed: true }); });
   app.post('/internal/graph_note_inbox', (req, res) => { if (!state.graphNotes) return res.status(404).json({ error: 'not_found' }); state.notes.push({ path: 'inbox', user: req.get('x-user-id'), ...req.body }); res.json({ path: 'inbox', schema_version: 1, project_id: req.body.project_id, inbox_id: 'inbox_0001', run: 'run_0001', status: 'queued', done: false, request_id: req.body.origin?.request_id ?? null, poll: 'story_atom_run' }); });
   app.post('/internal/stale_set', (req, res) => res.json({ items: state.stale.get(key(req)) || [] }));
-  app.post('/internal/graph_fields', (_req, res) => res.json(state.graph));
+  // nodes: node id -> the fields Story Atom answers for that node on top of the project-wide graph (a fresh, partly enriched story).
+  app.post('/internal/graph_fields', (req, res) => res.json({ ...state.graph, ...(req.body?.node ? state.nodes?.get(req.body.node) : null) }));
   // The board holding a time point (cast with their sheet field); a board no test set has no cast.
   app.post('/internal/board_inputs', (req, res) => res.json(state.boards?.get(req.body.time_point) ?? { node: req.body.time_point, time_points: [], cast: [], props: [], location: null }));
   // reject: {status, body} makes the link doors answer a Story Atom refusal (e.g. 400 {error:'no_style_node', problems:[...]}).

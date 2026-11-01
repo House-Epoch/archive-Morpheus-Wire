@@ -139,6 +139,7 @@ const PLAIN = {
   graph_notes_not_available: () => 'Story Atom answered not_found: it does not take graph notes from Morpheus Wire yet (its graph-note routes are not deployed), or this project is not the person\'s. Nothing was written.',
   route_not_ready: d => 'This step (' + (d?.route ?? 'route') + ') is not ready yet in Morpheus Wire, so nothing was started. Tell the person it comes later; do not try it another way.',
   storyboard_not_approved: d => 'The storyboard ' + (d?.board ? d.board + ' ' : '') + 'is not approved yet. Review its frames (review_results, submit_review), then approve_storyboard; the clip can start after that.',
+  preset_field_missing: d => 'The graph does not give ' + ((d?.missing ?? []).join(', ') || 'a field') + ' for ' + (d?.route ?? 'this route') + ', so nothing was started. Add it to the story (Graph Note), then try again.',
   style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Finish the media style first; references wait for it.',
   story_not_confirmed: () => 'The story is not confirmed in Story Atom yet. Confirm it there, then ask for references again.',
   wave_not_approved: d => 'This wave is ' + (d?.state ?? 'not approved') + '. It needs the person\'s approval before its results can be reviewed.',
@@ -156,6 +157,12 @@ const PLAIN = {
   not_found: () => 'Not found for this person and project. Check the ids (project_id, workspace_id, wave_id, job_id, media_id).',
   idempotency_conflict: () => 'This idempotency_key was already used for a different request. Use a new key for a new request.',
 };
+// Which route refused and which graph fields it lacks (a preset refusal): the only parts of error.details that are shown.
+export function detailsOf(error) {
+  const d = error?.details;
+  if (!d || typeof d !== 'object' || !Array.isArray(d.missing) || !d.missing.every(m => typeof m === 'string')) return undefined;
+  return { ...(typeof d.route === 'string' ? { route: d.route } : {}), missing: d.missing.slice(0, 20) };
+}
 export function envelope(code, error) {
   if (!DOMAIN_CODES[code]) {
     const details = error?.details && typeof error.details === 'object' ? error.details : undefined;

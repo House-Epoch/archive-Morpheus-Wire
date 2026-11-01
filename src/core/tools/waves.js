@@ -3,6 +3,8 @@ import { KINDS, UNIT, WAVES, assertStyleConfirmed, estimate, selected, waveItems
 import { withFinalPrompts } from '../execution/jobs.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
+import { fillRest } from '../execution/fill-rest.js';
+import { preflightItem } from './execution.js';
 
 // required_media, scoped to one workspace (docs/samo 01 §3): count the media the workspace still needs (or the stale media
 // to rebuild), freeze it for the APPROVE widget, and read it. There is no separate estimate tool (Rule-Clear-Authority detail 8):
@@ -29,16 +31,25 @@ const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, 
 // version SQL as any wave (internal.js /internal/approve_wave). A wave the graph cannot count yet (storyboards before the cast has its sheets) is named in
 // `later` and is picked up by the next generate_all. Items keep their own stage, so references run before storyboards and clips; a clip still waits for its
 // storyboard to be approved. Nothing is submitted here.
+// Before the references are frozen, the Studio's fill-rest step runs (execution/fill-rest.js): every cast member and place with no identity
+// picture gets one free first picture, linked as its base; the result is `identities`. Each item is then checked against its preset's required
+// graph fields (the check prepare makes); one that still cannot be prepared goes to `later` with its code, reason and missing fields, so the
+// one price covers only items that will run.
 const GENERATE_ALL_WAVES = ['references', 'storyboards', 'output'];
 const LATER = new Set(['CAST_SHEET_MISSING']);
 async function generateAll(ctx, p) {
   const items = [], unrouted = [], later = [], counts = {};
+  let identities = null;
   for (const wave of GENERATE_ALL_WAVES) {
     let found;
     try {
       if (wave === 'references') {
         found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
-        if (found.items.length) await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
+        if (found.items.length) {
+          await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
+          const style_ref = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id, node: null }))?.style_ref;
+          identities = await fillRest(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, items: found.items, style_ref });
+        }
       } else found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
     } catch (error) {
       if (!LATER.has(error.message)) throw error;
@@ -49,17 +60,27 @@ async function generateAll(ctx, p) {
     items.push(...found.items.map(it => ({ ...it, wave_kind: wave })));
     unrouted.push(...found.unrouted);
   }
-  const unique = [...new Map(items.sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9)).map(i => [i.key, i])).values()];
-  if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted },
-    summary: 'Nothing is missing' + (later.length ? ' yet; ' + later.map(l => l.wave).join(', ') + ' cannot be counted until the earlier media exists' : '') + '. No approval is needed.' };
+  const ordered = [...new Map(items.sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9)).map(i => [i.key, i])).values()];
+  const unique = [];
+  for (const item of ordered) {
+    const refusal = await preflightItem(ctx, p, item);
+    if (!refusal) { unique.push(item); continue; }
+    counts[item.wave_kind] = Math.max(0, (counts[item.wave_kind] ?? 1) - 1);
+    later.push({ wave: item.wave_kind, item: item.key, node: item.node, route: item.route, ...refusal });
+  }
+  const laterText = later.map(l => l.item ? l.item + ' (' + l.code + ': ' + l.details.missing.join(', ') + ')' : l.wave + ' (' + l.reason + ')').join(', ');
+  if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted, ...(identities ? { identities } : {}) },
+    summary: (later.length ? 'Nothing can be priced yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' No approval is needed.' };
   const frozen = unique.map(({ wave_kind: _kind, ...item }) => item);
   const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: 'output', items: frozen, idempotency_key: p.idempotency_key });
   const e = estimate(w.items);
   const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
-  return { data: { ...w, handle: w.wave_id, unit: UNIT, total: { estimate_credits: Number(w.estimate_credits), unit: UNIT, items: w.items.length }, counts, later, unrouted,
+  return { data: { ...w, handle: w.wave_id, unit: UNIT, total: { estimate_credits: Number(w.estimate_credits), unit: UNIT, items: w.items.length }, counts, later, unrouted, ...(identities ? { identities } : {}),
     price_source: e.price_source, list: lines, approve: approve(w) },
   summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
-    (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + later.map(l => l.wave + ' (' + l.reason + ')').join(', ') + '.' : '') +
+    (identities?.explored.length ? String.fromCharCode(10) + 'First pictures made and linked: ' + identities.explored.map(e => e.node).join(', ') + '.' : '') +
+    (identities?.failed.length ? String.fromCharCode(10) + 'First picture not made: ' + identities.failed.map(f => f.node + ' (' + f.code + ')').join(', ') + '.' : '') +
+    (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + laterText + '.' : '') +
     String.fromCharCode(10) + 'Nothing runs until the whole list is approved (handle ' + w.wave_id + ').' };
 }
 
