@@ -44,7 +44,16 @@ const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
   const m = String(error?.message || '');
-  return PUBLIC_ERRORS.has(m) || DOMAIN_CODES[m] ? m : 'Operation failed; retry or reconnect.';
+  return PUBLIC_ERRORS.has(m) || DOMAIN_CODES[m] || error?.public ? m : 'Operation failed; retry or reconnect.';
+}
+
+// The structured detail an internal caller (the Story Atom bridge) and the agent behind it can act on: the code, a plain message,
+// the first field at fault and any problems Story Atom named. Same disclosure rule as safeError: nothing beyond what it already shows.
+export function errorDetail(error) {
+  const shown = safeError(error), code = shown.split(':')[0];
+  const field = error?.name === 'ZodError' ? (error.issues?.[0]?.path?.join('.') || null) : (typeof error?.field === 'string' ? error.field : null);
+  const problems = Array.isArray(error?.problems) ? error.problems.filter(x => typeof x === 'string').slice(0, 5) : [];
+  return { error: shown, code, message: problems.length ? shown + ': ' + problems.join('; ') : shown, ...(field ? { field } : {}), ...(problems.length ? { problems } : {}) };
 }
 
 // The bare workspace address and every content-hashed build address.
@@ -312,7 +321,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
 
   app.use((error, _q, res, _next) => {
     const status = error.name === 'ZodError' ? 400 : error.status || 500;
-    if (!res.headersSent) res.status(status).json({ error: status === 500 ? 'server_error' : safeError(error) });
+    if (!res.headersSent) res.status(status).json(status === 500 ? { error: 'server_error' } : errorDetail(error));
   });
   return app;
 }

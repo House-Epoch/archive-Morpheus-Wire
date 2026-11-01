@@ -53,7 +53,8 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   app.post('/internal/graph_fields', (_req, res) => res.json(state.graph));
   // The board holding a time point (cast with their sheet field); a board no test set has no cast.
   app.post('/internal/board_inputs', (req, res) => res.json(state.boards?.get(req.body.time_point) ?? { node: req.body.time_point, time_points: [], cast: [], props: [], location: null }));
-  app.post('/internal/link_media', (req, res) => { state.links.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
+  // reject: {status, body} makes the link doors answer a Story Atom refusal (e.g. 400 {error:'no_style_node', problems:[...]}).
+  app.post('/internal/link_media', (req, res) => { if (state.reject) return res.status(state.reject.status).json(state.reject.body); state.links.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
   app.post('/internal/raise_flag', (req, res) => { state.flags.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true, flag_id: 'flag_' + state.flags.length }); });
   app.post('/internal/frame_flag', (req, res) => { state.frames.push({ user: req.get('x-user-id'), ...req.body }); res.json({ ok: true }); });
   const server = app.listen(0, '127.0.0.1');
