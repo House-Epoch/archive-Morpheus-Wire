@@ -242,7 +242,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
       await studio(token, '/projects/' + encodeURIComponent(project.project_id), {method:'DELETE',body:JSON.stringify({confirm_project_id:project.project_id})});
       setProjects(all => (all ?? []).filter(p => p.project_id !== project.project_id));
       setDeleting(null); setDeleteName('');
-    } catch (error) { setError(error instanceof Error ? error.message : 'The project could not be deleted.'); }
+    } catch (error) { setError(error instanceof Error && error.message.toLowerCase().includes('project_has_active') ? 'A build or media job is still active. Stop it before deleting this project.' : 'The project could not be deleted. Please try again.'); }
     finally { setSaving(false); }
   };
   const archivedCount = (projects ?? []).filter(p => p.archived).length;
@@ -343,7 +343,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
                       <div className="st-menu" role="menu">
                         <button type="button" role="menuitem" autoFocus data-testid={'tape-rename-' + p.project_id} onClick={() => { setMenu(null); setRenaming(p.project_id); }}>Rename</button>
                         <button type="button" role="menuitem" data-testid={'tape-archive-' + p.project_id} onClick={() => { setMenu(null); void patch(p.project_id, { archived: !p.archived }); }}>{p.archived ? 'Unarchive' : 'Archive'}</button>
-                        <button type="button" role="menuitem" onClick={() => {setMenu(null); setDeleteName(''); setDeleting(p);}}>Delete permanently…</button>
+                        <button type="button" role="menuitem" onClick={() => {setMenu(null); setError(''); setDeleteName(''); setDeleting(p);}}>Delete permanently…</button>
                       </div>
                     ) : null}
                   </>
@@ -360,6 +360,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           <form onSubmit={deleteProject} className="st-empty">
             <h2 id="delete-project-title">Permanently delete {deleting.name}?</h2>
             <p>This erases the story, conversations and media. It cannot be undone. Account and operational audit records remain.</p>
+            {error ? <p role="alert" className="splash-error">{error}</p> : null}
             <label>Type the project name to confirm<input autoFocus value={deleteName} onChange={e=>setDeleteName(e.target.value)} disabled={saving}/></label>
             <button type="submit" className="splash-button" disabled={saving || deleteName!==deleting.name}>{saving?'Deleting…':'Delete permanently'}</button>
             <button type="button" className="splash-link" disabled={saving} onClick={()=>setDeleting(null)}>Cancel</button>
