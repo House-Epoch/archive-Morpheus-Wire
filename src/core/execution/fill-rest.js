@@ -3,6 +3,7 @@ import { exploreImage } from '../compose/explore-generate.js';
 import { importExplorationImage } from './exploration-import.js';
 import { isHiddenLink } from '../board-policy.js';
 import { itemGraph } from '../tools/execution.js';
+import { errorDetail } from '../app.js';
 
 // "Generate the rest", step 1 (the Studio's fill-rest.mjs, server side): every cast member and place the references wave names that has no
 // identity picture yet gets ONE free first picture (the existing explore_image path: Z-Image with no input, Nano Banana 2.1 at 1K with the
@@ -44,6 +45,8 @@ export function identityPrompt(kind, g, style) {
 
 const keyOf = (project_id, workspace_id, node) => 'fillrest_' + createHash('sha256').update(JSON.stringify([project_id, workspace_id, node])).digest('hex').slice(0, 40);
 const codeOf = error => error?.details?.reason ?? error?.message ?? 'explore_failed';
+// What the result may show about a failure: the same sanitized code, message and details the error handler returns, never raw provider text.
+const shownFailure = error => { const d = errorDetail(error); return { code: d.code, reason: d.message, ...(d.details ? { details: d.details } : {}) }; };
 
 export async function fillRest(ctx, { project_id, workspace_id, items, style_ref }) {
   const explored = [], already_pictured = [], failed = [];
@@ -61,7 +64,7 @@ export async function fillRest(ctx, { project_id, workspace_id, items, style_ref
       try { made = await exploreImage(ctx, { project_id, workspace_id, prompt, size: SIZE[kind], reference_media_ids: reference, idempotency_key: key }); }
       catch (error) {
         if (!reference.length || codeOf(error) === 'replicate_not_configured') throw error;
-        dropped = codeOf(error); reference = [];
+        dropped = errorDetail(error).code; reference = [];
         made = await exploreImage(ctx, { project_id, workspace_id, prompt, size: SIZE[kind], reference_media_ids: [], idempotency_key: key });
       }
       const linked = await importExplorationImage(ctx, { project_id, workspace_id, node, kind, media_id: made.data.media_id, selected_by_person: true, idempotency_key: key });
@@ -70,7 +73,7 @@ export async function fillRest(ctx, { project_id, workspace_id, items, style_ref
     } catch (error) {
       if (error.message === 'story_atom_unavailable') throw error;
       ctx.log?.({ event: 'fill_rest_failed', node, code: codeOf(error) });
-      failed.push({ node, kind, code: codeOf(error), reason: error.message, ...(error.details ? { details: error.details } : {}) });
+      failed.push({ node, kind, ...shownFailure(error) });
     }
   }
   return { explored, already_pictured, failed };
