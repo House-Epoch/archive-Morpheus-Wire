@@ -9,10 +9,13 @@ const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 export function saRootCandidates(repoRoot = REPO_ROOT) {
   return [
+    path.resolve(repoRoot, '../story-atom'),
+    path.resolve(repoRoot, '../../story-atom'),
     path.resolve(repoRoot, '../storyatom/storyatom-cloud-mcp-commit'),
     path.resolve(repoRoot, '../../storyatom/storyatom-cloud-mcp-commit'),
     path.resolve(repoRoot, '../storyatom-cloud-mcp'),
     path.resolve(repoRoot, '../../storyatom/storyatom-cloud-mcp'),
+    path.resolve(repoRoot, 'studio/sa-defs'),
   ];
 }
 

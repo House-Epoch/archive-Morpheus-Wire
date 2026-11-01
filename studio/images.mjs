@@ -284,15 +284,15 @@ export function createImages({
     const person = people.get(rec.id);
     let pressed;
     try { pressed = await press({ owner: rec.user, person, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
-    catch (error) { return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
     const ref = { project_id: rec.project_id, job_id: rec.job_id };
     let job;
     try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: pressed.version }); }
-    catch (error) { return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
     await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: 'morpheus:execute_provider_job', image_id: rec.id, job_id: rec.job_id, quality: rec.quality, resolution: rec.resolution });
     const deadline = Date.now() + timeoutMs;
     while (job.state !== 'ingested') {
-      if (job.state === 'provider_failed') return finish(rec, 'failed', MSG.jobFailed);
+      if (job.state === 'provider_failed') { await releaseHold(rec); return finish(rec, 'failed', MSG.jobFailed); }
       if (job.state === 'cancelled' || job.state === 'needs_reconciliation' || Date.now() > deadline) return finish(rec, 'unconfirmed', MSG.unconfirmed);
       try {
         job = job.state === 'response_received'
@@ -312,15 +312,17 @@ export function createImages({
     } catch { saved = null; }
     // credits: what the Studio charged (nothing, for now); cost_credits: the job's real price, kept for when charging is switched on.
     const cost_credits = typeof rec.job_estimate === 'number' ? rec.job_estimate : null;
+    const spent = rec.hold_id ? (cost_credits ?? imagePrice(rec)) : null;
+    if (rec.hold_id) await wallet.settle(rec.user, rec.hold_id, spent);
     await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, cost_credits, payer: 'higgsfield' });
     return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
-      credits_spent: null, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
+      credits_spent: spent, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
       file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
     });
   }
 
   async function run(rec) {
-    if (rec.payer === 'higgsfield') return runJob(rec);
+    if (rec.payer === 'higgsfield' || rec.job_id) return runJob(rec);
     const client = higgsfield;
     // b) references
     rec.image_urls = [];
@@ -405,7 +407,7 @@ export function createImages({
         reference_media_ids: refs.map(r => r.media_id), credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
-      if (payer === 'higgsfield') {
+      if (payer === 'higgsfield' || (!higgsfield && typeof mw === 'function')) {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
         // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
@@ -417,7 +419,7 @@ export function createImages({
         let job;
         try {
           job = await mwCall(person, 'prepare_provider_job', {
-            project_id, provider: 'higgsfield', route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
+            project_id, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
             // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
             arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
             inputs: refs.map(r => ({ role: 'image_references', media_id: r.media_id, ...(r.node ? { node: r.node } : {}) })),

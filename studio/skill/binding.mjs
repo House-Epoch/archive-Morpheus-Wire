@@ -159,13 +159,14 @@ export const bindingPrompts = defs => bindingTier1s(defs);
 
 // ---------------------------------------------------------------- Tier 2: one snapshot per round
 /** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
+const SNAP_ROSTER_KINDS = Object.freeze(['characters', 'locations', 'props', 'wardrobe', 'time_of_day']);
 function makeSnap(defs, g, { kinds = null } = {}) {
   const nodes = [...g.nodes.values()].filter(n => !kinds || kinds.includes(n.kind)).map(({ id, kind, name }) => ({ id, kind, name }));
   const byKind = new Map();
   for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
   const formats = new Map();
   const snap = {
-    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs }),
+    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs, kinds: kinds ?? SNAP_ROSTER_KINDS }),
     ids: new Set(nodes.map(n => n.id)), names: new Set(nodes.map(n => nameKey(n.name)).filter(Boolean)),
     idsFor: { of: kinds => uniq(kinds.flatMap(k => byKind.get(k) ?? [])), tps: g.tps.map(t => t.id) },
     format: callType => { if (!formats.has(callType)) formats.set(callType, answerFormat(defs, callType, snap.idsFor)); return formats.get(callType); },
@@ -812,7 +813,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_characters_wave1', model: config?.repairModel, system: CHAR_WAVE1_SYSTEM,
+        callType: 'binding_characters_wave1', model: config?.repairModel, system: CHAR_WAVE1_SYSTEM, cacheKey: cacheKey('binding_characters_wave1', CHAR_WAVE1_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
         effort, maxTokens: 400, signal, config,
@@ -914,7 +915,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_characters_wave2', model: config?.repairModel, system: CHAR_WAVE2_SYSTEM,
+        callType: 'binding_characters_wave2', model: config?.repairModel, system: CHAR_WAVE2_SYSTEM, cacheKey: cacheKey('binding_characters_wave2', CHAR_WAVE2_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w2', target: mine, candidate_roots: candidatePayload }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
         effort, maxTokens: 400, signal, config,
@@ -1057,7 +1058,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM,
+        callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM, cacheKey: cacheKey('binding_locations_wave1', LOC_WAVE1_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
         effort, maxTokens: 400, signal, config,
@@ -1108,7 +1109,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM,
+        callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM, cacheKey: cacheKey('binding_locations_wave2', LOC_WAVE2_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w2', target: mine, candidate_roots: others }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
         effort, maxTokens: 400, signal, config,

@@ -92,6 +92,7 @@ function check(schema, v, at, errors) {
     for (const key of schema.required || []) if (!(key in v) || v[key] === undefined) errors.push(`${at}.${key}: required`);
     for (const [key, value] of Object.entries(v)) {
       if (schema.properties?.[key]) check(schema.properties[key], value, `${at}.${key}`, errors);
+      else if (at === 'args' && key === 'project_id') check(PID_NOTE, value, `${at}.${key}`, errors);
       else if (schema.additionalProperties === false) errors.push(`${at}.${key}: not allowed`);
     }
   }
@@ -263,7 +264,7 @@ export const GROUNDING_SLOTS = ['grounding_top_down', 'grounding_left', 'groundi
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = base picture, in its dot (never a state). state = another look. frame = a time point frame. reference, no picture: its icon.';
+const LINK_ROLE_HELP = 'icon = base picture (never a state). state = another look. frame = time point frame.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -434,7 +435,7 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename, archive, unarchive, making; confirm_story on their yes. delete_preview checks readiness. delete permanently erases the selected project story, chats and media only after the person explicitly confirms that exact project; pass its exact project id as confirm_project_id. Account and operational audit records remain.',
+    description: 'List, open, create, rename, archive, unarchive, making; confirm_story on their yes. delete_preview, delete (only after they confirm that exact project; pass confirm_project_id).',
     params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
       confirm_project_id:{type:'string'},
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
@@ -518,18 +519,18 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids. ground: grounding media to a slot. Grounding media, e.g. from SpatialLang, if applicable.',
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), or ground. Grounding media, e.g. from SpatialLang, if applicable.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'ground'] },
-      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'For ground. Place: top_down, left, right. Time point: frame; media: a video on the first clip time point. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
-      name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },
+      name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
       // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
-      time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
+      time_point: { type: 'string', maxLength: 60, description: 'For frame.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'base look replaced; pictures made from the old one go stale' },
+      rebase: { type: 'boolean', description: 'base look replaced' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
@@ -553,8 +554,8 @@ const BASE_TOOLS = [
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
-      grounding_video: { type: 'object', description: 'Optional, wave output: a grounding video. Grounding media, e.g. from SpatialLang, if applicable.',
-        properties: { time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}$', maxLength: 60, description: 'First time point of the clips.' }, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' } }, required: ['time_point', 'media_id'], additionalProperties: false } }, ['action']),
+      grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
+        properties: { time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}$', maxLength: 60 }, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' } }, required: ['time_point', 'media_id'], additionalProperties: false } }, ['action']),
     async handler(ctx, a) {
       const { action, grounding_video, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
@@ -650,7 +651,7 @@ const BASE_TOOLS = [
       decide: { type: 'boolean' },
       states: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       state: { type: 'string', maxLength: 100 },
-      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Cast, location, prop or wardrobe id (add).' },
+      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Target id (add).' },
       differences: { type: 'string', minLength: 1, maxLength: 500 },
       time_points: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 200, description: 'Required for add.' } }, ['action']),
     handler: (ctx, a) => sa(ctx, 'story_atom_states', clean({ ...a, project_id: needProject(ctx, a) })),

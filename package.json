@@ -16,7 +16,7 @@
     "dev:studio": "vite --mode studio",
     "studio": "node --env-file=.env studio/server.mjs",
     "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
-    "test:studio": "node --test \"studio/*.test.mjs\" \"studio/skills/*/*.test.mjs\""
+    "test:studio": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/skills/*/*.test.mjs\"", "test": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/**/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",

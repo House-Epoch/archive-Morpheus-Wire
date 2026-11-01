@@ -616,7 +616,7 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
   const twoTurnsBack = turnsAt.length > 1 ? turnsAt.at(-2) : 0;
   const toolMessage = (e, i) => {
     let content = String(e.content ?? '');
-    const cap = i < twoTurnsBack ? oldToolChars : i < lastUser ? recentToolChars : Infinity;
+    const cap = i < twoTurnsBack ? (e.name === 'skill' ? Math.max(oldToolChars, 1500) : oldToolChars) : i < lastUser ? recentToolChars : Infinity;
     if (content.length > cap) content = wrapOutput(unwrapOutput(content).slice(0, cap) + '\n[truncated]');
     return { role: 'tool', tool_call_id: e.tool_call_id, content };
   };
@@ -1953,8 +1953,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         storyContextNote = typeof sc?.systemNote === 'string' ? sc.systemNote.trim() : '';
         if (typeof ctx?.socraticPrompt === 'function' && sc) {
           const g = sc.graphGate;
-          const spoke = !sc.timePoints ? 'WORKSPACE_INTAKE'
-            : (!g?.styleSheetLocked || g?.nextUnsetChar || g?.missingCastIdentities?.length) ? 'CHARACTER_LOOKS'
+          const spoke = (!sc.timePoints || !g?.styleSheetLocked) ? 'WORKSPACE_INTAKE'
+            : (g?.nextUnsetChar || g?.missingCastIdentities?.length) ? 'CHARACTER_LOOKS'
             : (!g?.placeLocked || g?.missingLocIdentities?.length) ? 'LOCATIONS_PROPS'
             : 'MEDIA_READINESS';
           socraticNote = String(ctx.socraticPrompt(spoke) ?? '').trim();
@@ -2529,13 +2529,13 @@ export function createLateToolNoticeScheduler({ store, busy, gate, admit, run, o
 }
 
 export function openaiCaller({ url, key, model, effort = null }) {
-  return async function callModel({ messages, tools, signal, onText, cacheKey = null }) {
+  let lastTools = null; return async function callModel({ messages, tools, signal, onText, cacheKey = null }) { if (tools?.length) lastTools = tools.map(t => { const f = t.function ?? t; return { type: 'function', name: f.name, description: f.description, parameters: f.parameters ?? f.params, strict: false }; });
     const body = {
       model, input: responsesInput(messages), stream: true, store: false,
       ...(effort ? { reasoning: { effort } } : {}),
       // One cache key per project: its calls share the SYSTEM + story-context prefix, so the provider keeps it cached.
       ...(cacheKey ? { prompt_cache_key: String(cacheKey).slice(0, 64) } : {}),
-      ...(tools?.length ? { tools: tools.map(t => { const f = t.function ?? t; return { type: 'function', name: f.name, description: f.description, parameters: f.parameters ?? f.params, strict: false }; }) } : {}),
+      ...(tools?.length ? { tools: lastTools } : (lastTools ? { tools: lastTools, tool_choice: 'none' } : {})),
     };
     const r = await fetch(url.replace(/\/+$/, '') + '/responses', {
       method: 'POST', signal, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body),

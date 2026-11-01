@@ -903,7 +903,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     }
   }
 
-  let characters = [], locations = [], props = [], styles = [], overview = null;
+  let characters = [], locations = [], props = [], styles = [], overview = null, workspaceSummary = '';
   let activeStepNote = '';
   let styleSheetLocked = false, placeLocked = true, coverLocked = false;
   let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
@@ -919,6 +919,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       store.readHeld(person.id, project).catch(() => []),
     ]);
     overview = ovRes?.structuredContent ?? null;
+    try { const wsList = await saClient.call('story_atom_workspace', { action: 'list', project_id: project }).then(r => r?.structuredContent?.workspaces ?? []).catch(() => []); const activeWs = wsList[0] ?? null; const enrichSnap = await skillOps.enrichmentSnapshot(person, project).catch(() => null); const wsBits = [activeWs ? `workspace=${activeWs.name || activeWs.workspace_id || activeWs.id} (output=${activeWs.output || 'video'}, aspect=${activeWs.aspect_ratio || '16:9'})` : 'workspace=none yet', enrichSnap?.status ? `enrichment=${enrichSnap.status}` : ''].filter(Boolean); workspaceSummary = wsBits.join(', '); } catch {}
     // One entry per identity: aliases folded into their canonical character (parents from the same graph read). Without the graph's
     // parents map the list stays unfolded, as before.
     const storyChars = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
@@ -998,6 +999,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
   if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
   if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+  if (workspaceSummary) noteLines.push(`- Active Workspace & Enrichment: ${workspaceSummary}`);
   if (activeStepNote) noteLines.push(`- Active Step Gate (strict order — finish this step 100% before moving forward): ${activeStepNote}`);
 
   const data = {
@@ -1514,7 +1516,7 @@ app.post('/studio-api/higgsfield/connect', route(async (req, res) => {
 }));
 app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
   const person = await personFor(req);
-  await prefs.set(person.id, { use_subscription: req.body?.use_subscription });
+  await prefs.set(person.id, { use_subscription: req.body?.use_subscription, ...(req.body?.use_subscription === false ? { payer: 'wallet' } : req.body?.use_subscription === true ? { payer: 'higgsfield' } : {}) });
   res.json(await higgsfieldStatusSafe(person));
 }));
 
@@ -1590,7 +1592,7 @@ function waveTableItems(table) {
     .map(c => { const parts = c[1].split(' · '); const tp = parts[2]?.split(/\s+/)[0]; return parts[0] + ':' + c[2] + (tp && /^[a-z0-9_]+$/.test(tp) ? ':' + tp : ''); });
 }
 /** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
-async function prepareWaveItems(person, project_id, wave_id) {
+async function prepareWaveItems(person, project_id, wave_id, { payer = 'wallet' } = {}) {
   if (!project_id) return;
   const tools = mediaTools(person, mcp);
   const read = await tools.call('read_wave', { project_id, wave_id });
@@ -1599,7 +1601,7 @@ async function prepareWaveItems(person, project_id, wave_id) {
     const item = it?.key ?? it;
     if (typeof item !== 'string') continue;
     // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
-    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
+    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
       .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
     if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
   }
@@ -1611,7 +1613,7 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
   // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
   // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
-  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id).catch(() => undefined);
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
   res.json(out);
 }));
 
@@ -1629,14 +1631,15 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 // connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
 // A cast edit names its payer (images.mjs CAST_EDIT: always the person's own Higgsfield account); every other card reads the saved choice.
 const imagePayer = async (user, person, { payer: named } = {}) => {
-  const payer = named ?? (await prefs.get(user)).payer;
-  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY) };
+  const saved = await prefs.get(user);
+  const payer = (named && saved.payer !== 'wallet') ? named : saved.payer;
+  if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY || env.REPLICATE_API_TOKEN) };
   return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
 };
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
-  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  higgsfield: env.HIGGSFIELD_API_KEY ? higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }) : null, reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
   // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
   jobRoute: jobRouteFrom(env),
