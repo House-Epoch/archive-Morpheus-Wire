@@ -387,7 +387,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='WINDOW_FLOW_RETIRED'?'The window loop is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.':code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
+            result({isError:true,...jsonResult({code,message:code==='WINDOW_FLOW_RETIRED'?'The window loop is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.':code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.detail&&typeof e.detail==='object'?{detail:e.detail}:{}),...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
       }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}

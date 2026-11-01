@@ -240,3 +240,32 @@ test('connection diagnostics distinguish timeout and report bounded metadata wit
   const wire=JSON.stringify(failure);
   for(const secret of [x.p.id,x.w.id,x.who.user_id,x.env.SERVICE_TOKEN,'private diagnostic'])assert.ok(!wire.includes(secret));
 });
+test('a Morpheus Wire refusal keeps its code, reason, field and problems; a confirm step names its link call with the morpheus_ prefix',async()=>{
+  const x=await fixture(),link=descriptor('link_node_media',true),gen=descriptor('generate_style_reference',true);
+  let refusal={status:400,body:{error:'no_style_node',message:'no_style_node: the workspace has no media style',problems:['link the picture on the media style node']}};
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const b=JSON.parse(init.body);
+    if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[link,gen]});
+    if(b.name==='generate_style_reference')return Response.json({data:{project_id:b.arguments.project_id,media_id:'media_'+'a'.repeat(32),
+      next_action:{kind:'show_then_confirm',instruction:'Ask the person.',link:{kind:'link_media',tool:'link_node_media',arguments:{node:b.arguments.workspace_id}}}}});
+    return Response.json(refusal.body,{status:refusal.status});
+  }});
+  const made=await bridge.invoke(x.who,'morpheus_generate_style_reference',{project_id:x.p.id,workspace_id:x.w.id});
+  assert.equal(made.result.next_action.link.tool,'morpheus_link_node_media');
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'NO_STYLE_NODE');
+    assert.equal(e.detail.reason,'no_style_node: the workspace has no media style');
+    assert.deepEqual(e.detail.problems,['link the picture on the media style node']);
+    assert.equal(e.detail.http_status,400);return true;
+  });
+  // a malformed argument: the code is the token before ':', the field is named
+  refusal={status:400,body:{error:'invalid_request: media_id Invalid',code:'invalid_request',message:'invalid_request: media_id Invalid',field:'media_id'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'INVALID_REQUEST');assert.equal(e.detail.field,'media_id');return true;
+  });
+  // nothing usable sent: only then the generic code
+  refusal={status:400,body:{error:'Operation failed; retry or reconnect.'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'MORPHEUS_OPERATION_FAILED');return true;
+  });
+});

@@ -91,8 +91,16 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     if(raw.length>1024*1024)fail('INVALID_MEDIA_RESPONSE');
     let data;try{data=JSON.parse(raw);}catch{fail('INVALID_MEDIA_RESPONSE');}
     if(!r.ok){
-      const code=typeof data.error==='string'&&/^[a-z_]{1,80}$/i.test(data.error)?data.error.toUpperCase():'MORPHEUS_OPERATION_FAILED';
-      fail(code);
+      // Morpheus Wire's refusal reason is passed on: its code (the token before any ':'), a plain message, the field at fault and
+      // the problems it named. Only the generic fallback code is used when it sent nothing usable.
+      const text=typeof data.error==='string'?data.error:'';
+      const token=/^([a-z][a-z0-9_]{0,79})(?::|$)/i.exec(text)?.[1];
+      const code=token?token.toUpperCase():'MORPHEUS_OPERATION_FAILED';
+      const clip=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').slice(0,n):null;
+      const message=clip(data.message,400)||clip(text,400)||null;
+      const field=clip(data.field,120);
+      const problems=Array.isArray(data.problems)?data.problems.map(x=>clip(x,240)).filter(Boolean).slice(0,5):[];
+      throw Object.assign(Error(code),{code,http_status:r.status,detail:{...(message?{reason:message}:{}),...(field?{field}:{}),...(problems.length?{problems}:{}),http_status:r.status}});
     }
     metric.outcome='ok';return data;
     }finally{
@@ -156,6 +164,8 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     if(out.data.next_action&&typeof out.data.next_action==='object'){
       const next={...out.data.next_action};
       if(allow.has(next.tool))next.tool=PREFIX+next.tool;
+      // A confirm step carries the call to make after it (generate_style_reference -> link): named in this SDK's tool names too.
+      if(next.link&&typeof next.link==='object'&&allow.has(next.link.tool))next.link={...next.link,tool:PREFIX+next.link.tool};
       result.next_action=next;
     }
     if(out.data.approve){
