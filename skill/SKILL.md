@@ -6,7 +6,7 @@ description: Run Story Atom graph jobs to validated completion, resume saved pro
 # Story Atom
 
 OPERATOR FLOW (read first; every project, in this order)
-0. STORY: add the source (story_atom_start), graph it with one story_atom_pregraph_start call, let enrichment run (story_atom_enrich_start), the person confirms the story (story_atom_projects confirm_story). Then the workspace (output, scope, aspect).
+0. STORY: add the source (story_atom_start), graph it with one story_atom_pregraph_start call, let enrichment run (story_atom_enrich_start), the person confirms the story (story_atom_projects confirm_story). Then the workspace (output, scope, aspect). How the pre-graph works: Stage 1 (Time Graph) cuts the source into 8-second time points (~25 tokens each) and extracts each time point independently into raw per-moment characters, locations, props, wardrobe, dialogue, actions and mentions (duplicate nodes, short names and unresolved pronouns during Stage 1 are expected by design—never flag or repair them early); Stage 2 (Graph Binding) then binds all time points together into canonical identities, location hierarchies and dialogue/action/wardrobe owners, and Enrichment (story_atom_enrich_start) fills visual descriptions and state transitions.
 1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (morpheus_generate_style_reference). Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
 2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with story_atom_projects action cover. There is no cover wave.
 3. CAST IMAGES: cast and place references on nano-banana-2.1 (cast 2K, others 1K) in a references wave, or morpheus_generate_all for everything missing at one price. Review every item (REVIEW ASSIST below): keep, or redo with a reason.
@@ -73,7 +73,7 @@ For attached source, follow the actual `file` parameter shown by the host. When 
 
 ## Pregraph build
 
-The build runs the Time Graph, Binding and place reduction itself; you only poll `story_atom_run`.
+The pre-graph runs in stages automatically behind `story_atom_pregraph_start` (you only poll `story_atom_run` until `done: true` and `graph_status: satisfied`): 1) Stage 1 Time Graph (`time_graph`) extracts each 8-second time point independently into raw per-moment characters, locations, props, wardrobe, dialogue, actions and mentions (duplicate names, role labels and unmerged pronouns after Stage 1 are expected by design—never raise flags or try to manually fix the graph during Stage 1); 2) Stage 2 Graph Binding (`inverted_collision_binding` + `parallel_2_wave_micro` + Round 2) binds all time-point graphs together into one unified story graph (character identities `born_from`, location hierarchies `same_as`/`parent`, pronoun resolutions `refers_to`, and dialogue/action/wardrobe owners `spoken_by`/`done_by`/`involves`/`worn_by`); 3) Enrichment (`story_atom_enrich_start`) fills visual descriptions and state transitions.
 
 ## Tool arguments and stages
 

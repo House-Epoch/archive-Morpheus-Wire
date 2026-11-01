@@ -104,8 +104,8 @@ export const countsOf = graph => {
 };
 
 // ---------------------------------------------------------------- model calls
-async function ask(config, settings, { callType, cacheType = callType, tier1, tier2 = '', body }) {
-  const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1, tier2, tier3: JSON.stringify(body), format: null,
+async function ask(config, settings, { callType, tier1, body }) {
+  const { out } = await tieredCall(config.callModel ?? callModel, { callType, tier1, tier3: JSON.stringify(body), format: null,
     model: settings.model, effort: settings.effort, maxTokens: settings.maxTokens, config });
   return answerOf(out.text);
 }
@@ -114,9 +114,8 @@ const OBSERVATION_LISTS = ['looks', 'wardrobe', 'conditions', 'places', 'motion'
 
 /** One window: its time points and the parent targets in, the window's observations out (as the model gave them). */
 export async function observeWindow({ config, settings, targets, window, index, alsoCalled }) {
-  const tier2 = JSON.stringify({ targets: targets.map(t => targetView(t, alsoCalled)) });
-  const body = { time_points: window.map(t => ({ id: t.id, text: t.text })) };
-  const answer = await ask(config, settings, { callType: `enrich_window_${index + 1}`, cacheType: 'enrich_window', tier1: prompt('enrich_window'), tier2, body });
+  const body = { targets: targets.map(t => targetView(t, alsoCalled)), time_points: window.map(t => ({ id: t.id, text: t.text })) };
+  const answer = await ask(config, settings, { callType: `enrich_window_${index + 1}`, tier1: prompt('enrich_window'), body });
   return Object.fromEntries(OBSERVATION_LISTS.map(l => [l, arr(answer[l])]));
 }
 
@@ -132,7 +131,7 @@ export function observationsFor(target, perWindow) {
 /** One target across windows: its observations in, its final enrichment out (as the model gave it). */
 export async function consolidateTarget({ config, settings, target, observations, alsoCalled }) {
   const body = { target: targetView(target, alsoCalled), observations };
-  const answer = await ask(config, settings, { callType: `enrich_consolidate_${target.id}`.slice(0, 64), cacheType: 'enrich_consolidate', tier1: prompt('enrich_consolidate'), body });
+  const answer = await ask(config, settings, { callType: `enrich_consolidate_${target.id}`.slice(0, 64), tier1: prompt('enrich_consolidate'), body });
   return { fields: answer.fields && typeof answer.fields === 'object' && !Array.isArray(answer.fields) ? answer.fields : {},
     wardrobe: arr(answer.wardrobe), conditions: arr(answer.conditions), motion: arr(answer.motion) };
 }

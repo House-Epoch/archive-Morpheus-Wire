@@ -251,14 +251,9 @@ test('observeWindow sends also_called in the request body', async () => {
   const { ctx, user, project_id } = await build();
   const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
   const { calls, config } = fake({ enrich_window: WINDOW_ANSWER });
-  const keys = [];
-  const wrapped = { ...config, callModel: async a => { keys.push(a.cacheKey); return config.callModel(a); } };
-  await observeWindow({ config: wrapped, settings: { model: 'fixture-model', effort: 'low', maxTokens: 1000 }, targets: targetsOf(graph),
+  await observeWindow({ config, settings: { model: 'fixture-model', effort: 'low', maxTokens: 1000 }, targets: targetsOf(graph),
     window: [{ id: tp(1), text: TPS[0] }], index: 0, alsoCalled: alsoCalledOf(graph) });
-  await observeWindow({ config: wrapped, settings: { model: 'fixture-model', effort: 'low', maxTokens: 1000 }, targets: targetsOf(graph),
-    window: [{ id: tp(2), text: TPS[1] }], index: 1, alsoCalled: alsoCalledOf(graph) });
   const text = JSON.stringify(calls[0].prompt);
   assert.ok(text.includes('also_called'), 'request carries also_called');
   assert.ok(text.includes('Ren Child') && text.includes('Ren Alias'), 'request carries the nested names');
-  assert.equal(keys[0], keys[1], 'all enrichment windows share the same prompt cache key for the same targets');
 });
