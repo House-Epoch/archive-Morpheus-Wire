@@ -100,7 +100,11 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       const message=clip(data.message,400)||clip(text,400)||null;
       const field=clip(data.field,120);
       const problems=Array.isArray(data.problems)?data.problems.map(x=>clip(x,240)).filter(Boolean).slice(0,5):[];
-      throw Object.assign(Error(code),{code,http_status:r.status,detail:{...(message?{reason:message}:{}),...(field?{field}:{}),...(problems.length?{problems}:{}),http_status:r.status}});
+      // Media's structured refusal details (for example missing, item, checks, route) go through unchanged so the connector can show them;
+      // only a non-object or an oversized value is dropped.
+      const details=data.details&&typeof data.details==='object'&&!Array.isArray(data.details)&&JSON.stringify(data.details).length<=4000?data.details:null;
+      const mediaCode=clip(data.code,80);
+      throw Object.assign(Error(code),{code,http_status:r.status,detail:{...(message?{reason:message}:{}),...(mediaCode?{code:mediaCode}:{}),...(message?{message}:{}),...(field?{field}:{}),...(problems.length?{problems}:{}),...(details?{details}:{}),http_status:r.status}});
     }
     metric.outcome='ok';return data;
     }finally{

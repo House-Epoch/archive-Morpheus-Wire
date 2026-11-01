@@ -240,6 +240,33 @@ test('connection diagnostics distinguish timeout and report bounded metadata wit
   const wire=JSON.stringify(failure);
   for(const secret of [x.p.id,x.w.id,x.who.user_id,x.env.SERVICE_TOKEN,'private diagnostic'])assert.ok(!wire.includes(secret));
 });
+test('a Morpheus Wire 409 refusal passes its code, sentence and details (missing, item, checks) through unchanged',async()=>{
+  const x=await fixture(),tool=descriptor('link_node_media',true);
+  const sentence='Every row needs keep or redo. Missing: job_a, job_b.';
+  let body={error:'review_incomplete',code:'review_incomplete',message:sentence,details:{missing:['job_a','job_b']}};
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const b=JSON.parse(init.body);
+    if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[tool]});
+    return Response.json(body,{status:409});
+  }});
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'REVIEW_INCOMPLETE');
+    assert.equal(e.detail.http_status,409);
+    assert.equal(e.detail.reason,sentence);
+    assert.equal(e.detail.message,sentence);
+    assert.equal(e.detail.code,'review_incomplete');
+    assert.deepEqual(e.detail.details,{missing:['job_a','job_b']});return true;
+  });
+  body={error:'not_keepable',code:'not_keepable',message:'job_c did not pass its checks (failed), so it can only be redone.',details:{item:'job_c',checks:'failed'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.deepEqual(e.detail.details,{item:'job_c',checks:'failed'});return true;
+  });
+  // a refusal with no details carries none
+  body={error:'wave_not_finished',message:'still running'};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal('details' in e.detail,false);return true;
+  });
+});
 test('a Morpheus Wire refusal keeps its code, reason, field and problems; a confirm step names its link call with the morpheus_ prefix',async()=>{
   const x=await fixture(),link=descriptor('link_node_media',true),gen=descriptor('generate_style_reference',true);
   let refusal={status:400,body:{error:'no_style_node',message:'no_style_node: the workspace has no media style',problems:['link the picture on the media style node']}};
