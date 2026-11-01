@@ -1,20 +1,33 @@
-// agent: Roxy. Protocol regression for the real host initialization failure.
+// agent: Roxy. Protocol regression for the real host initialization failure and MCP Apps size reporting.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {UI_BOOTSTRAP} from '../../service/sdk/ui-bootstrap.mjs';
-test('MCP Apps initializes before receiving results and ignores messages from other windows',()=>{
- const sent=[],events=[],handlers={};
+import {MEDIA_HTML} from '../../service/sdk/media-widget.mjs';
+test('MCP Apps initializes before receiving results, reports size-changed, and ignores messages from other windows',()=>{
+ const sent=[],events=[],handlers=[],heights=[];
  const parent={postMessage:m=>sent.push(m)};
- const window={parent,addEventListener:(type,fn)=>handlers[type]=fn,dispatchEvent:e=>events.push(e)};
+ const window={parent,openai:{notifyIntrinsicHeight:h=>heights.push(h)},addEventListener:(type,fn)=>handlers[type]=fn,dispatchEvent:e=>events.push(e)};
  vm.runInNewContext(UI_BOOTSTRAP.replace(/^<script>|<\/script>$/g,''),{window,CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail;}}});
  assert.equal(sent[0].method,'ui/initialize');
+ window.__morpheusNotifySize(284);
+ assert.equal(sent.length,1,'size-changed waits until initialized handshake finishes');
+ assert.deepEqual(heights,[284]);
  handlers.message({source:{},data:{jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{bad:true}}});
  assert.equal(events.length,0);
  handlers.message({source:parent,data:{jsonrpc:'2.0',id:sent[0].id,result:{}}});
  assert.equal(sent[1].method,'ui/notifications/initialized');
+ assert.equal(sent[2].method,'ui/notifications/size-changed');
+ assert.equal(sent[2].params.height,284);
+ window.__morpheusNotifySize(360,640);
+ assert.equal(sent[3].method,'ui/notifications/size-changed');
+ assert.equal(sent[3].params.height,360);
+ assert.equal(sent[3].params.width,640);
  const result={_meta:{graph:{project:{id:'owned_project'}}}};
  handlers.message({source:parent,data:{jsonrpc:'2.0',method:'ui/notifications/tool-result',params:result}});
  assert.equal(window.__morpheusToolResult,result);
  assert.equal(events[0].detail,result);
+ assert.doesNotMatch(MEDIA_HTML,/>Saved image</,'header row removed so frame wraps image cleanly');
+ assert.match(MEDIA_HTML,/overflow:hidden/);
+ assert.match(MEDIA_HTML,/<video id="player"/);
 });

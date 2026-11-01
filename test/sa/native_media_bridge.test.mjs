@@ -28,6 +28,16 @@ test('generic media delivery preserves native inline content and model-visible o
   assert.match(resource.text,/morpheus\/media_delivery/);
   assert.equal(out.structuredContent.display.markdown,'![Saved project image](https://storage.example/original.png)');
   assert.equal(out.structuredContent.display.link_markdown,'[Open saved project image](https://storage.example/original.png)');
+  const videoBridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('get_media_delivery')]});
+    return Response.json({data:{project_id:x.p.id,media_id:body.arguments.media_id,url:'https://storage.example/clip.mp4',mime_type:'video/mp4'},content:[image,{type:'resource',resource:{uri:'https://storage.example/clip.mp4',mimeType:'video/mp4',blob:'bXA0'}}]});
+  }}});
+  const vidOut=(await videoBridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:4,method:'tools/call',params:{name:'get_media_delivery',arguments:{project_id:x.p.id,asset_id:'media_'+'2'.repeat(32)}}})).body.result;
+  assert.equal(vidOut.structuredContent.display.link_markdown,'[Open saved project video (MP4)](https://storage.example/clip.mp4)');
+  assert.equal(vidOut._meta['morpheus/media_delivery'].mime_type,'video/mp4');
+  assert.deepEqual(vidOut._meta['morpheus/media_delivery'].preview,image);
+  assert.equal(vidOut._meta['morpheus/media_delivery'].video_data,'bXA0');
 });
 test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{
   const x=await fixture();

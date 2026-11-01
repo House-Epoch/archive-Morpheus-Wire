@@ -56,13 +56,13 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
 ]);
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
-  get_media_delivery:' For images, the MCP App widget renders the preview in the conversation; on ChatGPT include display.markdown in your reply, and on Claude (which blocks external Markdown images in replies) include display.link_markdown instead (never paste raw URLs or <...>-wrapped URLs).',
-  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App widget renders the picture) and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
+  get_media_delivery:' Delivers a saved image or video clip: the MCP App view renders the contained picture or video player inline, and display.link_markdown provides the plain clickable link (use display.link_markdown on Claude and for all videos; use display.markdown on ChatGPT for images; never wrap URLs in <...>).',
+  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
   generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
   prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
   explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it to the person (display.markdown on ChatGPT, display.link_markdown on Claude); the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
   approve_storyboard:' Records the approval of one storyboard board once every frame of it is kept in review; spends nothing, and the clip of that board can then start.',
-  review_results:' Lists generated pictures and results for per-item review. On ChatGPT include display.markdown in your reply; on Claude include display.link_markdown while the MCP App widget renders the pictures.',
+  review_results:' Lists generated pictures and results for per-item review. On ChatGPT include display.markdown in your reply; on Claude include display.link_markdown while the MCP App view renders the media.',
   submit_review:' Per-item decision on a reference image or result: keep (approve) or redo, with a note giving the reason. Text only; one decision per item.',
 });
 const allow=new Set(NATIVE_MEDIA_NAMES);
@@ -73,8 +73,8 @@ const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK c
 const PASS_BLOCKS=new Set(['image','resource_link','resource']);
 const blocksOf=content=>Array.isArray(content)?content.filter(b=>b&&typeof b==='object'&&PASS_BLOCKS.has(b.type)&&(b.type!=='image'||(typeof b.data==='string'&&typeof b.mimeType==='string'))):[];
 const cleanUrl=url=>String(url||'').replace(/[<>\r\n()]/g,encodeURIComponent);
-const cleanLabel=label=>String(label||'Image').replace(/[\[\]\r\n]/g,' ').trim()||'Image';
-const DISPLAY_INSTRUCTION='The MCP App widget renders the image preview directly in the conversation. On ChatGPT, include display.markdown in your reply. On Claude (which blocks external Markdown images in replies and exposes raw <...> links), NEVER use ![...](...) or <url> in your reply—use display.link_markdown (clean [Open Label](url) links) instead.';
+const cleanLabel=label=>String(label||'Media').replace(/[\[\]\r\n]/g,' ').trim()||'Media';
+const DISPLAY_INSTRUCTION='Lead with a plain clickable link (display.link_markdown) on Claude and for all video clips; on ChatGPT include display.markdown for images. The MCP App view renders the contained image or video player inline. Never wrap URLs in <...>.';
 const MAX_RESPONSE_BYTES=16*1024*1024;   // inline image blocks are base64 in the same JSON body
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
@@ -179,32 +179,40 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     const blocks=blocksOf(out.content),images=blocks.filter(b=>b.type==='image');
-    // agent: Roxy. Tool image blocks can be hidden in host activity; provide a visible widget payload and host-aware reply embed.
-    if(native==='get_media_delivery' && /^image\//.test(out.data.mime_type||'') && typeof out.data.url==='string' && out.data.url.startsWith('https://')) {
-      const preview=images[0],u=cleanUrl(out.data.url);
-      result._meta={...result._meta,'morpheus/media_delivery':{url:out.data.url,mime_type:out.data.mime_type,...(preview?{preview}:{})}};
-      result.display={markdown:'![Saved project image]('+u+')',link_markdown:'[Open saved project image]('+u+')',instruction:DISPLAY_INSTRUCTION};
-    } else if(!result.display && (['generate_style_reference','explore_image','compose_director_board','compose_board_sheets','compose_style_sheet','read_wave','review_results','read_provider_job','collect_provider_job'].includes(native)||images.length)) {
-      const links=blocks.filter(b=>b.type==='resource_link'&&typeof b.uri==='string'&&b.uri.startsWith('https://')&&(!b.mimeType||/^image\//.test(b.mimeType)));
-      const rowUrls=Array.isArray(out.data.rows)?out.data.rows.filter(r=>typeof r?.preview?.url==='string'&&r.preview.url.startsWith('https://')).map(r=>({label:r.item||r.role||'Review item',url:r.preview.url})):[];
+    const embeddedVideo=blocks.find(b=>b.type==='resource'&&/^video\//.test(b.resource?.mimeType||'')&&typeof b.resource?.blob==='string');
+    // agent: Roxy. Tool image/video blocks can be hidden or rejected in host activity; provide a sized widget payload and plain-link-first reply embed.
+    if(native==='get_media_delivery' && /^(image|video)\//.test(out.data.mime_type||'') && typeof out.data.url==='string' && out.data.url.startsWith('https://')) {
+      const preview=images[0],u=cleanUrl(out.data.url),isVideo=/^video\//.test(out.data.mime_type||'');
+      result._meta={...result._meta,'morpheus/media_delivery':{url:out.data.url,mime_type:out.data.mime_type,...(preview?{preview}:{}),...(embeddedVideo?{video_data:embeddedVideo.resource.blob}:{})}};
+      result.display={
+        link_markdown:isVideo?'[Open saved project video (MP4)]('+u+')':'[Open saved project image]('+u+')',
+        markdown:isVideo?'[Open saved project video (MP4)]('+u+')':'![Saved project image]('+u+')',
+        instruction:DISPLAY_INSTRUCTION,
+      };
+    } else if(!result.display && (['generate_style_reference','explore_image','compose_director_board','compose_board_sheets','compose_style_sheet','read_wave','review_results','read_provider_job','collect_provider_job','read_assembly'].includes(native)||images.length)) {
+      const links=blocks.filter(b=>b.type==='resource_link'&&typeof b.uri==='string'&&b.uri.startsWith('https://'));
+      const rowUrls=Array.isArray(out.data.rows)?out.data.rows.filter(r=>typeof r?.preview?.url==='string'&&r.preview.url.startsWith('https://')).map(r=>({label:r.item||r.role||'Review item',url:r.preview.url,mime_type:r.preview.mime_type})):[];
       const seen=new Set(),urls=[];
-      for(const item of [...(typeof out.data.url==='string'&&out.data.url.startsWith('https://')&&(!out.data.mime_type||/^image\//.test(out.data.mime_type))?[{label:out.data.role||'Generated image',url:out.data.url}]:[]),
-        ...links.map(b=>({label:b.title||b.name||'Generated image',url:b.uri})),...rowUrls]){
+      for(const item of [...(typeof out.data.url==='string'&&out.data.url.startsWith('https://')?[{label:out.data.role||'Generated media',url:out.data.url,mime_type:out.data.mime_type}]:[]),
+        ...links.map(b=>({label:b.title||b.name||'Generated media',url:b.uri,mime_type:b.mimeType})),...rowUrls]){
         if(!seen.has(item.url)){seen.add(item.url);urls.push(item);}
       }
       const items=Math.max(urls.length,images.length)?Array.from({length:Math.max(urls.length,images.length)},(_,i)=>({
         label:cleanLabel(urls[i]?.label||out.data.rows?.[i]?.item||out.data.role||('Image '+(i+1))),
         ...(urls[i]?.url?{url:urls[i].url}:{}),
+        ...(urls[i]?.mime_type?{mime_type:urls[i].mime_type}:{}),
         ...(images[i]?{preview:images[i]}:{}),
       })):[];
       if(items.length){
-        const preview=images[0];
-        result._meta={...result._meta,'morpheus/media_delivery':{...(urls[0]?.url?{url:urls[0].url}:{}),mime_type:out.data.mime_type||links[0]?.mimeType||preview?.mimeType||'image/webp',...(preview?{preview}:{}),...(items.length>1?{items}:{})}};
+        const preview=images[0],mime=out.data.mime_type||urls[0]?.mime_type||links[0]?.mimeType||preview?.mimeType||'image/webp';
+        result._meta={...result._meta,'morpheus/media_delivery':{...(urls[0]?.url?{url:urls[0].url}:{}),mime_type:mime,...(preview?{preview}:{}),...(embeddedVideo?{video_data:embeddedVideo.resource.blob}:{}),...(items.length>1?{items}:{})}};
       }
       if(urls.length){
-        result.display={markdown:urls.map(u=>'!['+cleanLabel(u.label)+']('+cleanUrl(u.url)+')').join('\n\n'),
+        result.display={
           link_markdown:urls.map(u=>'[Open '+cleanLabel(u.label)+']('+cleanUrl(u.url)+')').join(' · '),
-          instruction:DISPLAY_INSTRUCTION};
+          markdown:urls.map(u=>/^video\//.test(u.mime_type||'')?'[Open '+cleanLabel(u.label)+']('+cleanUrl(u.url)+')':'!['+cleanLabel(u.label)+']('+cleanUrl(u.url)+')').join('\n\n'),
+          instruction:DISPLAY_INSTRUCTION,
+        };
       }
     }
     // Only genuine native approval bindings produce an approval-preview action.

@@ -49,7 +49,7 @@ const aliases = [
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
-const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','morpheus_generate_style_reference','morpheus_explore_image','morpheus_review_results','morpheus_read_wave','morpheus_read_provider_job','morpheus_collect_provider_job','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','studio_fill_fields','studio_cover','studio_media','studio_review']);
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
