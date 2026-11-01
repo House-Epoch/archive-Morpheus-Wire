@@ -54,6 +54,7 @@ test('the prompter posts one Responses call: model, medium effort, preset as ins
   assert.equal(url, 'https://api.openai.com/v1/responses');
   assert.equal(init.headers.authorization, 'Bearer sk-test');
   assert.deepEqual([body.model, body.reasoning, body.instructions, body.max_output_tokens], [VIDEO_PROMPT_MODEL, { effort: 'medium' }, 'THE PRESET', 6000]);
+  assert.match(body.prompt_cache_key, /^morpheus-video-prompt:[0-9a-f]{16}$/);
   assert.equal(VIDEO_PROMPT_MODEL, 'gpt-6-luna');
   const [text, image] = body.input[0].content;
   assert.equal(body.input[0].role, 'user');

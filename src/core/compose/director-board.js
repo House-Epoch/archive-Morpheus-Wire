@@ -2,8 +2,8 @@ import sharp from 'sharp';
 import { fitText, svgText } from './text.js';
 
 // DIRECTOR BOARD (04, 12 D3 · DIRECTOR BOARD TEMPLATE 5040×2160, exact px, 21:9). Composed by the program, never generated,
-// so its text is always exact. Internal only: the person sees the four frames, never this board; it is the first input of the
-// board's video clip. Read order 1 → 2, then 3 → 4 (2×2; Nik 2026-10-31). The two columns are centered in the left area (0..3544).
+// so its text is always exact. Visible like any other media (board-policy.js): composed from the four kept frames and shown with
+// its video prompt; it is also the first input of the board's video clip. Read order 1 → 2, then 3 → 4 (2×2; Nik 2026-10-31). The two columns are centered in the left area (0..3544).
 // Four 16:9 frames of 1568 × 882 (the stored 1088 × 612 frame is resized to it), a 150 px text band under each, 32 px margins and gaps.
 export const BOARD = Object.freeze({
   width: 5040, height: 2160,
