@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createApp } from './core/app.js';
+import { logLine } from './core/log.js';
 import { service } from './service.js';
 
 const ui = service.uiFile ? await readFile(new URL('../' + service.uiFile, import.meta.url), 'utf8') : null;

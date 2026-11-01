@@ -1,3 +1,4 @@
+import { logLine } from './log.js';
 import { executionApprovalRoutes } from './execution/approval.js';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
