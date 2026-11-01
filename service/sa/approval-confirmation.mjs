@@ -118,9 +118,33 @@ async function directApproval(ctx,user,a,w){
     instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
+// A prepared single job (the Studio "Make this change" cast edit, or a single image) is approved by the same delegated call:
+// the job id goes to the same media endpoint and the media answer comes back text-first. A media refusal keeps its code,
+// message and details (the same way the native media bridge passes them) in the error detail.
+async function jobApproval(ctx,user,a,ws){
+  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
+  if(a.wave_id)fail('INVALID_APPROVAL');
+  let res;
+  try{res=await ctx.morpheus.approveWave(user,{project_id:a.project_id,workspace_id:ws.id,job_id:a.job_id});}
+  catch(e){
+    const r=e?.refusal;
+    if(e?.message!=='MORPHEUS_REJECTED'||!r)throw e;
+    const code=/^[A-Z][A-Z0-9_]*$/.test(r.code||'')?r.code:'MORPHEUS_REJECTED';
+    throw Object.assign(Error(code),{detail:{...(r.code?{code:r.code}:{}),...(r.message?{message:r.message,reason:r.message}:{}),...(r.details?{details:r.details}:{}),http_status:e.status}});
+  }
+  const data=res&&typeof res==='object'?res:{};
+  const status=data.status??data.state??null,credits=data.credits??data.estimate_credits??null;
+  const out={job_id:data.job_id??a.job_id,route:data.route??null,status,credits,project_id:a.project_id,workspace_id:ws.id};
+  const text='Approved job '+out.job_id+(out.route?' on route '+out.route:'')+(status?', status '+status:'')+(credits!==null?', credits '+credits:'')+'. This approves only this job.';
+  return {text,...out,instructions:text+' Read the job with morpheus_read_provider_job and report the result to the person.'};
+}
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
   const project=await ownedProject(ctx.store,user,a.project_id),ws=await getWorkspace(ctx.store,a.project_id,a.workspace_id);
+  if(a.job_id!==undefined){
+    if(a.action!=='approve'||!/^job_[a-f0-9]{32}$/.test(a.job_id))fail('INVALID_APPROVAL');
+    return jobApproval(ctx,user,a,ws);
+  }
   if(!/^wave_[a-f0-9]{32}$/.test(a.wave_id||''))fail('INVALID_APPROVAL');
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);
   if(a.action==='approve')return directApproval(ctx,user,a,w);

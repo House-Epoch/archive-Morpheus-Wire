@@ -6,6 +6,7 @@
 //                                        base_version_snapshot, stale_set_snapshot, press_id}                 REBASE FORM press
 //   POST {MW}/internal/frame_flag      {project_id, workspace_id, decisions:[{time_point, value, job_id?}], press_id}   FRAME REVIEW press
 //   POST {MW}/internal/approve_wave   {project_id, workspace_id, wave_id, manifest_hash, expected_version, estimate_credits, items_hash}   story_atom_approval approve (chat-delegated, no press) -> the approved canonical wave
+//   POST {MW}/internal/approve_wave   {project_id, workspace_id, job_id}   story_atom_approval approve with job_id (chat-delegated single prepared job: cast_edit or studio_image)
 //   POST {MW}/internal/approve         {project_id, workspace_id, wave_id | job_id, manifest_hash, expected_version, press_id}   APPROVE press
 // Only widgets.mjs press() calls these; no model-callable tool reaches them.
 import { PRESS_ID_RE } from './presses.mjs';
@@ -27,7 +28,13 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
     } catch { throw fail('MORPHEUS_UNAVAILABLE', 503); }
     if (res.status >= 500) throw fail('MORPHEUS_UNAVAILABLE', 503);
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw Object.assign(fail('MORPHEUS_REJECTED', res.status), { detail: typeof data?.error === 'string' ? data.error.slice(0, 200) : null });
+    if (!res.ok) {
+      // Media's structured refusal (code, message, details) is kept beside the status so a tool can show it unchanged.
+      const clip = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+      const details = data?.details && typeof data.details === 'object' && !Array.isArray(data.details) && JSON.stringify(data.details).length <= 4000 ? data.details : null;
+      throw Object.assign(fail('MORPHEUS_REJECTED', res.status), { detail: clip(data?.error, 200),
+        refusal: { code: clip(data?.code, 80), message: clip(data?.message, 400) || clip(data?.error, 400), details } });
+    }
     return data ?? {};
   }
   return {

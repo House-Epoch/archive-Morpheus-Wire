@@ -94,7 +94,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       const c = m.params?.clientInfo;
       if (c?.name) hostOf.set(sid, String(c.name).toLowerCase().slice(0, 40));
       return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.3.0' },
-        instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with open_workspace / story_atom_projects; graph with story_atom_pregraph_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
+        instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with story_atom_projects; graph with story_atom_pregraph_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
     }
     if (m.method === 'tools/list') return { tools: hostTools(hostOf.get(sid)) };
     if (m.method === 'ping') return {};
