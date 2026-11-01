@@ -77,7 +77,7 @@ Work happens inside the open workspace (its time points, in its own running orde
   never writes the graph itself.
 - Handoffs: `raise_flag`, `frame_flag`, `rebase_choices`. Audio: `set_master_audio`, `set_clip_audio`.
 - Providers and status: `list_media_providers`, `list_provider_tools`, `get_provider_tool_schema`, `service_status`.
-  Leave provider out: native routes are the default and bill to the person's Morpheus Wire usage. Pass `higgsfield` only
+  Leave provider out: native routes are the default and bill to the person's Morpheus Wire usage. Pass higgsfield only
   if the person connected it and asked to use their own credits.
 
 ## Rules
