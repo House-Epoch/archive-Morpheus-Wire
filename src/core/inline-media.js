@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chatThumbnailWebp, chatThumbnailPath } from './chat-preview.js';
 
 // INLINE MEDIA: a tool that creates, finishes or lists media also returns the media itself as MCP content, so the agent and the
-// host can render a preview and import an original attachment; image blocks alone may be visible only to the agent. One helper, wired once where a tool result becomes MCP content (app.js,
+// host can render a preview and import a media attachment; image blocks alone may be visible only to the agent. One helper, wired once where a tool result becomes MCP content (app.js,
 // native-media.js), not per tool.
 //  - image: the cached lightweight WebP as both an image block and an embedded image resource for host display/import.
 //  - video: a WebP poster frame (the stored poster, else one frame cut by FFmpeg, cached the same way), then the full clip as a
@@ -78,7 +78,7 @@ async function contentOf(ctx, project_id, media_id, budget) {
     let imagePreview;
     if (image) {
       try { imagePreview = await ctx.repo.derivative(media.object_path); blocks.push(imageBlock(imagePreview)); }
-      catch (error) { notes.push('No image preview for ' + media_id + ' (' + (error.message || 'unavailable') + '); use the original attachment.'); }
+      catch (error) { notes.push('Preview unavailable for ' + media_id + ' (' + (error.message || 'unavailable') + '); use the original attachment.'); }
     }
     if (video) {
       const poster = storedPoster(media);
