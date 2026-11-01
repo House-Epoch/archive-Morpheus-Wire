@@ -4,6 +4,8 @@ const TABLES = ['mwcp_outbox', 'mwcp_review_decisions', 'mwcp_storyboard_approva
   'mwcp_execution_jobs', 'mwcp_waves', 'mwcp_presses', 'mwcp_assemblies', 'mwcp_media', 'mwcp_project_settings'];
 const check = ({data,error}) => { if(error) throw Object.assign(Error('project_cleanup_failed'),{status:502}); return data; };
 export async function purgeMediaProject(db, owner, project, {dry_run=false}={}) {
+  const owned=check(await db.from('sa_projects').select('owner_id').eq('id',project).eq('owner_id',owner).limit(1));
+  if(!owned.length)throw Object.assign(Error('not_found'),{status:404});
   const jobs = check(await db.from('mwcp_execution_jobs').select('state').eq('project_id',project).eq('owner_user_id',owner).not('state','in','(ingested,provider_failed,cancelled)').limit(1));
   if(jobs.length)
     throw Object.assign(Error('project_has_active_media_jobs'),{status:409});
