@@ -24,7 +24,7 @@ export async function deleteStudioProject({db,person,project,confirmation,sa,med
   if(!conversationProbe.error)tables.unshift('studio_conversations');
   else if(!['42P01','PGRST205'].includes(conversationProbe.error.code))check(conversationProbe);
   for(const [table,terminal] of [
-    ['studio_pregraph_runs',['done','failed','cancelled','satisfied','partial','rejected']],
+    ['studio_pregraph_runs',['done','failed','cancelled','satisfied','partial','rejected','graph_missing','graph_unverified','expired','declined']],
     ['studio_image_jobs',['ready','done','failed','cancelled','declined','rejected','pending_approval']]
   ]) if(snapshots[table].some(r=>!terminal.includes(r.status)))fail('project_has_active_studio_work');
   if(snapshots.studio_editor_renders.some(r=>['queued','running','rendering'].includes(r.render?.status)))fail('project_has_active_render');
@@ -35,7 +35,7 @@ export async function deleteStudioProject({db,person,project,confirmation,sa,med
     // Database lifecycle guards now exclude new writes across all three services.
     unwrap(await sa('story_atom_projects',{action:'delete_preview',project_id:project,confirm_project_id:project}));
     for(const [table,terminal] of [
-      ['studio_pregraph_runs',['done','failed','cancelled','satisfied','partial','rejected']],
+      ['studio_pregraph_runs',['done','failed','cancelled','satisfied','partial','rejected','graph_missing','graph_unverified','expired','declined']],
       ['studio_image_jobs',['ready','done','failed','cancelled','declined','rejected','pending_approval']]
     ])if((await rows(db,table,user,project)).some(r=>!terminal.includes(r.status)))fail('project_has_active_studio_work');
     unwrap(await media('delete_project_media',{project_id:project,confirm_project_id:project,dry_run:true}));
