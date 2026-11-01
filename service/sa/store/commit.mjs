@@ -432,6 +432,20 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     commit: true,
     onCommit: null,
 
+    // agent: Roxy. Lifecycle operations must not journal into the graph they erase.
+    async lifecycle(p, fn) {
+      if (isCurrentTransaction(als.getStore(), p)) throw new Error('LIFECYCLE_IN_GRAPH_TRANSACTION');
+      const release = await acquire(p);
+      try {
+        await settle(p);
+        return await fn(base);
+      } finally {
+        copies.delete(p);
+        inBase.delete(p);
+        release();
+      }
+    },
+
     // True while a durable write of project p is queued or its records are still being applied to the base tables.
     busy(p) {
       const st = proj.get(p);
