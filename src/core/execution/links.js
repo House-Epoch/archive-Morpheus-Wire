@@ -33,9 +33,25 @@ export async function afterLink(ctx, project_id, links) {
     const tagged = tagRole(l.role) ? (await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: l.media_id }).catch(() => null))?.tagged?.media_id ?? null : null;
     const sent = await ctx.storyAtom.linkMedia(ctx.owner, { ...contract(project_id, l), assign: { node: l.node }, ...(tagged ? { tagged_media_id: tagged } : {}) });
     if (sent.delivered) await ctx.repo.media(ctx.owner, 'synced', { project_id, link_ids: [l.link_id] });
+    await recordResolvedNode(ctx, project_id, l, sent.response);
     handed.push({ link_id: l.link_id, delivered: sent.delivered, held: sent.held });
   }
   return { handed, held: handed.some(h => h.held) };
+}
+
+// Story Atom may re-home a link: a style reference named under a workspace id lives on the workspace's media_style node, and
+// later inputs name that node. When its answer names another node than the one the person linked, the same link is also
+// recorded here under that node, so a tag-role input naming it resolves (input_node_not_linked otherwise). Only a style_ref
+// moves, and only to a node that is not the workspace itself. A failure is logged, never raised: the link already stands.
+const RESOLVED_NODE = /^[a-z][a-z0-9_]{0,127}$/;
+export async function recordResolvedNode(ctx, project_id, l, response) {
+  const node = response?.resolved_node ?? response?.node;
+  if (l.role !== 'style_ref' || typeof node !== 'string' || node === l.node || node === l.workspace_id || !RESOLVED_NODE.test(node)) return null;
+  try {
+    return await ctx.repo.media(ctx.owner, 'node_link', { project_id, node, media_id: l.media_id, role: l.role, slot: l.slot ?? undefined,
+      workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase),
+      association_meta: l.association_meta ?? undefined, idempotency_key: 'resolved-' + String(l.link_id ?? l.media_id) + '-' + node });
+  } catch (error) { ctx.log?.({ level: 'warn', event: 'resolved_node_link_not_recorded', node, media_id: l.media_id, error: error.message }); return null; }
 }
 
 export async function linkMedia(ctx, project_id, link, { idempotency_key } = {}) {
@@ -61,15 +77,28 @@ export async function tagCopiesOf(ctx, project_id, links = []) {
 // a name it is not linked to.
 // The tag link of a clean media item under one node: { role, label }, or null. The label is the piece label the dissect gave
 // it (association_meta.label, e.g. "Julie · FRONT"); a link without one is named from its node at dispatch.
-export async function tagLinkFor(ctx, project_id, node, media_id) {
+// The named node is tried first, then each node in `also` (the caller's own equivalents: the workspace a style reference was linked
+// under before Story Atom re-homed it onto its media_style node, or an entity's base node for a picture its state reuses). The
+// answer names the node the link was found under. A tolerant read: rows stored before the write recorded the resolved node still resolve.
+export async function tagLinkFor(ctx, project_id, node, media_id, { also = [] } = {}) {
   if (!node) return null;
-  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links;
-  const link = links.find(l => l.media_id === media_id && tagRole(l.role));
-  return link ? { role: link.role, label: link.association_meta?.label ?? null } : null;
+  for (const n of [node, ...also.filter(a => a && a !== node)]) {
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: n })).links ?? [];
+    const link = links.find(l => l.media_id === media_id && tagRole(l.role));
+    if (link) return { role: link.role, label: link.association_meta?.label ?? null, node: n };
+  }
+  return null;
 }
 
-export async function tagLinkOf(ctx, project_id, node, media_id) {
-  return (await tagLinkFor(ctx, project_id, node, media_id))?.role ?? null;
+export async function tagLinkOf(ctx, project_id, node, media_id, opts) {
+  return (await tagLinkFor(ctx, project_id, node, media_id, opts))?.role ?? null;
+}
+
+// The refusal for a tag-role input whose node holds no tag link: names the node, the input's role and the media, in the log and the error.
+export function notLinked(ctx, { node, role = null, media_id }) {
+  const details = { node, role, input: media_id };
+  ctx.log?.({ level: 'warn', event: 'input_node_not_linked', ...details });
+  return coded('input_node_not_linked', 409, details);
 }
 
 // What a stored tagged copy carries: the tag (style band, or the label under its node) and the clean original it was stamped from.
@@ -124,12 +153,12 @@ export async function generationCopy(ctx, project_id, media_id, { role, node, la
 // What a generation input is frozen as: the clean id. A clean original that carries a tag role needs the node it is
 // named under (input_node_required), and the node must hold it under a tag role (input_node_not_linked). The tagged copy
 // is made at dispatch (provider-io.js bridgeInputs), never reused from an earlier provider job.
-export async function generationInput(ctx, project_id, media_id, { node = null } = {}) {
+export async function generationInput(ctx, project_id, media_id, { node = null, role = null, also = [] } = {}) {
   const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
   if (media.status !== 'ready') throw coded('media_not_ready');
   if (media.variant === 'clean' && media.needs_tag) {
     if (!node) throw coded('input_node_required', 400);
-    if (!await tagLinkOf(ctx, project_id, node, media_id)) throw coded('input_node_not_linked', 409, { node });
+    if (!await tagLinkOf(ctx, project_id, node, media_id, { also })) throw notLinked(ctx, { node, role, media_id });
   }
   return media.media_id;
 }

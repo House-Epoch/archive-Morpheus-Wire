@@ -99,7 +99,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     // Held items go first: while any is waiting, a new one queues behind it so Story Atom sees them in order.
     const waiting = enabled && downSince === null ? (await repo.outbox('pending', { limit: 1 })).items.length > 0 : true;
     if (!waiting) {
-      try { await deliver(kind, path, payload, user); return { delivered: true, held: false }; }
+      try { const response = await deliver(kind, path, payload, user); return { delivered: true, held: false, ...(kind === 'link_media' ? { response } : {}) }; }
       catch (error) { if (error.message !== 'story_atom_unavailable') throw error; }
     }
     await repo.outbox('hold', { owner_user_id: user, project_id: payload.project_id ?? null, kind, payload });

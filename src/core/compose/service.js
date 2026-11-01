@@ -22,15 +22,15 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 
 // Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to:
 // its stored tagged copy (store both, EJ 2026-10-26; links.js generationCopy), the bytes generation receives.
-export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
+export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null, also = [] } = {}) {
   ctx.assemblySignal?.throwIfAborted();
-  const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id) : null;
+  const tag = tagged ? await tagLinkFor(ctx, project_id, node, media_id, { also }) : null;
   if (tag) {
-    const copy = await generationCopy(ctx, project_id, media_id, { role: tag.role, node, label: tag.label ?? undefined });
+    const copy = await generationCopy(ctx, project_id, media_id, { role: tag.role, node: tag.node ?? node, label: tag.label ?? undefined });
     ctx.assemblySignal?.throwIfAborted();
     return copy.bytes;
   }
-  const id = tagged ? await generationInput(ctx, project_id, media_id, { node }) : media_id;
+  const id = tagged ? await generationInput(ctx, project_id, media_id, { node, also }) : media_id;
   const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: id });
   if (m.status !== 'ready') throw fail('media_not_ready', 409);
   const bytes = await ctx.repo.download(m.object_path);
@@ -63,11 +63,13 @@ const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: tps 
 const appearsIn = (node, tps, field) => tps.filter(tp => (tp[field] || []).includes(node)).map(tp => tp.time_point);
 
 // Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies, under the entity's node).
-async function loadImages(ctx, project_id, images, node) {
+// `base` is the entity's own node: a state (a place's state keeps its base's eye-level icon) names a picture linked under the base.
+async function loadImages(ctx, project_id, images, node, base = null) {
   const out = {};
+  const also = base && base !== node ? [base] : [];
   for (const [name, v] of Object.entries(images || {})) {
-    if (Array.isArray(v)) { out[name] = []; for (const id of v) out[name].push(await bytesOf(ctx, project_id, id, { node })); }
-    else if (v) out[name] = await bytesOf(ctx, project_id, v, { node });
+    if (Array.isArray(v)) { out[name] = []; for (const id of v) out[name].push(await bytesOf(ctx, project_id, id, { node, also })); }
+    else if (v) out[name] = await bytesOf(ctx, project_id, v, { node, also });
   }
   return out;
 }
@@ -117,14 +119,14 @@ export async function composeBoardSheets(ctx, p) {
   const cut = {};
 
   const cast = [];
-  for (const c of castIn) cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, c.r.images, c.r.node) });
+  for (const c of castIn) cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, c.r.images, c.r.node, c.node) });
   if (cast.length) {
     const s = await castSheet(cast);
     sheets.cast = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'cast_sheet.png', kind: 'morpheus.cast_sheet/v1', internal: true, details: { ...details, cut: s.cut, dropped_cast: s.dropped_cast } });
     cut.cast = { cut: s.cut, dropped_cast: s.dropped_cast };
   }
   if (p.location) {
-    const loaded = await loadImages(ctx, p.project_id, locationIn.images, locationIn.node);
+    const loaded = await loadImages(ctx, p.project_id, locationIn.images, locationIn.node, p.location.node);
     const subs = [];
     for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon, { node: s.node }) });
     const s = await locationSheet({ node: p.location.node, topdown: loaded.topdown, icon: loaded.icon, sublocations: subs });
@@ -132,7 +134,7 @@ export async function composeBoardSheets(ctx, p) {
     cut.location = s.cut;
   }
   const props = [];
-  for (const pr of propIn) props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, pr.r.images, pr.r.node)).cell });
+  for (const pr of propIn) props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, pr.r.images, pr.r.node, pr.node)).cell });
   if (props.length) {
     const s = await propSheet(props);
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });

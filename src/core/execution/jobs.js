@@ -341,7 +341,7 @@ export async function prepareProviderJob(ctx, p) {
   if (!waiting.length) {
     // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
     const ordered = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested] : requested;
-    for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null }), ...(i.node ? { node: i.node } : {}) });
+    for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null, role: i.role, also: p.workspace_id ? [p.workspace_id] : [] }), ...(i.node ? { node: i.node } : {}) });
   }
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {

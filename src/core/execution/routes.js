@@ -108,9 +108,12 @@ export const ROUTES = Object.freeze({
 // them out (unrouted, route_not_ready), prepare_provider_job refuses them, and a frame redo is refused. Their prompts come later.
 // The list is the server's setting (config.js routesNotReady, env ROUTES_NOT_READY): this default unless the env names others; the
 // test stack sets it empty so the job machinery these routes share stays tested.
-export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age', 'wardrobe', 'condition', 'frame_edit', 'frame_regenerate', 'comic_page', 'clip', 'clip_extend']));
+export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age', 'wardrobe', 'condition', 'frame_edit', 'frame_regenerate', 'comic_page', 'clip_extend']));
+// The clip route (native Seedance on Morpheus Wire's own Higgsfield account) is ready exactly when the server key is set: config.js adds 'clip'
+// to the default list when HIGGSFIELD_API_KEY is absent (reason: higgsfield_key_not_configured). clip_extend stays not ready (no tested extension path).
+export const CLIP_NEEDS_NATIVE_KEY = 'clip';
 export const notReadyOf = ctx => ctx?.config?.routesNotReady ?? new Set();
-export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { reason: 'route_not_ready', route: name } });
+export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { reason: 'route_not_ready', route: name, ...(name === CLIP_NEEDS_NATIVE_KEY ? { missing: 'native_video_key' } : {}) } });
 export function assertRouteReady(ctx, name) { if (notReadyOf(ctx).has(name)) throw routeNotReady(name); }
 export const VIDEO_MODELS = new Set([SEEDANCE]);
 export const routeOf = name => {

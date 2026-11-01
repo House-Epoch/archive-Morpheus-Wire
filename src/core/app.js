@@ -12,7 +12,7 @@ import { oauthRoutes } from './oauth.js';
 import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
 import { fetchProviderOutput } from './execution/provider-output.js';
 import { clientMemory, negotiate } from './router.js';
-import { detailsOf, render, renderError } from './surfaces.js';
+import { detailsOf, plainOf, render, renderError } from './surfaces.js';
 import { TOOLS, UI_URI, appOnlyAllowed, descriptor, toolByName, toolsFor } from './tools/index.js';
 import { ORCHESTRATION_PROMPTS } from './orchestration-skills.js';
 import { storyAtom as storyAtomLink } from './story-atom.js';
@@ -54,7 +54,7 @@ export function errorDetail(error) {
   const field = error?.name === 'ZodError' ? (error.issues?.[0]?.path?.join('.') || null) : (typeof error?.field === 'string' ? error.field : null);
   const problems = Array.isArray(error?.problems) ? error.problems.filter(x => typeof x === 'string').slice(0, 5) : [];
   const details = detailsOf(error);
-  return { error: shown, code, message: problems.length ? shown + ': ' + problems.join('; ') : shown, ...(field ? { field } : {}), ...(problems.length ? { problems } : {}), ...(details ? { details } : {}) };
+  return { error: shown, code, message: problems.length ? shown + ': ' + problems.join('; ') : (plainOf(code, details) ?? shown), ...(field ? { field } : {}), ...(problems.length ? { problems } : {}), ...(details ? { details } : {}) };
 }
 
 // The bare workspace address and every content-hashed build address.
