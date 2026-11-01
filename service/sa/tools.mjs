@@ -237,7 +237,8 @@ async function callToolCore(ctx, user, name, a = {}) {
   const deps = { getDocument: getUploadedDocument, textOnly: process.env.SA_TEXT_ONLY === 'true', readFile: readFileSync, ...(ctx.deps || {}) };
   if (!user) fail('UNAUTHORIZED');
   if (typeof a.project_id === 'string') {
-    const project = await ownedProject(store, user, a.project_id);
+    const allowDeleting = name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(a.action);
+    const project = await ownedProject(store, user, a.project_id, {allowDeleting});
     a = { ...a, project_id: project.id };
   }
   const owned = () => ownedProject(store, user, a.project_id);
@@ -393,6 +394,8 @@ async function callToolCore(ctx, user, name, a = {}) {
 }
 
 export async function callTool(ctx, user, name, args = {}) {
+  if (ctx.store.lifecycle && name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(args.action))
+    return ctx.store.lifecycle(args.project_id, base => callTool({...ctx,store:base}, user, name, args));
   return publicizeProjectReferences(ctx.store, user, await callToolCore(ctx, user, name, args));
 }
 

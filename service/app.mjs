@@ -108,7 +108,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         // Only an owner's write runs as a transaction (loading the project's copy); anyone else goes straight to run(), which rejects them as before.
-        const txable = !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
+        const lifecycle = name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(args.action);
+        const txable = !lifecycle && !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
         const owner = txable && !!store.ownerOf && (await store.ownerOf(args.project_id)) === who.user_id;
         const out = owner ? await store.transaction(args.project_id, run) : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
