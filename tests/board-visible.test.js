@@ -5,12 +5,13 @@ import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { bytesOf, dissectAfterIngest } from '../src/core/compose/service.js';
-import { isBoardLink, isInternalMedia } from '../src/core/board-policy.js';
+import { isBoardLink, isBoardMedia } from '../src/core/board-policy.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { linkMedia } from '../src/core/execution/links.js';
+import { MEDIA_LINK_TTL_SECONDS } from '../src/core/chat-preview.js';
 
-// Round 2 (Nik): the composed director board is INTERNAL ONLY. No user-facing call returns a board URL, preview or delivery;
-// the storyboard FRAMES stay visible; the video pipeline still reads the board in code.
+// Owner directive (generic for all projects): ALL media is visible, the composed director board and its working sheets included.
+// Listed, previewed, delivered and linkable like any other media (no board_internal); the video pipeline still reads the board in code.
 const WS = 'workspace_trailer';
 const BOARD_NODE = 'board_0001';
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
@@ -49,35 +50,44 @@ async function storedBoard(t) {
   return { ...h, out, tps, boardId: out.director_board.media_id };
 }
 
-test('the composed board is never listed: list_node_media, list_media and the portal leave it out', async t => {
-  const { s, call, boardId, out, tps, handed } = await storedBoard(t);
-  // The board is linked (internal ledger), so the node has a board link that the person-facing list must not show.
+test('the composed board is listed: list_node_media, list_media and the portal return it', async t => {
+  const { s, call, boardId, out } = await storedBoard(t);
   assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: BOARD_NODE })).links.length, 1);
   const onBoard = ok(await call('list_node_media', { project_id: PROJECT, node: BOARD_NODE }));
-  assert.deepEqual(onBoard.links, []);
-  assert.deepEqual(onBoard.media, []);
-  const raw = JSON.stringify(await call('list_node_media', { project_id: PROJECT, node: BOARD_NODE }));
-  assert.ok(!raw.includes(boardId), 'no board id, URL or preview on the board node');
+  assert.equal(onBoard.links.length, 1);
+  assert.ok(onBoard.media.some(m => m.media_id === boardId), 'the board is on its node');
   const listed = ok(await call('list_media', { project_id: PROJECT }));
-  assert.ok(!listed.media.some(m => m.media_id === boardId), 'the board is not in the project media');
-  assert.ok(!JSON.stringify(await call('list_media', { project_id: PROJECT })).includes(boardId));
+  assert.ok(listed.media.some(m => m.media_id === boardId), 'the board is in the project media');
   const portal = await s.repo.portal(users[0], PROJECT);
-  assert.ok(!portal.links.some(isBoardLink), 'the portal snapshot drops board links');
-  assert.ok(!(boardId in portal.previews));
+  assert.ok(portal.links.some(isBoardLink), 'the portal snapshot keeps board links');
+  assert.ok(portal.media.some(m => m.media_id === boardId));
   assert.equal(out.media.length, 4);
 });
 
-test('asked for directly, the board is refused with board_internal: list, delivery, preview and link', async t => {
-  const { call, boardId, tps } = await storedBoard(t);
-  refusal(await call('list_node_media', { project_id: PROJECT, node: BOARD_NODE, role: 'board' }), 'board_internal');
-  refusal(await call('get_media_delivery', { project_id: PROJECT, media_id: boardId }), 'board_internal');
-  refusal(await call('refresh_media_preview', { project_id: PROJECT, media_id: boardId }), 'board_internal');
-  refusal(await call('refresh_media_preview', { project_id: PROJECT, media_ids: [boardId] }), 'board_internal');
-  refusal(await call('link_node_media', { project_id: PROJECT, idempotency_key: 'link-board-0001', node: BOARD_NODE, media_id: boardId, role: 'board' }), 'board_internal');
-  refusal(await call('run_link_media', { project_id: PROJECT, idempotency_key: 'batch-board-0001', links: [{ node: BOARD_NODE, media_id: boardId, role: 'board' }] }), 'board_internal');
-  // No other role carries the board either: the media itself is internal.
-  refusal(await call('link_node_media', { project_id: PROJECT, idempotency_key: 'link-board-0002', node: BOARD_NODE, media_id: boardId, role: 'reference' }), 'board_internal');
-  refusal(await call('run_link_media', { project_id: PROJECT, idempotency_key: 'batch-board-0002', links: [{ node: BOARD_NODE, media_id: boardId, role: 'reference' }] }), 'board_internal');
+test('asked for directly, the board is delivered, previewed and linkable (no board_internal)', async t => {
+  const { call, boardId, s } = await storedBoard(t);
+  const onNode = ok(await call('list_node_media', { project_id: PROJECT, node: BOARD_NODE, role: 'board' }));
+  assert.ok(onNode.links.some(l => l.media_id === boardId));
+  const delivered = ok(await call('get_media_delivery', { project_id: PROJECT, media_id: boardId }));
+  assert.equal(delivered.media_id, boardId);
+  assert.match(delivered.url, /^https?:\/\//);
+  assert.equal(delivered.expires_in, MEDIA_LINK_TTL_SECONDS);
+  ok(await call('refresh_media_preview', { project_id: PROJECT, media_id: boardId }));
+  ok(await call('refresh_media_preview', { project_id: PROJECT, media_ids: [boardId] }));
+  const link = await call('link_node_media', { project_id: PROJECT, idempotency_key: 'link-board-0001', node: BOARD_NODE, media_id: boardId, role: 'reference' });
+  assert.doesNotMatch(JSON.stringify(link), /board_internal/);
+  void s;
+});
+
+test('a board result carries an inline JPEG preview of at most 1024 px', async t => {
+  const { call, boardId } = await storedBoard(t);
+  const r = await call('get_media_delivery', { project_id: PROJECT, media_id: boardId });
+  const image = r.content.find(c => c.type === 'image');
+  assert.ok(image, 'an image content block');
+  assert.equal(image.mimeType, 'image/jpeg');
+  const m = await sharp(Buffer.from(image.data, 'base64')).metadata();
+  assert.equal(m.format, 'jpeg');
+  assert.ok(Math.max(m.width, m.height) <= 1024, m.width + 'x' + m.height);
 });
 
 test('the storyboard frames stay visible: listed on their time points, previewed and deliverable', async t => {
@@ -89,25 +99,22 @@ test('the storyboard frames stay visible: listed on their time points, previewed
   const delivered = ok(await call('get_media_delivery', { project_id: PROJECT, media_id: frame }));
   assert.equal(delivered.media_id, frame);
   assert.match(delivered.url, /^https?:\/\//);
-  assert.ok(!JSON.stringify(ok(await call('list_media', { project_id: PROJECT }))).includes(boardId));
-});
+  });
 
-test('compose_director_board returns ids only, and the video still reads the board internally', async t => {
+test('compose_director_board returns the board, and the video still reads it internally', async t => {
   const { ctx, call, out, tps, boardId, s } = await storedBoard(t);
   const frames = out.media.map((m, i) => ({ time_point: tps[i].time_point, verbatim: 'Source ' + (i + 1), media_id: m.media_id }));
   const raw = await call('compose_director_board', { project_id: PROJECT, workspace_id: WS, node: BOARD_NODE, frames });
   const payload = ok(raw);
   assert.equal(payload.node, BOARD_NODE);
-  assert.ok(payload.media_id, 'the internal id is returned');
-  const text = JSON.stringify(raw);
-  for (const word of ['"url"', 'signedUrl', 'previews', 'http://', 'https://', 'preview']) assert.ok(!text.includes(word), 'no ' + word + ' in the compose output');
-  // The internal read (video input, tagged = false) still finds the board at full size.
+  assert.ok(payload.media_id, 'the board id is returned');
+  assert.ok(raw.content.some(c => c.type === 'image'), 'with its inline preview');
   assert.deepEqual(await dims(await bytesOf(ctx, PROJECT, payload.media_id, { tagged: false })), [5040, 2160]);
   const meta = (await s.db.query('select metadata from public.mwcp_media where media_id=$1', [payload.media_id])).rows[0].metadata;
-  assert.equal(meta.internal, true);
-  assert.equal(isInternalMedia({ metadata: meta }), true);
-  refusal(await call('get_media_delivery', { project_id: PROJECT, media_id: payload.media_id }), 'board_internal');
-  assert.notEqual(payload.media_id, boardId, 'a fresh recomposition is a new internal file');
+  assert.equal(meta.internal, true, 'the stored flag remains; it no longer hides or refuses');
+  assert.equal(isBoardMedia({ metadata: meta }), true);
+  ok(await call('get_media_delivery', { project_id: PROJECT, media_id: payload.media_id }));
+  assert.notEqual(payload.media_id, boardId, 'a fresh recomposition is a new file');
 });
 
 test('a location top-down linked as a reference still composes the board: it is read clean, with no node to tag under', async t => {
@@ -154,8 +161,8 @@ test('a storyboard is priced as its frames: count and price per frame, never as 
 test('board links and working kinds are caught by role, slot or kind; frames are not', () => {
   assert.equal(isBoardLink({ role: 'board', slot: 'director_board' }), true);
   assert.equal(isBoardLink({ role: 'frame', slot: 'storyboard_frame' }), false);
-  assert.equal(isInternalMedia({ metadata: { kind: 'morpheus.frame/v1' } }), false);
-  assert.equal(isInternalMedia({ metadata: { kind: 'morpheus.cast_sheet/v1', internal: true } }), true);
+  assert.equal(isBoardMedia({ metadata: { kind: 'morpheus.frame/v1' } }), false);
+  assert.equal(isBoardMedia({ metadata: { kind: 'morpheus.cast_sheet/v1' } }), true);
 });
 
 const round2 = n => Math.round(n * 100) / 100;

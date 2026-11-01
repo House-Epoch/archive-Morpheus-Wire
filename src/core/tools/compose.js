@@ -49,7 +49,7 @@ export const composeTools = [
       '(the cell guide: each cell its number, that time point\'s graph details and its verbatim source, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
       'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
       'plus generation_inputs media ids in the one-shot order (1: layout sheet / grid input png as the cell guide → 2: location sheet → 3: cast sheet → 4: prop sheet → 5: style reference sheet) ' +
-      'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
+      'and the sheets for the video (after the director board). The sheets are listed and previewable like any other media.',
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
         states: z.array(z.object({ node: nodeId, time_points: timePoints, images: castImages }).strict()).max(20).default([]) }).strict()).max(60).default([]),
@@ -72,9 +72,9 @@ export const composeTools = [
     },
   },
   {
-    ...write, name: 'compose_director_board', title: 'Compose storyboard (internal)',
-    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1568×882 with dialogue, ' +
-      'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); never shown to the person.',
+    ...write, name: 'compose_director_board', title: 'Compose storyboard',
+    description: 'Recompose a board\'s 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1568×882 with dialogue, ' +
+      'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); listed, previewable and deliverable like any other media.',
     input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(4), cast: z.array(sidebarCast).max(18).default([]),
       location_topdown: mediaId.optional() }).strict(),
     run: async (ctx, p) => {

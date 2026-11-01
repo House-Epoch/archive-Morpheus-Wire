@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mediaId, projectId, workspaceId } from '../ids.js';
 import { fetchHostStyle, hostFile } from '../execution/host-style-import.js';
 import { verifyOutput } from '../execution/provider-output.js';
-import { isInternalMedia } from '../board-policy.js';
+import { MEDIA_LINK_TTL_SECONDS } from '../chat-preview.js';
 
 // THE STYLE REFERENCE SHEET (EJ Q5, 2026-10-26: style-sheet compositing moves to Morpheus Wire). The Studio sends the pictures the
 // person chose (the first is the chosen one) and gets back the finished sheet: one look across up to six cells of a 16:9 sheet,
@@ -67,8 +67,7 @@ async function decoded(bytes, declared) {
 async function bytesOf(ctx, project_id, pic) {
   if (pic.media_id) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: pic.media_id });
-    // Only a person-facing picture: never the internal board or a working sheet, never a tagged copy.
-    if (isInternalMedia(media)) throw fail('board_internal', 404);
+    // Only a clean picture, never a tagged copy.
     if (media.status !== 'ready') throw fail('media_not_ready', 409);
     if (media.variant !== 'clean' || !/^image\/(png|jpeg|webp)$/.test(media.mime_type)) throw fail('invalid_style_image');
     return { bytes: await ctx.repo.download(media.object_path), sha256: media.sha256 ?? null, media_id: media.media_id };
@@ -101,7 +100,7 @@ export async function makeStyleSheet(ctx, p, { provenance = null } = {}) {
   if (media.status !== 'ready' || media.variant !== 'clean') throw fail('style_import_not_ready', 409);
   return {
     data: { project_id: p.project_id, workspace_id: wsId, media_id: media.media_id, status: 'ready', mime_type: 'image/png',
-      width: sheet.width, height: sheet.height, grid: sheet.grid, pictures: p.pictures.length, url: await ctx.repo.preview(media.object_path), expires_in: 300,
+      width: sheet.width, height: sheet.height, grid: sheet.grid, pictures: p.pictures.length, url: await ctx.repo.preview(media.object_path), expires_in: MEDIA_LINK_TTL_SECONDS,
       linked: false, paid: false,
       next_action: { kind: 'link_media', tool: 'link_node_media', arguments: { project_id: p.project_id, ...(wsId ? { workspace_id: wsId } : {}), node: wsId ?? 'media_style_the_story_look',
         media_id: media.media_id, role: 'style_ref', slot: 'style_reference', idempotency_key: 'style-sheet-link-' + key } } },

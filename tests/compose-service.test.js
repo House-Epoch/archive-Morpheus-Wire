@@ -99,9 +99,9 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   for (let i = 0; i < sheet.data.length; i += 3 * 97) colors.add(sheet.data.slice(i, i + 3).join(','));
   assert.ok(colors.has('0,0,170'), 'wet front present'); assert.ok(!colors.has('0,170,0'), 'dry front replaced by the state');
   assert.ok(!colors.has('170,170,0'), 'cast not in these time points stays off the sheet');
-  // Working files never reach the person's media list.
+  // Working files are listed like any other media.
   const listed = ok(await call('list_media', { project_id: PROJECT })).media.map(m => m.media_id);
-  for (const id of Object.values(r.sheets)) assert.ok(!listed.includes(id));
+  for (const id of Object.values(r.sheets)) assert.ok(listed.includes(id));
   // A regenerate takes one time point on a 16:9 single-cell sheet; a comic page a 2:3 panel sheet.
   const single = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', layout: 'single', time_points: [tps[1]],
     cast: [{ node: 'character_evan_mercer', images: evan }] }));
@@ -156,7 +156,7 @@ test('after a storyboard is stored: four frames linked to their time points (sna
   assert.deepEqual(board.links.map(l => [l.role, l.slot]), [['board', 'director_board']]);
   assert.deepEqual(await dims(await bytes(out.director_board.media_id)), [5040, 2160]);
   const meta = (await s.db.query('select metadata from public.mwcp_media where media_id=$1', [out.director_board.media_id])).rows[0].metadata;
-  assert.equal(meta.internal, true, 'the person never sees the director board');
+  assert.equal(meta.internal, true, 'the board keeps its stored working-file flag; it no longer hides it');
   assert.equal(meta.details.frames.length, 4);
 });
 

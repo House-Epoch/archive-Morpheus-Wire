@@ -4,7 +4,7 @@ import { styleImportTool } from '../execution/host-style-import.js';
 import { explorationImportTool, refuseSafetyMark } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
 import { GROUNDING_SENTENCE } from '../execution/grounding.js';
-import { GROUNDING_SLOT, boardInternal, isHiddenLink, isInternalMedia, SHEET_ROUTES } from '../board-policy.js';
+import { MEDIA_LINK_TTL_SECONDS, linkWindow } from '../chat-preview.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
@@ -16,21 +16,15 @@ const UPLOAD_EXPIRES_IN = 7200;
 export const hostUpload = (profile, tool) => profile?.host !== 'studio' && (profile?.surface !== 'inline_app' || (profile?.allow_tools || []).includes(tool));
 
 // A ready media item. Only clean copies are delivered or previewed to the person (12 rule 18); tagged copies feed generation.
-// The composed director board and its working sheets are never delivered or previewed (board_internal).
+// Boards and working sheets are delivered and previewed like any other media.
 export async function readyMedia(ctx, project_id, media_id) {
   const media = await gate(ctx, 'media_capability', { project_id, media_id });
-  if (isInternalMedia(media)) throw boardInternal();
-  // A whole cast sheet is never delivered as one image: the person gets its pieces (EJ 2026-10-26).
-  if (media.job_id) {
-    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id: media.job_id }).catch(() => null);
-    if (SHEET_ROUTES.has(job?.spec?.route)) throw boardInternal();
-  }
   if (media.status !== 'ready') throw Object.assign(Error('media_not_ready'), { status: 409 });
   if (media.variant !== 'clean') throw Object.assign(Error('not_found'), { status: 404 });
   return media;
 }
 async function signed(ctx, all) {
-  const list = all.filter(a => !isInternalMedia(a));
+  const list = all;
   const ready = list.filter(a => a.status === 'ready');
   const previews = {};
   let previewUnavailable = false;
@@ -49,10 +43,6 @@ const where = (p) => {
   return names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
 };
 const linkInput = ({ project_id, idempotency_key, label, ...link }) => link;
-// A person or an MCP caller may not link the internal board or a working sheet, whatever role it names (board_internal).
-const refuseInternal = async (ctx, project_id, media_ids) => {
-  for (const media_id of new Set(media_ids)) if (isInternalMedia(await gate(ctx, 'media_capability', { project_id, media_id }))) throw boardInternal();
-};
 
 export const mediaTools = [
   styleImportTool,
@@ -124,22 +114,22 @@ export const mediaTools = [
   },
   {
     name: 'refresh_media_preview', title: 'Refresh preview', bucket: 'media_drive', scope: 'media:read', render: 'receipt', readOnly: true, widget: true,
-    description: 'Refresh five-minute private preview URLs for the inline widget: one media_id, or up to 60 media_ids in one call.',
+    description: 'Refresh private preview URLs (valid ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + ') for the inline widget: one media_id, or up to 60 media_ids in one call.',
     run: async (ctx, p) => {
       const ids = p.media_id ? [p.media_id] : [...new Set(p.media_ids)];
       const items = [];
       for (const id of ids) items.push(await readyMedia(ctx, p.project_id, id));
       const { previews } = await signed(ctx, items);
-      return { data: { project_id: p.project_id, media_ids: Object.keys(previews), expires_in: 300 }, meta: { 'mw/previews': previews, previews, ...(p.media_id ? { previewUrl: previews[p.media_id] } : {}) },
+      return { data: { project_id: p.project_id, media_ids: Object.keys(previews), expires_in: MEDIA_LINK_TTL_SECONDS }, meta: { 'mw/previews': previews, previews, ...(p.media_id ? { previewUrl: previews[p.media_id] } : {}) },
         summary: 'Refreshed ' + plural(Object.keys(previews).length, 'preview') + '.' };
     },
   },
   {
     name: 'get_media_delivery', title: 'Deliver media', bucket: 'media_drive', scope: 'media:read', render: 'delivery', readOnly: true,
-    description: 'A five-minute private link to the full-resolution clean original of a finished media item, for download. Does not generate media.',
+    description: 'A private link (valid ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + ') to the full-resolution clean original of a finished media item, for download. Does not generate media.',
     run: async (ctx, p) => {
       const media = await readyMedia(ctx, p.project_id, p.media_id);
-      return { data: { project_id: p.project_id, media_id: p.media_id, mime_type: media.mime_type, url: await ctx.repo.preview(media.object_path), expires_in: 300 }, summary: 'Here is a private link that works for five minutes.' };
+      return { data: { project_id: p.project_id, media_id: p.media_id, mime_type: media.mime_type, url: await ctx.repo.preview(media.object_path), expires_in: MEDIA_LINK_TTL_SECONDS }, summary: 'Here is a private link that works for ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + '.' };
     },
   },
   {
@@ -148,11 +138,9 @@ export const mediaTools = [
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
       'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
       'The link is handed to Story Atom, or held until it is reachable. ' +
-      'Grounding media (role board, the only board links accepted here): a location takes slots grounding_top_down, grounding_left, grounding_right; a storyboard time point node takes grounding_frame; a clip takes grounding_media on the board node. ' + GROUNDING_SENTENCE,
+      'Grounding media (role board): a location takes slots grounding_top_down, grounding_left, grounding_right; a storyboard time point node takes grounding_frame; a clip takes grounding_media on the board node. ' + GROUNDING_SENTENCE,
     run: async (ctx, p) => {
-      if (p.role === 'board' && !GROUNDING_SLOT.test(p.slot ?? '')) throw boardInternal();
       refuseSafetyMark(ctx, p.association_meta, ...(p.targets || []).map(t => t.association_meta));
-      await refuseInternal(ctx, p.project_id, [p.media_id]);
       const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key });
       return {
         data: { project_id: p.project_id, media_id: p.media_id, role: p.role, links: data.links, held: data.held },
@@ -165,12 +153,8 @@ export const mediaTools = [
     name: 'list_node_media', title: 'Node media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'links', readOnly: true, widget: true,
     description: 'The media on one Story Atom node: each link\'s role, slot, workspace, time point and whether it is current or stale; history true adds earlier versions.',
     run: async (ctx, p) => {
-      // The board is never listed: asked for directly it is refused; otherwise its links and media are left out.
-      if (p.role === 'board') throw boardInternal();
       const data = await gate(ctx, 'node_links', p);
-      // Links to internal media are left out too, whatever role they carry.
-      const internal = new Set(data.media.filter(isInternalMedia).map(m => m.media_id));
-      const links = data.links.filter(l => !isHiddenLink(l) && !internal.has(l.media_id));
+      const links = data.links;
       const { media, previews } = await signed(ctx, data.media.filter(m => links.some(l => l.media_id === m.media_id)));
       return { data: { ...data, links, media }, meta: { 'mw/previews': previews, previews }, summary: plural(links.length, 'media link') + ' on ' + p.node + '.' };
     },
@@ -185,9 +169,7 @@ export const mediaTools = [
     batch: ['link_node_media ×N'],
     description: 'One call: several link_node_media links, each handed to Story Atom (or held until it is reachable).',
     run: async (ctx, p) => {
-      if (p.links.some(l => l.role === 'board' && !GROUNDING_SLOT.test(l.slot ?? ''))) throw boardInternal();
       for (const l of p.links) refuseSafetyMark(ctx, l.association_meta, ...(l.targets || []).map(t => t.association_meta));
-      await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];
       for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i }));
       return { data: { project_id: p.project_id, links: results.flatMap(r => r.links), held: results.some(r => r.held) }, summary: 'Updated ' + plural(p.links.length, 'media link') + '.',

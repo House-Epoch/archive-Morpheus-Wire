@@ -10,7 +10,7 @@ async function withKind(db, kind, key) {
   return m.media_id;
 }
 
-test('list_media at the source: working-kind media and media linked as the board are not rows; a frame and a reference are', async t => {
+test('list_media at the source: working-kind media and media linked as the board are rows like a frame and a reference', async t => {
   const db = await fixture(); t.after(() => db.close());
   const board = await withKind(db, 'morpheus.director_board/v1', 'reserve-kind-board');
   const castSheet = await withKind(db, 'morpheus.cast_sheet/v1', 'reserve-kind-cast');
@@ -20,9 +20,8 @@ test('list_media at the source: working-kind media and media linked as the board
   await media(db, 'node_link', { project_id: PROJECT, media_id: frame, node: 'time_point_0001', role: 'frame', workspace_id: 'workspace_trailer', idempotency_key: 'link-frame-src1' });
   const reference = (await readyMedia(db, { key: 'reserve-reference1' })).media_id;
   const listed = ids(await media(db, 'list_media', { project_id: PROJECT }));
-  assert.deepEqual(listed.sort(), [frame, reference].sort());
-  for (const hidden of [board, castSheet, linkedBoard]) assert.ok(!listed.includes(hidden));
-  // The page is cut after the filter: a limit of 2 still returns two person-facing rows.
+  assert.deepEqual(listed.sort(), [board, castSheet, linkedBoard, frame, reference].sort());
+  // The page is cut at the source.
   assert.equal((await media(db, 'list_media', { project_id: PROJECT, limit: 2 })).media.length, 2);
   assert.deepEqual(ids(await media(db, 'list_media', { project_id: PROJECT }, users[1])), [], 'another person sees none of it');
 });

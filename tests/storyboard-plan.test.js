@@ -137,7 +137,7 @@ test('a stored cast sheet that was never linked is linked to its wave item perso
   assert.ok(r.data.dissected.media.length >= 6);
 });
 
-test('a whole cast sheet stays internal: never handed to Story Atom, listed, or delivered; its crops are', async () => {
+test('a whole cast sheet is not handed to Story Atom as the node media, but is delivered; its crops are', async () => {
   const { isHiddenLink } = await import('../src/core/board-policy.js');
   const { afterLink } = await import('../src/core/execution/links.js');
   const { readyMedia } = await import('../src/core/tools/media.js');
@@ -152,7 +152,7 @@ test('a whole cast sheet stays internal: never handed to Story Atom, listed, or 
   assert.deepEqual(handed, [m('2')], 'only the portrait crop reaches Story Atom');
   const dctx = { owner: 'u', repo: { media: async () => ({ status: 'ready', variant: 'clean', job_id: 'job_' + 'c'.repeat(32), metadata: {} }),
     execution: async () => ({ spec: { route: 'cast_turnaround' } }) } };
-  await assert.rejects(readyMedia(dctx, 'project_x', m('1')), /board_internal/);
+  assert.equal((await readyMedia(dctx, 'project_x', m('1'))).status, 'ready', 'the whole sheet is deliverable');
 });
 
 test('every storyboard cell guide is written on the shared 3 px grid: same size, same line pixels, text added only inside the cells', async () => {

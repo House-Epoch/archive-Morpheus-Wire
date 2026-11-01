@@ -35,7 +35,7 @@ test('one picture is kept whole: no crop, no gap, its own aspect ratio, shrunk o
   assert.deepEqual([tall.width, tall.height], [683, 2048]);
 });
 
-test('compose_style_sheet: chosen media and base64 bytes in, a stored clean sheet and its link step out; a board is refused', async t => {
+test('compose_style_sheet: chosen media and base64 bytes in, a stored clean sheet and its link step out', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
@@ -59,11 +59,6 @@ test('compose_style_sheet: chosen media and base64 bytes in, a stored clean shee
   const again = await call('compose_style_sheet', { project_id: PROJECT, workspace_id: WS, selected_by_person: true, idempotency_key: 'style-sheet-0001',
     pictures: [{ media_id: m.media_id }, { data_base64: base64, mime_type: 'image/png' }] });
   assert.equal(again._meta['mw/payload'].media_id, data.media_id, 'the same key is the same sheet');
-  const board = await readyMedia(s.db, { key: 'reserve-style-board' });
-  await s.db.query("update public.mwcp_media set metadata=jsonb_build_object('kind','morpheus.director_board/v1') where media_id=$1", [board.media_id]);
-  const refused = await call('compose_style_sheet', { project_id: PROJECT, workspace_id: WS, selected_by_person: true, idempotency_key: 'style-sheet-0002', pictures: [{ media_id: board.media_id }] });
-  assert.equal(refused.isError, true);
-  assert.match(refused.content[0].text, /board_internal/);
   const junk = await call('compose_style_sheet', { project_id: PROJECT, workspace_id: WS, selected_by_person: true, idempotency_key: 'style-sheet-0003',
     pictures: [{ data_base64: Buffer.from('not a picture at all, just text').toString('base64'), mime_type: 'image/png' }] });
   assert.match(junk.content[0].text, /invalid_style_image/);

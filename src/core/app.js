@@ -26,8 +26,9 @@ import { nativeHiggsfield } from './execution/native-higgsfield.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 import { withWorkspace } from './intake.js';
+import { inlineMedia } from './inline-media.js';
 
-const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
+const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
   // Round 2 review and storyboard refusals (review.js, waves.js): the person is told the reason, not a retry.
   'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'story_not_confirmed', 'preset_field_missing', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
@@ -246,7 +247,9 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
         const ran = await tool.run(ctx, input);
         const result = resolved ? { ...ran, summary: 'Workspace ' + resolved + ' (the project\'s only workspace). ' + (ran.summary ?? '') } : ran;
         if (!config.test) console.log(JSON.stringify({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' }));
-        return render({ tool, result, profile, config });
+        const out = render({ tool, result, profile, config });
+        out.content.push(...await inlineMedia(ctx, tool, input, result));
+        return out;
       } catch (error) {
         if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
         if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
