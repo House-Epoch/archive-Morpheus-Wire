@@ -71,3 +71,21 @@ test('no served host-facing text carries a forbidden phrase', async () => {
 test('the orchestrator skill file and the workflow contract carry the same flow', () => {
   assert.ok(skillByName('morpheus_workflow_orchestrator').text.includes(OPERATOR_FLOW));
 });
+
+test('REVIEW ASSIST sits after ASSEMBLY in every served operator flow, with its required phrases', async () => {
+  const { instructions, skills, policy } = await served();
+  const surfaces = [['claude initialize', instructions.claude], ['chatgpt initialize', instructions.chatgpt], ['orchestrator skill', skills.morpheus_workflow_orchestrator], ['agent policy', policy]];
+  for (const [label, text] of surfaces) {
+    for (const phrase of ['REVIEW ASSIST', 'without being asked', 'verbatim text', 'continuity', 'final_prompt', 'the person decides', 'never auto-keep']) assert.ok(text.toLowerCase().includes(phrase.toLowerCase()), label + ' contains "' + phrase + '"');
+    assert.ok(text.indexOf('REVIEW ASSIST (automatic') > text.indexOf('7. ASSEMBLY'), label + ': REVIEW ASSIST comes after 7. ASSEMBLY');
+    assert.ok(text.indexOf('REVIEW ASSIST (automatic') < text.search(/RULES\r?\n- Provider/), label + ': REVIEW ASSIST comes before RULES');
+  }
+  assert.ok(skills.morpheus_visual_review_and_refinement.includes('Review assist') && skills.morpheus_visual_review_and_refinement.toLowerCase().includes('never auto-keep'), 'the review skill carries the review assist');
+});
+
+test('the review tool descriptions, as served, carry a REVIEW ASSIST sentence', () => {
+  for (const name of ['review_results', 'submit_review', 'approve_storyboard']) {
+    const d = descriptor({ ...toolByName(name) }, { reasoning: 'full', surface: 'chat_exposed', host: 'claude', orchestrate: 'chat' });
+    assert.ok(d.description.includes('REVIEW ASSIST:'), name + ' description contains "REVIEW ASSIST:"');
+  }
+});
