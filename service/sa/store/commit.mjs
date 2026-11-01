@@ -402,12 +402,12 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   }
 
   // Owner of project p without loading it: from the memory copy when one is loaded, else from the base row.
-  async function ownerOf(p) {
+  async function projectMetadata(p) {
     if (typeof p !== 'string') return null;
     const entry = await loadedCopy(p);
-    const row = entry ? await entry.store.get('sa_projects', { id: p }) : await base.get('sa_projects', { id: p });
-    return row?.owner_id ?? null;
+    return entry ? entry.store.get('sa_projects', { id: p }) : base.get('sa_projects', { id: p });
   }
+  const ownerOf = async p => (await projectMetadata(p))?.owner_id ?? null;
 
   // Bulk upsert / remove: rows of enabled projects go to memory transactions, the rest to base.
   async function bulkWrite(table, rows, method) {
@@ -580,6 +580,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     },
 
     ownerOf,
+    projectMetadata,
 
     stats() {
       return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };

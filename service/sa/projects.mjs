@@ -103,7 +103,7 @@ export async function createProject(store, { owner_id, name }) {
 
 export async function resolveProject(store, id) {
   if (typeof id !== 'string') return null;
-  const exact = await store.get('sa_projects', { id });
+  const exact = store.projectMetadata ? await store.projectMetadata(id) : await store.get('sa_projects', { id });
   if (exact) return exact;
   try {
     const [identity] = await store.list('sa_projects', { identity_id: id }, { limit: 1 });
@@ -130,13 +130,12 @@ export async function publicizeProjectReferences(store, userId, value) {
   const projectOf = async id => {
     if (typeof id !== 'string') return null;
     if (resolved.has(id)) return resolved.get(id);
-    const project = await resolveProject(store, id).catch(error => {
+    const pending = resolveProject(store, id).catch(error => {
       if (missingProjectIdentityColumn(error)) return null;
       throw error;
-    });
-    const owned = project?.owner_id === userId ? project : null;
-    resolved.set(id, owned);
-    return owned;
+    }).then(project => project?.owner_id === userId ? project : null);
+    resolved.set(id, pending);
+    return pending;
   };
   const publicId = async id => {
     if (typeof id !== 'string') return id;
