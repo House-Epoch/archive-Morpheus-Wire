@@ -22,6 +22,9 @@ const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MEDIA_TTL_MS = 6 * 60 * 60 * 1000;
 
 // The live Higgsfield tool shapes Morpheus checks (params is "an object or a string"; medias[].{role,value}).
+// The text Seedance receives: the job's prompt, cut to the model's 2000-character limit. execution/jobs.js finalPromptOf reads the same function.
+export const SEEDANCE_PROMPT_MAX = 2000;
+export const seedancePrompt = prompt => String(prompt).slice(0, SEEDANCE_PROMPT_MAX);
 const params = { anyOf: [{ type: 'object', additionalProperties: {}, required: ['model'], properties: { model: { type: 'string' }, prompt: { type: 'string' },
   aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, mode: { type: 'string' }, bitrate_mode: { type: 'string' }, generate_audio: { type: 'boolean' },
   duration: { type: 'integer' },
@@ -120,7 +123,7 @@ export function nativeHiggsfield(env, fetchImpl = globalThis.fetch, log = () => 
     if (!image_urls.length && !video_urls.length && !audio_urls.length) return refusal('references_required');
     const duration = Math.min(SEEDANCE_MAX_SECONDS, Math.max(4, Math.round(Number(p.duration) || 16)));
     const aspect_ratio = SEEDANCE_ASPECTS.includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
-    const body = { prompt: p.prompt.slice(0, 2000), duration, resolution: '480p', aspect_ratio, bitrate_mode: 'standard', generate_audio: true,
+    const body = { prompt: seedancePrompt(p.prompt), duration, resolution: '480p', aspect_ratio, bitrate_mode: 'standard', generate_audio: true,
       ...(image_urls.length ? { image_urls: image_urls.slice(0, 30) } : {}), ...(video_urls.length ? { video_urls: video_urls.slice(0, 10) } : {}), ...(audio_urls.length ? { audio_urls: audio_urls.slice(0, 10) } : {}) };
     log({ event: 'native_higgsfield_video_submit', endpoint: SEEDANCE_ENDPOINT, duration, aspect_ratio, image_urls: body.image_urls?.length ?? 0, video_urls: body.video_urls?.length ?? 0, audio_urls: body.audio_urls?.length ?? 0 });
     // THE PAID CALL. A thrown network error or a 5xx is an unknown outcome: the caller records it uncertain and never resubmits.

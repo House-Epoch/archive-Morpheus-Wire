@@ -11,7 +11,7 @@ const LIST_MAX = 60, STRING_MAX = 200, BUDGET = 6000;
 // Vault reads are budgeted by the tool itself, so their notes keep their bodies.
 const TEXT_RENDERS = new Set(['document', 'doctrine', 'files']);
 const ID_KEYS = new Set(['id', 'node', 'version', 'is_stale', 'is_current', 'label', 'name', 'title', 'media_id', 'link_id', 'job_id', 'wave_id', 'workspace_id', 'time_point',
-  'role', 'slot', 'status', 'state', 'path', 'mime_type', 'kind', 'seq', 'key', 'route', 'model', 'credits', 'bytes', 'size', 'tool', 'provider', 'connected', 'value', 'choice']);
+  'role', 'slot', 'final_prompt', 'status', 'state', 'path', 'mime_type', 'kind', 'seq', 'key', 'route', 'model', 'credits', 'bytes', 'size', 'tool', 'provider', 'connected', 'value', 'choice']);
 const SKIP = new Set(['object_path', 'url', 'previews', 'signedUrl', 'token', 'metadata', 'association_meta']);
 
 const cut = (s, n = STRING_MAX) => (typeof s === 'string' && s.length > n ? s.slice(0, n) + '…' : s);
@@ -23,7 +23,8 @@ function slim(value, depth, strings) {
   const out = {};
   for (const [k, v] of Object.entries(value)) {
     if (SKIP.has(k) && strings === STRING_MAX) continue;
-    const s = slim(v, depth + 1, strings);
+    // The final prompt is shown whole, never cut: it is the exact text the model received.
+    const s = k === 'final_prompt' ? v : slim(v, depth + 1, strings);
     if (s === undefined) continue;
     out[k] = s;
     if (Array.isArray(v) && v.length > LIST_MAX) out[k + '_total'] = v.length;
@@ -33,7 +34,7 @@ function slim(value, depth, strings) {
 function pick(o, depth, strings) {
   const keys = Object.keys(o).filter(k => ID_KEYS.has(k));
   if (!keys.length) return slim(o, depth + 1, strings);
-  return Object.fromEntries(keys.map(k => [k, slim(o[k], depth + 1, strings)]).filter(([, v]) => v !== undefined));
+  return Object.fromEntries(keys.map(k => [k, k === 'final_prompt' ? o[k] : slim(o[k], depth + 1, strings)]).filter(([, v]) => v !== undefined));
 }
 
 function shrink(value) {

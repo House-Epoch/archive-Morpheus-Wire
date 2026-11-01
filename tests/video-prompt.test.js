@@ -230,8 +230,9 @@ test('waveItemRequest carries the frozen video_prompt', async () => {
 
 test('prepare: the prompt is the [ImageN] header then the generated text, not the beat lines; the inputs are unchanged', async () => {
   const h = await prepareHarness({ links: LINKS });
-  await prepare(h);
+  const prepared = await prepare(h);
   const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
+  assert.equal(prepared.data.final_prompt, prompt, 'prepare_wave_item (clip) shows the exact Seedance prompt it froze');
   assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. GENERATED: 0-8s Mara Quill sprints up the stairs.'), prompt);
   assert.ok(!prompt.includes('Source line 1') && !prompt.includes('Action 1') && !prompt.includes('speaks aloud on camera'), 'the hand-composed beats are not used');
   assert.ok(prompt.includes('Graphic noir.'), 'the style line stays');

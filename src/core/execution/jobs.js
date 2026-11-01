@@ -3,6 +3,7 @@ import { toolContractHash, validateProviderArguments } from './provider-session.
 import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
+import { seedancePrompt } from './native-higgsfield.js';
 import { selectRoute, toolsOf, nativeSpec, usageAtSubmit, usageOf, withSession } from './native.js';
 import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
 import { afterLink, generationInput } from './links.js';
@@ -28,9 +29,18 @@ const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_
 // Story Atom down (07): nothing new starts while it is unreachable; running jobs still finish and their results are held.
 const storyAtomUp = ctx => { if (ctx.storyAtom?.isDown()) throw fail('story_atom_unavailable', 503); };
 
+// THE final prompt of a job: the exact string its model receives. Every route freezes it in spec.arguments at prepare (the preset or the
+// caller's prompt written at prompt_field); dispatch changes only the medias. Nothing re-composes it: a native Seedance job reads it through
+// the same cut the dispatch applies (native-higgsfield.js seedancePrompt), every other route sends it unchanged.
+export function finalPromptOf(spec) {
+  const value = String(spec?.prompt_field || 'params.prompt').split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), spec?.arguments);
+  if (typeof value !== 'string') return null;
+  return spec.native?.engine === 'higgsfield' ? seedancePrompt(value) : value;
+}
+
 export function jobView(job) {
   return {
-    kind: 'morpheus.provider_job/v2', job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
+    kind: 'morpheus.provider_job/v2', final_prompt: finalPromptOf(job.spec), job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
     // A prepared job whose parent image is not stored yet reads as waiting_parent (the store keeps it 'prepared', never approvable to run).
     state: job.spec.waiting_parent && job.state === 'prepared' ? 'waiting_parent' : job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
     waiting_parent: job.spec.waiting_parent?.missing ?? null,
@@ -347,7 +357,7 @@ export async function prepareProviderJob(ctx, p) {
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
       kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
-      arguments: args, schema_hash: toolContractHash(tool),
+      arguments: args, prompt_field: p.prompt_field, schema_hash: toolContractHash(tool),
       // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
       ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
       ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
@@ -661,5 +671,15 @@ export async function manualRetryImageJob(ctx, p) {
 }
 export const cancelProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'cancel', p));
 export const recoverProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'recover', p));
-export const executionUpdates = async (ctx, p) => ({ data: await execute(ctx, 'events', p),
-  summary: 'Committed execution events. Advance the cursor only after applying them; read changed jobs for their current state.' });
+// Rows that name a job (events, a wave's jobs and items) read back with that job's final prompt, from the job's stored spec (no second composition).
+// One read per distinct job; a job that cannot be read leaves final_prompt null rather than failing the listing.
+export async function withFinalPrompts(ctx, project_id, rows, jobIdOf = r => r.job_id) {
+  const ids = [...new Set(rows.map(jobIdOf).filter(Boolean))];
+  const prompts = new Map(await Promise.all(ids.map(async job_id => [job_id, await execute(ctx, 'read', { project_id, job_id }).then(j => finalPromptOf(j.spec), () => null)])));
+  return rows.map(r => ({ ...r, final_prompt: prompts.get(jobIdOf(r)) ?? null }));
+}
+export const executionUpdates = async (ctx, p) => {
+  const data = await execute(ctx, 'events', p);
+  return { data: { ...data, events: await withFinalPrompts(ctx, p.project_id, data.events ?? []) },
+  summary: 'Committed execution events. Advance the cursor only after applying them; read changed jobs for their current state.' };
+};

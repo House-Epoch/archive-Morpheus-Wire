@@ -6,8 +6,9 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { verifyOutput } from '../src/core/execution/provider-output.js';
 import { replicateImages, REPLICATE_ZIMAGE_MODEL } from '../src/core/execution/replicate-images.js';
-import { nativeHiggsfield, SEEDANCE_ENDPOINT } from '../src/core/execution/native-higgsfield.js';
+import { nativeHiggsfield, SEEDANCE_ENDPOINT, SEEDANCE_PROMPT_MAX } from '../src/core/execution/native-higgsfield.js';
 import { selectRoute, usageOf } from '../src/core/execution/native.js';
+import { finalPromptOf } from '../src/core/execution/jobs.js';
 import { stylePrompt, STYLE_SIZE } from '../src/core/compose/style-generate.js';
 
 // Native routes (Nik D-20261031-122): no connected provider, Morpheus Wire's own keys. Every network call here is a mock: nothing is spent.
@@ -106,6 +107,10 @@ test('a native image job with NO connected provider: prepared on the native rout
   assert.equal(posts.length, 1, 'one paid request');
   assert.equal(posts[0].body.input.google_search && posts[0].body.input.image_search, true);
   const read = ok(await call('read_provider_job', { project_id: PROJECT, job_id: job.job_id }));
+  // final_prompt: the prepare result, the stored read and the Replicate payload carry the same exact string.
+  assert.equal(posts[0].body.input.prompt, 'A lighthouse at dusk.');
+  assert.equal(job.final_prompt, posts[0].body.input.prompt);
+  assert.equal(read.final_prompt, posts[0].body.input.prompt);
   assert.equal(read.state, 'response_received');
   assert.deepEqual([read.usage.owner, read.usage.route, read.usage.model, read.usage.native, read.usage.estimate.credits], [users[0], 'studio_image', 'nano_banana_2_1', true, 1.5]);
   assert.ok(read.usage.submitted_at, 'submit time recorded');
@@ -137,6 +142,7 @@ test('generate_style_reference: one Z-Image picture from words, stored clean, fr
   const r = ok(await call('generate_style_reference', args));
   const post = mock.calls.find(c => c.method === 'POST');
   assert.equal(post.url, 'https://api.replicate.com/v1/models/' + REPLICATE_ZIMAGE_MODEL + '/predictions');
+  assert.equal(r.final_prompt, post.body.input.prompt, 'generate_style_reference shows the exact prompt sent to Z-Image');
   assert.deepEqual([post.body.input.width, post.body.input.height, post.body.input.output_format], [...STYLE_SIZE, 'png']);
   assert.match(post.body.input.prompt, /Soft ink and watercolour/);
   assert.deepEqual([r.status, r.linked, r.price.credits, r.price.charged_to_person, r.price.requires_approval], ['ready', false, 0, false, false]);
@@ -217,4 +223,27 @@ test('generate_all with nothing missing says so, needs no approval, and a wave t
   const r = ok(await s.call('generate_all', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'generate-all-0002' }, { client: 'chatgpt' }));
   assert.equal(r.state, 'nothing_to_make');
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
+});
+
+test('final_prompt of a native Seedance job is the exact prompt the Higgsfield request carries, including the 2000-character cut', async () => {
+  const bodies = [];
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/files/generate-upload-url') return json(200, { upload_url: 'https://upload.test/put', public_url: 'https://cdn.test/in.png' });
+    if (u.hostname === 'upload.test') return new Response('', { status: 200 });
+    if (u.hostname === 'storage.test') return new Response(await sharp({ create: { width: 64, height: 64, channels: 3, background: '#888' } }).png().toBuffer(), { status: 200, headers: { 'content-type': 'image/png' } });
+    if (u.pathname === '/' + SEEDANCE_ENDPOINT) { bodies.push(JSON.parse(init.body)); return json(200, { request_id: '11111111-2222-4333-8444-555555555555', status: 'queued' }); }
+    throw Error('unexpected ' + u.href);
+  };
+  const session = nativeHiggsfield({ HIGGSFIELD_API_KEY: 'id:secret-value' }, fetchImpl).session();
+  const imported = JSON.parse((await session.call('media_import_url', { url: 'https://storage.test/in.png', type: 'image' })).content[0].text);
+  for (const prompt of ['[Image1] is the Director Board. 0-8s: a slow push-in.', 'long beat. '.repeat(300)]) {
+    const spec = { native: { engine: 'higgsfield' }, prompt_field: 'params.prompt', arguments: { params: { model: 'seedance_2_5', prompt, duration: 16, medias: [] } } };
+    await session.call('generate_video', { params: { ...spec.arguments.params, medias: [{ role: 'image_references', value: imported.media_id }] } });
+    assert.equal(finalPromptOf(spec), bodies.at(-1).prompt);
+  }
+  assert.equal(bodies.at(-1).prompt.length, SEEDANCE_PROMPT_MAX);
+  // A spec without a prompt string has no final prompt; a connected provider's prompt is sent unchanged.
+  assert.equal(finalPromptOf({ arguments: { params: {} } }), null);
+  assert.equal(finalPromptOf({ arguments: { params: { prompt: 'x'.repeat(2500) } } }).length, 2500);
 });

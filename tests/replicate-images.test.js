@@ -144,6 +144,14 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-
   assert.equal(posts.length, 1, 'one paid request');
   const { prompt, ...input } = posts[0].body.input;
   assert.match(prompt, /^Ink and watercolour, storm light\./);
+  // final_prompt (owner steer): the prepared job, a fresh read, the wave and the event feed all show the exact string sent to Replicate.
+  assert.equal(job.final_prompt, prompt, 'prepare_provider_job result');
+  assert.equal(ok(await call('read_provider_job', { project_id: PROJECT, job_id: job.job_id })).final_prompt, prompt, 'read_provider_job');
+  const waveRead = ok(await call('read_wave', { project_id: PROJECT, wave_id: req.wave_id }));
+  assert.equal(waveRead.jobs[0].final_prompt, prompt, 'read_wave job');
+  assert.equal(waveRead.items.find(i => i.key === item.key).final_prompt, prompt, 'read_wave item');
+  const feed = ok(await call('get_execution_updates', { project_id: PROJECT, after_seq: 0, limit: 50 }));
+  assert.ok(feed.events.length && feed.events.every(e => e.final_prompt === prompt), 'get_execution_updates events');
   assert.deepEqual(input, { image_input: ['https://api.replicate.com/v1/files/ZmlsZQ1.png', 'https://api.replicate.com/v1/files/ZmlsZQ2.png'], aspect_ratio: '16:9', resolution: '2K',
     google_search: true, image_search: true, output_format: 'png' });
   assert.deepEqual(higgsfieldCalls, [], 'nothing reached Higgsfield');

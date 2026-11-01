@@ -89,6 +89,7 @@ test('explore_image: Z-Image with no reference, Nano Banana 2.1 with one; stored
   assert.equal(post.path, '/v1/models/' + REPLICATE_ZIMAGE_MODEL + '/predictions');
   assert.deepEqual([post.body.input.width, post.body.input.height, post.body.input.output_format], [1328, 752, 'png']);
   assert.match(post.body.input.prompt, /rain-soaked harbour/);
+  assert.equal(d.final_prompt, post.body.input.prompt, 'explore_image (Z-Image) shows the exact prompt sent');
   assert.deepEqual([d.status, d.linked, d.paid, d.price.credits, d.price.requires_approval, d.model], ['ready', false, false, 0, false, REPLICATE_ZIMAGE_MODEL]);
   assert.deepEqual([d.usage.owner, d.usage.route, d.usage.native, d.usage.prediction_id], [users[0], 'exploration', true, 'zimg0abc123xyz']);
   assert.match(d.url, /^https:\/\//);
@@ -105,6 +106,7 @@ test('explore_image: Z-Image with no reference, Nano Banana 2.1 with one; stored
   assert.deepEqual([nano.body.input.resolution, nano.body.input.aspect_ratio, nano.body.input.google_search, nano.body.input.image_search], ['1K', '3:2', true, true]);
   assert.match(nano.body.input.image_input[0], /^data:image\/jpeg;base64,/);
   assert.equal(edited.body.data.model, REPLICATE_NANO_MODEL);
+  assert.equal(edited.body.data.final_prompt, nano.body.input.prompt, 'explore_image (Nano Banana) shows the exact prompt sent');
   // The picture the person picks becomes the node's base through the same connector.
   const imported = await w.native('import_exploration_image', { project_id: PROJECT, node: 'character_julie', kind: 'cast', media_id: d.media_id, selected_by_person: true, idempotency_key: 'explore-pick-0001' });
   assert.equal(imported.status, 200, JSON.stringify(imported.body));

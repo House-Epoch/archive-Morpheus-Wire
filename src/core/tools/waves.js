@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { KINDS, UNIT, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
+import { withFinalPrompts } from '../execution/jobs.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
 
@@ -95,7 +96,11 @@ export const waveTools = [
         return { data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, waves }, summary: plural(waves.length, 'wave') + ': ' + (waves.map(w => w.workspace_id + ' ' + w.wave + ' ' + w.state).join(', ') || 'none yet') + '.' };
       }
       const w = await ctx.repo.wave(ctx.owner, 'read', p);
-      return { data: { ...w, ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
+      // An item that was prepared shows the final prompt of its (latest) job, read from the job's stored spec.
+      const jobs = await withFinalPrompts(ctx, w.project_id ?? p.project_id, w.jobs ?? []);
+      const prompts = new Map(jobs.filter(j => j.final_prompt !== null).map(j => [j.item_key, j.final_prompt]));
+      const items = (w.items ?? []).map(i => (prompts.has(i.key) ? { ...i, final_prompt: prompts.get(i.key) } : i));
+      return { data: { ...w, jobs, items, ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
         summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + plural(w.jobs.length, 'job') + ' admitted.' };
     },
   },
