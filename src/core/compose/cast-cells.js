@@ -41,7 +41,7 @@ async function castInputs(ctx, { project_id, workspace_id, node }) {
   const missing = REQUIRED.filter(k => !isSet(fields[k]));
   if (missing.length) throw coded('preset_field_missing', 409, { route: 'cast_cells', missing });
   // References go in as their name-tagged copies, as every generation input does (the style reference with its band).
-  const style = await bytesOf(ctx, project_id, answer.style_ref, { node: answer.media_style ?? null });
+  const style = await bytesOf(ctx, project_id, answer.style_ref, { node: answer.media_style ?? null, also: workspace_id ? [workspace_id] : [] });
   return { fields, style, photo: portrait ? await bytesOf(ctx, project_id, portrait, { node }) : null, portrait_media_id: portrait };
 }
 

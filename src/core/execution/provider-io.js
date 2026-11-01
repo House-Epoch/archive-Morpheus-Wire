@@ -13,7 +13,7 @@
 // stored in the private mwcp-media bucket and finalized with provenance and the job's frozen association.
 
 import { validateProviderArguments } from './provider-session.js';
-import { generationCopy, tagLinkFor } from "./links.js";
+import { generationCopy, notLinked, tagLinkFor } from "./links.js";
 
 const fail = (message, status = 502) => Object.assign(Error(message), { status });
 
@@ -78,10 +78,13 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
     if (known) { bindings.push(known); continue; }
     const asset = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: job.project_id, media_id: input.media_id });
     if (asset.status !== 'ready') throw fail('media_not_ready', 409);
-    const tag = asset.variant === 'clean' && asset.needs_tag ? await tagLinkFor(ctx, job.project_id, input.node, input.media_id) : null;
-    if (asset.variant === 'clean' && asset.needs_tag && !tag) throw fail(input.node ? 'input_node_not_linked' : 'input_node_required', 409);
+    const tag = asset.variant === 'clean' && asset.needs_tag ? await tagLinkFor(ctx, job.project_id, input.node, input.media_id, { also: job.workspace_id ? [job.workspace_id] : [] }) : null;
+    if (asset.variant === 'clean' && asset.needs_tag && !tag) {
+      if (input.node) throw notLinked(ctx, { node: input.node, role: input.role, media_id: input.media_id });
+      throw fail('input_node_required', 409);
+    }
     if (tag) {
-      const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tag.role, node: input.node, label: tag.label ?? undefined });
+      const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tag.role, node: tag.node ?? input.node, label: tag.label ?? undefined });
       const path = `${job.project_id}/${input.media_id}/gen-${job.job_id}-${ordinal}.png`;
       await ctx.repo.store(path, copy.bytes, copy.mime_type);
       let value;

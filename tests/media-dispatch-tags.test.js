@@ -102,8 +102,8 @@ test('piece label: a turnaround piece link carries its NAME · piece label; the 
   const h = await harness({ media: asset(), links: [
     { node: 'character_julie', media_id: 'media_ref', role: 'reference', association_meta: { crop: 'front', label: 'Julie · FRONT' } },
     { node: 'character_julie', media_id: 'media_strip', role: 'reference', association_meta: { crop: 'strip' } }] });
-  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_ref'), { role: 'reference', label: 'Julie · FRONT' });
-  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_strip'), { role: 'reference', label: null });
+  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_ref'), { role: 'reference', label: 'Julie · FRONT', node: 'character_julie' });
+  assert.deepEqual(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_strip'), { role: 'reference', label: null, node: 'character_julie' });
   assert.equal(await tagLinkFor(h.ctx, PROJECT, 'character_julie', 'media_other'), null);
   const piece = await generationCopy(h.ctx, PROJECT, 'media_ref', { role: 'reference', node: 'character_julie', label: 'Julie · FRONT' });
   assert.equal(piece.label, 'Julie · FRONT', 'the stamp is the piece label');
