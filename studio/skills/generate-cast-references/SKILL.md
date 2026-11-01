@@ -73,8 +73,9 @@ Coded refusals this skill can return (all from code that exists today):
   - `auto_check_failed`: the output failed the basic checks after its retry. Not stored; flagged.
   - `needs_check`: the provider has run the job for over 15 minutes. It is never resubmitted; one flag asks for a check at the provider.
   - `input_node_required` / `input_node_not_linked`: an input node (the template or the style reference) is missing or has no tagged copy.
-  - `board_internal`: a board or a working sheet was asked for directly. The chat never does this.
-- Known gaps: `cast_turnaround_inputs`, `style_not_confirmed` and `storyboard_not_approved` appear in the locked spec but no code raises them yet. The style gate ("after story and style are confirmed") is not enforced by code.
+  - `board_internal`: retired. No tool refuses a board or a working sheet any more; show it with its link.
+- Known gaps: `cast_turnaround_inputs` and `style_not_confirmed` appear in the locked spec but no code raises them yet. The style gate ("after story and style are confirmed") is not enforced by code.
+- `storyboard_not_approved`: a clip was prepared before its storyboard was approved (409). Once every frame is kept (`morpheus_approve_storyboard` / `approveStoryboard`), offer the output wave (`request_approval`, `wave: "output"`) and prepare the clip again.
 
 ## Proof
 Loop 8 (2026-10-26), project `project_loop_8_orchid_gambit_blind_run`: one page card, 0.7 credits, run key `1a6b9e04…`, sheet

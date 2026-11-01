@@ -73,7 +73,7 @@ Failure rules (MEDIA_LOCKED §2): a provider failure falls back to the route's f
 - `GRAPH_NOT_MATURE`: from `states`, the graph is not complete. Confirm is refused.
 - `nothing_to_make` (a wave state): nothing is missing; no approval is needed.
 - `pending_approval`, `approved`, `expired`, `cancelled`: wave states. An expired card is asked for again.
-- Morpheus Wire codes after approval (as in the four reference skills): `route_mismatch`, `preset_route_prompt`, `auto_check_failed`, `needs_check`, `input_node_required`, `input_node_not_linked`, `board_internal`.
+- Morpheus Wire codes after approval (as in the four reference skills): `route_mismatch`, `preset_route_prompt`, `auto_check_failed`, `needs_check`, `input_node_required`, `input_node_not_linked`. (`board_internal` is retired; all media is visible.)
 - Known gap: the locked rule "after story and style are confirmed" is not enforced by code. No code raises `style_not_confirmed`. The chat must ask before it calls this skill.
 
 ## Proof
