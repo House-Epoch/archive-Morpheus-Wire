@@ -1357,6 +1357,8 @@ test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_c
     { id: 'c_vance', kind: 'characters', name: 'Commander Vance', time_points: ['time_point_0004'] },
     { id: 'c_vance_cmd', kind: 'characters', name: 'the commander', time_points: ['time_point_0004'] },
     { id: 'c_julie_stray', kind: 'characters', name: 'Davis', time_points: ['time_point_0005'] },
+    { id: 'c_driver', kind: 'characters', name: 'the driver', time_points: ['time_point_0004'] },
+    { id: 'c_oscar_bell', kind: 'characters', name: 'Oscar Bell', time_points: ['time_point_0004'] },
   ];
   const g = indexGraph({ time_points: tps, nodes: rawNodes });
   const charNodes = g.byKind('characters');
@@ -1377,6 +1379,7 @@ test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_c
       assert.equal(body.step, 'parallel_2_wave_micro_char_w1');
       assert.notEqual(id, 'c_julie_nick', 'Already-merged non-canonical member from inverted_collision_binding is skipped in Wave 1');
       if (id === 'c_vance_cmd') return { text: JSON.stringify({ role: 'commander', same_as: 'c_vance', persona_of: null, evidence: 'the commander barks orders' }) };
+      if (id === 'c_oscar_bell') return { text: JSON.stringify({ role: 'driver', same_as: 'c_driver', persona_of: null, evidence: 'Oscar Bell behind the wheel' }) };
       if (id === 'c_tommy_ranger') return { text: JSON.stringify({ role: 'ranger', same_as: null, persona_of: 'c_tommy_full', evidence: 'Green Ranger leaps' }) };
       if (id === 'c_vance') return { text: JSON.stringify({ role: 'commander', same_as: null, persona_of: null, evidence: '' }) };
       if (id === 'c_tommy_full') return { text: JSON.stringify({ role: 'student', same_as: null, persona_of: null, evidence: '' }) };
@@ -1418,4 +1421,8 @@ test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_c
 
   // 3. Persona Green Ranger -> Tommy Taylor recorded
   assert.ok(out.personas.some(p => p.a === 'c_tommy_ranger' && p.b === 'c_tommy_full'), 'Green Ranger persona of Tommy Taylor recorded');
+  const oscarGroup = out.groups.find(grp => grp.members.includes('c_oscar_bell'));
+  assert.ok(oscarGroup, 'Oscar Bell group exists');
+  assert.equal(oscarGroup.canonical, 'Oscar Bell', 'Full name Oscar Bell beats role description the driver even when same_as points at the driver');
+  assert.equal(oscarGroup.members[0], 'c_oscar_bell', 'Oscar Bell is sorted first as canonical member');
 });

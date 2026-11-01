@@ -56,6 +56,7 @@ const guardScopes = (person, write = false) => {
 };
 
 // These are the actual registered handlers, including editor/comic routes. No arbitrary URL or filesystem proxy.
+const BODY_HINTS = { 'POST /studio-api/nodes/merge': ['project','node','into','merge','keep'], 'POST /studio-api/nodes/unmerge': ['project','node'], 'POST /studio-api/nodes/rename': ['project','node','name'], 'POST /studio-api/nodes/picture': ['project','node','media_id'] };
 export function apiCatalog(app) {
   const out = [];
   for (const layer of (app._router?.stack || app.router?.stack || [])) {
@@ -68,7 +69,7 @@ export function apiCatalog(app) {
       if (root === 'chat' && verb === 'POST') continue;
       out.push({ operation: verb + ' ' + r.path, method: verb, path: r.path,
         path_parameters: [...r.path.matchAll(/:([A-Za-z_][A-Za-z0-9_]*)/g)].map(m => m[1]),
-        read_only: verb === 'GET', requires_person_confirmation: confirmedRoute(verb,r.path), ...(r.path === '/studio-api/waves/approve' ? {confirmation_tool:'story_atom_approval'} : {}) });
+        read_only: verb === 'GET', requires_person_confirmation: confirmedRoute(verb,r.path), ...(BODY_HINTS[verb + ' ' + r.path] ? {body_parameters:BODY_HINTS[verb + ' ' + r.path]} : {}), ...(r.path === '/studio-api/waves/approve' ? {confirmation_tool:'story_atom_approval'} : {}) });
     }
   }
   return out;

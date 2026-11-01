@@ -44,6 +44,7 @@ const unmerge = (w, body) => unmergeNodes({ ctx: w.ctx, store: w.store, user: 'u
 
 test('mergeOf / unmergeOf: node ids only, and never the same node twice; anything else is a 400', () => {
   assert.deepEqual(mergeOf({ node: 'character_madi', into: 'character_madame' }), { node: 'character_madi', into: 'character_madame' });
+  assert.deepEqual(mergeOf({ keep: 'character_madame', merge: 'character_madi' }), { node: 'character_madi', into: 'character_madame' });
   assert.deepEqual(unmergeOf({ node: 'character_madi' }), { node: 'character_madi' });
   for (const body of [{ node: 'Madi Chou', into: 'character_madame' }, { node: '', into: 'character_madame' }, { node: 'character_madi/../x', into: 'character_madame' }, null]) {
     assert.throws(() => mergeOf(body), e => e.status === 400 && e.message === 'invalid_node', JSON.stringify(body));
@@ -109,4 +110,37 @@ test('mergeNodes / unmergeNodes: a node that is gone is a 404, never swapped for
   w.N.character_madame.retired = true;
   await assert.rejects(merge(w, { node: 'character_madi', into: 'character_madame' }), e => e.status === 404 && e.message === 'node_not_found');
   assert.equal(w.writes().length, 0);
+});
+
+test('external graphEdit fold: accepts keep/merge aliases, skips chat turn gate, and disambiguates cross-kind same-named nodes', async () => {
+  const w = world();
+  w.N.location_bus_number_42 = { node: 'location_bus_number_42', kind: 'locations', name: 'Bus number 42', version: 1, fields: {}, time_point_ids: ['time_point_0001'] };
+  w.N.prop_bus_number_42 = { node: 'prop_bus_number_42', kind: 'props', name: 'Bus number 42', version: 1, fields: {}, time_point_ids: ['time_point_0001', 'time_point_0002'] };
+  w.N.location_bus_42 = { node: 'location_bus_42', kind: 'locations', name: 'BUS 42', version: 1, fields: {}, time_point_ids: ['time_point_0002'] };
+  const origSa = w.ctx.sa;
+  w.ctx.external = true;
+  w.ctx.sa = async (name, args) => {
+    if (name === 'story_atom_node' && args.node?.startsWith('time_point_')) {
+      return { structuredContent: { time_points: [{ time_point: args.node, location: 'location_bus_number_42', cast: [], props: [] }] } };
+    }
+    if (name === 'story_atom_change') {
+      for (const loc of args.forms.locations ?? []) {
+        if (w.N[loc.node] && loc.time_points) w.N[loc.node].time_point_ids = loc.time_points;
+      }
+      for (const ret of args.forms.node_retire ?? []) {
+        if (w.N[ret.node]) w.N[ret.node].retired = true;
+      }
+      return { structuredContent: { written: [], rejected: [] } };
+    }
+    if (name === 'story_atom_find') {
+      const q = String(args.query).toLowerCase();
+      const nodes = Object.values(w.N).filter(n => !n.retired && n.name.toLowerCase().includes(q)).map(n => ({ node: n.node, kind: n.kind, name: n.name, time_points: n.time_point_ids.length }));
+      return { structuredContent: { nodes } };
+    }
+    return origSa(name, args);
+  };
+  const out = await graphEdit({ ctx: w.ctx, op: 'merge', merge: 'Bus number 42', keep: 'BUS 42', confirm: true });
+  assert.equal(out.ask, undefined, 'external fold does not stop on cross-kind ambiguity or which-one-stays');
+  assert.equal(w.N.location_bus_number_42.retired, true);
+  assert.equal(w.N.prop_bus_number_42.retired, undefined, 'prop with same name is untouched');
 });

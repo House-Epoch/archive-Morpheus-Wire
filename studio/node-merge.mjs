@@ -16,8 +16,8 @@ const nodeIn = (v, code = 'invalid_node') => {
 
 /** The two characters a drop names, or a 400: two node ids, never the same one. */
 export function mergeOf(body) {
-  const node = nodeIn(body?.node);
-  const into = nodeIn(body?.into, 'invalid_into');
+  const node = nodeIn(body?.node ?? body?.merge ?? body?.from ?? body?.source);
+  const into = nodeIn(body?.into ?? body?.keep ?? body?.target ?? body?.to, 'invalid_into');
   if (node === into) throw bad(400, 'same_node');
   return { node, into };
 }

@@ -110,11 +110,15 @@ async function pick(ctx, project, name, role = 'node', pin = null, kinds = null)
   const found = fit.length ? fit : all;
   // The exact name, else the name without a leading article ("mill" is "the mill"; loop 8 offered story passages instead).
   const bare = s => norm(s).replace(/^(?:the|a|an)\s+/, '');
-  const same = found.filter(n => norm(n.name) === norm(want));
+  const same = found.filter(n => norm(n.name) === norm(want) || idOf(n) === want);
   const exact = same.length ? same : found.filter(n => bare(n.name) === bare(want));
   if (exact.length === 1) {
     const full = await readNode(ctx, project, idOf(exact[0]));
     if (full) return { node: full };
+  }
+  if (!exact.length && /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(want)) {
+    const byId = await readNode(ctx, project, want).catch(() => null);
+    if (byId && !byId.retired && (!kinds || kinds.includes(byId.kind))) return { node: byId };
   }
   if (exact.length || found.length) {
     const cands = (exact.length ? exact : found).slice(0, 5);
@@ -126,13 +130,16 @@ async function pick(ctx, project, name, role = 'node', pin = null, kinds = null)
   return { stop: { ask: `I can't find ${want} in the story. Who do you mean?` } };
 }
 /** pick for a field of the input (node or target), with any choice the person already made for it. */
-const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null, kinds);
+const roleValue = (a, role) => role === 'node' ? (a.node ?? a.merge ?? a.from ?? a.source) : role === 'target' ? (a.target ?? a.into ?? a.keep ?? a.to) : a[role];
+const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, roleValue(a, role), role, a.pins?.[role] ?? null, kinds);
 
 /** Two nodes: `node` and `target`. Either one may stop the op with a question. */
 async function pair(ctx, project, a, kinds = null) {
-  const x = await pickIn(ctx, project, a, 'node', kinds);
+  let x = await pickIn(ctx, project, a, 'node', kinds);
+  if (x.stop && !x.stop.options) return x;
+  const y = await pickIn(ctx, project, a, 'target', kinds ?? (x.node ? [x.node.kind] : null));
+  if (x.stop && y.node && !kinds) x = await pickIn(ctx, project, a, 'node', [y.node.kind]);
   if (x.stop) return x;
-  const y = await pickIn(ctx, project, a, 'target', kinds);
   if (y.stop) return y;
   return { from: x.node, to: y.node };
 }
@@ -321,6 +328,7 @@ const planFor = (ctx, project, op, nodes) => personTurns(ctx, project).then(turn
  * A refused confirm writes nothing and keeps the plan; a plan that is applied is cleared.
  */
 async function applyPlan(ctx, project, op, nodes) {
+  if (ctx?.external === true) { await ctx.store?.writeGraphPlan?.(ctx.person?.id, project, null).catch(() => {}); return; }
   const plan = await ctx.store.readGraphPlan(ctx.person.id, project);
   const same = Boolean(plan) && plan.op === op && Array.isArray(plan.nodes) && plan.nodes.length === nodes.length && plan.nodes.every((id, i) => id === nodes[i]);
   const fresh = Boolean(plan) && Date.now() - plan.at <= PLAN_MS;
@@ -434,9 +442,17 @@ async function foldApply(ctx, project, W, L) {
 }
 
 /** Which of two names the person's last message keeps ("keep B", "B stays", "fold A into B"): that node, or null when it does not say one. */
-export async function keeperSaid(ctx, project, A, B) {
+export async function keeperSaid(ctx, project, A, B, a = {}) {
+  const explicit = a?.keep ?? a?.into ?? a?.choice;
+  if (explicit !== undefined && explicit !== null) {
+    if (explicit === 0) return A;
+    if (explicit === 1) return B;
+    const w = norm(explicit);
+    if (w && (w === norm(A.name) || explicit === A.node)) return A;
+    if (w && (w === norm(B.name) || explicit === B.node)) return B;
+  }
   const said = [...(await ctx.store.readChat(ctx.person.id, project).catch(() => []))].reverse().find(e => e?.role === 'user' && !e.notice);
-  const text = String(said?.display ?? said?.content ?? '');
+  const text = String(ctx?.message || said?.display || said?.content || '');
   const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const keeps = n => new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(n.name)}\\b(?!\\s*\\w*\\s*into)|\\b${esc(n.name)}\\s+stays\\b|\\binto\\s+${esc(n.name)}\\b`, 'i').test(text);
   // A name inside the other ("Tom" in "Uncle Tom") must not count for both: the longer name is tested on the text without it first.
@@ -444,7 +460,9 @@ export async function keeperSaid(ctx, project, A, B) {
   const keepLong = keeps(long);
   const keepShort = new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(short.name)}\\b|\\b${esc(short.name)}\\s+stays\\b|\\binto\\s+(?:him|her|them|${esc(short.name)})\\b`, 'i')
     .test(text.replace(new RegExp(esc(long.name), 'gi'), ' '));
-  return keepLong !== keepShort ? (keepLong ? long : short) : null;
+  if (keepLong !== keepShort) return keepLong ? long : short;
+  if (ctx?.external === true) return B;
+  return null;
 }
 
 async function fold(ctx, project, a) {
@@ -459,7 +477,7 @@ async function fold(ctx, project, a) {
   const planned = plan?.op === 'fold' && Array.isArray(plan.nodes) && plan.nodes.includes(A.node) && plan.nodes.includes(B.node) && [A.node, B.node].includes(plan.nodes[0])
     ? (plan.nodes[0] === A.node ? A : B) : null;
   // The person's words in this message win over an earlier plan; a bare yes falls back to the plan's winner.
-  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B)) ?? planned : null;
+  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B, a)) ?? planned : null;
   if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
   const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
   // The plan is stored winner first, so the yes applies it whichever way round the two names come back.
@@ -619,7 +637,7 @@ function matchOption(options, choice) {
 /** Reads the person's answer to a which-one question: resolves it, or asks again with the same choices. Nothing is written here. */
 async function answerChoice(ctx, project, input) {
   const pending = await ctx.store.readGraphPlan(ctx.person.id, project);
-  const live = pending?.kind === 'choice' && pending.op === input.op && Date.now() - pending.at <= PLAN_MS && (await personTurns(ctx, project)) > pending.turns;
+  const live = pending?.kind === 'choice' && pending.op === input.op && Date.now() - pending.at <= PLAN_MS && (ctx?.external === true || (await personTurns(ctx, project)) > pending.turns);
   if (!live) throw new Error('no_pending_choice');
   const hit = matchOption(pending.options, input.choice);
   if (!hit) {
@@ -645,17 +663,18 @@ async function askChoice(ctx, project, a, out) {
  */
 export async function graphEdit(input = {}) {
   const { ctx } = input;
-  if (!OPS.includes(input.op)) throw new Error('unknown_op');
+  const resolvedOp = ctx?.external === true && input.op === 'merge' ? 'fold' : input.op;
+  if (!OPS.includes(resolvedOp)) throw new Error('unknown_op');
   const project = ctx?.project;
   if (!project) throw new Error('no_project');
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
-  let a = input;
+  let a = resolvedOp !== input.op ? { ...input, op: resolvedOp } : input;
   if (input.choice !== undefined && input.choice !== null) {
     // A choice with no which-one question open is dropped and the op runs as asked (loop 8: a stray choice turned the plan the person
     // needed into an error, and the chat never got to ask).
     const answer = await answerChoice(ctx, project, input).catch(e => (e?.message === 'no_pending_choice' ? null : Promise.reject(e)));
     if (answer?.again) return answer.again;
-    a = answer ? { ...answer.input, ctx } : { ...input, choice: undefined };
+    a = answer ? { ...answer.input, ctx } : { ...a, choice: undefined };
   }
   let out;
   try { out = await RUN[a.op](ctx, project, a); }
