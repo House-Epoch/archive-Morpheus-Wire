@@ -30,6 +30,20 @@ export async function deleteStudioProject({db,person,project,confirmation,sa,med
   if(snapshots.studio_editor_renders.some(r=>['queued','running','rendering'].includes(r.render?.status)))fail('project_has_active_render');
   unwrap(await media('delete_project_media',{project_id:project,confirm_project_id:project,dry_run:true}));
   if(dryRun)return {project_id:project,ready:true,permanent:true};
+  unwrap(await sa('story_atom_projects',{action:'delete_begin',project_id:project,confirm_project_id:project}));
+  try {
+    // Database lifecycle guards now exclude new writes across all three services.
+    unwrap(await sa('story_atom_projects',{action:'delete_preview',project_id:project,confirm_project_id:project}));
+    for(const [table,terminal] of [
+      ['studio_pregraph_runs',['done','failed','cancelled','satisfied','partial','rejected']],
+      ['studio_image_jobs',['ready','done','failed','cancelled','declined','rejected','pending_approval']]
+    ])if((await rows(db,table,user,project)).some(r=>!terminal.includes(r.status)))fail('project_has_active_studio_work');
+    unwrap(await media('delete_project_media',{project_id:project,confirm_project_id:project,dry_run:true}));
+  } catch(error) {
+    await sa('story_atom_projects',{action:'delete_abort',project_id:project,confirm_project_id:project}).catch(()=>{});
+    throw error;
+  }
+  unwrap(await sa('story_atom_projects',{action:'delete_commit',project_id:project,confirm_project_id:project}));
   // Keep the canonical project until every cleanup succeeds so interrupted work can be retried.
   unwrap(await media('delete_project_media',{project_id:project,confirm_project_id:project,dry_run:false}));
   const removeFile=async(bucket,path)=>{check(await db.storage.from(bucket).remove([path]));};
