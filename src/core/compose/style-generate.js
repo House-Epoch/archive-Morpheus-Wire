@@ -42,7 +42,8 @@ export async function generateStyleReference(ctx, p) {
   // Story Atom confirms the person owns the project and workspace before anything is made.
   await ctx.storyAtom.requiredMedia(ctx.owner, p.project_id, p.workspace_id);
   const [width, height] = STYLE_SIZE;
-  const made = await ctx.replicate.generate(REPLICATE_ZIMAGE_MODEL, { prompt: stylePrompt(p), width, height, output_format: 'png' });
+  const input = { prompt: stylePrompt(p), width, height, output_format: 'png' };
+  const made = await ctx.replicate.generate(REPLICATE_ZIMAGE_MODEL, input);
   const file = await ctx.outputs('higgsfield', made.url, { expectedKind: 'image' });
   if (file.problems?.length) throw fail('style_generation_failed', 502, { problems: file.problems.map(x => x?.code ?? x) });
   const sheet = await makeStyleSheet(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, idempotency_key: p.idempotency_key,
@@ -51,7 +52,7 @@ export async function generateStyleReference(ctx, p) {
     selection_asserted_by: 'pending_person_confirmation', ...(p.regenerate_of ? { regenerate_of: p.regenerate_of } : {}) } });
   const d = sheet.data;
   const result = { data: { project_id: d.project_id, workspace_id: d.workspace_id, media_id: d.media_id, status: 'ready', mime_type: d.mime_type, width: d.width, height: d.height,
-    url: d.url, expires_in: d.expires_in, linked: false, paid: false, price: PRICE, model: REPLICATE_ZIMAGE_MODEL, ...(p.regenerate_of ? { regenerate_of: p.regenerate_of } : {}),
+    url: d.url, expires_in: d.expires_in, linked: false, paid: false, price: PRICE, model: REPLICATE_ZIMAGE_MODEL, final_prompt: input.prompt, ...(p.regenerate_of ? { regenerate_of: p.regenerate_of } : {}),
     usage: { owner: ctx.owner, route: 'style_reference', model: REPLICATE_ZIMAGE_MODEL, native: true, prediction_id: made.prediction_id, estimate_usd: PRICE.our_cost_usd_estimate },
     next_action: { kind: 'show_then_confirm',
       instruction: 'Show this picture to the person (the url) and ask whether it is the look they want. If it is not, call generate_style_reference again with a note and a new idempotency_key. When they confirm, call link_node_media with link.',

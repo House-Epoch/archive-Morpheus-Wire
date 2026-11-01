@@ -70,7 +70,12 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     if (response.status >= 500) { markDown(); throw fail('story_atom_unavailable', 503); }
     markUp();
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw fail(typeof data?.error === 'string' && /^[a-z_]{1,64}$/.test(data.error) ? data.error : 'story_atom_rejected', response.status === 404 ? 404 : 409);
+    if (!response.ok) {
+      // Story Atom's own refusal (a lowercase code, optional plain-language problems) is passed on to the person's agent, never reduced to a generic failure.
+      const coded = typeof data?.error === 'string' && /^[a-z_]{1,64}$/.test(data.error);
+      const problems = Array.isArray(data?.problems) ? data.problems.filter(x => typeof x === 'string').slice(0, 5).map(x => x.slice(0, 240)) : [];
+      throw fail(coded ? data.error : 'story_atom_rejected', response.status === 404 ? 404 : 409, { public: coded, ...(problems.length ? { problems } : {}) });
+    }
     return data ?? {};
   }
 
