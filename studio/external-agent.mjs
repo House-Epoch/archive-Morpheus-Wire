@@ -243,7 +243,19 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
       await decorateList(d.explore, item => item?.id ? '/studio-api/explore/'+encodeURIComponent(item.id) : null, item => item.label || item.id);
       await decorateList(d.sketches, item => { const imgId = item?.image_id || item?.id; return imgId ? '/studio-api/images/'+encodeURIComponent(imgId)+'/file' : null; }, item => item.title || item.image_id || item.id);
       if (items.length) {
-        out._meta = { ...out._meta, 'morpheus/media_delivery': { url: items[0].url, mime_type: items[0].preview?.mimeType || 'image/png', ...(items[0].preview ? { preview: items[0].preview } : {}), ...(items.length > 1 ? { items } : {}) } };
+        out._meta = { ...out._meta, 'morpheus/media_delivery': { url: items[0].url, label: items[0].label, mime_type: items[0].preview?.mimeType || 'image/png', ...(items[0].preview ? { preview: items[0].preview } : {}), ...(items.length > 1 ? { items } : {}) } };
+      } else if (typeof d.url === 'string' && d.url.startsWith('https://') && /^(image|video)\//.test(d.mime_type || '')) {
+        const isVid = /^video\//.test(d.mime_type || '');
+        const label = isVid ? 'Saved project video (MP4)' : 'Saved project image';
+        if (!d.display) {
+          d.display = {
+            url: d.url,
+            link_markdown: `[Open ${label}](${d.url})`,
+            markdown: isVid ? `[Open ${label}](${d.url})` : `![${label}](${d.url})`,
+            instruction: 'Lead with a plain clickable link (display.link_markdown) on Claude and for all video clips; on ChatGPT include display.markdown for images. The MCP App view renders the contained image or video player inline. Never wrap URLs in <...>.'
+          };
+        }
+        out._meta = { ...out._meta, 'morpheus/media_delivery': { url: d.url, label, mime_type: d.mime_type } };
       }
       if (blocks.length) out._blocks = blocks;
     }
@@ -288,7 +300,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
   const serveDelivery = route(async(req,res) => {
     expire(deliveries);const item=deliveries.get(req.params.ticket);
     if(!item) throw bad(404,'delivery_expired');
-    const inline=/^image\/(png|jpeg|webp|gif)$/.test(item.mime||'');
+    const inline=/^(image\/(png|jpeg|webp|gif)|video\/(mp4|webm|quicktime))$/.test(item.mime||'');
     res.set({'Content-Type':item.mime || 'application/octet-stream','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':inline?'inline':'attachment'});
     await new Promise((resolve,reject)=>res.sendFile(item.file,{dotfiles:'allow'},e=>e?reject(e):resolve()));
   });
