@@ -20,6 +20,12 @@ const assertFlow = (text, label) => {
     at = i;
   }
 };
+const REVIEW_TERMS = ['REVIEW ASSIST', 'without being asked', 'verbatim text', 'continuity', 'final_prompt', 'the person decides', 'never auto-keep'];
+const assertReviewAssist = (text, label) => {
+  for (const term of REVIEW_TERMS) assert.ok(text.toLowerCase().includes(term.toLowerCase()), `${label}: missing "${term}"`);
+  assert.ok(text.indexOf('REVIEW ASSIST (automatic') > text.indexOf('7. ASSEMBLY'), `${label}: REVIEW ASSIST after 7. ASSEMBLY`);
+  assert.ok(text.indexOf('REVIEW ASSIST (automatic') < text.indexOf('RULES', text.indexOf('REVIEW ASSIST (automatic')), `${label}: REVIEW ASSIST before RULES`);
+};
 const assertClean = (text, label) => { for (const re of FORBIDDEN) assert.doesNotMatch(text, re, `${label}: ${re}`); };
 
 test('surface A: initialize instructions, served skill and reinforcement', async () => {
@@ -28,9 +34,11 @@ test('surface A: initialize instructions, served skill and reinforcement', async
     const init = await sa.mcp(null, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'ChatGPT' } });
     assertFlow(init.instructions, 'surface A');
     assert.ok(init.instructions.indexOf('OPERATOR FLOW (read first') < init.instructions.indexOf('0. STORY'));
+    assertReviewAssist(init.instructions, 'surface A');
     assertClean(init.instructions, 'surface A initialize');
   } finally { await sa.close(); }
   assertFlow(SKILL(), 'skill');
+  assertReviewAssist(SKILL(), 'skill');
   assertClean(SKILL(), 'skill');
   assertClean(REINFORCEMENT, 'reinforcement');
 });
@@ -45,6 +53,7 @@ test('surface B: composed host text puts the flow first, overrides the Studio bo
   const { text } = await host.compose({ skill: SKILL(), tools });
   assert.ok(text.startsWith('OPERATOR FLOW (read first'), 'flow is the first element');
   assertFlow(text, 'surface B');
+  assertReviewAssist(text, 'surface B');
   assertClean(text, 'surface B');
   assert.match(text, /OVERRIDES FOR OUTSIDE HOSTS/);
   assert.match(text, /delegated_in_chat:true/);
@@ -55,4 +64,14 @@ test('surface B: composed host text puts the flow first, overrides the Studio bo
 
 test('every tool description is free of retired phrases', () => {
   for (const t of TOOLS) assertClean(`${t.name} ${t.description || ''} ${JSON.stringify(t.inputSchema || {})}`, t.name);
+});
+
+test('story_atom_frame_review served description carries REVIEW ASSIST', async () => {
+  assert.ok(TOOLS.find(x => x.name === 'story_atom_frame_review').description.includes('REVIEW ASSIST:'));
+  const sa = await startStoryAtom();
+  try {
+    const list = await sa.mcp(null, 'tools/list', {});
+    const served = list.tools.find(x => x.name === 'story_atom_frame_review');
+    assert.ok(served.description.includes('REVIEW ASSIST:'), 'served tools/list description');
+  } finally { await sa.close(); }
 });
