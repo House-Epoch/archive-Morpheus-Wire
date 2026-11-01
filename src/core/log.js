@@ -8,9 +8,11 @@ const scrub = text => String(text).replace(BEARER, '$1 [redacted]');
 
 export function serializeError(error) {
   const out = { name: error.name || 'Error', message: scrub(error.message ?? '') };
-  for (const k of ['code', 'status', 'category', 'detail']) if (error[k] !== undefined) out[k] = plain(error[k], 1);
+  for (const k of ['code', 'status', 'category']) if (error[k] !== undefined) out[k] = plain(error[k], 1);
   if (error.stack) out.stack = scrub(error.stack).split('\n').slice(0, 8).join('\n');
-  if (error.cause !== undefined) out.cause = error.cause instanceof Error ? { name: error.cause.name, message: scrub(error.cause.message) } : plain(error.cause, MAX_DEPTH - 1);
+  // Allowlist only: `detail`/`hint`/request bodies on DB and provider errors can carry row values, so they are never emitted;
+  // a cause is kept as name/code/message when it is an Error and dropped otherwise.
+  if (error.cause instanceof Error) out.cause = { name: error.cause.name, ...(error.cause.code !== undefined ? { code: plain(error.cause.code, 1) } : {}), message: scrub(error.cause.message ?? '') };
   return out;
 }
 
