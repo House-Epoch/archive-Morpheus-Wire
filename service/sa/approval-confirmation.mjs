@@ -115,7 +115,7 @@ async function directApproval(ctx,user,a,w){
   }
   const ok=approved(binding,result),preparation=preparationOf(result);
   return {...view(result),...(preparation?{preparation}:{}),outcome:ok?'approved':'not_approved',
-    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Continue with the next step of the flow.'
+    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what you approved and the price, then show each picture inline as it finishes. Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
 // A prepared single job (the Studio "Make this change" cast edit, or a single image) is approved by the same delegated call:
