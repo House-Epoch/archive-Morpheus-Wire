@@ -19,13 +19,14 @@ async function wired(t) {
   return { sa, s };
 }
 
-test('the default list: the eight EJ named plus the clip extension; the env can name others or none', () => {
-  assert.deepEqual([...ROUTES_NOT_READY].sort(), ['cast_state', 'clip', 'clip_extend', 'comic_page', 'condition', 'frame_edit', 'frame_regenerate', 'person_age', 'wardrobe']);
+test('the default list: the eight EJ named (clip is ready once the native video key is set); the env can name others or none', () => {
+  assert.deepEqual([...ROUTES_NOT_READY].sort(), ['cast_state', 'clip_extend', 'comic_page', 'condition', 'frame_edit', 'frame_regenerate', 'person_age', 'wardrobe']);
   const svc = { role: 'mcp', defaultOrigin: 'https://plugin.test' };
-  assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test' }, svc).routesNotReady, ROUTES_NOT_READY);
+  assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test', HIGGSFIELD_API_KEY: 'id:secret' }, svc).routesNotReady, ROUTES_NOT_READY);
+  assert.ok(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test' }, svc).routesNotReady.has('clip'), 'no native video key: clip is not ready (native-clip.test.js)');
   assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test', ROUTES_NOT_READY: '' }, svc).routesNotReady.size, 0);
   const contract = workflowContract({ routesNotReady: ROUTES_NOT_READY });
-  assert.ok(!contract.routes.includes('clip') && contract.routes.includes('storyboard') && contract.routes_not_ready.includes('frame_regenerate'));
+  assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('storyboard') && contract.routes_not_ready.includes('frame_regenerate'));
 });
 
 test('prepare_provider_job refuses a route not ready, in plain words; a clip still meets the storyboard gate first', async t => {
