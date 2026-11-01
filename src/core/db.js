@@ -2,6 +2,7 @@ import {chatPreviewRows, chatDerivative, MEDIA_LINK_TTL_SECONDS} from './chat-pr
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
+import { purgeMediaProject } from './delete-project.js';
 
 export const hash = s => createHash('sha256').update(s).digest('hex');
 export const nonce = () => randomBytes(32).toString('base64url');
@@ -48,6 +49,10 @@ export function repository(db) {
     return db.storage.from(BUCKET);
   };
   return {
+    deleteProject: async (owner, project, options) => {
+      await rpc('mwcp_media_gateway', {p_owner:owner,p_action:'list_media',p:{project_id:project,limit:1,offset:0}});
+      return purgeMediaProject(db, owner, project, options);
+    },
     media: (owner, action, p) => rpc('mwcp_media_gateway', { p_owner: owner, p_action: action, p }),
     execution: (owner, action, p) => rpc('mwcp_execution', { p_owner: owner, p_action: action, p }),
     executionManualRetry: (owner, p) => rpc('mwcp_execution_manual_retry', { p_owner: owner, p }),

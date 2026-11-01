@@ -7,6 +7,7 @@ import { isUserId } from './ids.js';
 // Only native production handlers. Graph writes, OAuth/admin, approval
 // and arbitrary provider calls are deliberately absent from this boundary.
 export const NATIVE_MEDIA_TOOLS = Object.freeze([
+  "delete_project_media",
   "get_agent_policy",
   "get_skill",
   "get_workflow_contract",
