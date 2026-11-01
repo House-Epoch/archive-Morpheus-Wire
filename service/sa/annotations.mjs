@@ -10,7 +10,7 @@ const OPEN_WORLD = new Set(['story_atom_start', 'story_atom_add_source', 'story_
 // Writes that are safe to repeat with the same input (they record an answer or look up a frozen object).
 const IDEMPOTENT = new Set(['story_atom_rebase', 'story_atom_frame_review', 'story_atom_approval']);
 // Tools with an action that deletes (story_atom_workspace action delete).
-const DESTRUCTIVE = new Set(['story_atom_workspace']);
+const DESTRUCTIVE = new Set(['story_atom_workspace', 'story_atom_projects', 'studio_projects']);
 // Name-based fallback for a tool that declares nothing (a media or Studio catalog entry from an older service).
 const READ_NAME = /^(?:morpheus_|studio_)?(?:get|list|read|review_results|service_status|plan_boards|refresh_media_preview|graph_(?:find|node|window)|build_graph_status)(?:_|$)/;
 const DELETE_NAME = /(?:^|_)(?:delete|remove|cancel|unlink|retire|purge)(?:_|$)/;

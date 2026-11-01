@@ -181,6 +181,23 @@ export async function ownedProject(store, user_id, project_id) {
 
 export const listProjects = (store, owner_id) => store.list('sa_projects', { owner_id }, { order: 'created_at.asc' });
 
+// Lifecycle deletion only; semantic graph content is never rewritten.
+// agent: Roxy
+export async function deleteProject(store, owner, id, confirmation, dryRun = false) {
+  const project = await ownedProject(store, owner, id);
+  if (confirmation !== project.id) throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
+  if ((await store.list('sa_runs', { project_id: project.id })).some(r => r.status === 'running'))
+    throw new Error('PROJECT_HAS_ACTIVE_RUN');
+  if (dryRun) return {project_id:project.id,ready:true,permanent:true};
+  for (const table of ['sa_connection_checks', 'sa_presses', 'sa_provider_tasks', 'sa_runs',
+    'sa_edges', 'sa_node_versions', 'sa_flags', 'sa_workspaces', 'sa_nodes', 'sa_time_points',
+    'sa_sources', 'sa_graph_revisions', 'sh_observations'])
+    await store.remove(table, { project_id: project.id });
+  await store.remove('sa_projects', { id: project.id, owner_id: owner });
+  return { project_id: project.id, deleted: true, permanent: true, scope: 'story',
+    note: 'Studio and media cleanup must complete before this final story deletion.' };
+}
+
 // Marking the LIVING STAGE complete ends the pass. The validator re-runs over every node as information:
 // each finding is a flag, never a gate, never a repair loop, never a silent fix.
 export async function markLivingStageComplete(store, id, at = new Date().toISOString()) {
