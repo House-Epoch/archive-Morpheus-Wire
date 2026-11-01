@@ -16,7 +16,7 @@ export async function deleteStudioProject({db,person,project,confirmation,sa,med
   const user=person.id;
   const tables=['studio_chat_entries','studio_sources','studio_attachments','studio_comic_orders',
     'studio_held_notes','studio_graph_plans','studio_editor_media','studio_editor_renders','studio_editor_timelines',
-    'studio_editor_transcripts','studio_image_jobs','studio_explore_usage','studio_investigator_log',
+    'studio_image_jobs','studio_explore_usage','studio_investigator_log',
     'studio_media_cache','studio_pregraph_runs','studio_skill_state'];
   // Resolve every local dependency before the first irreversible operation.
   const snapshots=Object.fromEntries(await Promise.all(tables.map(async table=>[table,await rows(db,table,user,project)])));
