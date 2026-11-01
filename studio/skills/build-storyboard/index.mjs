@@ -3,7 +3,7 @@
 // maps the chosen time points onto the chat wave tool, wave "storyboards": request_approval (the frames card, with its price).
 // The one-shot four-frame edit (Nano Banana 2.1) and the internal composition run in Morpheus Wire after approval.
 // The person's review of the frames is reviewStoryboard: results reads the frames as one list, submit keeps or redoes each frame.
-// Approving the storyboard is not in chat: it needs the person's own approval card, which is not built yet.
+// The storyboard is approved (approve_storyboard) once every frame of its board is kept; clips wait for kept frames and an approved storyboard, by design.
 import { TIME_POINT, WAVE_ID, DECISION, NODE, MEDIA, GROUNDING_NOTE, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs, linkGrounding, invalid } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
 
@@ -47,7 +47,7 @@ export async function buildStoryboard({ ctx, run = runTool, ...input } = {}) {
 /** What the chat agent is told about reviewing the storyboard frames. */
 export const REVIEW_STORYBOARD = {
   name: 'build-storyboard-review',
-  description: 'Reviews the storyboard frames of one wave: results reads the frames as one list with one total; submit keeps or redoes each frame, and only rejected frames are redone. Approving the storyboard is not in chat; video and final output come only after it is approved.',
+  description: 'Reviews the storyboard frames of one wave: results reads the frames as one list with one total; submit keeps or redoes each frame, and only rejected frames are redone. The storyboard is approved (approve_storyboard) once every frame is kept; clips wait for kept frames and an approved storyboard, by design.',
   input_schema: {
     type: 'object',
     properties: {

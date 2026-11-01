@@ -61,7 +61,7 @@ test('review descriptor: frames only, never a board; no approval in chat', () =>
   assert.deepEqual(REVIEW_STORYBOARD.input_schema.required, ['project_id', 'wave_id', 'action']);
   assert.equal(REVIEW_STORYBOARD.input_schema.properties.storyboard, undefined);
   assert.match(REVIEW_STORYBOARD.description, /only rejected frames are redone/);
-  assert.match(REVIEW_STORYBOARD.description, /Approving the storyboard is not in chat/);
+  assert.match(REVIEW_STORYBOARD.description, /approve_storyboard\) once every frame is kept/);
   assert.doesNotMatch(JSON.stringify(REVIEW_STORYBOARD), /director|compose/i);
 });
 

@@ -1,5 +1,5 @@
 // Skill: generate-location-references (MEDIA_LOCKED §4). Thin: maps the chosen location nodes onto the chat wave tool, wave "references",
-// as request_approval (the card shows the price). Step 1 (dollhouse, Seedream 5 Flash, text only), step 2 (perspective = icon, Nano Banana 2.1) and step 3
+// as request_approval (the card shows the price). Step 1 (dollhouse, Nano Banana 2.1, text only), step 2 (perspective = icon, Nano Banana 2.1) and step 3
 // (final top-down, Nano Banana 2.1) are run by Morpheus Wire's route with the verbatim prompts. No drift check here (Nik, 2026-10-24).
 import { PROJECT, NODE, MEDIA, GROUNDING_NOTE, checkInput, checkList, callTool, waveArgs, linkGrounding, invalid } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';

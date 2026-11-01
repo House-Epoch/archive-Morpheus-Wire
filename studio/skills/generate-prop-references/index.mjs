@@ -1,6 +1,6 @@
 // Skill: generate-prop-references (MEDIA_LOCKED §5). LOWEST PRIORITY: cheap and fast, built last. Thin: maps the chosen props onto the chat
-// wave tool, wave "references", as request_approval (the card shows the price). The base is text only (Seedream 5 Flash, preset prop prompt, prop slice,
-// style line). The state grid is one edit of that base (Seedream 5 Flash, one credit); the program cuts equal cells.
+// wave tool, wave "references", as request_approval (the card shows the price). The base is text only (Nano Banana 2.1, preset prop prompt, prop slice,
+// style line). The state grid is one edit of that base (Nano Banana 2.1, one credit); the program cuts equal cells.
 import { PROJECT, NODE, checkInput, checkList, callTool, waveArgs } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
 
