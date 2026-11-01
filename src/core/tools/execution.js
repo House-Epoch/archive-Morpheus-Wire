@@ -452,7 +452,7 @@ export const executionTools = [
   { ...write, name: 'link_stored_result', title: 'Link and cut a stored result',
     description: 'For an ingested job whose result was stored but never linked or cut: link it where its route says (its wave item\'s node) and cut a sheet or grid at its known lines. Code only; no provider call, no spend.',
     input: z.object({ ...job, idempotency_key: z.string().min(8).max(100) }).strict(), run: linkStoredResult },
-  { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
+  { ...write, name: 'cancel_provider_job', destructive: true, title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
     input: z.object({ ...job, ...version }).strict(), run: cancelProviderJob },
   { ...write, name: 'recover_provider_job', title: 'Recover an expired execution lease',
