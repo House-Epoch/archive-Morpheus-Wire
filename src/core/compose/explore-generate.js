@@ -74,7 +74,7 @@ export async function exploreImage(ctx, p) {
   if (media.status !== 'ready' || media.variant !== 'clean') throw fail('exploration_failed', 409);
   const result = { data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, media_id: media.media_id, status: 'ready', mime_type: media.mime_type,
     width: info.width, height: info.height, url: await ctx.repo.preview(media.object_path), expires_in: 300, linked: false, paid: false,
-    price: { credits: 0, unit: 'Higgsfield credits', charged_to_person: false, requires_approval: false, model, our_cost_usd_estimate: usd, note: 'Free for the person: Morpheus Wire pays for this picture.' },
+    price: { credits: 0, unit: 'credits', charged_to_person: false, requires_approval: false, model, our_cost_usd_estimate: usd, note: 'Free for the person: Morpheus Wire pays for this picture.' },
     model, final_prompt: input.prompt, ...(refs.length ? { references: refs.length } : {}),
     usage: { owner: ctx.owner, route: 'exploration', model, native: true, prediction_id: made.prediction_id, estimate_usd: usd },
     next_action: { kind: 'show_then_pick',

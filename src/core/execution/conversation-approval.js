@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {createHash} from 'node:crypto';
 import {canonicalJson} from '../press.js';
 import {projectId,workspaceId,waveId} from '../ids.js';
+import {unitOf} from './waves.js';
 import {prepareWaveItem} from '../tools/execution.js';
 import {detailsOf} from '../surfaces.js';
 const scope={project_id:projectId,workspace_id:workspaceId,wave_id:waveId};
@@ -59,7 +60,7 @@ export async function approveFrozenWave(ctx,p){
   const w=await reviewConversationWave(ctx,p);
   assertFrozen(w,p);
   const result=await ctx.repo.approveWave(ctx.owner,p.wave_id,p.manifest_hash,p.expected_version);
-  return {...result,price:{estimate_credits:Number(result.estimate_credits??w.estimate_credits),unit:'Higgsfield credits',items:w.items.length},preparation:await prepareApprovedWave(ctx,w)};
+  return {...result,price:{estimate_credits:Number(result.estimate_credits??w.estimate_credits),unit:unitOf(w.items),items:w.items.length},preparation:await prepareApprovedWave(ctx,w)};
 }
 export async function confirmConversationWave(ctx,p){
   const w=await reviewConversationWave(ctx,p);

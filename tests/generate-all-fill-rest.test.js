@@ -59,6 +59,10 @@ test('generate_all explores and links a first picture for each unpictured identi
   // Preflight: the prop has no name or look in the graph, so it is not frozen or priced.
   assert.deepEqual(g.items.map(i => i.node).sort(), ['character_julie', 'location_bar']);
   assert.equal(g.total.items, 2);
+  // The wave is named for what it holds: references only here, not the output wave. Images run on Replicate, so the unit is plain credits.
+  assert.equal(g.wave, 'references');
+  assert.equal(g.unit, 'credits');
+  assert.equal(g.total.unit, 'credits');
   const late = g.later.find(l => l.item === 'prop_key:prop_base');
   assert.deepEqual([late.code, late.route, late.details.route, late.details.missing], ['preset_field_missing', 'prop_base', 'prop_base', ['name', 'look']]);
   assert.match(late.reason, /name, look/);

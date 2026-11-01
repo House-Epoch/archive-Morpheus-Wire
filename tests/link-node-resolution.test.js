@@ -113,3 +113,16 @@ test('W14: a storyboard board resolves every input after the refs are ingested, 
   assert.ok(out.sheets.location && out.sheets.cast && out.sheets.layout, 'all sheets stored');
   assert.ok(!logs.some(l => l.event === 'input_node_not_linked'));
 });
+
+test('link_node_media reports synced for a link Story Atom accepted, and not for one held while it is down', async t => {
+  const { sa, put, call } = await wired(t);
+  const first = await put(await solid(512, 512, '#223344'));
+  const sent = ok(await call('link_node_media', { project_id: PROJECT, workspace_id: WS, node: 'character_evan', media_id: first, role: 'reference', idempotency_key: 'link-synced-0001' }));
+  assert.equal(sent.held, false);
+  assert.deepEqual(sent.links.filter(l => l.variant === 'clean').map(l => l.synced), [true], 'the link Story Atom applied is reported synced');
+  sa.down();
+  const second = await put(await solid(512, 512, '#334455'));
+  const held = ok(await call('link_node_media', { project_id: PROJECT, workspace_id: WS, node: 'character_mara', media_id: second, role: 'reference', idempotency_key: 'link-synced-0002' }));
+  assert.equal(held.held, true);
+  assert.deepEqual(held.links.filter(l => l.variant === 'clean').map(l => l.synced), [false], 'a held link is not reported synced');
+});

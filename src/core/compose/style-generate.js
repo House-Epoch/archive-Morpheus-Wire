@@ -10,7 +10,7 @@ import { makeStyleSheet } from './style-sheet.js';
 // style_ref (links.js), exactly as for an imported or composed style. No host file is needed.
 // PRICE: free to the person. The model run is Morpheus Wire's own cost (about the usd shown); nothing is charged, so no wave and no APPROVE.
 export const STYLE_SIZE = Object.freeze([1328, 752]); // 16:9, under 1 MP
-const PRICE = Object.freeze({ credits: 0, unit: 'Higgsfield credits', charged_to_person: false, requires_approval: false,
+const PRICE = Object.freeze({ credits: 0, unit: 'credits', charged_to_person: false, requires_approval: false,
   model: REPLICATE_ZIMAGE_MODEL, our_cost_usd_estimate: zImageUsd(STYLE_SIZE), note: 'Free for the person: Morpheus Wire pays for this picture.' });
 
 export const styleGenerateInput = z.object({

@@ -253,9 +253,9 @@ test('approve_wave {job_id}: an agent approves a native cast_edit and a studio_i
   assert.equal(ok.status, 200);
   const done = await ok.json();
   assert.deepEqual([done.job_id, done.route, done.status], [edit.job_id, 'cast_edit', 'approved']);
-  assert.deepEqual(done.price, { estimate_credits: 1.5, unit: 'Higgsfield credits' });
+  assert.deepEqual(done.price, { estimate_credits: 1.5, unit: 'credits' });
   assert.equal(done.credits, 1.5);
-  assert.match(done.summary, /^Job \S+ on route cast_edit is approved \(1\.5 Higgsfield credits\)/);
+  assert.match(done.summary, /^Job \S+ on route cast_edit is approved \(1\.5 credits\)/);
   const img = await (await approve(body(image))).json();
   assert.deepEqual([img.route, img.status, img.credits], ['studio_image', 'approved', 1.5]);
   // A repeat of the same approval answers the same approval.

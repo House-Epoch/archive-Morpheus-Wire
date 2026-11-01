@@ -59,7 +59,11 @@ export async function linkMedia(ctx, project_id, link, { idempotency_key } = {})
   // The tagged copy first, so its id goes to Story Atom with the link.
   await tagCopiesOf(ctx, project_id, data.links);
   const after = await afterLink(ctx, project_id, data.links);
-  return { ...data, handed: after.handed, held: after.held };
+  // node_link answered before the handoff, so its rows still say synced:false for a link Story Atom has since accepted (afterLink wrote synced_at).
+  // Report the outcome of this call: a delivered link is synced; a held one is not until the outbox delivers it.
+  const delivered = new Set(after.handed.filter(h => h.delivered).map(h => h.link_id));
+  const links = data.links.map(l => (delivered.has(l.link_id) ? { ...l, synced: true } : l));
+  return { ...data, links, handed: after.handed, held: after.held };
 }
 
 // At link time: the stored tagged copy of each clean picture now linked in a tag role. A copy that cannot be made now is made
