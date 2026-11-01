@@ -1,7 +1,9 @@
 // agent: Roxy. Lifecycle cleanup; Story Atom retains project authority.
 const TABLES = ['mwcp_outbox', 'mwcp_review_decisions', 'mwcp_storyboard_approvals',
   'mwcp_rebase_choices', 'mwcp_workspace_audio', 'mwcp_selections', 'mwcp_node_media',
-  'mwcp_execution_jobs', 'mwcp_waves', 'mwcp_presses', 'mwcp_assemblies', 'mwcp_media', 'mwcp_project_settings'];
+  'mwcp_execution_jobs', 'mwcp_waves', 'mwcp_presses', 'mwcp_assemblies', 'mwcp_media'];
+// Legacy project settings use the homepage UUID, not the media owner id.
+// Their existing FK to sa_projects cascades when Story Atom removes its owned project.
 const check = ({data,error}) => { if(error) throw Object.assign(Error('project_cleanup_failed'),{status:502}); return data; };
 export async function purgeMediaProject(db, owner, project, {dry_run=false}={}) {
   const owned=check(await db.from('sa_projects').select('owner_id').eq('id',project).eq('owner_id',owner).limit(1));
