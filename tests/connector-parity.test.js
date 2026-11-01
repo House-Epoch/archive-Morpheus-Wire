@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
-import { users, PROJECT } from './helpers.js';
+import { users, PROJECT, readyMedia } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { canonicalJson } from '../src/core/press.js';
@@ -42,7 +42,7 @@ async function wired(t, extra = {}) {
   const post = (path, body) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': users[0] }, body: JSON.stringify(body) });
   const catalog = async scopes => (await (await post('/internal/native_media', { action: 'catalog', scopes })).json()).tools;
   const native = async (name, args = {}, scopes = ALL) => { const r = await post('/internal/native_media', { action: 'call', scopes, name, arguments: args }); return { status: r.status, body: await r.json() }; };
-  return { sa, s, mock, post, catalog, native };
+  return { sa, s, mock, catalog, native, post: (path, body, { user = users[0] } = {}) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': user }, body: JSON.stringify(body) }) };
 }
 
 test('the native catalog serves review_results, submit_review, approve_storyboard, explore_image, compose_style_sheet and import_exploration_image, each under its own scopes', async t => {
@@ -201,4 +201,79 @@ test('the story-confirmation gate for the references wave is enforced by the ser
   assert.equal(all.status, 409);
   assert.match(JSON.stringify(all.body), /story_not_confirmed/);
   assert.equal((await w.s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
+});
+
+const SWEEP_TOOLS = ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result'];
+test('unlink_node_media, prepare_wave_item, retry_failed_image_job and link_stored_result are served and run their real handlers for the caller', async t => {
+  const w = await wired(t);
+  for (const n of SWEEP_TOOLS) assert.ok(NATIVE_MEDIA_TOOLS.includes(n), n);
+  const served = (await w.catalog(ALL)).map(x => x.name);
+  for (const n of SWEEP_TOOLS) assert.ok(served.includes(n), 'served: ' + n);
+  assert.ok(!(await w.catalog(READ)).some(x => SWEEP_TOOLS.includes(x.name)), 'a read-only grant sees none of them');
+  // unlink: link one picture, unlink it by link_id; a read-only grant cannot.
+  const pic = await readyMedia(w.s.db, { key: 'sweep-unlink' });
+  const linked = await w.native('link_node_media', { project_id: PROJECT, node: 'character_julie', media_id: pic.media_id, role: 'reference', idempotency_key: 'sweep-link-0001' });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  const links = (await w.s.repo.media(users[0], 'node_links', { project_id: PROJECT, node: 'character_julie' })).links;
+  const un = await w.native('unlink_node_media', { project_id: PROJECT, link_id: links[0].link_id, idempotency_key: 'sweep-unlink-01' });
+  assert.equal(un.status, 200, JSON.stringify(un.body));
+  assert.equal((await w.s.repo.media(users[0], 'node_links', { project_id: PROJECT, node: 'character_julie' })).links.length, 0);
+  assert.equal((await w.native('unlink_node_media', { project_id: PROJECT, link_id: links[0].link_id, idempotency_key: 'sweep-unlink-02' }, READ)).status, 403);
+  // The other three answer for the caller's own records: a plain domain refusal, never a Studio-only failure.
+  const noWave = await w.native('prepare_wave_item', { project_id: PROJECT, wave_id: 'wave_' + '0'.repeat(32), item: 'cast_turnaround_x', idempotency_key: 'sweep-item-0001' });
+  assert.ok([403, 404].includes(noWave.status), JSON.stringify(noWave.body));
+  const job = await w.s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: 'sweep-job-0001', spec: { provider: 'higgsfield', route: 'style_transfer', tool: 'generate_image', arguments: { params: { model: 'nano_banana_2_1', prompt: 'x' } }, schema_hash: 'a'.repeat(64) } });
+  const retry = await w.native('retry_failed_image_job', { project_id: PROJECT, job_id: job.job_id });
+  assert.equal(retry.status, 409);
+  assert.match(JSON.stringify(retry.body), /manual_retry_unavailable/);
+  const stored = await w.native('link_stored_result', { project_id: PROJECT, job_id: job.job_id, idempotency_key: 'sweep-store-0001' });
+  assert.equal(stored.status, 409);
+  assert.match(JSON.stringify(stored.body), /job_not_ingested/);
+});
+
+// An agent approves ONE prepared card-route job (cast_edit, studio_image) through approve_wave {job_id}: the same approval code as the card press.
+test('approve_wave {job_id}: an agent approves a native cast_edit and a studio_image once, with the price; other routes, workspaces and people are refused', async t => {
+  const w = await wired(t);
+  const prep = async (route, key) => {
+    const r = await w.native('prepare_provider_job', { project_id: PROJECT, route, prompt: 'A small change.', idempotency_key: key });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.meta?.['mw/execution'] ?? r.body._meta?.['mw/execution'] ?? r.body.data;
+  };
+  // No provider argument: the native route, server keys, exactly as a wave item.
+  const edit = await prep('cast_edit', 'sweep-edit-0001');
+  const image = await prep('studio_image', 'sweep-image-0001');
+  for (const j of [edit, image]) assert.deepEqual([j.state, j.spec.native?.engine], ['prepared', 'replicate']);
+  const approve = body => w.post('/internal/approve_wave', body);
+  const body = j => ({ project_id: PROJECT, job_id: j.job_id, manifest_hash: j.manifest_hash, expected_version: j.version });
+  // Wrong hash / unknown shape: nothing approved.
+  assert.equal((await approve({ ...body(edit), manifest_hash: 'f'.repeat(64) })).status, 409);
+  assert.equal((await approve({ ...body(edit), extra: 1 })).status, 400);
+  assert.equal((await w.s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: edit.job_id })).state, 'prepared');
+  const ok = await approve(body(edit));
+  assert.equal(ok.status, 200);
+  const done = await ok.json();
+  assert.deepEqual([done.job_id, done.route, done.status], [edit.job_id, 'cast_edit', 'approved']);
+  assert.deepEqual(done.price, { estimate_credits: 1.5, unit: 'Higgsfield credits' });
+  assert.equal(done.credits, 1.5);
+  assert.match(done.summary, /^Job \S+ on route cast_edit is approved \(1\.5 Higgsfield credits\)/);
+  const img = await (await approve(body(image))).json();
+  assert.deepEqual([img.route, img.status, img.credits], ['studio_image', 'approved', 1.5]);
+  // A repeat of the same approval answers the same approval.
+  assert.equal((await approve(body(edit))).status, 200);
+  // Another route is refused with a code and a plain reason; a workspace job too; another person's job is not found.
+  const spec = route => ({ provider: 'higgsfield', route, tool: 'generate_image', arguments: { params: { model: 'nano_banana_2_1', prompt: 'x' } }, schema_hash: 'a'.repeat(64) });
+  const other = await w.s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: 'sweep-other-0001', spec: spec('style_transfer') });
+  const inWs = await w.s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: 'sweep-ws-000001', workspace_id: WS, spec: spec('studio_image') });
+  for (const j of [other, inWs]) {
+    const r = await approve(body(j));
+    const b = await r.json();
+    assert.equal(r.status, 409);
+    assert.equal(b.code, 'route_not_card_job');
+    assert.match(b.message, /cannot approve by job id/);
+    assert.equal((await w.s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: j.job_id })).state, 'prepared');
+  }
+  const mine = await prep('cast_edit', 'sweep-edit-0002');
+  assert.equal((await w.post('/internal/approve_wave', body(mine), { user: users[1] })).status, 404);
+  // The wave form is unchanged: a wave id still needs its wave binding.
+  assert.ok((await approve({ project_id: PROJECT, workspace_id: WS, wave_id: 'wave_' + '0'.repeat(32), manifest_hash: 'a'.repeat(64), expected_version: 1 })).status >= 400);
 });

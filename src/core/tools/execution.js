@@ -72,6 +72,8 @@ export async function prepareWaveItem(ctx, p) {
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
   const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  // The same gate as prepare_provider_job: a route not ready is refused before anything is stored.
+  assertRouteReady(ctx, request.route);
   // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
   assertGroundingFits(request.route, p.grounding_media);
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });

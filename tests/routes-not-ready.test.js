@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { users, PROJECT } from './helpers.js';
-import { ROUTES_NOT_READY } from '../src/core/execution/routes.js';
+import { ROUTES_NOT_READY, ROUTE_NOT_READY_REASONS, notReadyEntry } from '../src/core/execution/routes.js';
 import { workflowContract } from '../src/core/tools/doctrine.js';
 import { loadConfig } from '../src/core/config.js';
 
@@ -33,7 +33,8 @@ test('prepare_provider_job refuses a route not ready, in plain words; a clip sti
   const { s } = await wired(t);
   const r = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'comic_page', tool: 'generate_image', prompt: 'x', idempotency_key: 'not-ready-0001' });
   assert.equal(r.structuredContent.code, 'route_not_ready');
-  assert.match(r.content[0].text, /^route_not_ready: This step \(comic_page\) is not ready yet/);
+  assert.match(r.content[0].text, /^route_not_ready: Comic pages are not available yet: no tested page engine on the native route\. Nothing was started/);
+  assert.deepEqual(r.structuredContent.details, { route: 'comic_page', reason: ROUTE_NOT_READY_REASONS.comic_page });
   const clip = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', node: 'board_0001', tool: 'generate_video', prompt: 'x', idempotency_key: 'not-ready-0002' });
   assert.equal(clip.structuredContent.code, 'storyboard_not_approved');
 });
@@ -45,5 +46,25 @@ test('a wave leaves a not-ready slot out as unrouted route_not_ready and prices 
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   const data = r._meta['mw/payload'];
   assert.deepEqual(data.items.map(i => i.route), ['location_draft']);
-  assert.deepEqual(data.unrouted, [{ node: 'state_julie_wet', slot: 'cast_state', reason: 'route_not_ready' }]);
+  assert.deepEqual(data.unrouted, [{ node: 'state_julie_wet', slot: 'cast_state', ...notReadyEntry('cast_state') }]);
+  assert.equal(data.unrouted[0].code, 'route_not_ready');
+  assert.equal(data.unrouted[0].reason, ROUTE_NOT_READY_REASONS.cast_state);
+});
+
+test('every not-ready route has its own plain reason in the one table, and a refusal carries {route, reason}', () => {
+  for (const name of ROUTES_NOT_READY) {
+    const reason = ROUTE_NOT_READY_REASONS[name];
+    assert.match(reason, /^[A-Z].* not available yet: .*\.$/, name);
+    assert.deepEqual(notReadyEntry(name), { code: 'route_not_ready', route: name, reason });
+  }
+  assert.equal(new Set(Object.values(ROUTE_NOT_READY_REASONS)).size, Object.keys(ROUTE_NOT_READY_REASONS).length, 'each reason is specific to its route');
+  assert.equal(ROUTE_NOT_READY_REASONS.frame_edit, 'Frame edits are not available yet: no tested edit engine on the native route.');
+});
+
+test('prepare_wave_item meets the same gate: a wave item on a not-ready route is refused route_not_ready', async () => {
+  const { prepareWaveItem } = await import('../src/core/tools/execution.js');
+  const wave = { state: 'approved', workspace_id: WS, project_id: PROJECT, wave_id: 'wave_nr', items: [{ key: 'i1', route: 'cast_state', node: 'state_x', slot: 'cast_state', kind: 'state' }] };
+  const ctx = { owner: users[0], config: { routesNotReady: ROUTES_NOT_READY }, repo: { wave: async () => wave }, storyAtom: {} };
+  await assert.rejects(prepareWaveItem(ctx, { project_id: PROJECT, wave_id: 'wave_nr', item: 'i1', idempotency_key: 'not-ready-item-1' }),
+    e => e.message === 'route_not_ready' && e.details.route === 'cast_state' && e.details.reason === ROUTE_NOT_READY_REASONS.cast_state);
 });

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {reviewWaveInput,confirmWaveInput,approveWaveInput,reviewConversationWave,confirmConversationWave,approveFrozenWave} from './execution/conversation-approval.js';
+import { coded } from './execution/waves.js';
+import { tablePrice } from './execution/routes.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
 import { isUserId, jobId, projectId, waveId, workspaceId } from './ids.js';
@@ -30,6 +32,20 @@ const mismatch = () => Object.assign(Error('invalid_request'), { status: 400 });
 // version the card showed; a repeat of the same press answers the same approval (mwcp_execution_approve). Never a model tool.
 export const STUDIO_PRESS_ROUTES = Object.freeze(new Set(['studio_image', 'cast_edit']));
 const cardPress = z.object({ project_id: projectId, job_id: jobId, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive() });
+// ONE approval of a prepared card-route job, for the card press (job_approve) and the agent (approve_wave {job_id}): the same repo call, the
+// same hash and version binding. refuse(job) is what each door throws for a job that is not a lone card-route job.
+async function approveCardJob({ repo }, owner, p, refuse) {
+  const job = await repo.execution(owner, 'read', { project_id: p.project_id, job_id: p.job_id });
+  if (!STUDIO_PRESS_ROUTES.has(job.spec?.route) || job.workspace_id || job.wave_id) throw refuse(job);
+  return { view: jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] }), params: job.spec?.arguments?.params ?? {} };
+}
+// An agent's own approval of one such job: the approved job and its price (the native estimate, else the route table), text first.
+const agentApproveJob = async (deps, owner, p) => {
+  const { view, params } = await approveCardJob(deps, owner, p, j => coded('route_not_card_job', 409, { job_id: p.job_id, route: j.spec?.route ?? null }));
+  const credits = view.native?.estimate?.credits ?? tablePrice(params);
+  return { job_id: view.job_id, route: view.route, status: view.state, price: { estimate_credits: credits, unit: 'Higgsfield credits' }, credits,
+    summary: 'Job ' + view.job_id + ' on route ' + view.route + ' is ' + view.state + (credits != null ? ' (' + credits + ' Higgsfield credits)' : '') + '. The queue submits it once.', job: view };
+};
 // The card press's owner: the person's session token when given (a bad one is 401, as on /mcp), else a Story Atom user id.
 async function pressOwner(req, deps) {
   const bearer = /^Bearer (\S{1,4096})$/.exec(req.get('x-person-authorization') || '')?.[1];
@@ -75,7 +91,11 @@ export function internalRoutes(app, deps) {
   app.post('/internal/review_wave',serviceAuth(config),run((req,res)=>reviewConversationWave(ctxFor(res),reviewWaveInput.parse(req.body))));
   // An agent's own approval of one frozen wave (also a generate_all wave). Same auth as confirm_wave; no presentation_id, press_id or verify callback.
   //   POST /internal/approve_wave {project_id, workspace_id, wave_id, manifest_hash, expected_version, estimate_credits, items_hash} -> the canonical approved wave + price
-  app.post('/internal/approve_wave',serviceAuth(config),run((req,res)=>approveFrozenWave(ctxFor(res),approveWaveInput.parse(req.body))));
+  //   POST /internal/approve_wave {project_id, job_id, manifest_hash, expected_version} -> {job_id, route, status, price, credits, summary, job}: the same door for ONE prepared
+  //   job on a Studio card route (STUDIO_PRESS_ROUTES: cast_edit, studio_image) of the caller's project; any other route is refused 409 route_not_card_job.
+  app.post('/internal/approve_wave',serviceAuth(config),run((req,res)=>req.body?.job_id!==undefined
+    ?agentApproveJob(deps,res.locals.owner,cardPress.strict().parse(req.body))
+    :approveFrozenWave(ctxFor(res),approveWaveInput.parse(req.body))));
   app.post('/internal/confirm_wave',serviceAuth(config),run((req,res)=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body))));
   app.post('/internal/approve', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = approval.parse(req.body), owner = res.locals.owner;
@@ -94,8 +114,6 @@ export function internalRoutes(app, deps) {
   }));
   app.post('/internal/job_approve', serviceAuth(config, { user: false }), run(async req => {
     const p = cardPress.parse(req.body), owner = await pressOwner(req, deps);
-    const job = await repo.execution(owner, 'read', { project_id: p.project_id, job_id: p.job_id });
-    if (!STUDIO_PRESS_ROUTES.has(job.spec?.route) || job.workspace_id || job.wave_id) throw mismatch();
-    return { data: jobView({ ...(await repo.approveExecution(owner, p.job_id, p.manifest_hash, p.expected_version)), outputs: [] }) };
+    return { data: (await approveCardJob(deps, owner, p, mismatch)).view };
   }));
 }
