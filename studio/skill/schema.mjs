@@ -203,9 +203,9 @@ export function renderShape(schema) {
  * Returns {out, fields} where fields are the cost-log fields every model row carries: call_type, cached_tokens,
  * uncached_tokens, response_format (json_schema | json_object | none), cache_key, tier1_hash, tier2_hash.
  */
-export async function tieredCall(ask, { callType, cacheType = callType, tier1, tier2 = '', tier3, format = null, model, effort, maxTokens, verbosity, signal, config }) {
+export async function tieredCall(ask, { callType, tier1, tier2 = '', tier3, format = null, model, effort, maxTokens, verbosity, signal, config }) {
   const messages = tieredMessages({ tier1, tier2, tier3 });
-  const key = cacheKey(cacheType, tier1, tier2);
+  const key = cacheKey(callType, tier1, tier2);
   const out = await ask({ callType, model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages,
     responseFormat: format ? responseFormat(callType, format) : undefined, cacheKey: key, effort, maxTokens, verbosity, signal, config });
   return { out, fields: usageFields(out, callType, tier1, tier2) };

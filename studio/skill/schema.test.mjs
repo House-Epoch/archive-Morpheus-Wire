@@ -4,11 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_SA_ROOT } from '../sa-root.mjs';
-
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (!process.env.STAGE2_SA_ROOT) {
-  const guess = fs.existsSync(DEFAULT_SA_ROOT) ? DEFAULT_SA_ROOT : path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
   if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
 }
 const exists = !!process.env.STAGE2_SA_ROOT && fs.existsSync(path.join(process.env.STAGE2_SA_ROOT, 'config', 'level_dag.json'));

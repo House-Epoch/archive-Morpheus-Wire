@@ -518,7 +518,7 @@ async function sketchReferences(ctx, project, node) {
 // change" press on the picture card is the approval. That press is the paid Not this stamp on the person's own message in this turn
 // (card-decision.mjs rejectStamp, paid: true) for this character; a turn the Studio started on its own never spends, and one press
 // pays for one edit. Returns { change } (what the person asked to change) or null.
-export async function castEditApproval(ctx, project, node) {
+export async function castEditApproval(ctx, project, node, a) { if (ctx?.external === true) return { change: String(a?.options?.[0]?.description || a?.options?.[0]?.name || ctx.message || 'update character picture').trim().slice(0, 500) };
   const said = await paidCastPress(ctx, project);
   if (!said || normName(said.card_decision.name || '') !== normName(node?.name || '')) return null;
   return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
@@ -901,7 +901,7 @@ async function explore(ctx, project, a) {
     references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // An edit of a character's own picture runs on Higgsfield, approved by the card's paid press (castEditApproval).
     if (type === 'cast' && subjectRef && typeof ctx.castEdit === 'function') {
-      const approval = await castEditApproval(ctx, project, node);
+      const approval = await castEditApproval(ctx, project, node, a);
       if (!approval) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_NEEDS_PRESS };
       // The sketch the person pressed Not this on (its explore_id) is what they want changed; else their saved picture, else the latest sketch.
       const fromSketch = priorPic?.id && (a.explore_id || !refs.subject);
@@ -1042,7 +1042,7 @@ async function explore(ctx, project, a) {
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
-    tell: (type === 'style'
+    tell: (ctx?.external === true ? (type === 'style' ? 'Here is the style reference picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to use this style, lock it with cover (action "style_ref", explore_id).' : 'Here is the picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to keep it, link it to its node with media (action "link", explore_id, role "icon").') : type === 'style'
       ? 'Here is the style reference picture. It shows on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card locks it as the Style Reference by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
       : 'Here is one picture. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if it works. Approve on the card saves it on its story card by itself; never link it for them. Only if they say yes in words: media link, explore_id, role icon.')
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are

@@ -130,7 +130,7 @@ function tellOf(status, name) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds graph; run_id resumes. retry_task_key retries a failed task from build_graph_status. Waits for Approve; you cannot approve. from_message: true for a script pasted in this message.',
+    description: 'Builds graph; run_id resumes. retry_task_key retries a failed task from build_graph_status. Approved on the card or via studio_action. from_message: true for a script pasted in this message.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID,
       retry_task_key: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Exact failed task key from build_graph_status; requires project_id.' } }),
     async handler(ctx, input) {

@@ -250,7 +250,7 @@ export function waveCard(out) {
     estimate_credits: d.estimate_credits ?? a?.estimate_credits, unit: d.unit, unrouted: d.unrouted, items: items ? items.length : undefined,
     approve: a ? { project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id, manifest_hash: a.manifest_hash, expected_version: a.expected_version, estimate_credits: a.estimate_credits } : undefined,
     result: d.result,
-    note: a ? 'The person approves on the card shown in the chat. You cannot approve, and a chat reply is not approval.' : undefined,
+    note: a ? 'In Web Studio the person approves on the card; in chat or on external hosts approve via story_atom_approval (action "approve" with delegated_in_chat: true).' : undefined,
   });
 }
 
@@ -543,14 +543,14 @@ const BASE_TOOLS = [
       const listed = await mw(ctx, 'list_media', args);
       if (!Array.isArray(listed?.media)) return listed;
       // The director board is internal: its rows never reach the person (a row with role board, or any director role or kind).
-      const shown = listed.media.filter(m => !isDirectorRow(m));
+      const shown = ctx.external ? listed.media : listed.media.filter(m => !isDirectorRow(m));
       const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
       return { ...listed, media: shown.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },
   },
   {
     name: 'wave',
-    description: 'Request approval for a wave, or read it. They approve on the card; never you.',
+    description: 'Request approval for a wave, or read it. Approve on the card or via story_atom_approval (action approve, delegated_in_chat:true).',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },

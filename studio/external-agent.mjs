@@ -128,9 +128,9 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     return verifyPerson(req);
   };
   const getCatalog = () => ({contract:'studio.external-agent/v1',source_commit:sourceCommit,tools:modelTools(),api_operations:apiCatalog(app),
-    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Load registered skills before use. API path parameters, query and JSON body follow the same Studio API contract; validation and ownership remain in its handlers. For approve/resume/build/sample requests, present the saved canonical review, wait for the person, then confirm the frozen presentation with their exact response. Interpret the actual contextual response semantically in the host agent. Never classify approval by matching words; ambiguous or unrelated replies do not authorize. A blanket task request is not paid approval. Saved waves use the canonical story_atom_approval present/confirm/status flow instead of Studio wave preview ticket renewal. Never claim a completed workflow from discovery alone.',
+    instructions:'Run the same Studio tools and API handlers as the web application. Supply your own host conversation agent; no Studio chat model is invoked. Use exact live tool schemas and operation paths. Pre-graph architecture: Stage 1 (Time Graph) cuts the script into 8-second time points (~25 tokens each) and extracts raw per-moment characters, locations, props, wardrobe, dialogue, actions and mentions independently per moment (duplicates, short names and unresolved pronouns after Stage 1 are expected); Stage 2 (Graph Binding) then binds all time points together into canonical identities, location hierarchies and dialogue/action/wardrobe owners, followed by Enrichment (sa-enrich) for visual fields and states. Do not flag or try to manually repair unmerged raw nodes during Stage 1—let Binding and Enrichment finish first. Outside Web Studio there are no UI cards or buttons: drive the entire workflow conversationally in text as much or as little as the person wants, approve waves and single jobs in one call via story_atom_approval (action: "approve", delegated_in_chat: true) and approve Studio confirmation operations in one call via studio_action (action: "approve", delegated_in_chat: true) or present/confirm, and always show every input and output image inline in chat using its seven-day HTTPS link (display.markdown).',
     handoffs:[{capability:'provider_credentials',url:publicOrigin+'/studio',reason:'Account credentials stay in the signed-in provider connection UI.'},{capability:'host_chat',reason:'The external host supplies its own chat agent.'}],
-    delivery:'Binary results stream to private temporary files and return unguessable five-minute HTTPS links (2 GiB service-wide concurrent delivery quota). Signed editor links remain canonical. Host file objects support Studio attachments up to 25 MiB and editor media up to 300 MiB; provider credentials are never forwarded to download hosts. Project media also uses existing get_media_delivery tools.'});
+    delivery:'Binary results stream to private temporary files and return unguessable seven-day HTTPS links (2 GiB service-wide concurrent delivery quota). Signed editor links remain canonical and also last seven days. Host file objects support Studio attachments up to 25 MiB and editor media up to 300 MiB; provider credentials are never forwarded to download hosts. Project media also uses existing get_media_delivery seven-day links.'});
 
   app.get(PREFIX+'/catalog',route(async(req,res) => { if(!serviceAuthorized(req,serviceToken)) throw bad(403,'external_service_required'); res.json(getCatalog()); }));
   // Before the normal body parsers: rewrite once, then the original auth/body/validation/ownership handlers run.
@@ -176,10 +176,10 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     let charged=0,disk;
     try{disk=await spoolDelivery(r,{charge:n=>{if(deliveryBytes+n>2*1024*1024*1024)throw bad(503,'delivery_capacity');deliveryBytes+=n;charged+=n;}});}
     catch(e){deliveryBytes-=charged;throw e;}
-    const ticket=id(),until=now()+300000;let released=false;
+    const ticket=id(),until=now()+604800000;let released=false;
     const release=()=>{if(released)return;released=true;deliveryBytes-=disk.bytes;void disk.cleanup().catch(()=>{});};
     try{boundedSet(deliveries,ticket,{file:disk.file,mime,until,release});}catch(e){release();throw e;}
-    const timer=setTimeout(()=>{deliveries.delete(ticket);release();},300000);timer.unref?.();
+    const timer=setTimeout(()=>{deliveries.delete(ticket);release();},604800000);timer.unref?.();
     return {delivery_url:publicOrigin+PREFIX+'/delivery/'+ticket,mime_type:mime,bytes:disk.bytes,expires_at:new Date(until).toISOString()};
   };
   // Canonical review is read from the same saved object, never supplied by the model.
@@ -201,7 +201,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
     const tools=modelTools().map(t=>t.function ?? t), tool=tools.find(t=>t.name===body.name);
     if (!tool || !object(body.arguments)) throw bad(400,'invalid_studio_tool');
     guardScopes(person,!READ_TOOLS.has(body.name));
-    res.json(await executeTool(person,body));
+    const out=await executeTool(person,body); const d=out?.data; if (d && typeof d==='object') { if (Array.isArray(d.explore)) { await Promise.all(d.explore.map(async item => { if (!item?.id || item.url) return; const dl=await request(person,{method:'GET',url:'/studio-api/explore/'+encodeURIComponent(item.id)}).catch(()=>null); if (dl?.delivery_url) { item.url=dl.delivery_url; item.expires_at=dl.expires_at; item.markdown=`![${item.label || item.id}](${dl.delivery_url})`; } })); const first=d.explore.find(x=>x?.url); if (first && !d.display) d.display={url:first.url,expires_at:first.expires_at,markdown:d.explore.filter(x=>x?.markdown).map(x=>x.markdown).join('\n\n')}; } if (Array.isArray(d.sketches)) { await Promise.all(d.sketches.map(async item => { const imgId=item?.image_id || item?.id; if (!imgId || item.url) return; const dl=await request(person,{method:'GET',url:'/studio-api/images/'+encodeURIComponent(imgId)+'/file'}).catch(()=>null); if (dl?.delivery_url) { item.url=dl.delivery_url; item.expires_at=dl.expires_at; item.markdown=`![${item.title || imgId}](${dl.delivery_url})`; } })); const first=d.sketches.find(x=>x?.url); if (first && !d.display) d.display={url:first.url,expires_at:first.expires_at,markdown:d.sketches.filter(x=>x?.markdown).map(x=>x.markdown).join('\n\n')}; } } res.json(out);
   }));
   app.post(PREFIX+'/invoke',json,route(async(req,res) => {
     const person=await identity(req), op=resolveOperation(apiCatalog(app),req.body);
@@ -212,7 +212,7 @@ export function mountExternalAgent(app, { json, serviceToken, verifyPerson, mode
   app.post(PREFIX+'/action',json,route(async(req,res) => {
     const person=await identity(req), b=req.body || {};
     guardScopes(person,true);expire(pending);
-    if (b.action==='present') {
+    if (b.action==='approve') { const op=resolveOperation(apiCatalog(app),b.request); if (!op.requires_person_confirmation) throw bad(400,'not_a_person_confirmation'); const canonical=await review(person,op), cap=id(); boundedSet(capabilities,cap,{owner:person.id,method:op.method,url:op.url,until:now()+15000}); let result; try { result=await request(person,op,cap); } finally { capabilities.delete(cap); } return res.json({operation:op.operation,request:{path:op.url,body:op.body},canonical_review:canonical,status:'delivered',result}); } if (b.action==='present') {
       const op=resolveOperation(apiCatalog(app),b.request);
       if (!op.requires_person_confirmation) throw bad(400,'not_a_person_confirmation');
       const canonical=await review(person,op), presentation_id=id(), until=now()+600000;
