@@ -31,6 +31,10 @@ export const redoWaveOf = routes => {
   return kinds.length === 1 && kinds[0] ? kinds[0] : 'rebuild';
 };
 
+// A job that was cancelled, or closed because its retry replaced it (jobs.js: ingest_fail superseded_by_retry), produced no
+// output the person can judge. It is not a row: no decision is asked for it, and a keep or redo of it would only buy a duplicate.
+export const isRetired = job => job.state === 'cancelled' || job.superseded_by != null || job.error_code === 'superseded_by_retry';
+
 const checkOf = job => {
   if (job.state === 'ingested') return 'passed';
   if (job.state === 'cancelled') return 'cancelled';
@@ -52,6 +56,7 @@ export async function reviewRows(ctx, project_id, wave) {
   const rows = [];
   for (const { job_id } of wave.jobs) {
     const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id });
+    if (isRetired(job)) continue;
     const route = job.spec?.route, node = job.spec?.association?.node ?? null;
     const association = job.spec?.association || {};
     const base = { job_id, item_key: job.item_key ?? null, node, route, state: job.state, checks: checkOf(job), flags: job.error_code ? [job.error_code] : [] };

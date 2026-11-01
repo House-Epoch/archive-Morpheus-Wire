@@ -160,13 +160,29 @@ test('the rejected rows become ONE redo wave, each item priced from the route ta
   assert.equal(r.rejected, 1);
 });
 
-test('a job retried in the same wave (cancelled, then ingested) is redone once: the redo wave holds each item key once', async () => {
+test('a cancelled or superseded job is not a review row: it is not listed, not missing, and not a decision to make', async () => {
+  const cancelled = { ...CAST_JOB, job_id: 'job_cast_cancelled', state: 'cancelled', outputs: [] };
+  const superseded = { ...CAST_JOB, job_id: 'job_cast_superseded', state: 'provider_failed', error_code: 'superseded_by_retry', superseded_by: 'job_cast', outputs: [] };
+  const { ctx, calls, wave_id } = fakeCtx({ items: [CAST], jobs: [cancelled, superseded, CAST_JOB] });
+  const results = await reviewResults(ctx, { project_id: PROJECT, wave_id });
+  assert.deepEqual(results.rows.map(x => x.item), ['job_cast'], 'read side lists only the live row');
+  assert.equal(results.total.rows, 1);
+  // Deciding only the live row completes the review: no review_incomplete, no paid redo of a duplicate.
+  const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast', decision: 'keep' }] });
+  assert.equal(r.decided, 1);
+  assert.equal(r.redo, null);
+  assert.equal(calls.some(c => c.action === 'request'), false);
+  // Naming a retired job is an unknown item, not a row.
+  await reject(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast_cancelled', decision: 'keep' }, { item: 'job_cast', decision: 'keep' }] }), 'unknown_item');
+});
+
+test('a redo of the live row of a retried item still prices the item once', async () => {
   const cancelled = { ...CAST_JOB, job_id: 'job_cast_cancelled', state: 'cancelled', outputs: [] };
   const { ctx, calls, wave_id } = fakeCtx({ items: [CAST], jobs: [cancelled, CAST_JOB] });
-  const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast_cancelled', decision: 'redo' }, { item: 'job_cast', decision: 'redo' }] });
+  const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast', decision: 'redo' }] });
   const request = calls.find(c => c.action === 'request').p;
-  assert.deepEqual(request.items.map(i => i.key), [CAST.key], 'one item, not two of the same key');
-  assert.equal(r.rejected, 2);
+  assert.deepEqual(request.items.map(i => i.key), [CAST.key]);
+  assert.equal(r.rejected, 1);
 });
 
 test('a rejected frame is redone alone in a storyboard redo; a mix of waves is one rebuild; the board needs approval again', async () => {
