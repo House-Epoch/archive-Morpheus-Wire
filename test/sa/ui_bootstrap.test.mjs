@@ -5,9 +5,9 @@ import vm from 'node:vm';
 import {UI_BOOTSTRAP} from '../../service/sdk/ui-bootstrap.mjs';
 import {MEDIA_HTML} from '../../service/sdk/media-widget.mjs';
 test('MCP Apps initializes before receiving results, reports size-changed, and ignores messages from other windows',()=>{
- const sent=[],events=[],handlers=[],heights=[];
+ const sent=[],events=[],handlers=[],heights=[],opened=[];
  const parent={postMessage:m=>sent.push(m)};
- const window={parent,openai:{notifyIntrinsicHeight:h=>heights.push(h)},addEventListener:(type,fn)=>handlers[type]=fn,dispatchEvent:e=>events.push(e)};
+ const window={parent,openai:{notifyIntrinsicHeight:h=>heights.push(h),openExternal:o=>opened.push(o.href)},addEventListener:(type,fn)=>handlers[type]=fn,dispatchEvent:e=>events.push(e)};
  vm.runInNewContext(UI_BOOTSTRAP.replace(/^<script>|<\/script>$/g,''),{window,CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail;}}});
  assert.equal(sent[0].method,'ui/initialize');
  window.__morpheusNotifySize(284);
@@ -23,6 +23,13 @@ test('MCP Apps initializes before receiving results, reports size-changed, and i
  assert.equal(sent[3].method,'ui/notifications/size-changed');
  assert.equal(sent[3].params.height,360);
  assert.equal(sent[3].params.width,640);
+ window.__morpheusNotifySize(0);
+ assert.equal(sent[4].method,'ui/notifications/size-changed');
+ assert.equal(sent[4].params.height,0);
+ window.__morpheusOpenLink('https://storage.example/media.png');
+ assert.equal(sent[5].method,'ui/open-link');
+ assert.equal(sent[5].params.url,'https://storage.example/media.png');
+ assert.deepEqual(opened,['https://storage.example/media.png']);
  const result={_meta:{graph:{project:{id:'owned_project'}}}};
  handlers.message({source:parent,data:{jsonrpc:'2.0',method:'ui/notifications/tool-result',params:result}});
  assert.equal(window.__morpheusToolResult,result);
@@ -30,4 +37,5 @@ test('MCP Apps initializes before receiving results, reports size-changed, and i
  assert.doesNotMatch(MEDIA_HTML,/>Saved image</,'header row removed so frame wraps image cleanly');
  assert.match(MEDIA_HTML,/overflow:hidden/);
  assert.match(MEDIA_HTML,/<video id="player"/);
+ assert.match(MEDIA_HTML,/id="gallery"/);
 });

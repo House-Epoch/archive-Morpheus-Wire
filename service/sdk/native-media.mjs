@@ -180,6 +180,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     const blocks=blocksOf(out.content),images=blocks.filter(b=>b.type==='image');
     const embeddedVideo=blocks.find(b=>b.type==='resource'&&/^video\//.test(b.resource?.mimeType||'')&&typeof b.resource?.blob==='string');
+    const deliveries=Array.isArray(out.deliveries)?out.deliveries:[];
     // agent: Roxy. Tool image/video blocks can be hidden or rejected in host activity; provide a sized widget payload and plain-link-first reply embed.
     if(native==='get_media_delivery' && /^(image|video)\//.test(out.data.mime_type||'') && typeof out.data.url==='string' && out.data.url.startsWith('https://')) {
       const preview=images[0],u=cleanUrl(out.data.url),isVideo=/^video\//.test(out.data.mime_type||'');
@@ -189,23 +190,33 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
         markdown:isVideo?'[Open saved project video (MP4)]('+u+')':'![Saved project image]('+u+')',
         instruction:DISPLAY_INSTRUCTION,
       };
-    } else if(!result.display && (['generate_style_reference','explore_image','compose_director_board','compose_board_sheets','compose_style_sheet','read_wave','review_results','read_provider_job','collect_provider_job','read_assembly'].includes(native)||images.length)) {
+    } else if(!result.display && (['generate_style_reference','explore_image','compose_director_board','compose_board_sheets','compose_style_sheet','read_wave','review_results','read_provider_job','collect_provider_job','read_assembly','list_media','list_node_media','link_node_media'].includes(native)||images.length||deliveries.length)) {
+      const labelByMediaId=new Map();
+      const previewRows=Array.isArray(out.data.rows)?out.data.rows.filter(r=>r?.preview?.media_id||r?.preview?.url):[];
+      for(const r of previewRows){
+        if(r.preview?.media_id)labelByMediaId.set(r.preview.media_id,(r.node||r.item||'Item')+(r.role?' · '+r.role:''));
+      }
       const links=blocks.filter(b=>b.type==='resource_link'&&typeof b.uri==='string'&&b.uri.startsWith('https://'));
-      const rowUrls=Array.isArray(out.data.rows)?out.data.rows.filter(r=>typeof r?.preview?.url==='string'&&r.preview.url.startsWith('https://')).map(r=>({label:r.item||r.role||'Review item',url:r.preview.url,mime_type:r.preview.mime_type})):[];
+      const rowUrls=previewRows.filter(r=>typeof r?.preview?.url==='string'&&r.preview.url.startsWith('https://')).map(r=>({label:r.item||r.role||'Review item',url:r.preview.url,mime_type:r.preview.mime_type}));
       const seen=new Set(),urls=[];
-      for(const item of [...(typeof out.data.url==='string'&&out.data.url.startsWith('https://')?[{label:out.data.role||'Generated media',url:out.data.url,mime_type:out.data.mime_type}]:[]),
-        ...links.map(b=>({label:b.title||b.name||'Generated media',url:b.uri,mime_type:b.mimeType})),...rowUrls]){
+      for(const item of [
+        ...deliveries.filter(d=>typeof d?.url==='string'&&d.url.startsWith('https://')).map(d=>({label:labelByMediaId.get(d.media_id)||d.label||out.data.role||'Generated media',url:d.url,mime_type:d.mime_type})),
+        ...(typeof out.data.url==='string'&&out.data.url.startsWith('https://')?[{label:out.data.role||'Generated media',url:out.data.url,mime_type:out.data.mime_type}]:[]),
+        ...links.map(b=>({label:b.title||b.name||'Generated media',url:b.uri,mime_type:b.mimeType})),
+        ...rowUrls,
+      ]){
         if(!seen.has(item.url)){seen.add(item.url);urls.push(item);}
       }
-      const items=Math.max(urls.length,images.length)?Array.from({length:Math.max(urls.length,images.length)},(_,i)=>({
-        label:cleanLabel(urls[i]?.label||out.data.rows?.[i]?.item||out.data.role||('Image '+(i+1))),
+      const count=Math.max(urls.length,images.length);
+      const items=count?Array.from({length:count},(_,i)=>({
+        label:cleanLabel(urls[i]?.label||(previewRows[i]?((previewRows[i].node||previewRows[i].item||'Item')+(previewRows[i].role?' · '+previewRows[i].role:'')):null)||deliveries[i]?.label||out.data.rows?.[i]?.item||out.data.role||('Image '+(i+1))),
         ...(urls[i]?.url?{url:urls[i].url}:{}),
-        ...(urls[i]?.mime_type?{mime_type:urls[i].mime_type}:{}),
+        ...(urls[i]?.mime_type||deliveries[i]?.mime_type?{mime_type:urls[i]?.mime_type||deliveries[i]?.mime_type}:{}),
         ...(images[i]?{preview:images[i]}:{}),
       })):[];
       if(items.length){
-        const preview=images[0],mime=out.data.mime_type||urls[0]?.mime_type||links[0]?.mimeType||preview?.mimeType||'image/webp';
-        result._meta={...result._meta,'morpheus/media_delivery':{...(urls[0]?.url?{url:urls[0].url}:{}),mime_type:mime,...(preview?{preview}:{}),...(embeddedVideo?{video_data:embeddedVideo.resource.blob}:{}),...(items.length>1?{items}:{})}};
+        const preview=images[0],mime=out.data.mime_type||items[0]?.mime_type||links[0]?.mimeType||preview?.mimeType||'image/webp';
+        result._meta={...result._meta,'morpheus/media_delivery':{...(items[0]?.url?{url:items[0].url}:{}),label:items[0].label,mime_type:mime,...(preview?{preview}:{}),...(embeddedVideo?{video_data:embeddedVideo.resource.blob}:{}),...(items.length>1?{items}:{})}};
       }
       if(urls.length){
         result.display={

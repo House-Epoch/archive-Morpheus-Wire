@@ -49,7 +49,7 @@ const aliases = [
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
-const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job']);
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','studio_fill_fields','studio_cover','studio_media','studio_review']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
@@ -340,8 +340,18 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'get_approval_state':return approvalState(who,a);
       case 'get_frame_review_state':return frameView(who,a.ticket);
       case 'list_media_providers':return mediaRead(who.user_id,'/internal/providers');
-      case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
-      case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
+      case 'list_media':{
+        const m=await projectMedia(who.user_id,a.project_id);
+        const items=m.media.filter(x=>x.status==='ready'&&!x.metadata?.internal&&typeof m.previews[x.media_id]==='string'&&m.previews[x.media_id].startsWith('https://')).slice(0,8).map(x=>({label:x.metadata?.label||x.media_id,url:m.previews[x.media_id],mime_type:x.mime_type||'image/png'}));
+        return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews,...(items.length?{'morpheus/media_delivery':{url:items[0].url,label:items[0].label,mime_type:items[0].mime_type,...(items.length>1?{items}:{})}}:{})}};
+      }
+      case 'list_node_media':{
+        const m=await projectMedia(who.user_id,a.project_id);
+        const links=m.links.filter(l=>l.node===(a.node||a.cid));
+        const byId=new Map(m.media.map(x=>[x.media_id,x]));
+        const items=links.filter(l=>l.is_current!==false&&!l.stale&&!l.is_stale&&typeof m.previews[l.media_id]==='string'&&m.previews[l.media_id].startsWith('https://')).slice(0,8).map(l=>({label:(l.node||'')+(l.role?' · '+l.role:'')||l.media_id,url:m.previews[l.media_id],mime_type:byId.get(l.media_id)?.mime_type||'image/png'}));
+        return {project_id:a.project_id,links,_meta:{previews:m.previews,...(items.length?{'morpheus/media_delivery':{url:items[0].url,label:items[0].label,mime_type:items[0].mime_type,...(items.length>1?{items}:{})}}:{})}};
+      }
       case 'get_media_delivery':{
         return invoke(who,'morpheus_get_media_delivery',{project_id:a.project_id,media_id:a.media_id||a.asset_id},token);
       }

@@ -356,4 +356,19 @@ test('image and link blocks from Morpheus Wire reach the client after the text b
   const expOut=await explore.invoke(x.who,'morpheus_explore_image',{project_id:x.p.id});
   assert.equal(expOut.result.display.markdown,'![Explore image](https://storage.example/explore.png)');
   assert.equal(expOut.result.display.link_markdown,'[Open Explore image](https://storage.example/explore.png)');
+  const img2={type:'image',data:'c2Vjb25k',mimeType:'image/webp'};
+  const review=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[descriptor('review_results')]}
+      :{data:{project_id:x.p.id,rows:[{item:'job_1',node:'marcus_cole',preview:{media_id:'media_'+'1'.repeat(32)}},{item:'job_2',node:'bus_depot',preview:{media_id:'media_'+'2'.repeat(32)}}]},
+        summary:'Review wave',content:[image,img2],deliveries:[
+          {media_id:'media_'+'1'.repeat(32),mime_type:'image/png',label:'icon',url:'https://storage.example/marcus.png'},
+          {media_id:'media_'+'2'.repeat(32),mime_type:'image/png',label:'icon',url:'https://storage.example/depot.png'}]});
+  }});
+  const revOut=await review.invoke(x.who,'morpheus_review_results',{project_id:x.p.id});
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items.length,2);
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[0].label,'marcus_cole');
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[0].url,'https://storage.example/marcus.png');
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[1].label,'bus_depot');
+  assert.match(revOut.result.display.link_markdown,/\[Open marcus_cole\]\(https:\/\/storage\.example\/marcus\.png\)/);
 });
