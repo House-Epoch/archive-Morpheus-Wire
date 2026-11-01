@@ -35,7 +35,7 @@ test('image delivers lightweight WebP bytes as both preview and host attachment'
 test('thumbnail failure preserves the original link and attachment', async () => {
   const blocks = await fixture({ failPreview: true }).run();
   assert.deepEqual(blocks.map(b => b.type), ['resource_link', 'resource', 'text']);
-  assert.match(blocks[2].text, /No image preview/);
+  assert.match(blocks[2].text, /Preview unavailable for/);
 });
 test('signed-link failure preserves an already available preview', async () => {
   const blocks = await fixture({ failSign: true }).run();
