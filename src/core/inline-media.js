@@ -49,7 +49,10 @@ async function previewOf(ctx, project_id, media_id) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
     if (media.status !== 'ready' || media.variant !== 'clean') return { skip: true };
     const mime = String(media.mime_type || '');
-    const poster = media.metadata?.poster_path || media.metadata?.thumbnail_path;
+    // metadata is caller-supplied at upload: a poster counts only inside this media item's own storage folder.
+    const folder = String(media.object_path || '').replace(/[^/]*$/, '');
+    const named = media.metadata?.poster_path || media.metadata?.thumbnail_path;
+    const poster = folder && typeof named === 'string' && named.startsWith(folder) && !named.includes('..') ? named : null;
     if (IMAGE.test(mime) || (mime.startsWith('video/') && poster)) return { block: keep(key, await previewBlock(await ctx.repo.download(IMAGE.test(mime) ? media.object_path : poster))) };
     return mime.startsWith('video/') ? { link_only: media_id } : { skip: true };
   } catch (error) { return { error: media_id + ' (' + (error.message || 'unavailable') + ')' }; }
