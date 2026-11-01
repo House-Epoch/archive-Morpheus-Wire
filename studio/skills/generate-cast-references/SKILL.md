@@ -13,7 +13,7 @@ relatedTo: [make-references, generate-location-references, generate-prop-referen
 THE CAST REFERENCE BUILD (EJ 2026-10-26, proven live in loop 8). Each chosen cast member's base sheet is made **cell by cell**: seven single
 pictures, one per cell of the cast guide (Morpheus Wire `assets/guides/cast-guide-2048x1152.png`, 3 px lines), each at its cell's shape.
 Code places them into the guide and cuts those same cells, so every piece is exact every time, whatever the model draws. The portrait
-piece is the node's thumbnail; the other pieces are its details; the whole sheet is never shown. The entry maps the chosen cast onto the
+piece is the node's thumbnail; the other pieces are its details; the whole sheet is shown too, with its link (`list_media`). The entry maps the chosen cast onto the
 chat `wave` tool, wave `references`, as an approval request (its card shows the price).
 
 Why cells: four whole-sheet edits on the stand-in image model (loop 8) never held the guide's lines, so the cut crossed cells. One picture
@@ -32,7 +32,7 @@ Entry `generateCastReferences({ ctx, project_id, cast })` in `index.mjs`, descri
 
 ## Outputs
 - The wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`, `approve`). One item per person, `<node> · cast cells`, 0.7 credits (seven pictures at 0.1). The person presses Approve on the card. Nothing is generated before that.
-- After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are internal working files.
+- After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are working files, not deliverables, but they are not hidden: `list_media` returns them and they are shown with their links.
 
 ## How to run it
 ```
