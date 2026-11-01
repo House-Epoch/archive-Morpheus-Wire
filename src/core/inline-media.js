@@ -1,12 +1,12 @@
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chatThumbnailWebp } from './chat-preview.js';
+import { chatThumbnailWebp, chatThumbnailPath } from './chat-preview.js';
 
 // INLINE MEDIA: a tool that creates, finishes or lists media also returns the media itself as MCP content, so the agent and the
 // host can render a preview and import an original attachment; image blocks alone may be visible only to the agent. One helper, wired once where a tool result becomes MCP content (app.js,
 // native-media.js), not per tool.
-//  - image: the cached private WebP preview plus an original resource_link and a bounded embedded resource, just like video/audio.
+//  - image: the cached lightweight WebP as both an image block and an embedded image resource for host display/import.
 //  - video: a WebP poster frame (the stored poster, else one frame cut by FFmpeg, cached the same way), then the full clip as a
 //    resource_link (owner link, MEDIA_LINK_TTL_SECONDS) and, when small enough, an embedded resource (base64 blob).
 //  - audio: the resource_link and, when small enough, the embedded resource. No poster.
@@ -75,8 +75,9 @@ async function contentOf(ctx, project_id, media_id, budget) {
     const image = IMAGE.test(mime), video = mime.startsWith('video/');
     if (!image && !video && !mime.startsWith('audio/')) return { skip: true };
     const blocks = [], notes = [];
+    let imagePreview;
     if (image) {
-      try { blocks.push(imageBlock(await ctx.repo.derivative(media.object_path))); }
+      try { imagePreview = await ctx.repo.derivative(media.object_path); blocks.push(imageBlock(imagePreview)); }
       catch (error) { notes.push('No image preview for ' + media_id + ' (' + (error.message || 'unavailable') + '); use the original attachment.'); }
     }
     if (video) {
@@ -86,22 +87,25 @@ async function contentOf(ctx, project_id, media_id, budget) {
         blocks.push(imageBlock(poster ? await ctx.repo.derivative(poster) : await ctx.repo.derivative(media.object_path, bytes => posterFrame(ctx, bytes, mime))));
       } catch (error) { notes.push('No poster frame for ' + media_id + ' (' + (error.message || 'unavailable') + ').'); }
     }
-    const size = Number(media.size) || 0;
+    // Images deliver the cached WebP, not the multi-megabyte original. The tool's data retains the original URL.
+    const deliveryPath = imagePreview ? chatThumbnailPath(media.object_path) : media.object_path;
+    const deliveryMime = imagePreview ? 'image/webp' : mime;
+    const size = imagePreview ? imagePreview.length : Number(media.size) || 0;
     let uri;
-    try { uri = await ctx.repo.preview(media.object_path); }
+    try { uri = await ctx.repo.preview(deliveryPath); }
     catch (error) {
       if (!blocks.length) throw error;
-      return { blocks, notes: [...notes, 'Original attachment unavailable for ' + media_id + ' (' + (error.message || 'unavailable') + ').'] };
+      return { blocks, notes: [...notes, 'Media attachment unavailable for ' + media_id + ' (' + (error.message || 'unavailable') + ').'] };
     }
-    const name = String(media.object_path || '').split('/').pop() || media_id;
-    blocks.push({ type: 'resource_link', uri, name, mimeType: mime, ...(size ? { size } : {}) });
+    const name = String(deliveryPath || '').split('/').pop() || media_id;
+    blocks.push({ type: 'resource_link', uri, name, mimeType: deliveryMime, ...(size ? { size } : {}) });
     if (size && size <= INLINE_EMBED_MAX_BYTES && size <= budget.left) {
       budget.left -= size;
       try {
-        const bytes = await ctx.repo.download(media.object_path, INLINE_EMBED_MAX_BYTES);
+        const bytes = imagePreview || await ctx.repo.download(deliveryPath, INLINE_EMBED_MAX_BYTES);
         // The reservation is made before awaiting: parallel downloads cannot overrun the reply budget.
         if (bytes.length > size || bytes.length > INLINE_EMBED_MAX_BYTES) throw new Error('attachment_exceeds_reserved_bytes');
-        blocks.push({ type: 'resource', resource: { uri, mimeType: mime, blob: bytes.toString('base64') } });
+        blocks.push({ type: 'resource', resource: { uri, mimeType: deliveryMime, blob: bytes.toString('base64') } });
       } catch (error) { budget.left += size; notes.push(media_id + ' is not embedded (' + (error.message || 'unavailable') + '); use the link.'); }
     } else notes.push(media_id + ' (' + (size ? mb(size) : 'unknown size') + ') is not embedded: ' + (size && size <= INLINE_EMBED_MAX_BYTES ? 'this reply is full' : 'over the ' + mb(INLINE_EMBED_MAX_BYTES) + ' inline limit') + '; use the link.');
     return { blocks, notes };
