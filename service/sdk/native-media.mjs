@@ -53,6 +53,7 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
 ]);
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
+  get_media_delivery:' For images, include the returned display.markdown in your reply so the person sees the image. An image tool block alone is not proof that ChatGPT displayed it. Never say "shown above" without rendering it in your reply.',
   generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
   generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
   prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
@@ -171,6 +172,11 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       throw e;
     }
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
+    // agent: Roxy. Tool image blocks can be hidden in host activity; provide a visible reply embed.
+    if(native==='get_media_delivery' && /^image\//.test(out.data.mime_type||'') && typeof out.data.url==='string' && out.data.url.startsWith('https://')) {
+      result.display={markdown:'![Saved project image](<'+out.data.url.replace(/[<>\r\n]/g,encodeURIComponent)+'>)',
+        instruction:'Include this exact image Markdown in your final reply. The tool image is model input and may be hidden from the person. Do not claim displayed unless you render the image in the reply.'};
+    }
     // Only genuine native approval bindings produce an approval-preview action.
     // The preview does not press APPROVE and cannot spend credits.
     if(out.data.next_action&&typeof out.data.next_action==='object'){

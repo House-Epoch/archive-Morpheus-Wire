@@ -14,12 +14,13 @@ test('generic media delivery preserves native inline content and model-visible o
     const body=JSON.parse(init.body);
     if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('get_media_delivery')]});
     assert.equal(body.name,'get_media_delivery');
-    return Response.json({data:{project_id:x.p.id,media_id:body.arguments.media_id,url:'https://storage.example/original.png'},content:[image]});
+    return Response.json({data:{project_id:x.p.id,media_id:body.arguments.media_id,url:'https://storage.example/original.png',mime_type:'image/png'},content:[image]});
   }}});
   const token=(await issueToken(x.store,{user_id:x.u.id,scopes:all})).access_token;
   const out=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:1,method:'tools/call',params:{name:'get_media_delivery',arguments:{project_id:x.p.id,asset_id:'media_'+'1'.repeat(32)}}})).body.result;
   assert.equal(out.isError,undefined);assert.equal(out.structuredContent.url,'https://storage.example/original.png');
   assert.deepEqual(out.content.find(c=>c.type==='image'),image);
+  assert.equal(out.structuredContent.display.markdown,'![Saved project image](<https://storage.example/original.png>)');
 });
 test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{
   const x=await fixture();
