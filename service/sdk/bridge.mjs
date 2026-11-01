@@ -30,7 +30,7 @@ const aliases = [
     _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true}},
   {name:'list_media',description:'List clean media for the owned Story Atom project.',inputSchema:obj({project_id:project},['project_id'])},
   {name:'list_node_media',description:'List current clean media linked to a node in the owned project.',inputSchema:obj({project_id:project,node:{type:'string'},cid:{type:'string'}},['project_id'])},
-  {name:'get_media_delivery',description:'Get a short-lived delivery URL for a ready clean asset owned by this project.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
+  {name:'get_media_delivery',description:'Deliver a ready clean media item from the owned project, including its inline preview and private original download link.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
   {name:'list_media_providers',description:'Read the existing signed-in media-provider connections.',inputSchema:obj()},
 
   { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
@@ -278,7 +278,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   async function invoke(who,name,a,token) {
     if(HOST_HIDDEN.has(name)) throw error('WINDOW_FLOW_RETIRED');   // the SDK bridge serves outside hosts only: the graph is built with story_atom_pregraph_start
     if (typeof a?.project_id === 'string') {
-      const project = await ownedProject(store, who.user_id, a.project_id);
+      const lifecycle=(name==='story_atom_projects' && String(a.action).startsWith('delete')) || (name==='studio_projects' && String(a.arguments?.action).startsWith('delete'));
+      const project = await ownedProject(store, who.user_id, a.project_id,{allowDeleting:lifecycle});
       a = { ...a, project_id: project.id };
     }
     if(name.startsWith('studio_')) return studioOperations.invoke(who,name,a,token);
@@ -331,9 +332,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
       case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
       case 'get_media_delivery':{
-        const m=await projectMedia(who.user_id,a.project_id),id=a.media_id||a.asset_id,item=m.media.find(x=>x.media_id===id&&x.status==='ready');
-        if(!item||!m.previews[id])throw error('NO_SUCH_MEDIA');
-        return {project_id:a.project_id,media_id:id,mime_type:item.mime_type,expires_in:300,_meta:{delivery_url:m.previews[id]}};
+        return invoke(who,'morpheus_get_media_delivery',{project_id:a.project_id,media_id:a.media_id||a.asset_id},token);
       }
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};

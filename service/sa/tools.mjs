@@ -4,7 +4,7 @@
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
-import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
+import { createProject, deleteProject, projectDeletionPhase, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
 import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
@@ -141,8 +141,9 @@ export const TOOLS = [
     description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
-      'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story', 'cover'] }, name: s('Name for create.'), project_id: project,
+      'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id. delete_preview checks readiness; delete permanently erases story data after exact confirm_project_id. For a complete project deletion, use studio_projects delete to clean chats and media before the story.',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create.'), project_id: project,
+      confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
     description: 'Workspaces: list / read / form (the settings form) / submit_form {entries: [{workspace?, name, output, time_points?, media_style?, aspect_ratio?}]} (applies workspace settings: an entry without workspace creates one, with workspace changes that one; rejections come back in rejected and as flags; style_ref is not a field) / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. Set the style reference before cast images. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
@@ -335,6 +336,8 @@ async function callToolCore(ctx, user, name, a = {}) {
       return r;
     }
     case 'story_atom_projects': {
+      if(['delete_begin','delete_commit','delete_abort'].includes(a.action))return projectDeletionPhase(store,user,a.project_id,a.confirm_project_id,a.action);
+      if (a.action === 'delete' || a.action === 'delete_preview') return deleteProject(store, user, a.project_id, a.confirm_project_id, a.action === 'delete_preview');
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,

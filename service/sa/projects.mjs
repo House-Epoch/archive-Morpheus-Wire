@@ -173,13 +173,56 @@ export async function getProject(store, id) {
 }
 
 // Ownership check for every served call: a project that is not the user's reads as missing (never leaks that it exists).
-export async function ownedProject(store, user_id, project_id) {
+export async function ownedProject(store, user_id, project_id, {allowDeleting = false} = {}) {
   const p = await resolveProject(store, project_id);
   if (!p || !user_id || p.owner_id !== user_id) throw new Error('NO_SUCH_PROJECT');
+  if (p.deletion_started_at && !allowDeleting) throw new Error('PROJECT_DELETING');
   return p;
 }
 
 export const listProjects = (store, owner_id) => store.list('sa_projects', { owner_id }, { order: 'created_at.asc' });
+
+export async function projectDeletionPhase(store, owner, id, confirmation, action) {
+  const p=await ownedProject(store,owner,id,{allowDeleting:true});
+  if(confirmation!==p.id)throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
+  let receipt=await store.get('sa_project_deletions',{project_id:p.id});
+  if(action==='delete_abort') {
+    if(receipt?.phase==='cleaning')throw new Error('PROJECT_CLEANUP_ALREADY_STARTED');
+    await store.update('sa_projects',{id:p.id},{deletion_started_at:null});
+    await store.remove('sa_project_deletions',{project_id:p.id,owner_id:owner});
+    return {project_id:p.id,aborted:true};
+  }
+  if(!p.deletion_started_at)await store.update('sa_projects',{id:p.id},{deletion_started_at:new Date().toISOString()});
+  if(!receipt) {
+    try {receipt=await store.insert('sa_project_deletions',{project_id:p.id,owner_id:owner,phase:'preparing'});}
+    catch(e){if(e.message!=='CONFLICT')throw e;receipt=await store.get('sa_project_deletions',{project_id:p.id});}
+  }
+  if((await store.list('sa_runs',{project_id:p.id})).some(r=>r.status==='running')) {
+    if(receipt.phase==='preparing')await projectDeletionPhase(store,owner,p.id,p.id,'delete_abort');
+    throw new Error('PROJECT_HAS_ACTIVE_RUN');
+  }
+  if(action==='delete_commit')receipt=await store.update('sa_project_deletions',{project_id:p.id},{phase:'cleaning'});
+  return {project_id:p.id,phase:receipt.phase};
+}
+
+// Lifecycle deletion only; semantic graph content is never rewritten.
+// agent: Roxy
+export async function deleteProject(store, owner, id, confirmation, dryRun = false) {
+  const project = await ownedProject(store, owner, id, {allowDeleting:true});
+  if (confirmation !== project.id) throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
+  if ((await store.list('sa_runs', { project_id: project.id })).some(r => r.status === 'running'))
+    throw new Error('PROJECT_HAS_ACTIVE_RUN');
+  if (dryRun) return {project_id:project.id,ready:true,permanent:true};
+  await projectDeletionPhase(store,owner,project.id,confirmation,'delete_commit');
+  for (const table of ['sa_connection_checks', 'sa_presses', 'sa_provider_tasks', 'sa_runs',
+    'sa_edges', 'sa_node_versions', 'sa_flags', 'sa_workspaces', 'sa_nodes', 'sa_time_points',
+    'sa_sources', 'sa_graph_revisions', 'sh_observations'])
+    await store.remove(table, { project_id: project.id });
+  await store.remove('sa_projects', { id: project.id, owner_id: owner });
+  await store.update('sa_project_deletions',{project_id:project.id},{phase:'deleted'});
+  return { project_id: project.id, deleted: true, permanent: true, scope: 'story',
+    note: 'Studio and media cleanup must complete before this final story deletion.' };
+}
 
 // Marking the LIVING STAGE complete ends the pass. The validator re-runs over every node as information:
 // each finding is a flag, never a gate, never a repair loop, never a silent fix.

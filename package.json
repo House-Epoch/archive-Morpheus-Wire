@@ -29,5 +29,8 @@
   "dependencies": {
     "gpt-tokenizer": "^4.1.0",
     "pdfjs-dist": "6.4.299"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10"
   }
 }
