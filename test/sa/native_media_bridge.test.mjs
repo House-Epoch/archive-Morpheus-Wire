@@ -26,7 +26,8 @@ test('generic media delivery preserves native inline content and model-visible o
   const resource=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:3,method:'resources/read',params:{uri}})).body.result.contents[0];
   assert.equal(resource.mimeType,'text/html;profile=mcp-app');
   assert.match(resource.text,/morpheus\/media_delivery/);
-  assert.equal(out.structuredContent.display.markdown,'![Saved project image](<https://storage.example/original.png>)');
+  assert.equal(out.structuredContent.display.markdown,'![Saved project image](https://storage.example/original.png)');
+  assert.equal(out.structuredContent.display.link_markdown,'[Open saved project image](https://storage.example/original.png)');
 });
 test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{
   const x=await fixture();
@@ -343,5 +344,6 @@ test('image and link blocks from Morpheus Wire reach the client after the text b
       :{data:{project_id:x.p.id,media_id:'media_'+'9'.repeat(32)},summary:'Exploration image ready',content:[image,{type:'resource_link',uri:'https://storage.example/explore.png',name:'media_'+'9'.repeat(32),title:'Explore image',mimeType:'image/png'}]});
   }});
   const expOut=await explore.invoke(x.who,'morpheus_explore_image',{project_id:x.p.id});
-  assert.equal(expOut.result.display.markdown,'![Explore image](<https://storage.example/explore.png>)');
+  assert.equal(expOut.result.display.markdown,'![Explore image](https://storage.example/explore.png)');
+  assert.equal(expOut.result.display.link_markdown,'[Open Explore image](https://storage.example/explore.png)');
 });

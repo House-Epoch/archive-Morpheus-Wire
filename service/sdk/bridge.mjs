@@ -49,6 +49,7 @@ const aliases = [
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','morpheus_generate_style_reference','morpheus_explore_image','morpheus_review_results','morpheus_read_wave','morpheus_read_provider_job','morpheus_collect_provider_job','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','studio_fill_fields','studio_cover','studio_media','studio_review']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
@@ -285,7 +286,14 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       const project = await ownedProject(store, who.user_id, a.project_id,{allowDeleting:lifecycle});
       a = { ...a, project_id: project.id };
     }
-    if(name.startsWith('studio_')) return studioOperations.invoke(who,name,a,token);
+    if(name.startsWith('studio_')){
+      const out=await studioOperations.invoke(who,name,a,token);
+      if(out&&typeof out==='object'&&Array.isArray(out._blocks)&&out._blocks.length){
+        const {_blocks,...rest}=out;
+        return withBlocks({[DIRECT_RESULT]:jsonResult(rest)},_blocks);
+      }
+      return out;
+    }
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData,blocks}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
@@ -376,7 +384,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='tools/list'){
           let media=[],studio=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
           try{studio=await studioOperations.toolCatalog();}catch{/* Studio outage never hides the graph tools. */}
-          result({tools:[...hostTools(null),...aliases,...media,...studio].map(completeAnnotations).map(t=>['get_media_delivery','morpheus_get_media_delivery'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...hostTools(null),...aliases,...media,...studio].map(completeAnnotations).map(t=>MEDIA_WIDGET_TOOLS.has(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html;profile=mcp-app'},{uri:MEDIA_URI,name:'Saved project media',mimeType:'text/html;profile=mcp-app'}]});
         else if(m.method==='resources/read'){
@@ -402,5 +410,3 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   };
   return Object.assign(bridge,{stream});
 }
-
-
