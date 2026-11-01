@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { inlineMedia } from './inline-media.js';
 import { descriptor, toolByName } from './tools/index.js';
 import { SCOPES } from './config.js';
 import { isUserId } from './ids.js';
@@ -82,5 +83,9 @@ export async function callNativeMedia(deps,{owner,scopes},name,args={}){
   const tool=permitted(name,scopes),input=tool.input.parse(args);
   // Original handlers retain their owner-scoped repositories, Story Atom
   // handoffs, schema checks and mandatory approved-job/one-time press gates.
-  return tool.run({...deps,owner,identity:{owner,scopes},profile},input);
+  const ctx={...deps,owner,identity:{owner,scopes},profile};
+  const result=await tool.run(ctx,input);
+  // Story Atom's bridge forwards a top-level content array (image blocks) next to data, summary and meta.
+  const content=await inlineMedia(ctx,tool,input,result);
+  return content.length?{...result,content}:result;
 }

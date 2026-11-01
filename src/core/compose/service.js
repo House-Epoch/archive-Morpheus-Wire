@@ -12,11 +12,10 @@ import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
 import { GUIDES } from './guides.js';
 import { BOARD_CELLS } from '../execution/routes.js';
-import { boardInternal, isInternalMedia } from '../board-policy.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
-// to the person; sheets and the director board are internal working files (generation inputs, never listed).
+// to the person; sheets and the director board are working files that are visible like any other media.
 const fail = (m, status = 400) => Object.assign(Error(m), { status });
 const sha = b => createHash('sha256').update(b).digest('hex');
 
@@ -110,7 +109,6 @@ export async function composeBoardSheets(ctx, p) {
   // Grounding frames (optional): a time point's grounding_media is loaded clean (untagged) and drawn into its cell of the layout sheet.
   const frames = [];
   for (const tp of tps) {
-    if (tp.grounding_media && isInternalMedia(await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: tp.grounding_media }))) throw boardInternal();
     frames.push(tp.grounding_media ? await bytesOf(ctx, p.project_id, tp.grounding_media, { tagged: false }) : null);
   }
   const layout = await LAYOUTS[p.layout || 'shots'](cells, frames.some(Boolean) ? frames : null);

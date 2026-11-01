@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
 import { notReadyOf, routeNotReady, routeOf } from './routes.js';
-import { isBoardLink, isInternalMedia } from '../board-policy.js';
+import { isBoardLink, isBoardMedia } from '../board-policy.js';
 import { unitOf, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
 
 // Review of a finished wave (MEDIA_LOCKED §2 WALK ALL RESULTS and ONE APPROVAL; §7 storyboard review and approval).
@@ -9,7 +9,7 @@ import { unitOf, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.j
 //   2. The person decides keep or redo for every row. The rejected rows are redone TOGETHER in ONE redo wave, each item
 //      priced from the route table, each with its own references (bound when its job is prepared). The redo wave waits for
 //      the APPROVE press like any wave; nothing runs here.
-//   3. A storyboard is reviewed frame by frame. Its composed board is internal (board-policy.js) and is never a row.
+//   3. A storyboard is reviewed frame by frame. Its composed board is a generation input (board-policy.js), not a review row.
 //      Approving the storyboard records an approval per board; the clip route refuses to start for a board not approved.
 //
 // Decisions and storyboard approvals are kept by the wave gateway's review actions (review_record, review_read,
@@ -190,7 +190,7 @@ export async function assertStoryboardApproved(ctx, p) {
   const boardInputs = [];
   for (const input of p.inputs ?? []) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: input.media_id });
-    if (isInternalMedia(media)) boardInputs.push(input.media_id);
+    if (isBoardMedia(media)) boardInputs.push(input.media_id);
   }
   if (!boardInputs.length) return;
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links;

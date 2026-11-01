@@ -14,6 +14,8 @@
 
 import { validateProviderArguments } from './provider-session.js';
 import { generationCopy, notLinked, tagLinkFor } from "./links.js";
+// A link handed to a provider is fetched during the same call: it stays short, unlike the owner's links.
+const PROVIDER_LINK_TTL_SECONDS = 300;
 
 const fail = (message, status = 502) => Object.assign(Error(message), { status });
 
@@ -89,7 +91,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
       await ctx.repo.store(path, copy.bytes, copy.mime_type);
       let value;
       try {
-        value = await importValue({ url: await ctx.repo.preview(path), type: kindOf(copy.mime_type) });
+        value = await importValue({ url: await ctx.repo.preview(path, PROVIDER_LINK_TTL_SECONDS), type: kindOf(copy.mime_type) });
       } finally { await removeCopy(ctx, job, path, input); }
       bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
       continue;
@@ -100,7 +102,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
       continue;
     }
     // Signed for five minutes and imported at once: the provider fetches it during this call.
-    const value = await importValue({ url: await ctx.repo.preview(asset.object_path), type: kindOf(asset.mime_type) });
+    const value = await importValue({ url: await ctx.repo.preview(asset.object_path, PROVIDER_LINK_TTL_SECONDS), type: kindOf(asset.mime_type) });
     bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });

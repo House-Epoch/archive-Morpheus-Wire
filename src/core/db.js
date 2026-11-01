@@ -1,5 +1,4 @@
-import {chatPreviewRows} from './chat-preview.js';
-import {isHiddenLink} from './board-policy.js';
+import {chatPreviewRows, MEDIA_LINK_TTL_SECONDS} from './chat-preview.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
@@ -94,8 +93,7 @@ export function repository(db) {
         const rows = await chatPreviewRows(storage(), ready, chatThumbCache);
         for (const [i, row] of rows.entries()) if (row.signedUrl) previews[ready[i].media_id] = row.signedUrl;
       }
-      // The composed director board is internal: its links leave the portal snapshot too.
-      return { ...snap, links: snap.links.filter(l => !isHiddenLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
+      return { ...snap, media: snap.media.map(({ object_path, ...a }) => a), previews };
     },
     upload: async path => {
       const { data, error } = await storage().createSignedUploadUrl(path, { upsert: false });
@@ -106,7 +104,7 @@ export function repository(db) {
       // Media readers pass owner-checked capabilities, never story text or arbitrary paths.
       // Historical callers with plain paths continue to receive their original URLs.
       if (assets.every(a => typeof a === 'string')) {
-        const { data, error } = await storage().createSignedUrls(assets, 300);
+        const { data, error } = await storage().createSignedUrls(assets, MEDIA_LINK_TTL_SECONDS);
         if (error) throw fail('Previews unavailable', 502);
         return data;
       }
@@ -130,8 +128,9 @@ export function repository(db) {
       const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
       if (error) throw fail('Storage unavailable', 502);
     },
-    preview: async path => {
-      const { data, error } = await storage().createSignedUrl(path, 300);
+    // ttl: the owner's link by default; a link handed to a provider asks for its own short one.
+    preview: async (path, ttl = MEDIA_LINK_TTL_SECONDS) => {
+      const { data, error } = await storage().createSignedUrl(path, ttl);
       if (error) throw fail('Preview unavailable', 502);
       return data.signedUrl;
     },

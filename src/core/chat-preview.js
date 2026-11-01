@@ -3,6 +3,14 @@ import sharp from 'sharp';
 // Private, deterministic chat preview: one WebP derivative per immutable original.
 // The original media, its hash and its download link are not touched.
 export const CHAT_THUMBNAIL = Object.freeze({width:480,quality:72});
+// How long a private media link returned to the owner stays valid: 7 days. One constant for every link the owner is handed
+// (delivery, previews, generation results). Links handed to a provider (provider-io.js) and upload capabilities stay short.
+export const MEDIA_LINK_TTL_SECONDS = 7 * 24 * 3600;
+// A duration in words, computed: 604800 -> '7 days', 7200 -> '2 hours', 300 -> '5 minutes'.
+export const linkWindow = seconds => {
+  const [n, unit] = seconds % 86400 === 0 ? [seconds / 86400, 'day'] : seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : [Math.max(1, Math.round(seconds / 60)), 'minute'];
+  return n + ' ' + unit + (n === 1 ? '' : 's');
+};
 export const chatThumbnailPath = path => path + '.chat-preview.webp';
 
 export async function signedChatPreview(storage, item, readyCache = new Map()) {
@@ -10,7 +18,7 @@ export async function signedChatPreview(storage, item, readyCache = new Map()) {
   if(!path || item.status !== 'ready' || item.variant === 'tagged') return null;
   if(String(item.mime_type||'').startsWith('image/') && !/^image\/(?:png|jpeg|webp)$/.test(item.mime_type)) return null;
   if(!String(item.mime_type||'').startsWith('image/')) {
-    const {data,error}=await storage.createSignedUrl(path,300);
+    const {data,error}=await storage.createSignedUrl(path,MEDIA_LINK_TTL_SECONDS);
     if(error)throw error;
     return data.signedUrl;
   }
@@ -35,7 +43,7 @@ export async function signedChatPreview(storage, item, readyCache = new Map()) {
     readyCache.set(path,preparing);
   }
   const thumb=await preparing;
-  const {data,error}=await storage.createSignedUrl(thumb,300);
+  const {data,error}=await storage.createSignedUrl(thumb,MEDIA_LINK_TTL_SECONDS);
   if(error)throw error;
   return data.signedUrl;
 }

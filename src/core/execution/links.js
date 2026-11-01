@@ -28,7 +28,7 @@ export async function afterLink(ctx, project_id, links) {
     if (l.variant !== 'clean') continue;
     // A late result that landed in version history is not announced as the node's media.
     if (!l.is_current) continue;
-    // The composed director board and a whole cast sheet are internal: Story Atom is never handed them (Morpheus Wire working links).
+    // The composed director board and a whole cast sheet stay Morpheus Wire links: Story Atom is not handed them as a node's media.
     if (isHiddenLink(l)) continue;
     const tagged = tagRole(l.role) ? (await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: l.media_id }).catch(() => null))?.tagged?.media_id ?? null : null;
     const sent = await ctx.storyAtom.linkMedia(ctx.owner, { ...contract(project_id, l), assign: { node: l.node }, ...(tagged ? { tagged_media_id: tagged } : {}) });

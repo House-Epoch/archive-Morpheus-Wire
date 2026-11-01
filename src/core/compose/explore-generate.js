@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mediaId, projectId, workspaceId } from '../ids.js';
 import { REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL, zImageUsd } from '../execution/replicate-images.js';
 import { storeExplorationBytes } from '../execution/exploration-import.js';
-import { isInternalMedia } from '../board-policy.js';
+import { MEDIA_LINK_TTL_SECONDS } from '../chat-preview.js';
 
 // ONE connector call that makes ONE exploration picture, the way the web Studio does (cloud-studio studio/explore-images.mjs, same model rule):
 // no input picture -> Z-Image Turbo (width and height, at most 1 MP); with input pictures -> Nano Banana 2.1 at 1K with Google web and image
@@ -35,7 +35,6 @@ async function referenceUris(ctx, p) {
   const out = [];
   for (const id of p.reference_media_ids) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: id });
-    if (isInternalMedia(media)) throw fail('board_internal', 404);
     if (media.status !== 'ready') throw fail('media_not_ready', 409);
     if (media.variant !== 'clean' || !/^image\/(png|jpeg|webp)$/.test(media.mime_type)) throw fail('invalid_request', 400, { reason: 'reference_not_a_picture' });
     const small = await sharp(await ctx.repo.download(media.object_path)).rotate().resize(REF_MAX_PX, REF_MAX_PX, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
@@ -73,7 +72,7 @@ export async function exploreImage(ctx, p) {
   const media = await storeExplorationBytes(ctx, p, key, stored, metadata, 'exploration_picture.' + (file.mime === 'image/jpeg' ? 'jpg' : 'png'));
   if (media.status !== 'ready' || media.variant !== 'clean') throw fail('exploration_failed', 409);
   const result = { data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, media_id: media.media_id, status: 'ready', mime_type: media.mime_type,
-    width: info.width, height: info.height, url: await ctx.repo.preview(media.object_path), expires_in: 300, linked: false, paid: false,
+    width: info.width, height: info.height, url: await ctx.repo.preview(media.object_path), expires_in: MEDIA_LINK_TTL_SECONDS, linked: false, paid: false,
     price: { credits: 0, unit: 'credits', charged_to_person: false, requires_approval: false, model, our_cost_usd_estimate: usd, note: 'Free for the person: Morpheus Wire pays for this picture.' },
     model, final_prompt: input.prompt, ...(refs.length ? { references: refs.length } : {}),
     usage: { owner: ctx.owner, route: 'exploration', model, native: true, prediction_id: made.prediction_id, estimate_usd: usd },
