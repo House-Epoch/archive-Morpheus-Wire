@@ -47,3 +47,20 @@ test('logLine writes one non-empty line to the console', () => {
   assert.equal(seen.length, 2);
   assert.ok(seen.every(l => l.trim().length > 0 && JSON.parse(l).message));
 });
+
+test('error serialization is an allowlist: no detail, hint, body or non-Error cause', () => {
+  const err = Object.assign(new Error('insert failed Bearer abcdefghijkl1234'), {
+    code: '23505', status: 409, category: 'conflict',
+    detail: 'Key (email)=(a@b.c) already exists.', hint: 'row hint', body: { secret_row: 1 },
+    cause: { detail: 'row value', rows: [1] },
+  });
+  const e = JSON.parse(formatLine({ event: 'tool_failed', error: err })).error;
+  assert.deepEqual([e.name, e.code, e.status, e.category], ['Error', '23505', 409, 'conflict']);
+  assert.match(e.message, /insert failed Bearer \[redacted\]/);
+  assert.ok(e.stack);
+  for (const k of ['detail', 'hint', 'body', 'cause']) assert.equal(k in e, false, k);
+  const line = formatLine({ event: 'tool_failed', error: err });
+  assert.doesNotMatch(line, /a@b\.c|row value|row hint|secret_row/);
+  const withCause = JSON.parse(formatLine({ error: Object.assign(new Error('x'), { cause: Object.assign(new TypeError('inner'), { code: 'E1', detail: 'leak' }) }) })).error.cause;
+  assert.deepEqual(withCause, { name: 'TypeError', code: 'E1', message: 'inner' });
+});
