@@ -24,8 +24,8 @@ const provider = z.enum(['higgsfield', 'runway']);
 // A job runs on Higgsfield (the person's connected account) or on Morpheus Wire's own native route; Runway has no input/output bridge here
 // (PROVIDER_IO), so it is not offered. Optional: left out, the server picks the native route (execution/native.js selectRoute).
 const jobProvider = z.literal('higgsfield').optional();
-const PROVIDER_OPTIONAL = 'provider is OPTIONAL: leave it out and Morpheus Wire makes the media on its own native routes (images on Replicate Nano Banana 2.1, clips on Seedance with its own Higgsfield key, nothing for the person to connect); ' +
-  'name higgsfield only when the person has connected their own Higgsfield account and you want it to pay. ';
+const PROVIDER_OPTIONAL = 'provider is OPTIONAL: leave it out and Morpheus Wire makes the media on its own native routes (images on Replicate Nano Banana 2.1, clips on Seedance with Morpheus Wire\'s Higgsfield key, not the person\'s; nothing for the person to connect, and native usage bills to the person\'s Morpheus Wire account); ' +
+  'name higgsfield only when the person has connected a Higgsfield account and asked you to use it (it then bills to that account). ';
 // A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
 const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // An input: the provider medias role and the Morpheus media item it carries. A reference, icon, state, sheet or style reference
@@ -389,7 +389,7 @@ export async function preflightItem(ctx, p, item) {
 }
 export const executionTools = [
   { ...read, name: 'list_provider_tools', title: 'Read connected provider tools', openWorld: true,
-    description: 'Read the connected Higgsfield or Runway MCP tool catalog without executing provider tools. Tool schemas are available by exact name.',
+    description: 'Read the connected Higgsfield MCP tool catalog (only when the person connected one; the native routes need none) without executing provider tools. Tool schemas are available by exact name.',
     input: z.object({ provider, offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).strict(),
     run: async (ctx, p) => { const all = await providerTools(ctx, p.provider); const tools = all.slice(p.offset, p.offset + p.limit).map(t => ({ name: t.name, description: t.description, schema_hash: toolContractHash(t) })); return { data: { provider: p.provider, tools, total: all.length, next_offset: p.offset + tools.length < all.length ? p.offset + tools.length : null }, summary: `Read ${tools.length} tools from ${p.provider}; none executed.` }; } },
   { ...read, name: 'get_provider_tool_schema', title: 'Read exact provider input schema', openWorld: true,
@@ -407,7 +407,7 @@ export const executionTools = [
       'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); location_draft takes an optional step exploration (image 1, the person\'s picked picture of the place); the service adds the template as image 1 of a cast turnaround; ' +
       'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media; a tag-role input (reference, icon, state, sheet, style_ref) must name its node, and the name-tagged copy is what is sent. ' +
-      'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
+      'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for approval (story_atom_approval). ' +
       'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
       '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). ' +
       'grounding_media (optional) links grounding pictures or a video to the node first (location_draft: top_down, left, right; storyboard: cells; clip: video), then the route reads them; keys that do not fit the route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',

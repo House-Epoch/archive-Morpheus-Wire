@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mediaId, projectId, workspaceId } from '../ids.js';
 import { REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL, zImageUsd } from '../execution/replicate-images.js';
 import { storeExplorationBytes } from '../execution/exploration-import.js';
-import { MEDIA_LINK_TTL_SECONDS } from '../chat-preview.js';
+import { MEDIA_LINK_TTL_SECONDS, linkWindow } from '../chat-preview.js';
 
 // ONE connector call that makes ONE exploration picture, the way the web Studio does (cloud-studio studio/explore-images.mjs, same model rule):
 // no input picture -> Z-Image Turbo (width and height, at most 1 MP); with input pictures -> Nano Banana 2.1 at 1K with Google web and image
@@ -87,7 +87,7 @@ export const exploreImageTool = {
   name: 'explore_image', title: 'Make an exploration picture', bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, openWorld: true,
   render: 'json', input: exploreImageInput,
   description: 'Make ONE exploration picture from a text description on Morpheus Wire\'s own image routes, with no host upload: Z-Image Turbo when no reference is given, Nano Banana 2.1 (1K, web and image search grounding) when reference_media_ids are given. ' +
-    'Stores the clean picture and returns its media id, a five-minute link and the next step: show it to the person; the one they pick is taken with import_exploration_image (cast or place base) or link_node_media. ' +
+    'Stores the clean picture and returns its media id, a ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + ' link and the next step: show it to the person; the one they pick is taken with import_exploration_image (cast or place base) or link_node_media. Exploration pictures are for exploring: the style reference, cast images, storyboards and clips are made by their own tools. ' +
     'Repeat the same idempotency_key to read the same picture back. FREE to the person: price.credits is 0 and no approval is needed.',
   run: exploreImage,
 };

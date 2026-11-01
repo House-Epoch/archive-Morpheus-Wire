@@ -1,6 +1,6 @@
 ---
 name: morpheus-provider-execution
-description: The one exact procedure for turning a workspace's required media into paid provider jobs - wave estimates, the APPROVE widget, the route table (model, size, fallback, price) every media skill uses, the 480p video default, the job queue, collection and linking.
+description: The one exact procedure for turning a workspace's required media into paid provider jobs - wave estimates, approval in chat, the route table (model, size, fallback, price) every media skill uses, the 480p video default, the job queue, collection and linking.
 ---
 
 # Provider execution: from required media to a paid job
@@ -12,12 +12,12 @@ stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **Nothing paid without the person's approval.** The person approves by default (APPROVE button, or present then confirm
-   with their words through Story Atom story_atom_approval). If the person told you in chat you may approve on their
+1. **Nothing paid without the person's approval.** The person approves in chat (present then confirm
+   with their words through Story Atom story_atom_approval, contextual to the frozen wave). If the person told you in chat you may approve on their
    behalf, call action approve yourself; every approval returns the price and items, and the person can withdraw this
-   any time in chat. Single-job and prepared-frame widget gates remain.
+   any time in chat. A single job or a rebuild is approved the same way, through `story_atom_approval`.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
-2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
+2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at approval.
    There is no budget ceiling and no credit tracking.
 3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
    and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing. Use 720p, 1080p or
@@ -70,8 +70,8 @@ MCP catalog ids.
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
-- Not ready yet (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
-  `comic_page`, `clip` and `clip_extend`. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
+- Not ready by default (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
+  `comic_page` and `clip_extend`. `clip` is ready when the server has its Higgsfield key. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
   one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
   can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
 
@@ -81,28 +81,22 @@ Notes that change what you tell the person:
   Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on
   (owner rule, 2026-10-31); the job, its approval and its price are the same.
 - A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
-  reference as image 2 and the person's approved portrait as image 3 when there is one. The `cast_cells` code route (seven OpenAI
-  pictures) stays in the code for its history; a wave no longer picks it.
+  reference as image 2 and the person's approved portrait as image 3 when there is one.
 - Nano Banana 2.1 makes the first image of a cast member (the turnaround sheet), a prop's base (`prop_base`, text only)
   and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is an edit of the base.
-  These have no fallback. Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare high
-  is its fallback). Never make a second image of an existing subject from text alone.
+  These have no fallback. Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (a connected provider may fall back where the table says so; native routes have no fallback). Never make a second image of an existing subject from text alone.
 - Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
-- `studio_image` is the Studio's image card on the person's own Higgsfield account: only the person's Approve press on the card
-  approves it (never a chat yes, never a wave). Do not prepare it from chat.
-- `cast_edit` is the Studio's character picture edit (1:1, image 1 the character's picture, image 2 the style reference sheet):
-  only the person's "Make this change" press on the card approves it. Do not prepare it from chat.
-- A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 1k), dissected by code;
-  comic pages are Nano Banana 2.1 at 2:3 (GPT Image 2.5 flare high 2K is the fallback), fewer panels allowed.
-- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its APPROVE also covers its one
-  automatic dialogue extension (`clip_extend`): if Whisper finds the dialogue cut off, the service extends the clip
+- `studio_image` and `cast_edit` are Studio-only routes; a host does not prepare them.
+- A storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 2k), dissected by code;
+  comic pages are Nano Banana 2.1 at 2:3 (not ready by default), fewer panels allowed.
+- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its approval also covers its one
+  automatic dialogue extension (`clip_extend`, available when that route is ready): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.
 
 What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
-and comic pages included (the table still prices 2K at 2 and 4K at 3), GPT Image 2.5 flare medium 0.5, a comic page fallback
-(flare high, 2K) 2.75, Seedance 3 per second at 480p (a 30 s
+and comic pages included (the table still prices 2K at 2 and 4K at 3), Seedance 3 per second at 480p (a 30 s
 clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace
@@ -111,10 +105,10 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
-| `references` | identities, states, locations, props and the workspace's style transfer | Seedream and Nano Banana image routes |
+| `references` | identities, states, locations, props and the workspace's style transfer | Nano Banana 2.1 image routes |
 | `storyboards` | one board per four time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
-| `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
+| `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's confirmation through Story Atom | any |
 
 1. **Request approval.** `request_wave_approval` with `project_id`, `workspace_id`, `wave` (`include` or `exclude` with item
    keys to make only some) and an `idempotency_key`. It freezes every item (`key`, `label`, `route`, `model`, `credits`,
@@ -122,7 +116,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
    has no route for come back in `unrouted`; report them.
 2. **Show it.** Tell the person in a few lines: how many items of each kind and the amount in credits. Once jobs run,
    each job's `provider_reported_amount` is what the provider itself reported spending; show that, never your own sum.
-3. **Approve.** Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. If the person told you in chat you may approve for them, call story_atom_approval action approve yourself; it returns the price and items. No approval occurs on preview (NOT YET leaves it waiting).
+3. **Approve.** Use Story Atom story_atom_approval present to show its canonical estimate and the items and price, and obtain a contextual person yes/no through confirm. If the person told you in chat you may approve for them, call story_atom_approval action approve yourself; it returns the price and items. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at
@@ -173,7 +167,7 @@ Call `prepare_provider_job` with:
 
 - **In a wave:** the job comes back `approved`: the queue submits it. You may also call `execute_provider_job` with
   `job_id` and `expected_version` once.
-- **Outside a wave:** the job is `prepared` and waits for the APPROVE widget. Tell the person in one short message what
+- **Outside a wave:** the job is `prepared` and waits for approval (`story_atom_approval`). Tell the person in one short message what
   will be made, on which model, at which size, and the estimate. Read `read_provider_job` once after they approved.
 - `needs_reconciliation`, or a receipt that could not be recorded: do not submit again. Use `recover_provider_job` only
   after the lease has expired.
@@ -202,9 +196,9 @@ files (photos, the master song). Review each result against its graph node and f
 
 State, with evidence: the route, model, size and seconds; the job id and its last state; whether the media is stored
 (`ingested`, media id) and linked (role, node, time points), or what blocks it; the wave and workspace it belongs to;
-what the person must do next (press APPROVE, connect a provider, wait for the render).
+what the person must do next (approve in chat, wait for the render; connect a provider only if they want to use their own).
 
 
 ## Saved-wave approval options
 
-The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.
+The person approves a frozen saved wave by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Single-job chat confirmation is unsupported; use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

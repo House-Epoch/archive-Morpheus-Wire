@@ -49,7 +49,7 @@ export const mediaTools = [
   explorationImportTool,
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
-    description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',
+    description: 'Which providers the person connected (Higgsfield), and the tools each offers. Optional: with none connected or chosen, Morpheus Wire uses its own native routes. People connect providers on the homepage, not here.',
     run: async ctx => {
       const { connections } = await ctx.providers.list(ctx.owner);
       const providers = [];
@@ -136,7 +136,7 @@ export const mediaTools = [
     name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
-      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. ' +
+      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference keeps a private name-tagged copy for generation, never shown. Sheets and director boards are not private. ' +
       'The link is handed to Story Atom, or held until it is reachable. ' +
       'Grounding media (role board): a location takes slots grounding_top_down, grounding_left, grounding_right; a storyboard time point node takes grounding_frame; a clip takes grounding_media on the board node. ' + GROUNDING_SENTENCE,
     run: async (ctx, p) => {

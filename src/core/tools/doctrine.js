@@ -2,24 +2,31 @@ import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 const AGENT_POLICY = readFileSync(new URL('../../../AGENTS.md', import.meta.url), 'utf8');
 import { levels, reference } from './data.js';
-import { ROUTES } from '../execution/routes.js';
+import { ROUTES, SECONDS_PER_TIME_POINT } from '../execution/routes.js';
+import { OPERATOR_FLOW } from '../operator-flow.js';
 import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 
-// The desktop production sequence, media stages only: the story graph, projects, workspaces and flags live in Story Atom
+// The media production order, media stages only (owner order: style reference, cover, cast images, storyboards, director board, clips, assembly): the story graph, projects, workspaces and flags live in Story Atom
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
   // The media style is its own skill (morpheus_media_style, get_skill); there are no desktop doctrine files for it.
-  { id: 'media_style', name: 'Media style', prefixes: [], outputs: ['the explored style trial and the approved STYLE REFERENCE sheet'],
-    limitation: 'The media style procedure is the morpheus_media_style skill: read it with get_skill. The STYLE REFERENCE sheet is made with compose_style_sheet from the pictures the person chose. There are no desktop doctrine files for this stage.' },
-  { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
+  { id: 'media_style', name: 'Media style', prefixes: [], outputs: ['the one confirmed STYLE REFERENCE picture, linked as style_ref'],
+    limitation: 'The media style procedure is the morpheus_media_style skill: read it with get_skill. The style reference is ONE Z-Image picture made with generate_style_reference (free), confirmed by the person and linked as style_ref. There are no desktop doctrine files for this stage.' },
+  // The cover is a stage of the operator flow, made through Story Atom (story_atom_projects action cover). This connector has no cover wave or route.
+  { id: 'cover', name: 'Cover', prefixes: [], outputs: ['the project cover the person picked, set through Story Atom'],
+    limitation: 'The cover is a stage: after the style reference and before cast images. It is made through Story Atom: make the cover pictures, the person picks one, then Story Atom story_atom_projects action cover sets it. There is no cover wave in this connector. There are no desktop doctrine files for this stage.' },
+  { id: 'references', name: 'Cast images (generate references)', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
-  { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['four-cell boards, coverage, inspections and continuity end states'] },
-  { id: 'video', name: 'Video direction and clip inspection', prefixes: ['skills/video_director/'], outputs: ['approved clips with current board and reference provenance'] },
+  { id: 'frames', name: 'Storyboards', prefixes: ['skills/frame_director/'], outputs: ['four-cell boards, coverage, inspections and continuity end states'] },
+  // The director board is composed by code from the kept frames, is visible like any other media, and formats the clip's video prompt.
+  { id: 'director_board', name: 'Director board', prefixes: [], outputs: ['the composed director board, visible, and the per-board video prompt formatted from it'],
+    limitation: 'The director board is composed from the kept frames of an approved storyboard (compose_director_board) and is visible like any other media. It formats the clip prompt: one model call per board, shown as read_wave item.video_prompt. There are no desktop doctrine files for this stage.' },
+  { id: 'video', name: 'Clips (video direction and clip inspection)', prefixes: ['skills/video_director/'], outputs: ['approved clips with current board and reference provenance'] },
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];
 
-// Only actual technical production dependencies belong in requires. The project cover belongs to Story Atom and the Studio, not here.
-const REQUIRES = { media_style: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+// Only actual technical production dependencies belong in requires. The cover is a stage made through Story Atom (no cover wave here), so no wave waits on it.
+const REQUIRES = { media_style: [], cover: ['media_style'], references: ['media_style'], cut: [], frames: ['cut', 'references'], director_board: ['frames'], video: ['director_board'], assembly: ['video'] };
 
 // Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
 const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',
@@ -29,7 +36,7 @@ const LEVEL_FILES = levels.map(l => ({ path: l.path, text_sha256: l.text_sha256,
 const doctrineFiles = () => [...LEVEL_FILES, ...reference.files.filter(f => isDoctrine(f.path))];
 
 const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only. The story graph, workspaces and flags live in Story Atom; ' +
-  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage. Historical widget-only wave approval instructions are superseded by explicit contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; never invent consent or treat ambiguous yes as approval. Outside hosts (Claude, ChatGPT) follow the external-host flow in get_agent_policy: Story Atom graph via story_atom_pregraph_start and story_atom_run, Graph Notes for corrections, pictures to nodes by import_exploration_image or reserve_media_upload, finalize_media_upload and link_node_media.';
+  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage. Historical widget-only wave approval instructions are superseded by explicit contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval present/confirm/status, or by your own story_atom_approval approve when the person delegated it in chat; never invent consent or treat ambiguous yes as approval. Outside hosts (Claude, ChatGPT) follow the external-host flow in get_agent_policy: Story Atom graph via story_atom_pregraph_start and story_atom_run, Graph Notes for corrections, pictures to nodes by import_exploration_image or reserve_media_upload, finalize_media_upload and link_node_media.';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export function workflowContract(config = {}) {
@@ -38,13 +45,15 @@ export function workflowContract(config = {}) {
     media_planning: ['request_wave_approval', 'read_wave'],
     approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES).filter(r => !(config.routesNotReady?.has(r))), routes_not_ready: [...(config.routesNotReady ?? [])],
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
+    operator_flow: OPERATOR_FLOW, time_point_seconds: SECONDS_PER_TIME_POINT,
+    agent_approval: { tool: 'story_atom_approval', action: 'approve', delegated_in_chat: true, returns: 'the price and items' },
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [
       'Truth lives only in the Story Atom core; Morpheus Wire keeps media, links and jobs keyed to Story Atom ids.',
-      'Nothing paid runs without person approval: APPROVE button, contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval, or the agent calling approve itself when the person delegated it in chat (every approval returns the price and items; the person can withdraw this any time). The canonical route-table estimate is required.',
+      'Nothing paid runs without person approval: the person confirms in chat or voice through Story Atom story_atom_approval (present, then confirm), or the agent calling approve itself when the person delegated it in chat (every approval returns the price and items; the person can withdraw this any time). The canonical route-table estimate is required.',
       'The newest request for an output wins; older results stay in version history, never deleted.',
       'Every failure raises a flag in the Story Atom flag bucket.',
-      'The tagged copy of an image feeds generation; the clean copy is what the person sees and downloads.',
+      'The tagged copy of an image feeds generation; the clean copy is what the person sees and downloads. Sheets and director boards are visible media, not hidden.',
     ],
     transport_note: ADAPTATION,
   };
@@ -77,7 +86,7 @@ export const doctrineTools = [
   },
   {
     name: 'get_workflow_contract', title: 'Workflow contract', bucket: 'reasoning', scope: 'projects:read', render: 'stages', readOnly: true,
-    description: 'The desktop production sequence and actual cloud execution capabilities. Reports the remaining engine gap and whether gated provider dispatch is enabled.',
+    description: 'The media production order of a workspace (style reference, cover, cast images, storyboards, director board, clips, assembly), which routes are ready and how approval works (including the agent approving when the person delegated it in chat).',
     run: async ctx => ({ data: workflowContract(ctx.config), summary: 'The production sequence has ' + stages.length + ' stages.' }),
   },
   {

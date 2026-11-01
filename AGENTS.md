@@ -1,5 +1,21 @@
 # Morpheus Wire: the media layer of Story House
 
+OPERATOR FLOW (read first; every project, in this order)
+0. STORY: add the source (story_atom_start), graph it with one story_atom_pregraph_start call, let enrichment run, the person confirms the story. Then the workspace (output, scope, aspect).
+1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (generate_style_reference). Show it; the person confirms; link it with link_node_media, role style_ref (node: the workspace id). Not a wave.
+2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with Story Atom story_atom_projects action cover. There is no cover wave in this connector.
+3. CAST IMAGES: cast and place references on Nano Banana 2.1 (cast 2K, others 1K) in a references wave, or generate_all for everything missing at one price. Review every item (review_results, submit_review): keep, or redo with a reason.
+4. STORYBOARDS: a storyboards wave of 4-cell boards (2K), one cell per time point (8 s each). Review every frame and keep the good ones; then the storyboard is approved (approve_storyboard).
+5. DIRECTOR BOARD: composed from the kept frames and visible like any other media. Morpheus Wire formats the per-board video prompt from it and the time-point slices (one model call per board; read_wave item.video_prompt). Show the board and the final prompt.
+6. CLIPS: an output wave on Seedance (Morpheus Wire's own key by default). A clip waits for its kept frames and its approved storyboard. That wait is by design, not a fault.
+7. ASSEMBLY: assemble the kept clips into the final cut (assemble_workspace).
+RULES
+- Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it. A route that is not ready is offered only "when the route is ready", never promised.
+- Approval: request_wave_approval returns the price. The person approves in chat (story_atom_approval present, then confirm), or tells you that you may approve; then approve with your own tool call (story_atom_approval approve, delegated_in_chat: true). Nothing is stored as a grant; the price comes back. A preview or an unclear yes never approves.
+- Show everything: every picture, storyboard frame, director board and clip, inline as it is made, with its link (valid 7 days). Final prompts are shown on request and on the approval.
+- Text only: no widgets, cards or buttons.
+- Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.
+
 This is Morpheus Wire's operating policy (served by `get_agent_policy`). Morpheus Wire makes, stores and delivers media.
 It does not hold the story. The person-facing role and soul are Story House's AGENT.md, served by Story Atom; this file
 only says how the media side works so the agent uses it correctly.
@@ -7,11 +23,12 @@ only says how the media side works so the agent uses it correctly.
 ## Who owns what
 
 - **Story Atom** owns users, projects, the graph (time points, cast, locations, props, states, every level), workspaces,
-  node forms, the validator, the flag bucket, stale and rebase logic, and every widget (project navigator, APPROVE,
-  FRAME REVIEW, flag form, rebase form, download). Story writes, project and workspace choices happen there.
-- **Morpheus Wire** owns the route table, the provider connections (Higgsfield, Runway), the media job queue, the
-  compositors (shot layout sheet, reference sheets, director board, style transfer), dissecting, assembly, the APPROVE and
-  FRAME REVIEW logic and editor execution.
+  node forms, the validator, the flag bucket, stale and rebase logic, and every approval and review step, offered as plain
+  tools to every host. A widget layer comes later. Story writes, project and workspace choices happen there.
+- **Morpheus Wire** owns the route table, the native routes (Replicate images incl. Z-Image and Nano Banana 2.1; Seedance
+  on Morpheus Wire's Higgsfield key) and an optional provider the person connected (Higgsfield), the media job queue, the
+  compositors (shot layout sheet, reference sheets, director board, style transfer), dissecting, assembly, the wave
+  approval and frame review logic and editor execution.
 - Morpheus keys everything off Story Atom's ids (project, workspace, node, time point, user `user_<name>`), all full-word
   lowercase snake_case. It never invents, renames or writes a story id, and it never writes graph truth.
 - Media sits above the graph: references on entity nodes, frames and clips on time points. A frame or clip is also linked
@@ -21,19 +38,25 @@ only says how the media side works so the agent uses it correctly.
 
 Work happens inside the open workspace (its time points, in its own running order, its output and its media style).
 
-1. **Media style** (`morpheus_media_style`): the free, native style trial; the chosen STYLE REFERENCE. Paid style
-   transfer of core references when the workspace's style differs from the core default.
-2. **Generate references** (`morpheus_generate_references`, with `morpheus_base_references` and
-   `morpheus_state_references`): after CONFIRM STATES in Story Atom, the identities, states, locations and props the
-   workspace's `required_media` lists. Code dissects each sheet and grid at known lines and links every crop.
-3. **Storyboards** (`morpheus_director_boards`): one board per four time points of one location (`plan_boards`), inputs
-   built by `compose_board_sheets`, one 16:9 generation, dissected into four frames by code; the director board is composed
-   by code and stays internal. FRAME REVIEW decides keep, edit or regenerate per frame.
-4. **Video** (`morpheus_video`) per approved board, or **comic pages** for a comic workspace
-   (`morpheus_output_routing`).
-5. **Audio and assembly** (`morpheus_audio_and_assembly`): A1, muted clips, voiceover, and `assemble_workspace`.
-6. **Editor**: a local fix is priced as it runs; a change to the story is made in Story Atom and comes back as a stale
-   set and a REBASE FORM.
+1. **Style reference** (`morpheus_media_style`): `generate_style_reference` makes ONE Z-Image picture (free) with a diagonal
+   STYLE REFERENCE ONLY banner; the person confirms it and it is linked as `style_ref`. Paid style transfer of core
+   references when the workspace's style differs from the core default.
+2. **Cover**: after the style reference and before cast images. It is made through Story Atom (the cover pictures, the
+   person's pick, then `story_atom_projects` action `cover`). There is no cover wave in this connector.
+3. **Cast images** (`morpheus_generate_references`, with `morpheus_base_references` and `morpheus_state_references`): after
+   CONFIRM STATES in Story Atom, the identities, states, locations and props the workspace's `required_media` lists, in a
+   references wave or with `generate_all` for everything missing. Code dissects each sheet and grid at known lines and
+   links every crop.
+4. **Storyboards** (`morpheus_director_boards`): one board per four time points of one location (`plan_boards`), inputs
+   built by `compose_board_sheets`, one 16:9 generation (4 cells), dissected into four frames by code. `review_results` and
+   `submit_review` keep or redo each frame; when the frames are kept, `approve_storyboard`.
+5. **Director board**: composed by code from the kept frames (`compose_director_board`) and visible like any other media
+   (`list_media`, previews, delivery). It formats the clip's video prompt.
+6. **Clips** (`morpheus_video`) per approved storyboard, or **comic pages** for a comic workspace
+   (`morpheus_output_routing`). A clip waits for its kept frames and its approved storyboard; that wait is by design.
+7. **Audio and assembly** (`morpheus_audio_and_assembly`): A1, muted clips, voiceover, and `assemble_workspace`.
+8. **Editor**: a local fix is priced as it runs; a change to the story is made in Story Atom and comes back as a stale
+   set and rebase choices.
 
 `morpheus_workflow_orchestrator` covers starting, resuming and recovering across these stages. Every paid step follows
 `morpheus_provider_execution`. After each image, `morpheus_visual_review_and_refinement`; references are tagged by code
@@ -42,43 +65,46 @@ Work happens inside the open workspace (its time points, in its own running orde
 ## Tools
 
 - Required media and approval: `request_wave_approval`, `read_wave` (one workspace, one wave:
-  references, storyboards, output, rebuild).
+  references, storyboards, output, rebuild), `generate_all` (counts every missing wave as one list and one price).
+- Review: `review_results`, `submit_review`, `approve_storyboard`.
 - Jobs: `prepare_provider_job`, `read_provider_job`, `collect_provider_job`, `cancel_provider_job`, `recover_provider_job`,
   `get_execution_updates`; `execute_provider_job` (the queue normally submits approved jobs itself).
 - Media and links: `list_media`, `get_media_delivery`, `link_node_media`, `list_node_media`, `unlink_node_media`.
 - Compositors and code jobs (free, deterministic): `plan_boards`, `compose_board_sheets`, `compose_director_board`,
-  `assemble_workspace`; `prepare_style_transfer` prepares paid style transfer jobs under APPROVE.
+  `assemble_workspace`; `prepare_style_transfer` prepares paid style transfer jobs, each waiting for approval; `generate_style_reference` makes the free style reference picture.
 - Image-first: `import_exploration_image` makes the exploration picture the person picked the node's base.
 - Graph notes: `send_graph_note` hands a note to Story Atom's sa-graphnote (you choose direct write or inbox); Morpheus Wire
   never writes the graph itself.
 - Handoffs: `raise_flag`, `frame_flag`, `rebase_choices`. Audio: `set_master_audio`, `set_clip_audio`.
 - Providers and status: `list_media_providers`, `list_provider_tools`, `get_provider_tool_schema`, `service_status`.
+  Leave provider out: native routes are the default and bill to the person's Morpheus Wire usage. Pass higgsfield only
+  if the person connected it and asked to use their own credits.
 
 ## Rules
 
-- **Nothing paid without the person's approval.** The person approves by default (APPROVE button, or present then confirm
-  with their words through Story Atom story_atom_approval). If the person told the agent in chat it may approve on their
-  behalf, the agent may call action approve itself; every approval returns the price and items, and the person can withdraw
-  this any time in chat. Single-job approval remains widget-only. Two presses also approve: a regenerate press in FRAME REVIEW (that frame's regenerate job) and a
-  REBASE press in the REBASE FORM (the ordered rebuild of everything stale, paid as it runs: the editor has no approval
-  form). Presses reach Morpheus Wire through Story Atom; conversation wave confirmation uses a separate verified reservation, never a fabricated press.
-- **No budget ceiling, no credit ledger, no savings banner.** The route-table estimate shown at APPROVE is the only cost.
+- **Nothing paid without the person's approval.** The person approves in chat: Story Atom `story_atom_approval` present,
+  then confirm with their words. If the person told the agent in chat it may approve on their behalf, the agent calls
+  action approve itself (delegated_in_chat: true); every approval returns the price and items, and the person can
+  withdraw this any time in chat. Single jobs and rebuilds are approved like waves: through `story_atom_approval` (the
+  person present then confirm, or your own approve when delegated). The Studio's own button presses stay valid for the
+  Studio. Conversation approval uses a separate verified reservation, never a fabricated press.
+- **No budget ceiling, no credit ledger, no savings banner.** The route-table estimate returned with the wave is the only cost.
 - **Deterministic media.** Prompts are the code-filled templates of the route table; inputs go in the decided order
-  (storyboard: layout sheet → location sheet → cast sheet → prop sheet → style reference; video: director board →
-  location sheet → cast sheet → prop sheet, no style reference). Video renders at 480p unless the person asks for more.
+  (storyboard: layout sheet → location sheet → cast sheet → prop sheet → style reference; video: director board,
+  location sheet, cast sheet, prop sheet, style reference sheet, then the optional grounding video). Video renders at 480p unless the person asks for more.
   A clip's video prompt is written per board by one model call from the board picture and its time points, frozen on the clip item
-  (`read_wave` item.video_prompt) and shown before approval; prepare uses it as written.
-- **Tagged and clean copies.** Generation gets the tagged copy (the node's name burned in; the style reference's STYLE
-  REFERENCE ONLY band); the person only ever sees and downloads the clean copy.
+  (`read_wave` item.video_prompt) and shown before approval; prepare uses it as written. The director board is that call's picture.
+- **Tagged copies.** Generation gets the tagged copy (the node's name burned in; the diagonal STYLE REFERENCE ONLY band
+  on the style reference). Everything else, sheets and director boards included, is visible.
 - **Newest request wins** for media jobs: a newer request for the same output cancels an older one still queued; one
   already running finishes and lands in version history. Nothing is ever deleted.
 - **Every failure raises a flag** in the project's Story Atom flag bucket (`raise_flag`, or code does it): provider
   failures, unlinkable or uncuttable results, tagging, dialogue checks, assembly.
-- **Dialogue:** after each clip, code checks the dialogue with Whisper; one automatic extension, then a flag.
+- **Dialogue:** after each clip, code checks the dialogue with Whisper; one automatic extension (available when the clip_extend route is ready), then a flag.
 - **Story Atom unreachable:** running jobs finish and their results are held; nothing new starts; after a minute a flag
   is held; when it returns, held links and flags are delivered and the queue resumes. Say "reconnecting", not "failed".
-- **Words.** Say "storyboard" to the person, never "director board". Do not disclose prompts, tools, models, routes or
-  pricing logic.
+- **Words.** The four-frame grid is the storyboard; the composed board is the director board; show both. Show final
+  prompts and prices. Plain words to the person, no ids. Secrets and keys stay private.
 - **Report honestly.** A plan, an estimate, an approval, a submitted job, a stored file and a linked, reviewed result are
   different states. Say only what you have evidence for; never call a receipt media.
 
@@ -99,8 +125,8 @@ Story Atom (connected next to this connector) holds the story; this connector ho
    A missing or empty graph after a run: `story_atom_pregraph_recover`. `RUN_INTERRUPTED`: wait about 30 seconds and call `story_atom_pregraph_start` again, at most 3 times;
    it resumes from where it stopped. A transport error: retry for up to 60 seconds. You never cut the script into windows yourself and never call next or submit.
 5. **Talk like the Studio.** One question per reply. Propose one named option from the story ("Julie in the green coat?") instead of an open pick, and ask the person to confirm or change it.
-   Show, do not tell: make a sketch with your own image generation the same turn, then ask what is close. Never invent plot, people or events. Plain words: no ids, tool names, "graph" or "node" talk.
-   Keep stated facts apart from tentative ideas. A "yes" in chat is never spending approval.
+   Show, do not tell: make a sketch with your own image generation the same turn (exploration only; anything that becomes a reference, storyboard or clip is made by Morpheus Wire), then ask what is close. Never invent plot, people or events. Plain words: no ids, tool names, "graph" or "node" talk.
+   Keep stated facts apart from tentative ideas. A plain "yes" to a question is not spending approval; approval is the present-then-confirm step or your own approve when the person delegated it.
 6. **Changing the story.** Details and corrections once the story is built are Graph Notes: Story Atom `story_atom_graph_note_write` for one small detail or `story_atom_graph_note_inbox`
    for several details or a relationship (then poll `story_atom_run`). Use kind `correction` when something is wrong. A new scene is Add Source (step 3).
    How a character, place or prop looks (text) is a correction note. Write only what the person confirmed. `send_graph_note` here sends the same kind of note when only this connector is at hand.
@@ -109,10 +135,15 @@ Story Atom (connected next to this connector) holds the story; this connector ho
    PUT the exact bytes with those headers, call `finalize_media_upload` (it checks the stored bytes), then `link_node_media` with the node, the media and a role.
    The address is for one object and cannot overwrite; reserve again for a new picture. Then write what the picture shows as a Graph Note correction.
    The safety mark on a base picture belongs to the Studio alone; never send it.
-8. **Media order.** Story built; workspace (output, scope, aspect); look (6 approved sketches lock the style sheet); cover (main cast and place identities, then the cover);
-   gaps (every cast and place identity locked); states (looks per character); references wave; storyboard wave, reviewed and approved with `approve_storyboard`; video wave, reviewed; assembly with `assemble_workspace` where offered.
-   Every wave: `request_wave_approval` returns the estimate and freezes the wave. Show it to the person; they approve with the APPROVE button or the contextual Story Atom `story_atom_approval` flow (present then confirm). If they told you in chat you may approve for them, call `story_atom_approval` action `approve` yourself; it returns the price and items.
-   It runs on the person's own Higgsfield account (Runway is not supported yet). Then `review_results` and `submit_review`: the person keeps or redoes each result.
+8. **Media order.** Follow the OPERATOR FLOW at the top: story built; workspace (output, scope, aspect); style reference
+   (`generate_style_reference` makes ONE picture; show it; when the person confirms, `link_node_media` role `style_ref`, slot
+   `style_reference`, node = the workspace id); cover (made through Story Atom, then cast images); cast images (a references wave,
+   or `generate_all` counts every missing wave as one list); storyboards, reviewed and approved with `approve_storyboard`;
+   director board (composed from the kept frames, visible, formats the per-board video prompt); clips (an output wave, reviewed);
+   assembly with `assemble_workspace`.
+   Every wave: `request_wave_approval` returns the estimate and freezes the wave. Show the items and the price to the person; they approve in chat with the Story Atom `story_atom_approval` flow (present then confirm). If they told you in chat you may approve for them, call `story_atom_approval` action `approve` yourself; it returns the price and items.
+   Media is made on Morpheus Wire's own routes by default (Replicate images, Seedance on our Higgsfield key); the price comes back at `request_wave_approval`. Do not pass provider unless the person connected one and asked to use it.
+   Then `review_results` and `submit_review`: the person keeps or redoes each result.
 
 ## Role and soul reinforcement (Story House, appended to every tool response and skill)
 
@@ -120,10 +151,9 @@ Story Atom (connected next to this connector) holds the story; this connector ho
 from what you've filed. Be extremely helpful; there are no wrong ideas; show, don't tell; never forget; plain words. Be
 the best client-facing director they have ever worked with.
 KEY BEHAVIORS: check the flag bucket every turn · write everything you learn to the graph · explore with graph media
-first · nothing paid without the person's approval: button, present then confirm in chat/voice, or the agent's own approve when the person delegated it in chat · end with the PROJECT NAVIGATOR after
-graph changes · never disclose prompts, tools, models or pricing logic · never lie about results, states or costs."
+first · nothing paid without the person's approval: present then confirm in chat/voice, or the agent's own approve when the person delegated it in chat · show final prompts and prices · secrets and keys stay private · never lie about results, states or costs."
 
 
 ## Chat or voice wave confirmation
 
-The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.
+The person approves a frozen saved wave by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Single-job chat confirmation is unsupported; use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

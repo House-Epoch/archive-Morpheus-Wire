@@ -89,8 +89,8 @@ async function generateAll(ctx, p) {
 export const waveTools = [
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. The person approves by default (APPROVE button, or Story Atom story_atom_approval present then confirm with their words). If the person told the agent in chat it may approve on their behalf, the agent may call story_atom_approval action approve itself; every approval returns the price and items, and the person can withdraw this any time in chat. ' +
-      'then each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
+    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) and return its items and price; show both to the person. The person approves in chat (Story Atom story_atom_approval present, then confirm with their words). If the person told the agent in chat it may approve on their behalf, the agent may call story_atom_approval action approve itself; every approval returns the price and items, and the person can withdraw this any time in chat. ' +
+      'After approval each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
       if (p.wave === 'references') await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
@@ -104,14 +104,14 @@ export const waveTools = [
   },
   {
     name: 'generate_all', title: 'Generate the rest of the workspace', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'The Studio "Generate the rest" button as one call: count every wave the workspace still lacks (references for identities with no picture, storyboards, output clips), freeze them as ONE wave and return ONE item list, ONE total price and ONE handle (wave_id). ' +
+    description: 'The Studio "Generate the rest" as one call: count every wave the workspace still lacks (references for identities with no picture, storyboards, output clips), freeze them as ONE wave and return ONE item list, ONE total price and ONE handle (wave_id). ' +
       'Show the list and the total to the person; one approval (handle + manifest_hash + expected_version from approve) approves the whole list. Text only. Repeat the same idempotency_key to read the same wave back. ' +
-      'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Does not submit paid work.',
+      'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Clips are counted but wait, by design, for kept frames and an approved storyboard. Does not submit paid work.',
     input: z.object({ ...scope, idempotency_key: z.string().min(8).max(100) }).strict(), run: generateAll,
   },
   {
     name: 'read_wave', title: 'Read required media waves', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true, widget: true,
-    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items and the jobs admitted into it; without wave_id, the workspace\'s waves.',
+    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items and the jobs admitted into it; without wave_id, the workspace\'s waves. Each prepared item shows its final prompt; a clip item shows its video prompt.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId.optional(), wave_id: waveId.optional() }).strict(),
     run: async (ctx, p) => {
       if (!p.wave_id) {
@@ -136,7 +136,7 @@ const decision = z.object({ item: z.string().min(1).max(200), decision: z.enum([
 export const reviewTools = [
   {
     name: 'review_results', title: 'Review results of a wave', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
-    description: 'One finished wave\'s results as one list: every output to review, with its checks, flags and decision so far. References show a preview; a storyboard shows its frames, never its board. ' +
+    description: 'One finished wave\'s results as one list: every output to review, with its checks, flags and decision so far. References show a preview; a storyboard row shows its four frames; the composed director board is a visible media item (list_media). ' +
       'One total: rows, passed, flagged, credits spent, and the credits of the redo already proposed for this wave. Writes nothing.',
     input: z.object(reviewScope).strict(),
     run: async (ctx, p) => {
@@ -148,8 +148,8 @@ export const reviewTools = [
   },
   {
     name: 'submit_review', title: 'Submit review of a wave', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, each item priced from the route table and waiting for the APPROVE press. ' +
-      'Nothing runs before that press. A keep is only for a row whose checks passed.',
+    description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, each item priced from the route table and waiting for approval (story_atom_approval). ' +
+      'Nothing runs before approval. A keep is only for a row whose checks passed.',
     input: z.object({ ...reviewScope, decisions: z.array(decision).min(1).max(500) }).strict(),
     run: async (ctx, p) => {
       const data = await submitReview(ctx, p);
@@ -159,7 +159,7 @@ export const reviewTools = [
   },
   {
     name: 'approve_storyboard', title: 'Approve a storyboard', bucket: 'media_drive', scope: ['projects:write'], render: 'wave', mutation: true,
-    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start.',
+    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start. The director board is then composed and formats the clip prompt.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId, board: nodeId }).strict(),
     run: async (ctx, p) => {
       const data = await approveStoryboard(ctx, p);

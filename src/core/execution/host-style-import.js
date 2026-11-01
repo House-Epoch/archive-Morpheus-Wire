@@ -116,6 +116,6 @@ export const styleImportTool = {
   name: 'import_style_reference', title: 'Import chosen style reference', bucket: 'media_drive',
   scope: ['projects:write', 'media:write'], mutation: true, openWorld: true, render: 'json',
   fileParams: ['file'], input: importStyleInput,
-  description: 'Import the style-trial image the person has already chosen. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image (its STYLE REFERENCE ONLY copy for generation is kept private, never shown); returns the media id and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
+  description: 'Import a style reference picture the person already has (a host file). The normal path is generate_style_reference. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image (its STYLE REFERENCE ONLY copy for generation is kept private, never shown); returns the media id and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
   run: importStyleReference,
 };

@@ -121,13 +121,13 @@ const HUMAN = {
   // THE ONE STORYBOARD GATE (EJ 2026-10-26): every cast member in the board has its full sheet or an explicit skip.
   CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (wave references, the person approves the card), or, only if the person says so, write "skip" in their sheet field.',
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
-  APPROVAL_REQUIRED: d => (d?.reason || 'This single job waits for its APPROVE widget; contextual chat/voice confirmation is available for properly frozen saved waves through Story Atom story_atom_approval') + '.',
+  APPROVAL_REQUIRED: d => (d?.reason || 'This job waits for approval through Story Atom story_atom_approval') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
-  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs approval first: the person (button or contextual chat/voice confirmation through Story Atom story_atom_approval), or the agent calling approve itself if the person delegated it in chat.',
+  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs approval first: the person (contextual chat/voice confirmation through Story Atom story_atom_approval), or the agent calling approve itself if the person delegated it in chat.',
   WAVE_ITEM_UNKNOWN: d => (d?.item_key || 'This item') + ' is not part of wave ' + (d?.wave_id || '') + '.',
   WAVE_ITEM_MISMATCH: d => (d?.item_key || 'This item') + ' was approved for ' + (d?.models || []).filter(Boolean).join(' or ') + ' on route ' + (d?.route || '') + '; the job asked for ' + (d?.job_model || 'another model') + '.',
-  WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new APPROVE.',
-  EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new APPROVE.',
+  WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new approval.',
+  EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new approval.',
 };
 // Graceful chat intake (EJ Q1): the refusals a chat meets most often, in plain words it can act on, with the details the
 // refusal carries (coded() in waves.js). A code not listed here keeps its code as its message.
