@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { EXTEND_TAIL_SECONDS, notReadyOf, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
 import { boardVideoPrompt } from './video-prompt.js';
@@ -95,12 +95,12 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
         const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
         const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
         const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }) : null;
-        if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+        if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
         else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
         continue;
       }
       const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
-      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'route_not_ready' });
+      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
       else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
@@ -110,7 +110,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
-      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'route_not_ready' }); continue; }
+      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry(routeName(r)) }); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }

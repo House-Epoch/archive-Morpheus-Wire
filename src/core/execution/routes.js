@@ -113,7 +113,22 @@ export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age
 // to the default list when HIGGSFIELD_API_KEY is absent (reason: higgsfield_key_not_configured). clip_extend stays not ready (no tested extension path).
 export const CLIP_NEEDS_NATIVE_KEY = 'clip';
 export const notReadyOf = ctx => ctx?.config?.routesNotReady ?? new Set();
-export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { reason: 'route_not_ready', route: name, ...(name === CLIP_NEEDS_NATIVE_KEY ? { missing: 'native_video_key' } : {}) } });
+// One plain sentence per route that is not ready: the reason every refusal (prepare, wave exclusion, frame redo) gives, whatever the surface.
+export const ROUTE_NOT_READY_REASONS = Object.freeze({
+  cast_state: 'Cast state pictures are not available yet: no tested state-edit engine on the native route.',
+  person_age: 'Age variants of a person are not available yet: no tested age-edit engine on the native route.',
+  wardrobe: 'Wardrobe pictures are not available yet: no tested wardrobe-edit engine on the native route.',
+  condition: 'Condition pictures are not available yet: no tested condition-edit engine on the native route.',
+  frame_edit: 'Frame edits are not available yet: no tested edit engine on the native route.',
+  frame_regenerate: 'Frame regeneration is not available yet: no tested frame engine on the native route.',
+  comic_page: 'Comic pages are not available yet: no tested page engine on the native route.',
+  clip_extend: 'Clip extension is not available yet: no tested video-extension path on the native route.',
+  clip: 'Clips are not available on this server right now: the native video key is not configured.',
+});
+export const routeNotReadyReason = name => ROUTE_NOT_READY_REASONS[name] ?? 'This step is not available yet: no tested engine on the native route.';
+// The refusal as data: a wave's unrouted row and a thrown refusal carry the same code, route and reason.
+export const notReadyEntry = name => ({ code: 'route_not_ready', route: name, reason: routeNotReadyReason(name) });
+export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { route: name, reason: routeNotReadyReason(name), ...(name === CLIP_NEEDS_NATIVE_KEY ? { missing: 'native_video_key' } : {}) } });
 export function assertRouteReady(ctx, name) { if (notReadyOf(ctx).has(name)) throw routeNotReady(name); }
 export const VIDEO_MODELS = new Set([SEEDANCE]);
 export const routeOf = name => {
