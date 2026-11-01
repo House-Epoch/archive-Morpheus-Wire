@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { mediaId, projectId, workspaceId } from '../ids.js';
 import { fetchHostStyle, hostFile } from '../execution/host-style-import.js';
 import { verifyOutput } from '../execution/provider-output.js';
-import { MEDIA_LINK_TTL_SECONDS } from '../chat-preview.js';
+import { MEDIA_LINK_TTL_SECONDS, linkWindow } from '../chat-preview.js';
 
 // THE STYLE REFERENCE SHEET (EJ Q5, 2026-10-26: style-sheet compositing moves to Morpheus Wire). The Studio sends the pictures the
 // person chose (the first is the chosen one) and gets back the finished sheet: one look across up to six cells of a 16:9 sheet,
@@ -111,8 +111,8 @@ export async function makeStyleSheet(ctx, p, { provenance = null } = {}) {
 export const styleSheetTool = {
   name: 'compose_style_sheet', title: 'Compose the STYLE REFERENCE sheet', bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, openWorld: true,
   render: 'json', input: styleSheetInput,
-  description: 'Compose the STYLE REFERENCE sheet from the pictures the person chose (1 to 6, the chosen one first; each a stored media_id, a host file, or base64 bytes): ' +
+  description: 'Optional: compose the STYLE REFERENCE from one to six pictures the person chose (the normal path is generate_style_reference with ONE picture; the chosen one first; each a stored media_id, a host file, or base64 bytes): ' +
     'ONE picture is kept whole (no crop, no border, its own aspect ratio, shrunk only if its long side exceeds 2048 px); 2 to 6 make a 1920x1080 sheet, one picture per cell (2 side by side, 3 in a row, 4 as 2x2, 5-6 as 3x2), each cropped around what draws the eye. ' +
-    'Stores the clean sheet and returns its media id, a five-minute link and the link step; its STYLE REFERENCE ONLY copy for generation is stamped when it is linked. Free; does not generate or approve spending.',
+    'Stores the clean sheet and returns its media id, a ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + ' link and the link step; its STYLE REFERENCE ONLY copy for generation is stamped when it is linked. Free; does not generate or approve spending.',
   run: makeStyleSheet,
 };

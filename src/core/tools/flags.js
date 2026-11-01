@@ -113,7 +113,7 @@ export const flagTools = [
   {
     ...write, name: 'rebase_choices', title: 'Rebase choices', scope: ['projects:write', 'media:read'],
     description: 'rebase_choices {"rebase":[{node, choice: rebase|edit_only|keep_old}]}: records each choice and previews it: what a rebuild would remake (all of Story Atom\'s ' +
-      'stale_set, in build order) with its route-table estimate, and which nodes keep_old would make current again. Only the person\'s REBASE FORM press (through ' +
+      'stale_set, in build order) with its route-table estimate, and which nodes keep_old would make current again. Only the person\'s confirmation (through ' +
       'Story Atom) restores and starts that rebuild (editor: no approval form, paid as it runs); this tool never restores or spends.',
     input: rebaseInput,
     run: async (ctx, p) => {
@@ -124,7 +124,7 @@ export const flagTools = [
   {
     ...write, name: 'frame_flag', title: 'Frame decisions', scope: 'projects:write',
     description: 'frame_flag {time_point, value: regenerate|edit|keep} for the frames of one storyboard: recorded and handed to Story Atom. ' +
-      'A regenerate is paid only from the FRAME REVIEW widget\'s own press; this tool never approves.',
+      'Spending is approved like any wave; this tool never approves. frame_regenerate is not available until its route is ready.',
     input: frameDecisions,
     run: async (ctx, p) => {
       const decisions = await frameFlag(ctx, p);

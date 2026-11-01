@@ -85,8 +85,8 @@ export const composeTools = [
   {
     ...write, name: 'prepare_style_transfer', title: 'Prepare style transfer', openWorld: true,
     description: 'Style transfer for a workspace whose media style differs from the core default: one image edit per core reference (the reference as image 1, the workspace ' +
-      'style reference sheet as image 2) on the style_transfer route, stored as that workspace\'s style variant of the node; a turnaround sheet is cut again at its known lines. ' +
-      'With wave_id (an approved references wave) each job is admitted under it; otherwise each waits for APPROVE. Does not submit paid work.',
+      'style reference as image 2) on the style_transfer route, stored as that workspace\'s style variant of the node; a turnaround sheet is cut again at its known lines. ' +
+      'With wave_id (an approved references wave) each job is admitted under it; otherwise each waits for approval. Does not submit paid work.',
     input: z.object({ ...scope, style_ref: mediaId, references: z.array(z.object({ node: nodeId, media_id: mediaId, role: z.enum(['reference', 'icon', 'state']).default('reference'),
       label: name.optional(), turnaround: z.boolean().default(false) }).strict()).min(1).max(100), wave_id: waveId.optional(), idempotency_key: z.string().min(8).max(80) }).strict(),
     run: async (ctx, p) => {

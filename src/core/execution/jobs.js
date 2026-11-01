@@ -380,7 +380,7 @@ export async function executeProviderJob(ctx, p) {
   const existing = await execute(ctx, 'read', p);
   // Never re-submit a previously claimed request, including an unknown outcome.
   if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed'].includes(existing.state)) return jobResult(existing);
-  if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for the APPROVE widget; a chat yes is not approval' } });
+  if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for approval through Story Atom story_atom_approval; a plain chat yes is not approval' } });
   // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
   if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
   storyAtomUp(ctx);

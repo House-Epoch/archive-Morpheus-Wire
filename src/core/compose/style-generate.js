@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { projectId, mediaId, workspaceId } from '../ids.js';
 import { REPLICATE_ZIMAGE_MODEL, zImageUsd } from '../execution/replicate-images.js';
 import { makeStyleSheet } from './style-sheet.js';
+import { MEDIA_LINK_TTL_SECONDS, linkWindow } from '../chat-preview.js';
 
 // ONE connector call that makes ONE style picture from words (Nik D-20261031-122: Z-Image is the native route for a style reference, the
 // way the web Studio explores a look with no input image). The picture goes through compose_style_sheet's own code (makeStyleSheet: one
@@ -66,7 +67,7 @@ export const generateStyleReferenceTool = {
   name: 'generate_style_reference', title: 'Generate a style reference picture', bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, openWorld: true,
   render: 'json', input: styleGenerateInput,
   description: "Make ONE style reference picture from a text description of the look (and optional workspace context) on Morpheus Wire's own image route (Z-Image); no host file upload, no connected provider needed. " +
-    'Stores the clean picture (the STYLE REFERENCE ONLY band is stamped when it is linked) and returns its media id, a five-minute link, the price and the next step: show it to the person, ask them to confirm, then link it ' +
+    'Stores the clean picture (the STYLE REFERENCE ONLY banner runs diagonally across the middle and is stamped when it is linked) and returns its media id, a ' + linkWindow(MEDIA_LINK_TTL_SECONDS) + ' link, the price (0) and the next step: show it to the person, ask them to confirm, then link it ' +
     '(link_node_media role style_ref, slot style_reference, node = the workspace id). To change it pass note (and regenerate_of) with a new idempotency_key. FREE to the person: price.credits is 0 and no approval is needed.',
   run: generateStyleReference,
 };
