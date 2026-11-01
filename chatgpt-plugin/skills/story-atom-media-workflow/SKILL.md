@@ -1,9 +1,25 @@
 ---
 name: story-atom-media-workflow
-description: Create or resume music videos, anime videos, films, storyboards and visual stories through Test Touch 1's connected Story Atom and Morpheus Wire tools. Use when this plugin is selected for creative work or the user reports an interrupted graph or media workflow.
+description: Create or resume music videos, anime videos, films, storyboards and visual stories through the connected Story Atom and Morpheus Wire tools. Use when this plugin is selected for creative work or the user reports an interrupted graph or media workflow.
 ---
 
 # Story Atom media workflow
+
+OPERATOR FLOW (read first; every project, in this order)
+0. STORY: add the source (story_atom_start), graph it with one story_atom_pregraph_start call, let enrichment run (story_atom_enrich_start), the person confirms the story (story_atom_projects confirm_story). Then the workspace (output, scope, aspect).
+1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (morpheus_generate_style_reference). Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
+2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with story_atom_projects action cover. There is no cover wave.
+3. CAST IMAGES: cast and place references on nano-banana-2.1 (cast 2K, others 1K) in a references wave, or morpheus_generate_all for everything missing at one price. Review every item (morpheus_review_results, morpheus_submit_review): keep, or redo with a reason.
+4. STORYBOARDS: a storyboards wave of 4-cell boards (2K), one per time point (8 s each). Review every frame and keep the good ones; then the storyboard is approved (morpheus_approve_storyboard).
+5. DIRECTOR BOARD: composed from the kept frames; Luna formats the per-board video prompt from it and the time-point slices. Show the board and the final prompt.
+6. CLIPS: an output wave on Seedance (Morpheus Wire's own key by default). A clip waits for its kept frames and its approved storyboard. That wait is by design, not a fault.
+7. ASSEMBLY: assemble the kept clips into the final cut (morpheus_start_assembly, morpheus_read_assembly).
+RULES
+- Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it.
+- Approval: morpheus_request_wave_approval returns the price. The person approves in chat, or tells you that you may approve; then approve with your own tool call (story_atom_approval approve, delegated_in_chat: true). Nothing is stored as a grant; the price comes back.
+- Show everything: every picture, storyboard frame, director board and clip, inline as it is made, with its link. Final prompts are shown on request and on the approval.
+- Text only: no widgets, cards or buttons.
+- Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.
 
 Use this plugin's connected tools. Story Atom owns source, graph, forms,
 workspaces and approvals; Morpheus Wire owns media, provider jobs and assembly.
@@ -28,9 +44,7 @@ from conversation memory. Summarize large outputs; retain exact IDs and errors.
    `name: "morpheus_workflow_orchestrator"`. Inspect
    `get_workflow_contract` for the namespaced media tool map only when the current
    catalog or returned action does not establish the mapping.
-2. On first entry show `open_workspace {}`, the unselected project picker.
-   Supply `query` or `source_name` only if the current tool schema supports
-   them. A filename, title match or previous conversation is a recommendation,
+2. List or open projects with `story_atom_projects` (`list`, `open`). Show progress as plain counts read from `story_atom_run` and `story_atom_graph_readback`. If `open_workspace` is offered and renders, call it once with the project id; if nothing is shown, continue without comment. A filename, title match or previous conversation is a recommendation,
    not permission to select a saved project.
 3. Respect a project explicitly selected or authorized in this conversation.
    A request to create a new video/story plus a supplied brief authorizes starting
@@ -46,19 +60,17 @@ from conversation memory. Summarize large outputs; retain exact IDs and errors.
 
 ## Complete and verify the graph
 
-Immediately after `story_atom_start` gives a project ID, the parent calls
-`open_workspace {project_id}` in the person's conversation, before further
-graph writes or delegation. Do the same before resuming an existing project.
+After `story_atom_start` gives a project ID, build the graph with the one call below before further graph writes or delegation. Do the same before resuming an existing project.
 Read the flag bucket and follow the live Story Atom skill.
 
 Story first: with only an idea, interview the person (goal, audience, place, what
 changes; one question per reply), then write the treatment (Title / The story
 beat by beat / Cast / Places / Look and style / Key moments) and build only after
-clear approval. A beat is one 25-word time point.
+clear approval. A beat is one time point (about 25 tokens) and one time point is 8 seconds including music, so beats = runtime / 8 (30 s is 4 time points; the last may be 6 s). If the workspace states another value, the workspace wins.
 
 Build the graph with one call: `story_atom_pregraph_start {project_id}` after
 `story_atom_start` (ingest only), then poll `story_atom_run {run}` about every
-5 seconds. Never window the script and never call `story_atom_next` or
+5 seconds (a polling interval). Never window the script and never call `story_atom_next` or
 `story_atom_submit`. A failed task: `story_atom_pregraph_retry` once per task;
 a missing graph: `story_atom_pregraph_recover`; `RUN_INTERRUPTED`: wait about
 30 seconds and start again, at most 3 times. Keep one active graph writer.
@@ -66,9 +78,9 @@ a missing graph: `story_atom_pregraph_recover`; `RUN_INTERRUPTED`: wait about
 After the build, story details and corrections are Graph Notes
 (`story_atom_graph_note_write`, or `story_atom_graph_note_inbox` for several);
 new scenes are `story_atom_addsource_build`. Finish graph work only when the run
-reports `graph_status: satisfied`, then independently read
+reports `graph_status: satisfied`. Then `story_atom_enrich_start {project_id}` and poll `story_atom_run {run}`; read the story back to the person and call `story_atom_projects {action:'confirm_story'}` only when they say yes. Then independently read
 `get_project_state` and `story_atom_flags`. Report validation and unresolved
-creative choices separately. Ingestion finishing, an open navigator or a
+creative choices separately. Ingestion finishing or a
 healthy connection does not establish graph completion or media readiness.
 
 ## Route the media work
@@ -78,10 +90,11 @@ Load the relevant live Morpheus skill at each stage:
 
 | Stage | Live skill name |
 | --- | --- |
-| Style selection and style reference | morpheus_media_style |
-| Characters, locations and props | morpheus_generate_references |
+| Style reference | morpheus_media_style |
+| Cover and cast images | morpheus_generate_references |
 | Storyboards and frame review | morpheus_director_boards |
-| Video clips | morpheus_video |
+| Director board and video prompt | morpheus_director_boards |
+| Clips | morpheus_video |
 | Song, clip sound and final cut | morpheus_audio_and_assembly |
 | Provider jobs and recovery | morpheus_provider_execution |
 
@@ -95,19 +108,9 @@ Check authorized connected files for a named recording before asking for it agai
 Keep proposed phonetic treatments separate from verified sung lyrics. Do not
 default an unknown tempo or meter to 120 BPM / 4 beats.
 
-Use native image generation for the free style trial as prescribed by the
-style skill. A trial is not a completed video or approved character reference.
-After the person's choice, import that actual file (`import_exploration_image`
-or `import_style_reference`, or `reserve_media_upload`, a PUT of the bytes and
-`finalize_media_upload`), link its ready media ID with `link_node_media`, write
-what the picture shows as a Graph Note correction, record the workspace style
-and read it back.
+Exploration pictures may use native image generation or `morpheus_explore_image`; they are never the style reference, cast images, storyboards, director boards or clips, which always use Morpheus Wire. After the person's choice, import that actual file (`import_exploration_image`, or `reserve_media_upload`, a PUT of the bytes and `finalize_media_upload`), link its ready media ID with `link_node_media`, write what the picture shows as a Graph Note correction, record the workspace style and read it back. The style reference is ONE picture (Z-Image, diagonal STYLE REFERENCE ONLY banner), made with `morpheus_generate_style_reference` and linked with role `style_ref`.
 
-Media order: workspace (output, scope, aspect); look (six approved sketches lock
-the style sheet); cover with the main cast and place identities; every remaining
-identity; states; the references wave; the storyboard wave and its review; the
-video wave; assembly. Each wave is priced by `request_wave_approval` and runs on
-the person's own Higgsfield account (Runway is not supported yet).
+Media order: workspace (output, scope, aspect); style reference; cover (`story_atom_projects` action `cover`, no cover wave); cast images (references wave, or `morpheus_generate_all`); storyboards (4-cell boards, every frame kept, then `morpheus_approve_storyboard`); director board (the per-board video prompt); clips (Seedance on Morpheus Wire's own key by default; a clip waits for its kept frames and approved storyboard, by design); assembly. Each wave is priced by `request_wave_approval`. A provider is optional. Show every picture, frame, director board and clip inline with its link; final prompts are shown on request and on the approval. Text only: no widgets, cards or buttons.
 
 For attachments, follow the actual host upload interface. Pass an absolute
 local path only when the tool parameter explicitly expects one; otherwise use
@@ -118,7 +121,7 @@ receipt before setting A1. Keep signed file URLs out of durable notes and logs.
 ## Approval and recovery
 
 Prepare the required media wave. Present its exact frozen canonical estimate
-through `story_atom_approval`, then wait for the person's actual current answer.
+through `story_atom_approval`, then wait for the person's actual current answer (or approve it yourself with `delegated_in_chat:true` when the person delegated that in chat).
 General permission to build, test or repair is not approval to spend media
 credits. Confirm only with the precise presentation ID and verbatim contextual
 response. Previewing, silence, a provider connection or a disconnected "yes"
