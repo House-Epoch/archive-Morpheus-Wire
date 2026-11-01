@@ -41,12 +41,16 @@ export function mediaIdsIn(value, out = new Set(), depth = 0) {
 const mb = bytes => Math.round(bytes / 1048576) + ' MB';
 
 // One frame of a video as WebP bytes (the chat thumbnail size): FFmpeg (ctx.runFfmpeg) on a private temporary copy.
-async function posterFrame(ctx, bytes) {
+// The demuxer is pinned to the declared container and only the local file protocol is allowed, so an uploaded playlist or
+// concat file cannot make FFmpeg open other files or the network.
+const CONTAINER = { 'video/mp4': 'mov,mp4,m4a,3gp,3g2,mj2', 'video/quicktime': 'mov,mp4,m4a,3gp,3g2,mj2', 'video/webm': 'matroska,webm' };
+async function posterFrame(ctx, bytes, mime) {
   if (typeof ctx.runFfmpeg !== 'function') throw new Error('no ffmpeg');
+  if (!CONTAINER[mime]) throw new Error('unsupported video type');
   const dir = await mkdtemp(join(tmpdir(), 'mw-poster-'));
   try {
     await writeFile(join(dir, 'in'), bytes);
-    const cut = at => ctx.runFfmpeg(['-hide_banner', '-loglevel', 'error', '-nostdin', ...at, '-i', join(dir, 'in'), '-frames:v', '1', '-y', join(dir, 'frame.png')]);
+    const cut = at => ctx.runFfmpeg(['-hide_banner', '-loglevel', 'error', '-nostdin', ...at, '-protocol_whitelist', 'file', '-f', CONTAINER[mime], '-i', join(dir, 'in'), '-frames:v', '1', '-y', join(dir, 'frame.png')]);
     await cut(['-ss', '0.5']).catch(() => cut([]));
     return await chatThumbnailWebp(await readFile(join(dir, 'frame.png')));
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -76,7 +80,7 @@ async function contentOf(ctx, project_id, media_id, budget) {
       const poster = storedPoster(media);
       try {
         // A stored poster becomes its own derivative; otherwise the frame is cut from the clip once and kept beside it.
-        blocks.push(imageBlock(poster ? await ctx.repo.derivative(poster) : await ctx.repo.derivative(media.object_path, bytes => posterFrame(ctx, bytes))));
+        blocks.push(imageBlock(poster ? await ctx.repo.derivative(poster) : await ctx.repo.derivative(media.object_path, bytes => posterFrame(ctx, bytes, mime))));
       } catch (error) { notes.push('No poster frame for ' + media_id + ' (' + (error.message || 'unavailable') + ').'); }
     }
     const size = Number(media.size) || 0;
