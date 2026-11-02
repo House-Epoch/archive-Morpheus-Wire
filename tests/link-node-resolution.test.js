@@ -7,7 +7,8 @@ import { fakeStoryAtom } from './fake-story-atom.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
 import { errorDetail } from '../src/core/app.js';
 import { composeBoardSheets } from '../src/core/compose/service.js';
-import { generationInput, tagLinkFor } from '../src/core/execution/links.js';
+import { generationInput, tagLinkFor, currentSlots } from '../src/core/execution/links.js';
+import { approveStoryboard } from '../src/core/execution/review.js';
 import { prepareProviderJob } from '../src/core/execution/jobs.js';
 
 // Links re-homed by Story Atom, and inputs named under another node than the one the link was written under (W11, W14).
@@ -125,4 +126,43 @@ test('link_node_media reports synced for a link Story Atom accepted, and not for
   const held = ok(await call('link_node_media', { project_id: PROJECT, workspace_id: WS, node: 'character_mara', media_id: second, role: 'reference', idempotency_key: 'link-synced-0002' }));
   assert.equal(held.held, true);
   assert.deepEqual(held.links.filter(l => l.variant === 'clean').map(l => l.synced), [false], 'a held link is not reported synced');
+});
+
+
+test('Shared Media Pool: currentSlots reuses references and frames across workspaces while keeping style_ref/voiceover isolated, and approveStoryboard approves clean shared-pool frames', async t => {
+  const { s, put, link, ctx } = await wired(t);
+  const realCtx = { ...ctx, repo: s.repo };
+  const frontCrop = await put(await solid(648, 1152, '#0a0'));
+  const voAudio = await put(await solid(64, 64, '#111'));
+  await link(frontCrop, 'character_julie_miller', 'reference', { workspace_id: 'workspace_trailer', slot: 'cast_turnaround_front' });
+  await link(voAudio, 'workspace_trailer', 'voiceover', { workspace_id: 'workspace_trailer', slot: 'voiceover_1' });
+
+  // Film workspace sees Julie's turnaround crop from the shared pool, but never sees Trailer's voiceover overlay
+  const filmCharSlots = await currentSlots(realCtx, PROJECT, 'character_julie_miller', 'workspace_film');
+  assert.equal(filmCharSlots.slot('cast_turnaround_front'), frontCrop);
+  const filmVoSlots = await currentSlots(realCtx, PROJECT, 'workspace_trailer', 'workspace_film');
+  assert.equal(filmVoSlots.slot('voiceover_1'), undefined);
+
+  // Trailer links 4 clean storyboard frames on their respective time points
+  for (const tp of ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004']) {
+    const fId = await put(await solid(512, 288, '#234'));
+    await link(fId, tp, 'frame', { workspace_id: 'workspace_trailer', time_point: tp, slot: 'storyboard_frame', association_meta: { board_node: 'time_point_0001', problems: [] } });
+  }
+  const poolCtx = {
+    ...realCtx,
+    storyAtom: {
+      boardInputs: async () => ({
+        time_points: [
+          { time_point: 'time_point_0001' },
+          { time_point: 'time_point_0002' },
+          { time_point: 'time_point_0003' },
+          { time_point: 'time_point_0004' },
+        ],
+      }),
+    },
+  };
+  const approved = await approveStoryboard(poolCtx, { project_id: PROJECT, workspace_id: 'workspace_film', board: 'time_point_0001' });
+  assert.equal(approved.approved, true);
+  assert.equal(approved.shared_pool, true);
+  assert.equal(approved.frames, 4);
 });
