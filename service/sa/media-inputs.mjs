@@ -284,7 +284,7 @@ const normSpeaker = s => String(s ?? '')
  */
 export async function boardInputs(store, { project_id, workspace_id, time_point }) {
   const { boardsOf, topLocation } = await import('./media.mjs');
-  const { parseScriptStructure } = await import('./script-structure.mjs');
+  const { parseScriptStructure, inferDeliveryFromProseContext } = await import('./script-structure.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
   const [rawNodes, rawTps, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
@@ -298,11 +298,10 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const scriptStructure = parseScriptStructure({ sources, timePoints: orderedTps });
   const scriptBlocksByTp = new Map();
-  if (scriptStructure.format === 'screenplay') {
-    for (const b of scriptStructure.dialogue_blocks || []) {
-      if (!scriptBlocksByTp.has(b.start_time_point)) scriptBlocksByTp.set(b.start_time_point, []);
-      scriptBlocksByTp.get(b.start_time_point).push(b);
-    }
+  for (const b of scriptStructure.dialogue_blocks || []) {
+    if (!b?.start_time_point) continue;
+    if (!scriptBlocksByTp.has(b.start_time_point)) scriptBlocksByTp.set(b.start_time_point, []);
+    scriptBlocksByTp.get(b.start_time_point).push(b);
   }
   const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
@@ -315,14 +314,16 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const rows = board.map(id => tpById.get(id)).filter(Boolean);
   const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
   const rawLines = (d, tpId) => {
+    const tpRow = tpById.get(tpId);
     const tpNodes = activeDialogueNodes.filter(n => (n.time_points || []).includes(tpId));
     const sBlocks = scriptBlocksByTp.get(tpId) || [];
+    const proseDel = inferDeliveryFromProseContext(`${tpRow?.text ?? ''} ${tpRow?.action ?? ''}`);
     return (Array.isArray(d) ? d : []).map(x => {
       if (typeof x === 'string') {
         const line = x.trim();
         const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === line);
         const matchBlock = sBlocks.find(b => b.line === line || b.line.includes(line) || line.includes(b.line));
-        const nodeDel = matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : null);
+        const nodeDel = matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null));
         const entry = { line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
         if (nodeDel && nodeDel !== 'on_camera') {
           entry.delivery = nodeDel;
@@ -336,7 +337,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
       const lineText = String(x?.line ?? x?.text ?? '').trim();
       const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === lineText);
       const matchBlock = sBlocks.find(b => b.line === lineText || b.line.includes(lineText) || lineText.includes(b.line));
-      const delivery = deliveryOfSpeaker(rawSpk, x?.delivery ?? matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : null));
+      const delivery = deliveryOfSpeaker(rawSpk, x?.delivery ?? matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null)));
       const entry = {
         ...(spk ? { speaker: spk } : {}),
         line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : lineText,

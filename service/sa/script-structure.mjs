@@ -1,16 +1,15 @@
-// SCRIPT STRUCTURE - deterministic structural layer beneath 25-word time points.
-// Parses source text once (or reconstructs from ordered 25-word time point slices when sa_sources is not passed) to extract:
-//   1. Format detection ('screenplay' vs 'prose')
-//   2. Scene headings (INT. / EXT. / INT./EXT. / I/E.) mapped to the time point where their body words begin
-//   3. Dialogue blocks: speaker cue + delivery ('voiceover', 'off_screen', 'on_camera') + full unbroken spoken line,
-//      owned ONCE by the time point where the spoken line starts (`start_time_point`)
-//   4. Sentence spans across the word stream, with per-time-point `spill_in_words` and `spill_out_words` for scoring
-//      clean 4-cell board boundaries (`complete_beat`).
+// SCRIPT & TEXT STRUCTURE - universal deterministic text layer beneath 25-word time points.
+// Designed for UNSTRUCTURED TEXT first (prose, treatments, notes, outlines), with opportunistic local recognition of
+// screenplay cues (INT./EXT. headings, NAME (V.O.) cues) ONLY at the exact positions where they clearly appear.
+// Extracts:
+//   1. Sentence spans across the 25-word time-point stream (`spill_in_words`, `spill_out_words`, `clean_text`) for ALL text
+//   2. Quoted dialogue spans ("..." / “...”) and prose voiceover/off-screen attributions across 25-word boundaries
+//   3. Opportunistic local scene headings (INT. / EXT. / INT./EXT. / I/E.) and speaker cues (NAME (V.O.)) when clearly present
 // Pure functions, zero LLM calls, deterministic.
 
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-function sliceWords(text) {
+export function sliceWords(text) {
   const out = [];
   const s = String(text ?? '');
   for (const m of s.matchAll(/\S+/g)) {
@@ -57,7 +56,6 @@ function parseHeadingParts(prefix, restRaw) {
   const interior_exterior = p.startsWith('INT') && !p.includes('EXT') ? 'interior' : p.startsWith('EXT') && !p.includes('INT') ? 'exterior' : null;
   let place = restRaw.trim();
   let raw_tod = null;
-  // Strip trailing time-of-day / CONTINUOUS markers (possibly chained like "- NIGHT - CONTINUOUS")
   for (let pass = 0; pass < 2; pass++) {
     const m = TOD_TAIL_RE.exec(place);
     if (!m) break;
@@ -76,8 +74,25 @@ function parseHeadingParts(prefix, restRaw) {
 
 export function deliveryFromExtension(extText = '') {
   const s = String(extText ?? '');
-  if (/\b(?:v\.?\s*o\.?|voice\s*over|narrat(?:or|ion)?)\b/i.test(s)) return 'voiceover';
-  if (/\b(?:o\.?\s*s\.?|o\.?\s*c\.?|off[- ]?screen|off[- ]?camera)\b/i.test(s)) return 'off_screen';
+  if (/\b(?:v\.?\s*o\.?|voice\s*over|narrat(?:or|ion|es|ing)?)\b/i.test(s)) return 'voiceover';
+  if (/\b(?:o\.?\s*s\.?|o\.?\s*c\.?|off[- ]?screen|off[- ]?camera|from\s+(?:the\s+)?other\s+room|through\s+the\s+door)\b/i.test(s)) return 'off_screen';
+  return 'on_camera';
+}
+
+/**
+ * Infers delivery ('voiceover' | 'off_screen' | 'on_camera') from unstructured prose context around a line or time point.
+ */
+export function inferDeliveryFromProseContext(contextText = '') {
+  const s = String(contextText ?? '');
+  if (!s) return 'on_camera';
+  // Remove quoted speech so words inside the quote itself don't trigger voiceover unless outside the quote
+  const outsideQuotes = s.replace(/"[^"]*"|“[^”]*”/g, ' ');
+  if (/\b(?:in\s+voice[- ]?over|voice[- ]?over|\(v\.?\s*o\.?\)|\bv\.o\.|narrat(?:es|ing|or|ion))\b/i.test(outsideQuotes)) {
+    return 'voiceover';
+  }
+  if (/\b(?:off[- ]?screen|off[- ]?camera|\(o\.?\s*s\.?\)|\bo\.s\.|from\s+(?:the\s+)?other\s+room|from\s+behind\s+the\s+door|through\s+the\s+closed\s+door)\b/i.test(outsideQuotes)) {
+    return 'off_screen';
+  }
   return 'on_camera';
 }
 
@@ -89,7 +104,6 @@ function isDialogueCueLine(line) {
   if (SCENE_HEADING_LINE_RE.test(t)) return null;
   if (/[:—\u2014]$/.test(t)) return null;
   if (/[.!?]$/.test(t) && !/\)\s*$/.test(t)) return null;
-  // Screenplay action lines inserted by PDF layout often have 2+ consecutive spaces between words; cues do not
   if (/\s{2,}/.test(t)) return null;
   const extParts = [];
   const base = t.replace(CUE_EXT_RE, (_, inner) => { extParts.push(inner); return ' '; }).replace(/\s+/g, ' ').trim();
@@ -106,35 +120,20 @@ function isDialogueCueLine(line) {
   };
 }
 
-/**
- * Checks whether a line inside a dialogue block is actually a new action paragraph rather than a wrapped spoken line.
- * In PDF-extracted screenplays (`theres_something_about_julie.txt`), dialogue lines wrap at <= 38 chars and never contain
- * PDF multi-space justification (`  `), whereas action lines either contain `  ` or exceed 44 chars or start after the
- * previous dialogue line already closed its sentence.
- */
 function isDialogueContinuationLine(subLine, prevSpokenLine, speakerBase) {
   const t = subLine.trimmed;
   if (!t) return false;
   if (PAGE_NUM_LINE_RE.test(t)) return false;
   if (SCENE_HEADING_LINE_RE.test(t)) return false;
   if (isDialogueCueLine(t)) return false;
-  if (/^\([^)]+\)$/.test(t)) return true; // parenthetical direction inside dialogue
-
-  // PDF multi-space justification inside a line (`A   small, almost embarrassed laugh.` or `after she   is`) is action text
+  if (/^\([^)]+\)$/.test(t)) return true;
   if (prevSpokenLine && /\s{2,}/.test(t)) return false;
-
-  // If the line starts with an ALL-CAPS character introduction (`EVAN MERCER, 32,...` or `ROSA VEGA, 36,...`)
   if (/^[A-Z][A-Z\s.'\-]{2,},\s*\d+/.test(t) || /^The\s+[A-Z]{2,}/.test(t) || /^At\s+a\s+table:\s+[A-Z]{2,}/.test(t)) {
     return false;
   }
-
-  // If the previous spoken line ended with terminal punctuation (`.`, `!`, `?`, `...`, `."`, `?"`, `!"`)
   const prevEndedSentence = prevSpokenLine ? /[.!?…]["'”’)\]]*$/.test(prevSpokenLine.trimmed) : false;
   if (prevEndedSentence) {
-    // A new line after a finished sentence that is longer than 43 chars is a full-width action line
     if (t.length > 43) return false;
-    // A new line after a finished sentence that starts with the speaker's own name (e.g. `Milo doesn't move.`, `Julie notices...`, `Evan walks...`)
-    // or another third-person narrative subject + action verb (`The front door opens.`, `She collects...`)
     const spkFirst = String(speakerBase || '').split(/\s+/)[0];
     if (spkFirst && spkFirst.length >= 2) {
       const spkRe = new RegExp(`^${spkFirst.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
@@ -144,7 +143,6 @@ function isDialogueContinuationLine(subLine, prevSpokenLine, speakerBase) {
       return false;
     }
   }
-
   return true;
 }
 
@@ -174,8 +172,7 @@ function buildWordToTpResolver(orderedTps, totalWords) {
 }
 
 /**
- * Compute sentence spans `[startWord, endWord]` over an array of whitespace tokens (`{ word, start, end }`),
- * skipping scene heading tokens and speaker cue tokens so headings/cues don't glue onto surrounding sentences.
+ * Universal sentence boundary analyzer across any 25-word time-point stream.
  */
 function computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolver) {
   const sentences = [];
@@ -212,9 +209,6 @@ function computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolv
     const firstSpan = firstW <= r.end ? sentenceAtWord.get(firstW) : null;
     const lastSpan = lastW >= r.start ? sentenceAtWord.get(lastW) : null;
 
-    // A sentence straddling into `r.start`: if it finishes inside the first 3 words of this TP (`firstSpan[1] - r.start + 1 <= 3`),
-    // it is a 1..3 word trailing tail (`"approachable."` on 0074, `"it, boss."` on 0077) that trims cleanly, else it is the number
-    // of words before `r.start`.
     let spill_in_words = 0;
     if (firstSpan && firstSpan[0] < r.start) {
       const tailWordsInThisTp = Math.max(0, Math.min(r.end, firstSpan[1]) - r.start + 1);
@@ -247,7 +241,70 @@ function computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolv
 }
 
 /**
- * Fallback parser when `sa_sources` is not available and only 25-word `timePoints` exist.
+ * Extracts quoted dialogue spans ("..." or “...”) from unstructured prose / text streams, mapping each quote
+ * to its `start_time_point` and `end_time_point` and checking nearby context words for voiceover/off-screen cues.
+ */
+function extractQuotedSpansFromWords(allWords, resolver) {
+  const blocks = [];
+  let qStart = -1;
+  for (let i = 0; i < allWords.length; i++) {
+    const w = allWords[i].word;
+    const opensQuote = /^["“]/.test(w);
+    const closesQuote = /["”][.,!?…;:]?$/.test(w) && (w.length > 1 || qStart >= 0);
+
+    if (qStart < 0 && opensQuote) {
+      qStart = i;
+      if (closesQuote && w.length > 1 && /["”].*["”]/.test(w)) {
+        // Single-word quote
+        const cleaned = w.replace(/^["“]+|["”]+$/g, '').trim();
+        if (cleaned) {
+          const tp = resolver.byIdx(i)?.id;
+          const ctxWords = allWords.slice(Math.max(0, i - 8), Math.min(allWords.length, i + 6)).map(x => x.word).join(' ');
+          blocks.push({
+            speaker: null,
+            delivery: inferDeliveryFromProseContext(ctxWords),
+            line: cleaned,
+            start_time_point: tp,
+            end_time_point: tp,
+            line_word_start: i,
+            line_word_end: i,
+            source_type: 'quoted_prose',
+          });
+        }
+        qStart = -1;
+      }
+      continue;
+    }
+
+    if (qStart >= 0 && closesQuote) {
+      const spanWords = allWords.slice(qStart, i + 1).map(x => x.word);
+      const rawJoined = spanWords.join(' ').replace(/^["“]+|["”]+$/g, '').trim();
+      if (rawJoined) {
+        const startTp = resolver.byIdx(qStart)?.id;
+        const endTp = resolver.byIdx(i)?.id ?? startTp;
+        const beforeWords = allWords.slice(Math.max(0, qStart - 10), qStart).map(x => x.word).join(' ');
+        const afterWords = allWords.slice(i + 1, Math.min(allWords.length, i + 10)).map(x => x.word).join(' ');
+        const delivery = inferDeliveryFromProseContext(`${beforeWords} ${afterWords}`);
+        blocks.push({
+          speaker: null,
+          delivery,
+          line: rawJoined,
+          start_time_point: startTp,
+          end_time_point: endTp,
+          line_word_start: qStart,
+          line_word_end: i,
+          source_type: 'quoted_prose',
+        });
+      }
+      qStart = -1;
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Word-stream parser when `sa_sources` is absent or single-line.
+ * Works on unstructured prose first; opportunistically detects local `INT./EXT.` tokens or `NAME (V.O.)` cues if present.
  */
 function parseFromTimePointStream(orderedTps) {
   const allWords = [];
@@ -259,6 +316,7 @@ function parseFromTimePointStream(orderedTps) {
   const resolver = buildWordToTpResolver(orderedTps, allWords.length);
   const excludedWordIndices = new Set();
 
+  // Opportunistic local scene headings (only if explicit INT./EXT. tokens appear)
   const rawHeadings = [];
   for (let i = 0; i < allWords.length; i++) {
     const tok = allWords[i].word;
@@ -295,7 +353,6 @@ function parseFromTimePointStream(orderedTps) {
     }
   }
 
-  const format = rawHeadings.length >= 2 ? 'screenplay' : 'prose';
   const scene_headings = rawHeadings.map((h, idx) => {
     const nextHeadingWord = rawHeadings[idx + 1]?.heading_word_start ?? allWords.length;
     const headRange = resolver.byIdx(h.heading_word_start);
@@ -308,68 +365,71 @@ function parseFromTimePointStream(orderedTps) {
     };
   });
 
-  const dialogue_blocks = [];
-  if (format === 'screenplay') {
-    for (let i = 0; i < allWords.length - 1; i++) {
-      if (excludedWordIndices.has(i)) continue;
-      const w0 = allWords[i].word;
-      if (!/^[A-Z]{2,}[A-Z0-9.'\-]*$/.test(w0) || SCENE_HEADING_TOKEN_RE.test(w0)) continue;
-      let cueEnd = i;
-      const cueNames = [w0];
-      while (cueEnd + 1 < allWords.length && cueNames.length < 3 && /^[A-Z]{2,}[A-Z0-9.'\-]*$/.test(allWords[cueEnd + 1].word) && !SCENE_HEADING_TOKEN_RE.test(allWords[cueEnd + 1].word)) {
-        if (cueEnd + 2 < allWords.length && /^\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D)\)$/i.test(allWords[cueEnd + 2].word)) {
-          cueEnd++;
-          cueNames.push(allWords[cueEnd].word);
-        } else break;
-      }
-      const extTokens = [];
-      while (cueEnd + 1 < allWords.length && /^\([^)]+\)$/.test(allWords[cueEnd + 1].word)) {
+  // Opportunistic local `NAME (V.O.)` / `NAME (O.S.)` cues in flat stream (without requiring `format === 'screenplay'`)
+  const cueBlocks = [];
+  for (let i = 0; i < allWords.length - 1; i++) {
+    if (excludedWordIndices.has(i)) continue;
+    const w0 = allWords[i].word;
+    if (!/^[A-Z]{2,}[A-Z0-9.'\-]*$/.test(w0) || SCENE_HEADING_TOKEN_RE.test(w0)) continue;
+    let cueEnd = i;
+    const cueNames = [w0];
+    while (cueEnd + 1 < allWords.length && cueNames.length < 3 && /^[A-Z]{2,}[A-Z0-9.'\-]*$/.test(allWords[cueEnd + 1].word) && !SCENE_HEADING_TOKEN_RE.test(allWords[cueEnd + 1].word)) {
+      if (cueEnd + 2 < allWords.length && /^\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D)\)$/i.test(allWords[cueEnd + 2].word)) {
         cueEnd++;
-        extTokens.push(allWords[cueEnd].word);
-      }
-      if (extTokens.length > 0) {
-        const delivery = deliveryFromExtension(extTokens.join(' '));
-        const lineStart = cueEnd + 1;
-        if (lineStart < allWords.length) {
-          const tpRange = resolver.byIdx(lineStart);
-          let lineEnd = lineStart;
-          while (lineEnd < allWords.length && lineEnd - lineStart < 45) {
-            if (excludedWordIndices.has(lineEnd)) { lineEnd--; break; }
-            if (lineEnd > lineStart && /^[A-Z]{2,}$/.test(allWords[lineEnd].word) && lineEnd + 1 < allWords.length && /^\((?:V\.O\.|O\.S\.|CONT'D)\)$/i.test(allWords[lineEnd + 1].word)) {
-              lineEnd--;
-              break;
-            }
-            lineEnd++;
+        cueNames.push(allWords[cueEnd].word);
+      } else break;
+    }
+    const extTokens = [];
+    while (cueEnd + 1 < allWords.length && /^\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D|voiceover|off[- ]?screen)\)$/i.test(allWords[cueEnd + 1].word)) {
+      cueEnd++;
+      extTokens.push(allWords[cueEnd].word);
+    }
+    if (extTokens.length > 0) {
+      const delivery = deliveryFromExtension(extTokens.join(' '));
+      const lineStart = cueEnd + 1;
+      if (lineStart < allWords.length) {
+        const tpRange = resolver.byIdx(lineStart);
+        let lineEnd = lineStart;
+        while (lineEnd < allWords.length && lineEnd - lineStart < 45) {
+          if (excludedWordIndices.has(lineEnd)) { lineEnd--; break; }
+          if (lineEnd > lineStart && /^[A-Z]{2,}$/.test(allWords[lineEnd].word) && lineEnd + 1 < allWords.length && /^\((?:V\.O\.|O\.S\.|CONT'D)\)$/i.test(allWords[lineEnd + 1].word)) {
+            lineEnd--;
+            break;
           }
-          lineEnd = Math.min(allWords.length - 1, Math.max(lineStart, lineEnd - 1));
-          for (let k = i; k <= cueEnd; k++) excludedWordIndices.add(k);
-          dialogue_blocks.push({
-            speaker: cueNames.join(' '),
-            delivery,
-            line: allWords.slice(lineStart, lineEnd + 1).map(x => x.word).join(' ').trim(),
-            start_time_point: tpRange?.id ?? orderedTps[0]?.id,
-            end_time_point: resolver.byIdx(lineEnd)?.id ?? tpRange?.id ?? orderedTps[0]?.id,
-            line_word_start: lineStart,
-            line_word_end: lineEnd,
-          });
+          lineEnd++;
         }
+        lineEnd = Math.min(allWords.length - 1, Math.max(lineStart, lineEnd - 1));
+        for (let k = i; k <= cueEnd; k++) excludedWordIndices.add(k);
+        cueBlocks.push({
+          speaker: cueNames.join(' '),
+          delivery,
+          line: allWords.slice(lineStart, lineEnd + 1).map(x => x.word).join(' ').trim(),
+          start_time_point: tpRange?.id ?? orderedTps[0]?.id,
+          end_time_point: resolver.byIdx(lineEnd)?.id ?? tpRange?.id ?? orderedTps[0]?.id,
+          line_word_start: lineStart,
+          line_word_end: lineEnd,
+          source_type: 'local_cue',
+        });
       }
     }
   }
 
+  const quotedBlocks = extractQuotedSpansFromWords(allWords, resolver);
+  const dialogue_blocks = [...cueBlocks, ...quotedBlocks];
   const tpSentenceMeta = computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolver);
+
   return {
-    format,
+    format: rawHeadings.length >= 2 ? 'screenplay' : 'prose',
     scene_headings,
     dialogue_blocks,
     tp_sentence_meta: tpSentenceMeta,
-    speaker_roster: [...new Set(dialogue_blocks.map(d => d.speaker))],
+    speaker_roster: [...new Set(cueBlocks.map(d => d.speaker).filter(Boolean))],
   };
 }
 
 /**
- * Primary entry point: parses screenplay/prose structure from `sources` (with newline structure) and `timePoints`.
- * Falls back to `parseFromTimePointStream` if `sources` is empty.
+ * Universal entry point: analyzes unstructured text or script text from `sources` and `timePoints`.
+ * Never assumes screenplay layout unless local cues (`INT./EXT.` or `SPEAKER` cues) are clearly present on those lines.
  */
 export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
   const orderedTps = [...timePoints].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
@@ -419,7 +479,6 @@ export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
     if (!m[1]) break;
   }
 
-  // Exclude page number lines (`2.`, `10.`, etc.) from sentence boundaries
   for (const ln of lines) {
     if (PAGE_NUM_LINE_RE.test(ln.trimmed)) {
       const wStart = firstWordFromChar(ln.startChar);
@@ -428,7 +487,7 @@ export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
     }
   }
 
-  // 1. Parse Scene Headings by line
+  // 1. Opportunistically detect any explicit `INT./EXT.` scene headings on lines where they clearly appear
   const rawHeadings = [];
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
@@ -448,8 +507,6 @@ export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
     });
   }
 
-  const format = rawHeadings.length >= 2 ? 'screenplay' : 'prose';
-
   const scene_headings = rawHeadings.map((h, idx) => {
     const nextHeadingWord = rawHeadings[idx + 1]?.heading_word_start ?? allWords.length;
     const headRange = resolver.byIdx(h.heading_word_start);
@@ -462,75 +519,87 @@ export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
     };
   });
 
-  // 2. Parse Dialogue Blocks by line when screenplay (skipping title page lines before `FADE IN:` or first scene heading)
-  const dialogue_blocks = [];
-  if (format === 'screenplay') {
-    const fadeInIdx = lines.findIndex(l => /^FADE\s+IN:?$/i.test(l.trimmed));
-    const firstHeadingIdx = rawHeadings[0]?.line_index ?? 0;
-    const startScanLine = fadeInIdx >= 0 ? fadeInIdx + 1 : Math.max(0, firstHeadingIdx - 10);
+  // 2. Opportunistically detect local speaker-cue blocks where clearly present, AND extract quoted dialogue spans for unstructured prose
+  const cueBlocks = [];
+  const cueCoveredWords = new Set();
+  const fadeInIdx = lines.findIndex(l => /^FADE\s+IN:?$/i.test(l.trimmed));
+  const startScanLine = fadeInIdx >= 0 ? fadeInIdx + 1 : 0;
 
-    for (let i = startScanLine; i < lines.length; i++) {
-      const ln = lines[i];
-      if (!ln.trimmed) continue;
-      const cueInfo = isDialogueCueLine(ln.trimmed);
-      if (!cueInfo) continue;
+  for (let i = startScanLine; i < lines.length; i++) {
+    const ln = lines[i];
+    if (!ln.trimmed) continue;
+    const cueInfo = isDialogueCueLine(ln.trimmed);
+    if (!cueInfo) continue;
+    // In unstructured text without scene headings, only treat an ALL-CAPS line as a speaker cue if it has an explicit
+    // parenthetical extension like `(V.O.)`/`(O.S.)` OR is immediately followed on the next non-empty line by short dialogue
+    if (rawHeadings.length === 0 && cueInfo.extensions.length === 0) {
+      const nextLn = lines[i + 1];
+      if (!nextLn || !nextLn.trimmed || nextLn.trimmed.length > 42) continue;
+    }
 
-      const cueWStart = firstWordFromChar(ln.startChar);
-      const cueWEnd = wordIdxAtChar(Math.max(ln.startChar, ln.endChar - 1));
-      let j = i + 1;
-      let currentDelivery = cueInfo.delivery;
-      const spokenSegments = [];
+    const cueWStart = firstWordFromChar(ln.startChar);
+    const cueWEnd = wordIdxAtChar(Math.max(ln.startChar, ln.endChar - 1));
+    let j = i + 1;
+    let currentDelivery = cueInfo.delivery;
+    const spokenSegments = [];
 
-      while (j < lines.length && lines[j].trimmed) {
-        const sub = lines[j];
-        const prevSpoken = spokenSegments.at(-1) ?? null;
-        if (!isDialogueContinuationLine(sub, prevSpoken, cueInfo.speaker)) break;
-        if (/^\([^)]+\)$/.test(sub.trimmed)) {
-          const pWStart = firstWordFromChar(sub.startChar);
-          const pWEnd = wordIdxAtChar(Math.max(sub.startChar, sub.endChar - 1));
-          for (let w = pWStart; w <= pWEnd; w++) excludedWordIndices.add(w);
-          const extDel = deliveryFromExtension(sub.trimmed);
-          if (extDel !== 'on_camera') currentDelivery = extDel;
-          j++;
-          continue;
-        }
-        spokenSegments.push(sub);
+    while (j < lines.length && lines[j].trimmed) {
+      const sub = lines[j];
+      const prevSpoken = spokenSegments.at(-1) ?? null;
+      if (!isDialogueContinuationLine(sub, prevSpoken, cueInfo.speaker)) break;
+      if (/^\([^)]+\)$/.test(sub.trimmed)) {
+        const pWStart = firstWordFromChar(sub.startChar);
+        const pWEnd = wordIdxAtChar(Math.max(sub.startChar, sub.endChar - 1));
+        for (let w = pWStart; w <= pWEnd; w++) excludedWordIndices.add(w);
+        const extDel = deliveryFromExtension(sub.trimmed);
+        if (extDel !== 'on_camera') currentDelivery = extDel;
         j++;
+        continue;
       }
+      spokenSegments.push(sub);
+      j++;
+    }
 
-      if (spokenSegments.length > 0) {
-        for (let w = cueWStart; w <= cueWEnd; w++) excludedWordIndices.add(w);
-        const firstSeg = spokenSegments[0];
-        const lastSeg = spokenSegments.at(-1);
-        const lineWStart = firstWordFromChar(firstSeg.startChar);
-        const lineWEnd = wordIdxAtChar(Math.max(lastSeg.startChar, lastSeg.endChar - 1));
-        const lineText = spokenSegments.map(s => s.trimmed).join(' ').replace(/\s+/g, ' ').trim();
-        const startTp = resolver.byIdx(lineWStart)?.id ?? orderedTps[0]?.id;
-        const endTp = resolver.byIdx(lineWEnd)?.id ?? startTp;
-        if (lineText) {
-          dialogue_blocks.push({
-            speaker: cueInfo.speaker,
-            cue: cueInfo.cue,
-            delivery: currentDelivery,
-            line: lineText,
-            start_time_point: startTp,
-            end_time_point: endTp,
-            line_word_start: lineWStart,
-            line_word_end: lineWEnd,
-          });
-        }
-        i = j - 1;
+    if (spokenSegments.length > 0) {
+      for (let w = cueWStart; w <= cueWEnd; w++) excludedWordIndices.add(w);
+      const firstSeg = spokenSegments[0];
+      const lastSeg = spokenSegments.at(-1);
+      const lineWStart = firstWordFromChar(firstSeg.startChar);
+      const lineWEnd = wordIdxAtChar(Math.max(lastSeg.startChar, lastSeg.endChar - 1));
+      for (let w = lineWStart; w <= lineWEnd; w++) cueCoveredWords.add(w);
+      const lineText = spokenSegments.map(s => s.trimmed).join(' ').replace(/\s+/g, ' ').trim();
+      const startTp = resolver.byIdx(lineWStart)?.id ?? orderedTps[0]?.id;
+      const endTp = resolver.byIdx(lineWEnd)?.id ?? startTp;
+      if (lineText) {
+        cueBlocks.push({
+          speaker: cueInfo.speaker,
+          cue: cueInfo.cue,
+          delivery: currentDelivery,
+          line: lineText,
+          start_time_point: startTp,
+          end_time_point: endTp,
+          line_word_start: lineWStart,
+          line_word_end: lineWEnd,
+          source_type: 'local_cue',
+        });
       }
+      i = j - 1;
     }
   }
 
+  // Also extract quoted prose dialogue spans ("..." / “...”) for any text not already inside a screenplay cue block
+  const quotedBlocks = extractQuotedSpansFromWords(allWords, resolver).filter(
+    qb => !cueCoveredWords.has(qb.line_word_start)
+  );
+
+  const dialogue_blocks = [...cueBlocks, ...quotedBlocks];
   const tpSentenceMeta = computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolver);
 
   return {
-    format,
+    format: rawHeadings.length >= 2 ? 'screenplay' : 'prose',
     scene_headings,
     dialogue_blocks,
     tp_sentence_meta: tpSentenceMeta,
-    speaker_roster: [...new Set(dialogue_blocks.map(d => d.speaker))],
+    speaker_roster: [...new Set(cueBlocks.map(d => d.speaker).filter(Boolean))],
   };
 }

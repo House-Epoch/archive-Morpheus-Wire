@@ -7,7 +7,7 @@ import { foldSameAs, swapMentionsToParent, canonicalSpeakerName, isRoleOrMention
 import { resolveTimeOfDay } from './time_points.mjs';
 import { topLocation, BOARD_SIZE } from './media.mjs';
 import { deliveryOfSpeaker } from './media-inputs.mjs';
-import { parseScriptStructure } from './script-structure.mjs';
+import { parseScriptStructure, inferDeliveryFromProseContext } from './script-structure.mjs';
 import { placeKey } from '../../pregraph/skill/merge-rules.mjs';
 
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -123,16 +123,29 @@ function matchHeadingToLocationNode(headingLocName, nodes, byId) {
 }
 
 /**
- * Unified Dialogue Resolver:
+ * Checks whether two dialogue fragments `lineA` and `lineB` appear contiguously in the verbatim text window
+ * (`textWindow`) with zero narrative/action words between them. Works on any unstructured prose or script text.
+ */
+function areFragmentsContiguousInText(lineA, lineB, textWindow) {
+  const kA = normLineKey(lineA);
+  const kB = normLineKey(lineB);
+  const kWin = normLineKey(textWindow);
+  if (!kA || !kB || !kWin) return false;
+  const combined = `${kA} ${kB}`;
+  return kWin.includes(combined);
+}
+
+/**
+ * Unified Dialogue Resolver (Unstructured-Text-First):
+ * Works identically on unstructured prose, treatments, notes, and screenplays without relying on screenplay formatting.
  * Combines:
- *   1. Deterministic screenplay dialogue blocks from `scriptStructure.dialogue_blocks` (owned once by `start_time_point`,
- *      with `(V.O.)` -> `'voiceover'`, `(O.S.)` -> `'off_screen'`, full unbroken spoken line, and speaker cue).
- *   2. Active `sa_nodes (kind === 'dialogue')` (including live edits via `story_atom_change` to `name`/`line`, `delivery`,
- *      `speaker`, or `spoken_by` semantic relations, and respecting retired `dialogue` nodes).
- *   3. `sa_time_points.dialogue` (including live edits via `time_point` form such as `dialogue: []` or `{ line, speaker, delivery }`).
- * Guarantees:
- *   - Every spoken line is owned ONCE by its starting time point (0 duplicate lines across cells/boards).
- *   - Live edits to `dialogue` nodes or `time_point.dialogue` take immediate precedence.
+ *   1. Active `sa_nodes (kind === 'dialogue')` and `sa_time_points.dialogue` (respecting live edits and retired nodes).
+ *   2. Universal contiguous-utterance healing across verbatim `t.text` windows (merges over-split fragments like
+ *      `"Milo."` + `"The tap."` or `"Yep."` + `"Got"` + `"it, boss."` when contiguous in the source text).
+ *   3. Universal voiceover / off-screen detection from prose context (`in voiceover`, `(V.O.)`, `narrates`, `off-screen`)
+ *      plus opportunistic local cue blocks when present.
+ *   4. Single-time-point ownership (`start_time_point`): every spoken line is owned ONCE by the time point where it starts
+ *      (0 duplicate lines across cells/boards).
  */
 export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges = [], scriptStructure = null } = {}) {
   const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
@@ -140,7 +153,6 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
   const byId = new Map(rawNodes.map(n => [n.id, n]));
   const tpIndex = new Map(orderedTps.map((t, i) => [t.id, i]));
 
-  // Speaker from `dialogue` node (`fields.speaker` or `spoken_by` semantic relation)
   const speakerOfDialogueNode = n => {
     if (n.fields?.speaker) {
       const spkNode = byId.get(n.fields.speaker);
@@ -157,7 +169,7 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
     return null;
   };
 
-  // Index active and retired dialogue nodes by time point
+  // Index active and retired dialogue nodes by their starting time point
   const activeNodesByTp = new Map();
   for (const n of activeDialogueNodes) {
     const tps = [...(n.time_points || [])].sort((a, b) => (tpIndex.get(a) ?? 0) - (tpIndex.get(b) ?? 0));
@@ -176,179 +188,204 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
     }
   }
 
-  const dialogueByTp = new Map(orderedTps.map(t => [t.id, []]));
-  const blocks = scriptStructure?.format === 'screenplay' && Array.isArray(scriptStructure?.dialogue_blocks) && scriptStructure.dialogue_blocks.length > 0
-    ? scriptStructure.dialogue_blocks
-    : null;
+  const blocks = Array.isArray(scriptStructure?.dialogue_blocks) ? scriptStructure.dialogue_blocks : [];
+  const blocksByStartTp = new Map();
+  for (const b of blocks) {
+    if (!b?.start_time_point) continue;
+    if (!blocksByStartTp.has(b.start_time_point)) blocksByStartTp.set(b.start_time_point, []);
+    blocksByStartTp.get(b.start_time_point).push(b);
+  }
 
-  if (blocks) {
-    // Group deterministic screenplay blocks by start_time_point
-    const blocksByStartTp = new Map();
-    for (const b of blocks) {
-      if (!blocksByStartTp.has(b.start_time_point)) blocksByStartTp.set(b.start_time_point, []);
-      blocksByStartTp.get(b.start_time_point).push(b);
+  const dialogueByTp = new Map(orderedTps.map(t => [t.id, []]));
+  const hasAnyDialogueNodesInProject = activeDialogueNodes.length > 0 || retiredDialogueNodes.length > 0;
+
+  // Step 1: Gather candidate lines per time point from unified sources (active `dialogue` nodes, `t.dialogue`, and text blocks)
+  for (const t of orderedTps) {
+    const tpId = t.id;
+    const tpRawList = Array.isArray(t.dialogue) ? t.dialogue : null;
+    const tpNormList = normalizeDialogueList(t.dialogue, rawNodes, edges);
+    const tpActiveNodes = activeNodesByTp.get(tpId) ?? [];
+    const tpRetiredKeys = retiredLinesByTp.get(tpId) ?? new Set();
+
+    // If `t.dialogue` was explicitly cleared (`[]`) and all dialogue nodes on this TP were retired, keep it empty
+    const explicitlyCleared = Array.isArray(tpRawList) && tpRawList.length === 0 && tpActiveNodes.length === 0 && retiredDialogueNodes.some(n => (n.time_points || []).includes(tpId));
+    if (explicitlyCleared) {
+      dialogueByTp.set(tpId, []);
+      continue;
     }
 
-    for (const t of orderedTps) {
-      const tpId = t.id;
-      const tpRawList = Array.isArray(t.dialogue) ? t.dialogue : null;
-      const tpNormList = normalizeDialogueList(t.dialogue, rawNodes, edges);
-      const tpActiveNodes = activeNodesByTp.get(tpId) ?? [];
-      const tpRetiredKeys = retiredLinesByTp.get(tpId) ?? new Set();
-      const hasAnyDialogueNodesInProject = activeDialogueNodes.length > 0 || retiredDialogueNodes.length > 0;
+    const startBlocks = blocksByStartTp.get(tpId) ?? [];
+    const merged = [];
+    const usedNodeIds = new Set();
 
-      // If `t.dialogue` was explicitly cleared (`[]`) after nodes existed, or contains structured object overrides
-      const explicitlyCleared = Array.isArray(tpRawList) && tpRawList.length === 0 && tpActiveNodes.length === 0 && retiredDialogueNodes.some(n => (n.time_points || []).includes(tpId));
-      if (explicitlyCleared) {
-        dialogueByTp.set(tpId, []);
-        continue;
-      }
-
-      const startBlocks = blocksByStartTp.get(tpId) ?? [];
-      const outLines = [];
-      const usedNodeIds = new Set();
-
-      for (const b of startBlocks) {
-        const bKey = normLineKey(b.line);
-        if (!bKey) continue;
-        // Check if retired
-        if (tpRetiredKeys.has(bKey)) continue;
-
-        // Match corresponding dialogue node (if any) to pick up user edits to name/line/delivery/speaker
-        const matchingNode = tpActiveNodes.find(n => {
-          if (usedNodeIds.has(n.id)) return false;
-          const nk = normLineKey(n.fields?.line ?? n.name);
-          return nk && (nk === bKey || bKey.includes(nk) || nk.includes(bKey) || n.fields?._user_edited);
-        });
-        if (matchingNode) usedNodeIds.add(matchingNode.id);
-
-        // Match corresponding structured entry on `t.dialogue` (if edited via time_point form)
-        const matchingTpObj = tpNormList.find(d => {
-          const dk = normLineKey(d.line);
-          return dk && (dk === bKey || bKey.includes(dk) || dk.includes(bKey));
-        });
-
-        // If the project has dialogue nodes at this TP, and every fragment of this block was retired, skip it
-        if (hasAnyDialogueNodesInProject && !matchingNode && tpRetiredKeys.size > 0) {
-          const allFragmentsRetired = [...tpRetiredKeys].some(rk => bKey.includes(rk));
-          if (allFragmentsRetired && !matchingTpObj) continue;
-        }
-
-        const editedLine = matchingNode?.fields?._user_edited ? clean(matchingNode.fields?.line ?? matchingNode.name) : null;
-        const finalLine = editedLine ?? b.line;
-        const nodeSpk = matchingNode ? speakerOfDialogueNode(matchingNode) : null;
-        const scriptSpk = b.speaker ? canonicalSpeakerName(b.speaker, rawNodes, edges).replace(/\s*\([^)]*\)\s*$/g, '').trim() : null;
-        const finalSpeaker = (matchingNode?.fields?._user_edited && nodeSpk) ? nodeSpk : (matchingTpObj?.speaker || scriptSpk || nodeSpk);
-        const finalDelivery = matchingNode?.fields?.delivery
-          ?? (matchingTpObj?._explicit ? matchingTpObj.delivery : null)
-          ?? (b.delivery !== 'on_camera' ? b.delivery : (matchingTpObj?.delivery ?? 'on_camera'));
-
-        const entry = {
-          ...(finalSpeaker ? { speaker: finalSpeaker } : {}),
-          line: finalLine,
-          delivery: finalDelivery,
-          start_time_point: tpId,
-          ...(b.end_time_point && b.end_time_point !== tpId ? { end_time_point: b.end_time_point } : {}),
-        };
-        outLines.push(entry);
-      }
-
-      // Also include any user-created / user-edited dialogue nodes or explicit time_point object entries at this TP that weren't in `startBlocks`
-      for (const n of tpActiveNodes) {
-        if (usedNodeIds.has(n.id)) continue;
-        if (!n.fields?._user_edited) continue;
-        const line = clean(n.fields?.line ?? n.name);
-        if (!line) continue;
-        const lk = normLineKey(line);
-        if (outLines.some(o => normLineKey(o.line) === lk)) continue;
-        const spk = speakerOfDialogueNode(n);
-        const del = n.fields?.delivery ?? deliveryOfSpeaker(spk, null);
-        outLines.push({
+    // 1A. Start with extracted `t.dialogue` entries and active `dialogue` nodes on this TP
+    for (const d of tpNormList) {
+      const dk = normLineKey(d.line);
+      if (!dk || tpRetiredKeys.has(dk)) continue;
+      const mNode = tpActiveNodes.find(n => !usedNodeIds.has(n.id) && normLineKey(n.fields?.line ?? n.name) === dk);
+      if (mNode) usedNodeIds.add(mNode.id);
+      const userEdited = Boolean(mNode?.fields?._user_edited);
+      const line = userEdited ? (clean(mNode.fields?.line ?? mNode.name) ?? d.line) : d.line;
+      const nodeSpk = mNode ? speakerOfDialogueNode(mNode) : null;
+      const spk = (userEdited && nodeSpk) ? nodeSpk : (d.speaker ?? nodeSpk);
+      const proseDel = inferDeliveryFromProseContext(`${t.text ?? ''} ${t.action ?? ''} ${mNode?.description ?? ''} ${mNode?.fields?.notes ?? ''}`);
+      const del = mNode?.fields?.delivery ?? (d._explicit ? d.delivery : null) ?? (proseDel !== 'on_camera' ? proseDel : (d.delivery ?? deliveryOfSpeaker(spk, null)));
+      const spanEndTp = mNode && Array.isArray(mNode.time_points) && mNode.time_points.length > 1 ? mNode.time_points.at(-1) : tpId;
+      if (!merged.some(m => normLineKey(m.line) === normLineKey(line))) {
+        merged.push({
           ...(spk ? { speaker: spk } : {}),
           line,
           delivery: del,
           start_time_point: tpId,
+          ...(spanEndTp !== tpId ? { end_time_point: spanEndTp } : {}),
+          _user_edited: userEdited,
         });
       }
-
-      for (const d of tpNormList) {
-        if (!d._explicit) continue;
-        const lk = normLineKey(d.line);
-        if (!lk || tpRetiredKeys.has(lk)) continue;
-        // Skip continuation fragments that already belong to an earlier TP's block
-        const ownedEarlier = blocks.some(b => b.start_time_point !== tpId && normLineKey(b.line).includes(lk));
-        if (ownedEarlier && !d._explicit) continue;
-        if (outLines.some(o => normLineKey(o.line) === lk || normLineKey(o.line).includes(lk))) continue;
-        outLines.push({
-          ...(d.speaker ? { speaker: d.speaker } : {}),
-          line: d.line,
-          delivery: d.delivery ?? 'on_camera',
-          start_time_point: tpId,
-        });
-      }
-
-      dialogueByTp.set(tpId, outLines);
     }
-  } else {
-    // Prose / non-screenplay fallback: unify active `dialogue` nodes and `t.dialogue`, then join across 25-word boundaries
-    // and assign ownership once to the starting time point.
-    for (const t of orderedTps) {
-      const tpId = t.id;
-      const tpActiveNodes = activeNodesByTp.get(tpId) ?? [];
-      const tpRetiredKeys = retiredLinesByTp.get(tpId) ?? new Set();
-      const tpNormList = normalizeDialogueList(t.dialogue, rawNodes, edges);
-      const merged = [];
 
-      // First take from `t.dialogue`, enriched by matching active `dialogue` nodes
-      for (const d of tpNormList) {
-        const dk = normLineKey(d.line);
-        if (!dk || tpRetiredKeys.has(dk)) continue;
-        const mNode = tpActiveNodes.find(n => normLineKey(n.fields?.line ?? n.name) === dk);
-        const line = mNode?.fields?._user_edited ? (clean(mNode.fields?.line ?? mNode.name) ?? d.line) : d.line;
-        const spk = d.speaker ?? (mNode ? speakerOfDialogueNode(mNode) : null);
-        const del = mNode?.fields?.delivery ?? d.delivery ?? deliveryOfSpeaker(spk, null);
-        if (!merged.some(m => normLineKey(m.line) === normLineKey(line))) {
-          merged.push({ ...(spk ? { speaker: spk } : {}), line, delivery: del });
+    for (const n of tpActiveNodes) {
+      if (usedNodeIds.has(n.id)) continue;
+      const line = clean(n.fields?.line ?? n.name);
+      if (!line) continue;
+      const nk = normLineKey(line);
+      if (tpRetiredKeys.has(nk) || merged.some(m => normLineKey(m.line) === nk)) continue;
+      usedNodeIds.add(n.id);
+      const userEdited = Boolean(n.fields?._user_edited);
+      const spk = speakerOfDialogueNode(n);
+      const proseDel = inferDeliveryFromProseContext(`${t.text ?? ''} ${t.action ?? ''} ${n.description ?? ''} ${n.fields?.notes ?? ''}`);
+      const del = n.fields?.delivery ?? (proseDel !== 'on_camera' ? proseDel : deliveryOfSpeaker(spk, null));
+      const spanEndTp = Array.isArray(n.time_points) && n.time_points.length > 1 ? n.time_points.at(-1) : tpId;
+      merged.push({
+        ...(spk ? { speaker: spk } : {}),
+        line,
+        delivery: del,
+        start_time_point: tpId,
+        ...(spanEndTp !== tpId ? { end_time_point: spanEndTp } : {}),
+        _user_edited: userEdited,
+      });
+    }
+
+    // 1B. Enrich or supplement with any local text blocks (`quoted_prose` or `local_cue`) starting at `tpId`
+    for (const b of startBlocks) {
+      const bKey = normLineKey(b.line);
+      if (!bKey || tpRetiredKeys.has(bKey)) continue;
+      if (hasAnyDialogueNodesInProject && tpRetiredKeys.size > 0 && [...tpRetiredKeys].some(rk => bKey.includes(rk))) {
+        const stillHasActivePart = merged.some(m => bKey.includes(normLineKey(m.line)));
+        if (!stillHasActivePart) continue;
+      }
+
+      const scriptSpk = b.speaker ? canonicalSpeakerName(b.speaker, rawNodes, edges).replace(/\s*\([^)]*\)\s*$/g, '').trim() : null;
+      const proseDel = inferDeliveryFromProseContext(`${t.text ?? ''} ${t.action ?? ''}`);
+      const blockDel = b.delivery !== 'on_camera' ? b.delivery : proseDel;
+
+      // Check if `b` matches or contains existing extracted fragments on `merged`
+      const coveredIndices = [];
+      for (let idx = 0; idx < merged.length; idx++) {
+        const m = merged[idx];
+        const mk = normLineKey(m.line);
+        if (!mk) continue;
+        if (mk === bKey || (!m._user_edited && bKey.includes(mk))) {
+          coveredIndices.push(idx);
         }
       }
-      // Next add any active `dialogue` nodes on this TP whose line was renamed (e.g. via `story_atom_change`) or not in `t.dialogue`
-      for (const n of tpActiveNodes) {
-        const line = clean(n.fields?.line ?? n.name);
-        if (!line) continue;
-        const nk = normLineKey(line);
-        if (tpRetiredKeys.has(nk) || merged.some(m => normLineKey(m.line) === nk)) continue;
-        const spk = speakerOfDialogueNode(n);
-        const del = n.fields?.delivery ?? deliveryOfSpeaker(spk, null);
-        merged.push({ ...(spk ? { speaker: spk } : {}), line, delivery: del });
+
+      if (coveredIndices.length > 0) {
+        const firstIdx = coveredIndices[0];
+        const primary = merged[firstIdx];
+        if (!primary._user_edited && b.line.length > primary.line.length) {
+          primary.line = b.line;
+        }
+        if (!primary.speaker && scriptSpk) primary.speaker = scriptSpk;
+        if (primary.delivery === 'on_camera' && blockDel !== 'on_camera') primary.delivery = blockDel;
+        if (b.end_time_point && b.end_time_point !== tpId) primary.end_time_point = b.end_time_point;
+        // Remove any secondary fragments on this same TP that were absorbed into `primary`
+        for (let k = coveredIndices.length - 1; k >= 1; k--) {
+          if (!merged[coveredIndices[k]]._user_edited) {
+            merged.splice(coveredIndices[k], 1);
+          }
+        }
+      } else if (b.source_type === 'local_cue' || (!hasAnyDialogueNodesInProject && merged.length === 0)) {
+        // When no extracted dialogue nodes exist yet (or an explicit local cue was found), surface the block
+        merged.push({
+          ...(scriptSpk ? { speaker: scriptSpk } : {}),
+          line: b.line,
+          delivery: blockDel,
+          start_time_point: tpId,
+          ...(b.end_time_point && b.end_time_point !== tpId ? { end_time_point: b.end_time_point } : {}),
+        });
       }
-      dialogueByTp.set(tpId, merged);
     }
 
-    // Join split quotes across adjacent time points and deduplicate so each quote is owned ONCE by its starting time point
-    for (let i = 0; i < orderedTps.length - 1; i++) {
-      const tA = orderedTps[i], tB = orderedTps[i + 1];
-      const listA = dialogueByTp.get(tA.id) ?? [], listB = dialogueByTp.get(tB.id) ?? [];
-      const lastA = listA.at(-1), firstB = listB[0];
-      if (!lastA || !firstB) continue;
-      const spkA = normSpeaker(lastA.speaker), spkB = normSpeaker(firstB.speaker);
-      if (spkA && spkB && spkA !== spkB) continue;
-      const kA = normLineKey(lastA.line), kB = normLineKey(firstB.line);
-      if (kA === kB) {
-        // Exact duplicate line across adjacent TPs: keep on tA, remove from tB
-        lastA.end_time_point = tB.id;
-        listB.shift();
-        continue;
-      }
-      const openEnd = !/[.!?…"”']$/.test(lastA.line.trim());
-      const contStart = /^[a-z,;—\-…]/.test(firstB.line.trim());
-      if (openEnd || contStart) {
-        const joined = `${lastA.line.replace(/\s+$/, '')} ${firstB.line.replace(/^\s+/, '')}`.trim();
-        lastA.line = joined;
-        lastA.full_line = joined;
-        lastA.end_time_point = tB.id;
-        listB.shift();
+    dialogueByTp.set(tpId, merged);
+  }
+
+  // Step 2: Universal Intra-TP Contiguous Fragment Healer (works on unstructured prose without quotes or cues)
+  // If two fragments on the same TP have the same speaker (or one has no speaker) and are contiguous in `t.text + tNext.text`, merge them.
+  for (let i = 0; i < orderedTps.length; i++) {
+    const t = orderedTps[i];
+    const tNext = orderedTps[i + 1];
+    const textWin = `${t.text ?? ''} ${tNext?.text ?? ''}`;
+    const list = dialogueByTp.get(t.id) ?? [];
+    let j = 0;
+    while (j < list.length - 1) {
+      const a = list[j], b = list[j + 1];
+      const spkA = normSpeaker(a.speaker), spkB = normSpeaker(b.speaker);
+      const speakerCompatible = !spkA || !spkB || spkA === spkB;
+      if (!a._user_edited && !b._user_edited && speakerCompatible && areFragmentsContiguousInText(a.line, b.line, textWin)) {
+        a.line = `${a.line.replace(/\s+$/, '')} ${b.line.replace(/^\s+/, '')}`.trim();
+        if (!a.speaker && b.speaker) a.speaker = b.speaker;
+        if (a.delivery === 'on_camera' && b.delivery !== 'on_camera') a.delivery = b.delivery;
+        if (b.end_time_point) a.end_time_point = b.end_time_point;
+        list.splice(j + 1, 1);
+      } else {
+        j++;
       }
     }
+  }
+
+  // Step 3: Universal Cross-TP Deduplication & Contiguous Split-Quote Joining (Single Ownership at `start_time_point`)
+  for (let i = 0; i < orderedTps.length - 1; i++) {
+    const tA = orderedTps[i], tB = orderedTps[i + 1];
+    const listA = dialogueByTp.get(tA.id) ?? [], listB = dialogueByTp.get(tB.id) ?? [];
+    if (!listA.length || !listB.length) continue;
+
+    // 3A. Remove any entry on `tB` that is an exact duplicate or already-included suffix of a line on `tA`
+    for (let bIdx = listB.length - 1; bIdx >= 0; bIdx--) {
+      const itemB = listB[bIdx];
+      const kB = normLineKey(itemB.line);
+      if (!kB) continue;
+      const ownerA = listA.find(itemA => {
+        const kA = normLineKey(itemA.line);
+        return kA && (kA === kB || kA.endsWith(kB) || (kB.split(' ').length >= 3 && kA.includes(kB)));
+      });
+      if (ownerA) {
+        ownerA.end_time_point = itemB.end_time_point ?? tB.id;
+        listB.splice(bIdx, 1);
+      }
+    }
+
+    // 3B. Join split utterances across the `tA -> tB` boundary when contiguous in `tA.text + tB.text` or open punctuation
+    const lastA = listA.at(-1), firstB = listB[0];
+    if (!lastA || !firstB) continue;
+    const spkA = normSpeaker(lastA.speaker), spkB = normSpeaker(firstB.speaker);
+    if (spkA && spkB && spkA !== spkB) continue;
+    const textWin = `${tA.text ?? ''} ${tB.text ?? ''}`;
+    const openEnd = !/[.!?…"”']$/.test(lastA.line.trim());
+    const contStart = /^[a-z,;—\-…]/.test(firstB.line.trim());
+    const contiguousInStream = !lastA._user_edited && !firstB._user_edited && areFragmentsContiguousInText(lastA.line, firstB.line, textWin);
+    if (openEnd || contStart || contiguousInStream) {
+      const joined = `${lastA.line.replace(/\s+$/, '')} ${firstB.line.replace(/^\s+/, '')}`.trim();
+      lastA.line = joined;
+      lastA.full_line = joined;
+      if (!lastA.speaker && firstB.speaker) lastA.speaker = firstB.speaker;
+      lastA.end_time_point = firstB.end_time_point ?? tB.id;
+      listB.shift();
+    }
+  }
+
+  // Strip internal `_user_edited` flag from output objects
+  for (const list of dialogueByTp.values()) {
+    for (const item of list) delete item._user_edited;
   }
 
   return dialogueByTp;
@@ -357,6 +394,7 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
 /**
  * Pure compiler: builds the complete Story Map (resolved time points, scenes, 4-cell board candidates, spoiler line,
  * and workspace output guides) from nodes, timePoints, edges, and optional sources.
+ * Designed for unstructured text first; screenplay cues are used only as local hints where clearly present.
  */
 export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoints: rawTps = [], edges = [], sources = [] } = {}) {
   const { nodes, timePoints: foldedTps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
@@ -366,31 +404,40 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   const orderedTps = [...foldedTps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const todByTp = new Map(resolveTimeOfDay(orderedTps).map(r => [r.time_point, r.time_of_day]));
 
-  // Parse deterministic screenplay/prose structure beneath the 25-word time points
+  // Parse universal text structure beneath the 25-word time points
   const scriptStructure = parseScriptStructure({ sources, timePoints: orderedTps });
   const dialogueByTp = resolveUnifiedDialogue({ orderedTps, rawNodes, edges, scriptStructure });
 
-  // Build map of time points that have an explicit screenplay scene heading
+  // Index opportunistic local scene headings ONLY at the time points where they explicitly appear
   const headingAtTp = new Map();
   let SyntheticLocCounter = 0;
   const syntheticLocations = new Map();
-  if (scriptStructure.format === 'screenplay') {
-    for (const h of scriptStructure.scene_headings) {
-      const matchedId = matchHeadingToLocationNode(h.location_name, nodes, byId);
-      let locId = matchedId;
-      if (!locId && h.location_name) {
-        const key = placeKey(h.location_name);
-        if (!syntheticLocations.has(key)) {
-          SyntheticLocCounter++;
-          const synId = `location_${key.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || SyntheticLocCounter}`;
-          syntheticLocations.set(key, { id: synId, name: h.location_name, time_of_day: h.time_of_day });
-        }
-        locId = syntheticLocations.get(key).id;
+  for (const h of scriptStructure.scene_headings || []) {
+    const matchedId = matchHeadingToLocationNode(h.location_name, nodes, byId);
+    let locId = matchedId;
+    if (!locId && h.location_name) {
+      const key = placeKey(h.location_name);
+      if (!syntheticLocations.has(key)) {
+        SyntheticLocCounter++;
+        const synId = `location_${key.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || SyntheticLocCounter}`;
+        syntheticLocations.set(key, { id: synId, name: h.location_name, time_of_day: h.time_of_day });
       }
-      headingAtTp.set(h.start_time_point, {
-        ...h,
-        location_id: locId,
-      });
+      locId = syntheticLocations.get(key).id;
+    }
+    headingAtTp.set(h.start_time_point, {
+      ...h,
+      location_id: locId,
+    });
+  }
+
+  // Also map locations cited on `sa_nodes (kind === 'locations')` by their `time_points` so unstructured text where
+  // `node.time_points` was populated (even if `tp.location` wasn't) still resolves its place
+  const nodeLocByTp = new Map();
+  for (const n of nodes) {
+    if (n.kind !== 'locations' || n.fields?._retired) continue;
+    const topId = topLocation(n.id, byId) ?? n.id;
+    for (const tpId of n.time_points || []) {
+      if (!nodeLocByTp.has(tpId)) nodeLocByTp.set(tpId, topId);
     }
   }
 
@@ -408,20 +455,81 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     }
   }
 
-  // 1. Resolve per-TP location (anchored to scene headings for screenplays, with A-B-A island smoothing for prose/mentions)
+  // 1. Resolve per-TP location (Unstructured-Text-First):
+  //    - Primary source: `t.location` (or `nodeLocByTp` / local `headingAtTp` at `t.id`).
+  //    - Guard 1 (Universal Dialogue-Mentioned Location Guard): If `rawPlace` switches from `prevPlace` (`A`) to `B`
+  //      without an explicit scene heading at `t.id`, and `B`'s name appears inside spoken dialogue or quotes at `t.id`
+  //      (e.g., `"Right by Second Chance Records, yeah?"`), `B` is a conversational mention, NOT a physical scene move!
+  //    - Guard 2 (Universal A-B-A Island Smoothing): Smooth 1..4 TP `A -> B -> A` islands back to `A`.
+  const isLocationMentionedInDialogue = (locId, tpObj, idx) => {
+    const locNode = byId.get(locId);
+    if (!locNode?.name) return false;
+    const locKey = placeKey(locNode.name);
+    if (!locKey || locKey.length < 3) return false;
+
+    // Check resolved dialogue lines on this time point (or adjacent time point if quote spans across)
+    const dLines = [
+      ...(dialogueByTp.get(tpObj.id) ?? []),
+      ...(idx > 0 ? (dialogueByTp.get(orderedTps[idx - 1].id) ?? []) : []),
+    ];
+    if (dLines.some(d => placeKey(d.line).includes(locKey))) return true;
+
+    // Check quoted spans inside `tpObj.text`
+    const quotes = String(tpObj.text ?? '').match(/"[^"]*"|“[^”]*”/g) || [];
+    if (quotes.some(q => placeKey(q).includes(locKey))) return true;
+
+    // Check conversational preposition patterns (`"right by X"`, `"work at X"`, `"talked about X"`, `"heard of X"`)
+    const escapedKey = locKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const mentionRe = new RegExp(`\\b(?:right\\s+by|next\\s+to|near|work\\s+at|works\\s+at|worked\\s+at|heard\\s+about|talked\\s+about|talking\\s+about|mention(?:ed|s)?|remember)\\s+(?:the\\s+)?${escapedKey}\\b`, 'i');
+    if (mentionRe.test(String(tpObj.text ?? ''))) return true;
+
+    return false;
+  };
+
   const rawPlaces = orderedTps.map(t => {
-    const rawLoc = t.location ? canonOf(t.location) : null;
+    const h = headingAtTp.get(t.id);
+    if (h?.location_id) return h.location_id;
+    const rawLoc = t.location ? canonOf(t.location) : (nodeLocByTp.get(t.id) ?? null);
     return topLocation(rawLoc, byId) ?? rawLoc ?? null;
   });
 
-  // Smooth 1..3 TP A-B-A location islands where no scene heading occurs at the transition into B
-  const smoothedPlaces = [...rawPlaces];
+  // Pass 1A: Filter out conversational/dialogue-mentioned location switches (`"Second Chance Records"` mentioned while at `"The Last Light Bar"`)
+  const mentionFilteredPlaces = [...rawPlaces];
+  let runningPlace = null;
+  for (let i = 0; i < mentionFilteredPlaces.length; i++) {
+    const t = orderedTps[i];
+    if (headingAtTp.has(t.id)) {
+      runningPlace = headingAtTp.get(t.id).location_id ?? mentionFilteredPlaces[i] ?? runningPlace;
+      mentionFilteredPlaces[i] = runningPlace;
+      continue;
+    }
+    const cand = mentionFilteredPlaces[i];
+    if (cand && runningPlace && cand !== runningPlace) {
+      if (isLocationMentionedInDialogue(cand, t, i)) {
+        // Suppress this dialogue-mentioned location on `i` and any immediately following 1..3 TPs that carry the same mentioned location without a heading
+        const mentionedLoc = cand;
+        for (let k = i; k < Math.min(mentionFilteredPlaces.length, i + 4); k++) {
+          if (headingAtTp.has(orderedTps[k].id)) break;
+          if (mentionFilteredPlaces[k] === mentionedLoc || mentionFilteredPlaces[k] === null) {
+            mentionFilteredPlaces[k] = runningPlace;
+          } else {
+            break;
+          }
+        }
+        continue;
+      }
+    }
+    if (cand) runningPlace = cand;
+    else if (runningPlace) mentionFilteredPlaces[i] = runningPlace;
+  }
+
+  // Pass 1B: Smooth 1..4 TP A-B-A location islands where no scene heading occurs at the transition into B
+  const smoothedPlaces = [...mentionFilteredPlaces];
   for (let i = 1; i < smoothedPlaces.length - 1; i++) {
     const prevP = smoothedPlaces[i - 1];
     if (!prevP || smoothedPlaces[i] === prevP) continue;
-    // Look ahead up to 3 TPs to see if location returns to prevP without a scene heading
     let endIsland = -1;
-    for (let k = i; k < Math.min(smoothedPlaces.length - 1, i + 3); k++) {
+    for (let k = i; k < Math.min(smoothedPlaces.length - 1, i + 4); k++) {
       if (headingAtTp.has(orderedTps[k].id)) break;
       if (smoothedPlaces[k + 1] === prevP && !headingAtTp.has(orderedTps[k + 1].id)) {
         endIsland = k;
@@ -433,7 +541,6 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     }
   }
 
-  // For screenplays with scene headings, lock each scene's place between consecutive scene headings unless every TP in a span was explicitly retagged
   let activeHeading = null;
   const resolvedTps = [];
   let prevPlace = null;
@@ -444,9 +551,9 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     if (headingAtTp.has(t.id)) {
       activeHeading = headingAtTp.get(t.id);
     }
-    const rawLoc = t.location ? canonOf(t.location) : null;
+    const rawLoc = t.location ? canonOf(t.location) : (nodeLocByTp.get(t.id) ?? null);
     const tpTopPlace = smoothedPlaces[idx];
-    const place = (activeHeading?.location_id ?? tpTopPlace ?? prevPlace ?? null);
+    const place = tpTopPlace ?? activeHeading?.location_id ?? prevPlace ?? null;
     const sublocation = rawLoc && rawLoc !== place && topLocation(rawLoc, byId) === place ? rawLoc : null;
 
     // Filter out role-only/mention nodes ("the stylist", "DOOR-HOLDER", "DRIVER", "MALE OFFICER") from cast lists

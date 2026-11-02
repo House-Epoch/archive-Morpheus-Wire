@@ -278,3 +278,123 @@ test('Julie Golden Test: deterministic screenplay structure, unified dialogue, s
   assert.deepEqual(preview76.dialogue.map(d => d.line), ['Milo. The tap.', 'Yep. Got it, boss.']);
   assert.deepEqual(preview77.dialogue, []);
 });
+
+test('Unstructured Prose Golden Test: works with zero INT./EXT. sluglines or screenplay cues', async () => {
+  const store = createMemoryStore();
+  const project_id = 'project_unstructured_prose';
+
+  // Pure unstructured prose (no INT./EXT., no ALL-CAPS speaker cues, no screenplay layout)
+  const proseSlices = [
+    {
+      id: 'time_point_0001',
+      order: 1,
+      text: 'The rain streaks down the neon glass of The Last Light Bar while Evan Mercer narrates in voiceover: "Which is funny. At the time, everybody',
+      location: 'location_the_last_light_bar',
+      cast: ['character_evan_mercer'],
+      dialogue: ['Which is funny. At the time, everybody had a fucking opinion about how we should.'],
+    },
+    {
+      id: 'time_point_0002',
+      order: 2,
+      text: 'had a fucking opinion about how we should." Inside the bar, Evan wipes down the counter as Julie Hart steps up to a stool.',
+      location: 'location_the_last_light_bar',
+      cast: ['character_evan_mercer', 'character_julie_hart'],
+      dialogue: ['Which is funny. At the time, everybody had a fucking opinion about how we should.'],
+    },
+    {
+      id: 'time_point_0003',
+      order: 3,
+      text: 'Milo Grant freezes behind the counter, staring at Julie while leaving the tap wide open. Foam pours over the glass onto the counter.',
+      location: 'location_the_last_light_bar',
+      cast: ['character_milo_grant', 'character_julie_hart'],
+      dialogue: [],
+    },
+    {
+      id: 'time_point_0004',
+      order: 4,
+      text: 'Julie grabs a stack of napkins to help. Evan glances at Milo and says, "Milo. The tap." Milo blinks and replies, "Yep. Got',
+      location: 'location_the_last_light_bar',
+      cast: ['character_julie', 'character_evan', 'character_milo'],
+      // Simulate over-split LLM fragments on unstructured text
+      dialogue: [
+        { speaker: 'Evan', line: 'Milo.' },
+        { speaker: 'Evan', line: 'The tap.' },
+        { speaker: 'Milo', line: 'Yep.' },
+        { line: 'Got' },
+      ],
+    },
+    {
+      id: 'time_point_0005',
+      order: 5,
+      text: 'it, boss." Evan reaches over and shuts the tap off himself while Julie laughs warmly.',
+      location: 'location_the_last_light_bar',
+      cast: ['character_evan', 'character_julie'],
+      dialogue: [
+        { speaker: 'Milo', line: 'it, boss.' },
+      ],
+    },
+    {
+      id: 'time_point_0006',
+      order: 6,
+      text: 'Julie smiles at Evan across the bar counter. "I do that with coffee all the time. Wait, right by Second Chance Records, yeah?"',
+      // Simulate LLM tagging Second Chance Records on 0006-0007 because Julie mentioned it in dialogue
+      location: 'location_second_chance_records',
+      cast: ['character_julie', 'character_evan'],
+      dialogue: [
+        { speaker: 'Julie', line: 'I do that with coffee all the time. Wait, right by Second Chance Records, yeah?' },
+      ],
+    },
+    {
+      id: 'time_point_0007',
+      order: 7,
+      text: 'Evan nods and leans on the bar counter, still talking with Julie about the neighborhood.',
+      location: 'location_second_chance_records',
+      cast: ['character_evan', 'character_julie'],
+      dialogue: [],
+    },
+  ];
+
+  for (const tp of proseSlices) {
+    await store.insert('sa_time_points', { project_id, ...tp });
+  }
+
+  const proseNodes = [
+    { id: 'location_the_last_light_bar', kind: 'locations', level: 4, name: 'The Last Light Bar', time_points: ['time_point_0001'], version: 1, fields: {} },
+    { id: 'location_second_chance_records', kind: 'locations', level: 4, name: 'Second Chance Records', time_points: ['time_point_0006'], version: 1, fields: {} },
+    { id: 'character_julie_hart', kind: 'characters', level: 4, name: 'Julie Hart', time_points: ['time_point_0002'], version: 1, fields: {} },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', time_points: ['time_point_0004', 'time_point_0005', 'time_point_0006'], version: 1, fields: {} },
+    { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', time_points: ['time_point_0001', 'time_point_0002'], version: 1, fields: {} },
+    { id: 'character_evan', kind: 'characters', level: 4, name: 'Evan', time_points: ['time_point_0004', 'time_point_0005', 'time_point_0006'], version: 1, fields: {} },
+    { id: 'character_milo_grant', kind: 'characters', level: 4, name: 'Milo Grant', time_points: ['time_point_0003'], version: 1, fields: {} },
+    { id: 'character_milo', kind: 'characters', level: 4, name: 'Milo', time_points: ['time_point_0004'], version: 1, fields: {} },
+  ];
+  for (const n of proseNodes) {
+    await store.insert('sa_nodes', { project_id, ...n });
+  }
+
+  const map = await compileStoryMap(store, project_id);
+
+  // 1. Voiceover detected from unstructured prose context ("narrates in voiceover:")
+  const tp1 = map.time_points.find(t => t.id === 'time_point_0001');
+  const tp2 = map.time_points.find(t => t.id === 'time_point_0002');
+  assert.equal(tp1.dialogue.length, 1);
+  assert.equal(tp1.dialogue[0].delivery, 'voiceover', 'Voiceover detected from prose without screenplay cues');
+  assert.equal(tp2.dialogue.length, 0, 'Duplicate line on 0002 is deduplicated (owned once by 0001)');
+
+  // 2. Over-split fragments healed via contiguous verbatim prose stream ("Milo. The tap." and "Yep. Got it, boss.")
+  const tp4 = map.time_points.find(t => t.id === 'time_point_0004');
+  const tp5 = map.time_points.find(t => t.id === 'time_point_0005');
+  assert.deepEqual(
+    tp4.dialogue.map(d => ({ speaker: d.speaker, line: d.line })),
+    [
+      { speaker: 'Evan Mercer', line: 'Milo. The tap.' },
+      { speaker: 'Milo Grant', line: 'Yep. Got it, boss.' },
+    ],
+    'Contiguous fragments in unstructured prose heal into full utterances owned by 0004'
+  );
+  assert.deepEqual(tp5.dialogue, [], 'Continuation fragment on 0005 is owned by 0004, not duplicated');
+
+  // 3. Dialogue-mentioned location ("Second Chance Records" inside Julie's quote on 0006) does NOT break the bar scene
+  assert.equal(map.scenes.length, 1, 'Entire 0001-0007 prose sequence stays in one unbroken scene at The Last Light Bar');
+  assert.equal(map.scenes[0].location_name, 'The Last Light Bar');
+});
