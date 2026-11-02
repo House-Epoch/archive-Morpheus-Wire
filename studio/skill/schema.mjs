@@ -317,6 +317,16 @@ export function prevalidate(defs, read, forms) {
 export const reasonKey = r => String(r).replace(/\b(?:time_point|character|location|prop|wardrobe|dialogue|action)[a-z0-9_]*\b/g, '<id>').replace(/"[^"]*"/g, '"..."').replace(/\d+/g, 'N').slice(0, 160);
 
 // ---------------------------------------------------------------- prompt files + Tier 1 text
+/**
+ * Nik 2026-11-02: no code caps on a model's answer. Binding and enrichment calls carry this instruction instead: be efficient,
+ * with the old cap stated as the most a call should spend. The time graph carries none.
+ */
+export const BINDING_ROOM = 32768;   // a binding call (whole list, bucket, reconcile, mentions, merge check)
+export const MICRO_ROOM = 400;       // one two-wave micro-call (one target)
+export const ENRICH_ROOM = 32768;    // one enrichment call
+export const efficiencyLine = upTo => 'EFFICIENCY: Be efficient. Spend only what this answer needs: think briefly, answer only in the requested JSON with no commentary, ' +
+  'keep each quote to the few words that show it and each reason to one line. This call has room for up to about ' + upTo.toLocaleString('en-US') +
+  ' tokens, thinking included; most answers need far less.';
 const promptCache = new Map();
 /** The call type's instructions: studio/skill/prompts/<name>.md, LF line endings (checkout-independent Tier 1), trimmed, read once. */
 export function loadPrompt(name) {

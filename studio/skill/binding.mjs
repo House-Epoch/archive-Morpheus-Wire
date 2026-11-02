@@ -17,6 +17,7 @@ import { bestName, bestMember, shortFormGroups, nameTier } from './names.mjs';
 import { surnameMerges, placeMerges, joinMerges } from './merge-rules.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
+import { efficiencyLine, BINDING_ROOM, MICRO_ROOM } from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -137,7 +138,7 @@ export function tier1For(defs, callType) {
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
     const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt: prompt + '\n\n' + efficiencyLine(BINDING_ROOM), format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
 }
@@ -764,8 +765,8 @@ export function isWorldLocation(name, scale = '') {
   return toks.at(-1) === 'planet' || toks.at(-1) === 'dimension' || toks.at(-1) === 'dimensions' || nn === 'outer space';
 }
 
-const CHAR_WAVE1_SYSTEM = loadPrompt('binding_characters_wave1');
-const CHAR_WAVE2_SYSTEM = loadPrompt('binding_characters_wave2');
+const CHAR_WAVE1_SYSTEM = loadPrompt('binding_characters_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const CHAR_WAVE2_SYSTEM = loadPrompt('binding_characters_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
 
 /**
  * Step 3 for Characters: Parallel 2-Wave Micro Character Consolidation (`parallel_2_wave_micro`: Wave 1 Scene Stamp -> Wave 2 Surviving Root Reduce)
@@ -1007,8 +1008,8 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
   return { groups, personas, items: {}, raw: {}, stats };
 }
 
-const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1');
-const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2');
+const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
 
 /**
  * Step 3: Parallel 2-Wave Micro Location Consolidation (`parallel_2_wave_micro`: Wave 1 Local Stamp -> Wave 2 Surviving Container Reduce)
