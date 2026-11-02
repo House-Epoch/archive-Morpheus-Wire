@@ -18,6 +18,7 @@ import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
+import { invalidateStoryMapCache } from './reads.mjs';
 import { runEvents } from './runs.mjs';
 
 // leading <!-- ... --> lines are audit notes for people (e.g. NOT USED by the Studio pipeline); never part of the prompt text
@@ -307,6 +308,7 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
     else if (kind === 'flag') results[kind] = await submitFlagForm(store, { project_id, entries });
     else results[kind] = await submitForm(store, { project_id, kind, entries, written_by });
   }
+  invalidateStoryMapCache(project_id);
   return { results, rejected_kinds };
 }
 

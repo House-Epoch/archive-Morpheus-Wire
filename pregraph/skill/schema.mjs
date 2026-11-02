@@ -368,7 +368,16 @@ export function castMention(name) {
 }
 /** {descriptor, tokens}: descriptor = a role/description ("older woman", "the bartender"), not a personal name; tokens = the name words without titles. */
 export function personalName(name) {
-  const base = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/['’]s\b/g, '');
+  const norm = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ');
+  const possMatch = norm.match(/^(.+?)[’']s\s+(.+)$/);
+  if (possMatch) {
+    const possessor = words(possMatch[1]).filter(t => !ARTICLES.has(t) && !TITLES.has(t));
+    const head = words(possMatch[2]).filter(t => !ARTICLES.has(t));
+    if (head.length && head.every(t => GENERIC.has(t) || TITLES.has(t))) {
+      return { descriptor: true, tokens: head, possessor };
+    }
+  }
+  const base = norm.replace(/['’]s\b/g, '');
   const raw = words(base);
   let tokens = raw.filter(t => !ARTICLES.has(t));
   while (tokens.length && TITLES.has(tokens[0])) tokens = tokens.slice(1);   // leading titles; a lone title leaves nothing
@@ -379,6 +388,8 @@ const tokenMatch = (a, b, loose) => a === b || (loose && Math.min(a.length, b.le
 /** True when two names are different personas (so neither may descend from, or be an age variant of, the other). */
 export function identityConflict(nameA, nameB) {
   const a = personalName(nameA), b = personalName(nameB);
+  if (a.possessor?.length && !b.descriptor && a.possessor.every(t => b.tokens.some(u => tokenMatch(t, u, a.possessor.length === 1)))) return true;
+  if (b.possessor?.length && !a.descriptor && b.possessor.every(t => a.tokens.some(u => tokenMatch(t, u, b.possessor.length === 1)))) return true;
   if (a.descriptor || b.descriptor) return false;
   const [s, l] = a.tokens.length <= b.tokens.length ? [a.tokens, b.tokens] : [b.tokens, a.tokens];
   return !s.every(t => l.some(u => tokenMatch(t, u, s.length === 1)));

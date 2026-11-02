@@ -15,16 +15,31 @@ const fail = code => { throw new Error(code); };
 
 // Per-project in-memory cache keyed on graph revision fingerprint so repeated reads never re-compile the Story Map
 const _storyMapCache = new Map();
+function fnv1a(str, h = 2166136261) {
+  const s = String(str ?? '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = []) {
-  let maxVer = 0, mediaCount = 0, tpDialogueCount = 0;
+  let h = 2166136261;
   for (const n of nodes) {
-    if ((n.version || 0) > maxVer) maxVer = n.version || 0;
-    mediaCount += Array.isArray(n.media) ? n.media.length : 0;
+    h = fnv1a(`${n.id}:${n.version || 0}:${n.name || ''}:${(n.description || '').length}:${(n.time_points || []).length}:${(n.media || []).length}:${n.fields?._retired ? 1 : 0}:${(n.fields?._semantic_relations || []).length}:${n.fields?.wardrobe || ''}:${n.fields?.differences || ''}|`, h);
+  }
+  for (const e of edges) {
+    h = fnv1a(`${e.child_id ?? e.from_id}->${e.parent_id ?? e.to_id}|`, h);
   }
   for (const t of tps) {
-    tpDialogueCount += Array.isArray(t.dialogue) ? t.dialogue.length : 0;
+    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).length}:${(t.props || []).length}:${(t.action || '').length}:${(t.dialogue || []).length}|`, h);
   }
-  return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${maxVer}:${mediaCount}:${tpDialogueCount}`;
+  return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${h.toString(36)}`;
+}
+
+export function invalidateStoryMapCache(project_id = null) {
+  if (project_id) _storyMapCache.delete(project_id);
+  else _storyMapCache.clear();
 }
 
 export function getCachedStoryMap({ project_id, nodes = [], timePoints = [], edges = [], sources = [] }) {
@@ -41,24 +56,30 @@ export function getCachedStoryMap({ project_id, nodes = [], timePoints = [], edg
   return map;
 }
 
-function buildNodeSummaryCard(n, scenes = []) {
-  const f = n.fields || {};
-  const details = [
-    f.age ? `age: ${f.age}` : null,
-    f.build || f.face || f.hair ? [f.build, f.face, f.hair].filter(Boolean).join(', ') : null,
-    f.wardrobe ? `wardrobe: ${f.wardrobe}` : null,
-    f.differences ? `state: ${f.differences}` : null,
-    f.setting ? `setting: ${f.setting}` : null,
-    n.description ? String(n.description).trim() : null,
-  ].filter(Boolean).join(' · ');
-  const scPart = scenes.length ? ` [scenes: ${scenes.join(', ')}]` : '';
-  return `${n.name || n.id} (${n.kind})${details ? ` — ${details}` : ''}${scPart}`;
+function cleanPublicFields(f) {
+  if (!f || typeof f !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(f)) {
+    if (!k.startsWith('_') && v !== undefined) out[k] = v;
+  }
+  if (f._retired !== undefined) {
+    Object.defineProperty(out, '_retired', { value: f._retired, enumerable: false, configurable: true });
+  }
+  return out;
 }
 
 const brief = (n, tpToScene = null) => {
   const scenes = tpToScene
     ? [...new Set((n.time_points || []).map(tp => tpToScene.get(tp)).filter(Boolean))]
     : [];
+  const f = n.fields || {};
+  const traits = [
+    f.age ? `age: ${f.age}` : null,
+    f.build || f.face || f.hair ? [f.build, f.face, f.hair].filter(Boolean).join(', ') : null,
+    f.wardrobe ? `wardrobe: ${f.wardrobe}` : null,
+    f.differences ? `state: ${f.differences}` : null,
+    f.setting ? `setting: ${f.setting}` : null,
+  ].filter(Boolean).join(' · ');
   return {
     node: n.id,
     kind: n.kind,
@@ -68,12 +89,12 @@ const brief = (n, tpToScene = null) => {
     stale: Boolean(n.stale),
     time_points: (n.time_points || []).length,
     ...(n.description ? { description: n.description } : {}),
+    ...(traits ? { traits } : {}),
     ...(scenes.length ? { scenes } : {}),
-    summary: buildNodeSummaryCard(n, scenes),
   };
 };
 const slice = t => ({ time_point: t.id, order: t.order, text: t.text });
-const byId = (a, b) => (a.id < b.id ? -1 : 1);
+const cmpNodeId = (a, b) => (a.id < b.id ? -1 : 1);
 
 /**
  * CAST LISTS (read projection, storage unchanged): a base cast node exposes identities[] = itself (is_base) followed by its
@@ -86,13 +107,13 @@ export function castIdentities(base, rows, mediaOf = row => currentLinks(row.med
     const links = mediaOf(row).filter(l => !l.stale && l.role !== 'state');
     const sheet = links.find(l => l.role === 'sheet') ?? links.find(l => l.role === 'reference');
     const icon = links.find(l => l.role === 'icon');
-    const states = rows.filter(r => r.kind === STATE_KIND && r.fields?.of_node === row.id).sort(byId).map(s => ({
+    const states = rows.filter(r => r.kind === STATE_KIND && r.fields?.of_node === row.id).sort(cmpNodeId).map(s => ({
       id: s.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
       confirmed: s.fields?.confirmed === true, media_ids: mediaOf(s).filter(l => !l.stale).map(l => l.media_id),
     }));
     return { id: row.id, name: row.name ?? null, age: row.fields?.age ?? null, is_base, sheet_media_id: sheet?.media_id ?? null, icon_media_id: icon?.media_id ?? null, states };
   };
-  const ages = rows.filter(r => r.kind === 'characters' && r.fields?.identity_of === base.id && r.id !== base.id).sort(byId);
+  const ages = rows.filter(r => r.kind === 'characters' && r.fields?.identity_of === base.id && r.id !== base.id).sort(cmpNodeId);
   return [entry(base, true), ...ages.map(r => entry(r, false))];
 }
 
@@ -113,7 +134,13 @@ function scoreNodeMatch(n, q, wordRe) {
   const nameStr = String(n.name || '').toLowerCase().trim();
   const aliases = [...(n.same_as_members || []), ...(n.folded_names || [])].map(s => String(s || '').toLowerCase().trim()).filter(Boolean);
   const descStr = String(n.description || '').toLowerCase();
-  const notesStr = String(n.fields?.notes || '').toLowerCase();
+  const rawNotes = String(n.fields?.notes || '');
+  const cleanedNotes = rawNotes
+    .split('\n')
+    .filter(line => !/^(?:absorbs mention|mention time_point_|refers_to time_point_)/i.test(line.trim()))
+    .join('\n')
+    .toLowerCase();
+  const notesStr = cleanedNotes;
   const wardrobeStr = String(n.fields?.wardrobe || n.fields?.differences || '').toLowerCase();
 
   if (nameStr === q || idStr === q || idStr === `character_${q}` || idStr === `location_${q}` || idStr === `prop_${q}`) return 100;
@@ -158,9 +185,12 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
   }
 
   // If we have strong whole-word/name matches (score >= 45) for a short query (<= 4 chars like "Ren", "Mei", "Lin"), drop weak substring noise (score === 20)
+  const hasNameMatch = (kind === 'characters' || kind === 'locations') && scored.some(x => x.score >= 70);
   const hasStrongMatch = q.length > 0 && q.length <= 4 && scored.some(x => x.score >= 45);
-  const filtered = hasStrongMatch ? scored.filter(x => x.score >= 45) : scored;
-  filtered.sort((a, b) => (b.score - a.score) || ((b.n.time_points?.length || 0) - (a.n.time_points?.length || 0)) || byId(a.n, b.n));
+  const filtered = hasNameMatch
+    ? scored.filter(x => x.score >= 60)
+    : (hasStrongMatch ? scored.filter(x => x.score >= 45) : scored);
+  filtered.sort((a, b) => (b.score - a.score) || ((b.n.time_points?.length || 0) - (a.n.time_points?.length || 0)) || cmpNodeId(a.n, b.n));
 
   const hits = filtered.map(x => x.n);
   const shown = hits.slice(0, MAX_NODES);
@@ -211,7 +241,7 @@ export async function readNode(store, project_id, id) {
       ...brief(n, tpToScene),
       retired: Boolean(n.fields?._retired),
       description: n.description,
-      fields: n.fields,
+      fields: cleanPublicFields(n.fields),
       confidence: n.confidence,
       stale_reason: n.stale_reason,
       time_point_ids: n.time_points || [],
@@ -332,7 +362,7 @@ export async function readGraph(store, project_id, { mode } = {}) {
       mode: 'cards',
       seconds_per_time_point: SECONDS_PER_TIME_POINT,
       counts,
-      scenes: map.scenes,
+      scenes: map.scenes.map(toSceneTocItem),
       cast_roster: map.cast_roster,
       location_roster: map.location_roster,
       time_point_cards: map.time_point_cards,
@@ -405,8 +435,26 @@ export async function readStoryMap(store, project_id) {
   return out;
 }
 
+const toSceneTocItem = s => ({
+  scene_id: s.scene_id,
+  index: s.index,
+  ...(s.scene_heading ? { scene_heading: s.scene_heading } : {}),
+  location: s.location,
+  location_name: s.location_name,
+  ...(s.sublocations?.length ? { sublocations: s.sublocations } : {}),
+  time_of_day: s.time_of_day,
+  start_time_point: s.start_time_point,
+  end_time_point: s.end_time_point,
+  count: s.count,
+  duration_seconds: s.duration_seconds,
+  cast: s.cast,
+  cast_names: s.cast_names,
+  props_count: Array.isArray(s.props) ? s.props.length : 0,
+  summary: s.summary,
+});
+
 /** scenes: first-class scene table of contents (or a single scene with its boards and time-point cards). */
-export async function readScenes(store, project_id, { scene_id = null, include_cards = false } = {}) {
+export async function readScenes(store, project_id, { scene_id = null, include_cards = false, include_details = false } = {}) {
   const map = await readStoryMap(store, project_id);
   if (scene_id) {
     const sc = map.scenes.find(s => s.scene_id === scene_id || String(s.index) === String(scene_id).replace(/^scene_0*/i, ''));
@@ -425,7 +473,7 @@ export async function readScenes(store, project_id, { scene_id = null, include_c
     total_scenes: map.scenes.length,
     total_time_points: map.total_time_points,
     seconds_per_time_point: map.seconds_per_time_point,
-    scenes: map.scenes,
+    scenes: include_details ? map.scenes : map.scenes.map(toSceneTocItem),
     cast_roster: map.cast_roster,
     location_roster: map.location_roster,
     ...(include_cards ? { time_point_cards: map.time_point_cards } : {}),
@@ -542,7 +590,6 @@ export async function overview(store, project_id) {
         time_point_count: c.time_point_count,
         has_look: c.has_look,
         has_reference: c.has_reference,
-        summary_card: c.summary_card,
       })),
       location_roster: map.location_roster.map(l => ({
         id: l.id,
@@ -551,7 +598,6 @@ export async function overview(store, project_id) {
         time_point_count: l.time_point_count,
         has_look: l.has_look,
         has_reference: l.has_reference,
-        summary_card: l.summary_card,
       })),
     } : {}),
   };

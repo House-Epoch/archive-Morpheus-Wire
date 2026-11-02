@@ -338,7 +338,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           if(!state.all_ready)throw error('FRAME_REVIEW_NOT_READY');
         }
       }
-      const out=await callTool({store,morpheus,deps,readJob:async x=>(await nativeMedia.invoke(who,'morpheus_read_provider_job',{project_id:x.project_id,job_id:x.job_id})).nativeData,pressSecret,scopes:who.scopes,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,a);
+      const toolArgs=name==='story_atom_graph'&&!a?.mode?{...a,mode:'cards'}:a;
+      const out=await callTool({store,morpheus,deps,readJob:async x=>(await nativeMedia.invoke(who,'morpheus_read_provider_job',{project_id:x.project_id,job_id:x.job_id})).nativeData,pressSecret,scopes:who.scopes,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,toolArgs);
       if(name==='story_atom_frame_review'){
         const state=await frameView(who,out._meta['story_atom/press_ticket']);
         return {...out,how:'Review each clean frame and confirm Keep, Edit or Regenerate intent. Regenerate records a request for preparation; no job is approved or paid.',

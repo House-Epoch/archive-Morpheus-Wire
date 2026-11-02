@@ -79,7 +79,7 @@ export function hydrateApproval(value:unknown):boolean{
   if(!b||!valid(b)||typeof ticket!=='string')return false;
   const key=keyOf(b);
   card.hidden=false;
-  window.openai?.notifyIntrinsicHeight?.(640);
+  (window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
   clearTimeout(expiry);
   const remaining=Date.parse(b.ticket_expires_at||'')-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.key===key)paint(active);},remaining+1);

@@ -125,12 +125,14 @@ function matchHeadingToLocationNode(headingLocName, nodes, byId) {
 
 /**
  * Checks whether two dialogue fragments `lineA` and `lineB` appear contiguously in the verbatim text window
- * (`textWindow`) with zero narrative/action words between them. Works on any unstructured prose or script text.
+ * (`textWindow`) with zero narrative/action words and zero quote boundaries (`"` / `“` / `”`) between them.
  */
 function areFragmentsContiguousInText(lineA, lineB, textWindow) {
-  const kA = normLineKey(lineA);
-  const kB = normLineKey(lineB);
-  const kWin = normLineKey(textWindow);
+  const cleanA = String(lineA ?? '').replace(/^["“]+|["”]+$/g, '');
+  const cleanB = String(lineB ?? '').replace(/^["“]+|["”]+$/g, '');
+  const kA = normLineKey(cleanA);
+  const kB = normLineKey(cleanB);
+  const kWin = normLineKey(String(textWindow ?? '').replace(/["“”]/g, ' qbreak '));
   if (!kA || !kB || !kWin) return false;
   const combined = `${kA} ${kB}`;
   return kWin.includes(combined);
@@ -365,16 +367,17 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
       }
     }
 
-    // 3B. Join split utterances across the `tA -> tB` boundary when contiguous in `tA.text + tB.text` or open punctuation
+    // 3B. Join split utterances across the `tA -> tB` boundary when contiguous in `tA.text + tB.text`
     const lastA = listA.at(-1), firstB = listB[0];
     if (!lastA || !firstB) continue;
     const spkA = normSpeaker(lastA.speaker), spkB = normSpeaker(firstB.speaker);
     if (spkA && spkB && spkA !== spkB) continue;
     const textWin = `${tA.text ?? ''} ${tB.text ?? ''}`;
-    const openEnd = !/[.!?…"”']$/.test(lastA.line.trim());
-    const contStart = /^[a-z,;—\-…]/.test(firstB.line.trim());
+    const hasQuotesInStream = /["“”]/.test(textWin);
+    const openEnd = !hasQuotesInStream && !/[.!?…"”']$/.test(lastA.line.trim());
+    const contStart = !hasQuotesInStream && /^[a-z,;—\-…]/.test(firstB.line.trim());
     const contiguousInStream = !lastA._user_edited && !firstB._user_edited && areFragmentsContiguousInText(lastA.line, firstB.line, textWin);
-    if (openEnd || contStart || contiguousInStream) {
+    if (contiguousInStream || openEnd || contStart) {
       const joined = `${lastA.line.replace(/\s+$/, '')} ${firstB.line.replace(/^\s+/, '')}`.trim();
       lastA.line = joined;
       lastA.full_line = joined;
@@ -401,7 +404,6 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   const { nodes, timePoints: foldedTps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const rootCastOf = buildCastRootMap(nodes, edges, canonOf);
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...foldedTps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const todByTp = new Map(resolveTimeOfDay(orderedTps).map(r => [r.time_point, r.time_of_day]));
 
@@ -598,16 +600,16 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     resolvedTps.push({
       id: t.id,
       order: t.order,
-      text: swapProse(clean(t.text) ?? ''),
-      clean_text: swapProse(clean(sentMeta?.clean_text) ?? clean(t.text) ?? ''),
+      text: clean(t.text) ?? '',
+      clean_text: clean(sentMeta?.clean_text) ?? clean(t.text) ?? '',
       place,
       sublocation,
       scene_heading: headingAtTp.get(t.id)?.heading ?? null,
       time_of_day: headingAtTp.get(t.id)?.time_of_day ?? todByTp.get(t.id) ?? clean(t.time_of_day) ?? activeHeading?.time_of_day ?? null,
       cast,
       props,
-      action: swapProse(rawAction),
-      resolved_action: swapProse(resolved_action),
+      action: rawAction,
+      resolved_action,
       ...(subject_continuity ? { subject_continuity } : {}),
       dialogue,
       spill_in_words,
@@ -970,6 +972,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       for (const fn of canonNode.folded_names || []) registerName(fn, canonId);
     }
     if (n.id !== canonId || (clean(n.name) && clean(n.name) !== name_table.entities[canonId].canonical_name)) {
+      const isNamedKinshipAlias = /^[A-Z][a-zA-Z\s'-]*[’']s\s+(?:mother|father|sister|brother|daughter|son|wife|husband)$/i.test(String(n.name ?? '').trim());
+      if (n.kind === 'characters' && isRoleOrMentionLabel(n) && !isNamedKinshipAlias) continue;
       const tps = (n.time_points || []).filter(tp => tpToScene.has(tp));
       const scs = [...new Set(tps.map(tp => tpToScene.get(tp)?.scene_id).filter(Boolean))];
       const sampleTp = resolvedTps.find(t => t.id === tps[0]);
@@ -1103,7 +1107,6 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       has_look: Boolean(look),
       has_reference,
       missing_fields,
-      summary_card: `${clean(n.name) ?? n.id}${f.age ? ` (${f.age})` : ''} — ${look || 'no look yet'}${wardrobe ? ` | Wardrobe: ${wardrobe}` : ''} | Scenes: ${scs.join(', ') || 'none'} (${tpCount} TPs)`,
     };
   });
 
@@ -1129,7 +1132,6 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       has_look: Boolean(look),
       has_reference,
       missing_fields,
-      summary_card: `${clean(n.name) ?? n.id} — ${look || 'no setting description yet'} | Scenes: ${scs.join(', ') || 'none'} (${tpCount} TPs)`,
     };
   });
 

@@ -80,7 +80,7 @@ function showPicker(data:PickerData){
   const matches=data.recommendations||[];
   pickerSuggestion.textContent=matches.length===1?'This source or title matches “'+matches[0].name+'”. Choose it below to open the saved project.':matches.length>1?'Several saved projects match this source or title. Choose the one you want.':'';
   pickerSuggestion.hidden=!matches.length;renderProjects();window.openai?.setWidgetState?.({project_id:null,selected_node:null});
-  window.openai?.notifyIntrinsicHeight?.(640);
+  (window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
 }
 async function openProject(project_id:string){
   if(pickerBusy||!safeId(project_id)||!pickerData.projects.some(p=>p.project_id===project_id))return;
@@ -133,7 +133,7 @@ function queueRender(){
         // A host snapshot/patch may arrive while the renderer is initializing.
         if(current!==graph){graph=current;await nav.sync(graph);renderedGraph=graph;}
         if(displayingDialog||current?.project?.id!==project)return;
-        root.style.visibility='';window.openai?.notifyIntrinsicHeight?.(640);
+        root.style.visibility='';(window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
       }catch{
         if(!displayingDialog&&current?.project?.id===project){root.style.visibility='';notice('The graph could not be displayed. Reopen the workspace to retry.');}
       }finally{applyingGraph=false;saveView();}

@@ -148,6 +148,7 @@ export const TOOLS = [
       node: s('For state_at: character node id or name.'),
       time_point: s('For state_at: time point id.'),
       include_cards: { type: 'boolean', description: 'For scenes: include time_point_cards.' },
+      include_details: { type: 'boolean', description: 'For scenes: include full time_points and props arrays on each scene item.' },
       confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
@@ -351,7 +352,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_projects': {
       if(['delete_begin','delete_commit','delete_abort'].includes(a.action))return projectDeletionPhase(store,user,a.project_id,a.confirm_project_id,a.action);
       if (a.action === 'delete' || a.action === 'delete_preview') return deleteProject(store, user, a.project_id, a.confirm_project_id, a.action === 'delete_preview');
-      if (a.action === 'reserve_source_upload') return reserveSourceUpload({ user, file_name: a.name || 'script.md' });
+      if (a.action === 'reserve_source_upload') return reserveSourceUpload({ store, user, file_name: a.name || 'script.md' });
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
@@ -361,7 +362,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
         story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
       if (a.action === 'story_map') { await owned(); return readStoryMap(store, a.project_id); }
-      if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true }); }
+      if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true, include_details: a.include_details === true }); }
       if (a.action === 'state_at') { await owned(); return readStateAt(store, a.project_id, { node: a.node, scene_id: a.scene_id, time_point: a.time_point }); }
       if (a.action === 'readiness') { await owned(); return readReadiness(store, a.project_id); }
       if (a.action === 'confirm_story') {

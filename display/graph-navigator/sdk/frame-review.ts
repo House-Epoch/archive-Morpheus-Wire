@@ -80,7 +80,7 @@ function valid(view:View){return view&&typeof view.project_id==='string'&&typeof
 export function hydrateFrameReview(value:unknown):boolean{
   const meta=metadata(value),view=meta?.['story_atom/frame_review'] as View|undefined,ticket=meta?.['story_atom/press_ticket'];
   if(!view||!valid(view)||typeof ticket!=='string')return false;
-  card.hidden=false;window.openai?.notifyIntrinsicHeight?.(640);clearTimeout(expiry);
+  card.hidden=false;(window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);clearTimeout(expiry);
   const remaining=Date.parse(view.ticket_expires_at)-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.view.review_id===view.review_id)paint(active);},remaining+1);
   if(active?.view.review_id===view.review_id){active.ticket=ticket;active.view=view;paint(active);return true;}
