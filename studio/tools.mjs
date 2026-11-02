@@ -176,7 +176,7 @@ async function planTrailerWorkspace(ctx, args) {
   let time_points = Array.isArray(args.time_points) && args.time_points.length ? args.time_points : null;
   let nodes = Array.isArray(args.nodes) ? args.nodes : [];
   if (!time_points) {
-    const map = await sa(ctx, 'story_atom_projects', { action: 'story_map', project_id }).catch(() => null);
+    const map = await sa(ctx, 'story_atom_projects', { action: 'story_map', project_id, include_details: true }).catch(() => null);
     if (Array.isArray(map?.time_points) && map.time_points.length) {
       time_points = map.time_points;
     } else {
@@ -471,9 +471,10 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, story_map, create, rename, archive, unarchive, making; confirm_story on their yes; delete_preview, delete (pass confirm_project_id).',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
+    description: 'List, open, scenes, readiness, state_at, story_map, create, rename, archive, unarchive, making, confirm_story, delete_preview, delete.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'scenes', 'readiness', 'state_at', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
       confirm_project_id:{type:'string'},
+      scene_id: { type: 'string', maxLength: 80 }, node: { type: 'string', maxLength: 160 }, time_point: { type: 'string', maxLength: 60 },
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
@@ -494,7 +495,15 @@ const BASE_TOOLS = [
           : rawConfirm;
         return ctx.deleteProject(found.project_id, confirm, a.action === 'delete_preview');
       }
-      if (a.action === 'open' || a.action === 'story_map') return sa(ctx, 'story_atom_projects', { action: a.action, project_id });
+      if (['open', 'story_map', 'scenes', 'readiness', 'state_at'].includes(a.action)) {
+        return sa(ctx, 'story_atom_projects', clean({
+          action: a.action,
+          project_id,
+          scene_id: a.scene_id,
+          node: a.node,
+          time_point: a.time_point,
+        }));
+      }
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
       if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
@@ -514,7 +523,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_find',
-    description: 'Search the graph by name/words; kind: characters, locations or props (or from..to range).',
+    description: 'Search the graph by name/words; kind: characters, locations or props.',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
     handler: async (ctx, a) => {
@@ -525,18 +534,18 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_node',
-    description: 'Read one graph node (fields, states, links).',
-    params: obj({ project_id: PID_NOTE, node: { type: 'string', minLength: 1, maxLength: 200 } }, ['node']),
-    handler: (ctx, a) => sa(ctx, 'story_atom_node', { project_id: needProject(ctx, a), node: a.node }),
+    description: 'Read one node (fields, states, links, inbound).',
+    params: obj({ project_id: PID_NOTE, node: { type: 'string', minLength: 1, maxLength: 200 }, include_inbound: { type: 'boolean' } }, ['node']),
+    handler: (ctx, a) => sa(ctx, 'story_atom_node', clean({ project_id: needProject(ctx, a), node: a.node, include_inbound: a.include_inbound })),
   },
   {
     name: 'graph_window',
-    description: 'Read a range of time points (from..to, one 4-point board).',
-    params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }, ['from', 'to']),
+    description: 'Read time points (from..to, snap:true).',
+    params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, snap: { type: 'boolean' } }, ['from', 'to']),
     handler: async (ctx, a) => {
       const project_id = needProject(ctx, a);
       const range = await timePointRange(ctx, project_id, a.from, a.to, WINDOW_MAX);
-      return range ? sa(ctx, 'story_atom_window', { project_id, ...range }) : { error: 'This story has no time points yet.' };
+      return range ? sa(ctx, 'story_atom_window', clean({ project_id, ...range, snap: a.snap })) : { error: 'This story has no time points yet.' };
     },
   },
   {
@@ -547,7 +556,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
+    description: 'This chat’s workspace: create from stated output/aspect/duration; read before asking.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
@@ -603,7 +612,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Request approval for a wave, or read it. Approve on the card or via story_atom_approval (action approve, delegated_in_chat:true).',
+    description: 'Request wave approval or read it. Approve on the card or story_atom_approval.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
@@ -691,8 +700,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Story Atom and Morpheus Wire guides. Studio skills (generate-cast-references, build-storyboard...) load with the skill tool.',
-    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills: a morpheus_ name from its list (none lists them).' },
+    description: 'Story Atom and Morpheus Wire guides. Studio skills load with skill.',
+    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills name (none lists all).' },
       offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
     handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
   },

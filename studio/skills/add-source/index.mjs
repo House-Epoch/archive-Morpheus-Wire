@@ -153,7 +153,7 @@ export const READ_TOOLS = [
     parameters: { type: 'object', properties: { node: { type: 'string', minLength: 1, maxLength: 200 } }, required: ['node'], additionalProperties: false } } },
   { type: 'function', function: { name: 'story_atom_window', description: 'Read the time points from..to (time point ids; at most 96 time points in one call) with verbatim text, their time point fields and the nodes touching them.',
     parameters: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], additionalProperties: false } } },
-  { type: 'function', function: { name: 'story_atom_source', description: 'The verbatim 25-word source slices for the given time point ids (at most 96).',
+  { type: 'function', function: { name: 'story_atom_source', description: 'The verbatim 25-token source slices for the given time point ids (at most 96).',
     parameters: { type: 'object', properties: { time_points: { type: 'array', items: { type: 'string' }, maxItems: 96 } }, required: ['time_points'], additionalProperties: false } } },
 ];
 

@@ -44,7 +44,8 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     const opened = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!opened.project_id) throw fail(404, 'not_found');
-    if ((Number(opened.time_points) || 0) * 25 > maxWords) throw fail(413, 'source_too_long');
+    const openedWords = Number(opened.words) > 0 ? Number(opened.words) : (Number(opened.time_points) || 0) * 25;
+    if (openedWords > maxWords) throw fail(413, 'source_too_long');
     const live = livePerson(person);
     const events = [];
     const keep = mode === 'mesh' ? 400 : 60;

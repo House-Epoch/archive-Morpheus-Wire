@@ -438,7 +438,9 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         if (typeof held?.text === 'string' && held.text.trim()) { text = held.text; name ??= held.name ?? undefined; }
       }
       if (text === undefined) {
-        words = (Number(overview.time_points) || 0) * 25;
+        const heldSource = !(Number(overview.words) > 0) ? await store.getSource(person.id, project_id).catch(() => null) : null;
+        const heldWords = typeof heldSource?.text === 'string' && heldSource.text.trim() ? heldSource.text.trim().split(/\s+/).length : 0;
+        words = Number(overview.words) > 0 ? Number(overview.words) : heldWords > 0 ? heldWords : (Number(overview.time_points) || 0) * 25;
         if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
         project = project_id;
       } else {
@@ -766,10 +768,13 @@ async function resumeRun(person, project, { approved = true } = {}) {
     pregraphActive.add(person.id); reserved = true;
     const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!overview.project_id) throw fail(404, 'not_found');
-    const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
+    const heldSource = !(Number(overview.words) > 0) ? await store.getSource(person.id, project).catch(() => null) : null;
+    const heldWords = typeof heldSource?.text === 'string' && heldSource.text.trim() ? heldSource.text.trim().split(/\s+/).length : undefined;
+    const actualWords = Number(overview.words) > 0 ? Number(overview.words) : heldWords;
+    const decision = resumeDecision({ timePoints: overview.time_points, words: actualWords, maxWords: PREGRAPH_MAX_WORDS });
     if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
     const id = 'pg_' + randomUUID();
-    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, words: actualWords, approved });
     pregraphs.set(id, state);
     logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
     const launch = () => launchPregraph(person, state);
@@ -912,7 +917,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     }
   }
 
-  let characters = [], locations = [], props = [], styles = [], overview = null, workspaceSummary = '';
+  let characters = [], locations = [], props = [], styles = [], overview = null, workspaceSummary = '', readinessSummary = '';
   let activeStepNote = '';
   let styleSheetLocked = false, placeLocked = true, coverLocked = false;
   let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
@@ -928,6 +933,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       store.readHeld(person.id, project).catch(() => []),
     ]);
     overview = ovRes?.structuredContent ?? null;
+    try { const rd = (await saClient.call('story_atom_projects', { action: 'readiness', project_id: project }).catch(() => null))?.structuredContent; if (rd) { const noLookChars = (rd.characters || []).filter(c => !c.has_look && !c.is_extra).map(c => c.name); const noLookLocs = (rd.locations || []).filter(l => !l.has_look).map(l => l.name); if (noLookChars.length || noLookLocs.length) readinessSummary = `Missing look descriptions (ask about these): Characters=[${noLookChars.slice(0, 6).join(', ') || 'none'}], Locations=[${noLookLocs.slice(0, 6).join(', ') || 'none'}]`; } } catch {}
     try { const wsList = await saClient.call('story_atom_workspace', { action: 'list', project_id: project }).then(r => r?.structuredContent?.workspaces ?? []).catch(() => []); const activeWs = wsList[0] ?? null; const enrichSnap = await skillOps.enrichmentSnapshot(person, project).catch(() => null); const wsBits = [activeWs ? `workspace=${activeWs.name || activeWs.workspace_id || activeWs.id} (output=${activeWs.output || 'video'}, aspect=${activeWs.aspect_ratio || '16:9'})` : 'workspace=none yet', enrichSnap?.status ? `enrichment=${enrichSnap.status}` : ''].filter(Boolean); workspaceSummary = wsBits.join(', '); } catch {}
     // One entry per identity: aliases folded into their canonical character (parents from the same graph read). Without the graph's
     // parents map the list stays unfolded, as before.
@@ -1009,6 +1015,7 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
   if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
   if (workspaceSummary) noteLines.push(`- Active Workspace & Enrichment: ${workspaceSummary}`);
+  if (readinessSummary) noteLines.push(`- Readiness: ${readinessSummary}`);
   if (activeStepNote) noteLines.push(`- Active Step Gate (strict order — finish this step 100% before moving forward): ${activeStepNote}`);
 
   const data = {

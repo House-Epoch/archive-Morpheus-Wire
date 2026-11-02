@@ -128,7 +128,7 @@ const CLAIM_NOUN_RE = /\b(look|looks|making|cover|style|outfit|hair|age|tone|cas
 const NEGATED_RE = /\b(not|no|yet)\b|n['’]t\b/i;
 // Tools that only read (a lookup, or a list/open/status action): a turn with only these backs no claim.
 const READ_TOOLS = new Set(['graph_find', 'graph_node', 'graph_window', 'graph_flags', 'read_skill']);
-const READ_ACTIONS = new Set(['list', 'open', 'get', 'read', 'status', 'find', 'show']);
+const READ_ACTIONS = new Set(['list', 'open', 'get', 'read', 'status', 'find', 'show', 'story_map', 'scenes', 'readiness', 'state_at']);
 export function readOnlyCall(name, args) {
   if (READ_TOOLS.has(name)) return true;
   try { return READ_ACTIONS.has(JSON.parse(args || '{}')?.action); } catch { return false; }

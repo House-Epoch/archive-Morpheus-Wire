@@ -183,10 +183,11 @@ export const listProjects = (store, owner_id) => store.list('sa_projects', { own
 
 export async function projectDeletionPhase(store, owner, id, confirmation, action) {
   const p=await ownedProject(store,owner,id,{allowDeleting:true});
-  if(confirmation!==p.id)throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
+  const okConfirm=typeof confirmation==='string'&&[p.id,p.identity_id,p.legacy_id].filter(Boolean).includes(confirmation);
+  if(!okConfirm)throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
   let receipt=await store.get('sa_project_deletions',{project_id:p.id});
   if(action==='delete_abort') {
-    if(receipt?.phase==='cleaning')throw new Error('PROJECT_CLEANUP_ALREADY_STARTED');
+    if(receipt?.phase==='deleted')throw new Error('PROJECT_CLEANUP_ALREADY_STARTED');
     await store.update('sa_projects',{id:p.id},{deletion_started_at:null});
     await store.remove('sa_project_deletions',{project_id:p.id,owner_id:owner});
     return {project_id:p.id,aborted:true};
@@ -208,11 +209,12 @@ export async function projectDeletionPhase(store, owner, id, confirmation, actio
 // agent: Roxy
 export async function deleteProject(store, owner, id, confirmation, dryRun = false) {
   const project = await ownedProject(store, owner, id, {allowDeleting:true});
-  if (confirmation !== project.id) throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
+  const okConfirm = typeof confirmation === 'string' && [project.id, project.identity_id, project.legacy_id].filter(Boolean).includes(confirmation);
+  if (!okConfirm) throw new Error('PROJECT_DELETE_CONFIRMATION_REQUIRED');
   if ((await store.list('sa_runs', { project_id: project.id })).some(r => r.status === 'running'))
     throw new Error('PROJECT_HAS_ACTIVE_RUN');
   if (dryRun) return {project_id:project.id,ready:true,permanent:true};
-  await projectDeletionPhase(store,owner,project.id,confirmation,'delete_commit');
+  await projectDeletionPhase(store,owner,project.id,project.id,'delete_commit');
   for (const table of ['sa_connection_checks', 'sa_presses', 'sa_provider_tasks', 'sa_runs',
     'sa_edges', 'sa_node_versions', 'sa_flags', 'sa_workspaces', 'sa_nodes', 'sa_time_points',
     'sa_sources', 'sa_graph_revisions', 'sh_observations'])

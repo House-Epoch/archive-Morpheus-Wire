@@ -20,6 +20,7 @@ test('no_graph: a project with no time points is refused (a first build goes thr
 test('source_too_long: a project over the word cap is refused, as an existing project is in startPregraph', () => {
   assert.deepEqual(resumeDecision({ timePoints: 2400, maxWords: 60000 }), { ok: true });
   assert.deepEqual(resumeDecision({ timePoints: 2401, maxWords: 60000 }), { error: 'source_too_long' });
+  assert.deepEqual(resumeDecision({ timePoints: 2500, words: 47500, maxWords: 60000 }), { ok: true });
   assert.deepEqual(resumeDecision({ timePoints: 3, maxWords: 60 }), { error: 'source_too_long' });
 });
 
@@ -71,6 +72,7 @@ test('resumeState: a new running run on the same project, binding mode, no sourc
   assert.equal(s.source, null);
   assert.equal(s.name, 'Julie');
   assert.equal(s.words, 1000);
+  assert.equal(resumeState({ id: 'pg_w', user: 'u1', project: P, timePoints: 40, words: 760 }).words, 760);
   assert.equal(s.requested, '2026-10-24T15:30:00.000Z');
   assert.equal(s.resumed, true);
   assert.deepEqual(s.seen, primedSeen(40));
