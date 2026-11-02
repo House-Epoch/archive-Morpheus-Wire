@@ -13,6 +13,7 @@ WHAT YOU REPORT. Only for targets that appear or are clearly implied in this win
 PROVENANCE, on every item:
 - "provenance": "evidence" when the text states it (a quote supports it); "inferred" when you read it from the setting, genre, era or context and the text does not say it. Inferred items are welcome: a place with no stated weather still has the weather the scene implies. Never present an inference as evidence.
 - "evidence": a short quote copied verbatim from the window for an evidence item; empty for an inferred item.
+- Never write a placeholder as a value ("unspecified", "unknown", "not discernible", "not stated", "n/a"): infer a value from the setting, era and context and mark it inferred.
 RULES:
 - A mention of any name in a target's "also_called" is that target: report it under the target's id, never under a name.
 - Report what the window supports; do not invent a target and do not name a target that is not in "targets".

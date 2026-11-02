@@ -37,6 +37,8 @@ function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = [])
   return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${h.toString(36)}`;
 }
 
+// A look value may already name its noun ("medium skin", "brown eyes"): the noun is added only when it is missing.
+const withNoun = (v, noun) => (new RegExp('\\b' + noun + '\\b', 'i').test(String(v)) ? String(v) : `${v} ${noun}`);
 export function invalidateStoryMapCache(project_id = null) {
   if (project_id) _storyMapCache.delete(project_id);
   else _storyMapCache.clear();
@@ -106,9 +108,9 @@ const brief = (n, tpToScene = null) => {
           f.appearance,
           f.build,
           f.face,
-          f.hair || (f.hair_color ? `${f.hair_color} hair` : null),
-          f.eyes ? `${f.eyes} eyes` : null,
-          f.skin ? `${f.skin} skin` : null,
+          f.hair || (f.hair_color ? withNoun(f.hair_color, 'hair') : null),
+          f.eyes ? withNoun(f.eyes, 'eyes') : null,
+          f.skin ? withNoun(f.skin, 'skin') : null,
         ].filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).join(', ')
       : null,
     f.wardrobe ? `wardrobe: ${f.wardrobe}` : null,

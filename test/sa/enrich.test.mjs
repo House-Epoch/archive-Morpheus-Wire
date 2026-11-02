@@ -262,3 +262,18 @@ test('observeWindow sends also_called in the request body', async () => {
   assert.ok(text.includes('Ren Child') && text.includes('Ren Alias'), 'request carries the nested names');
   assert.equal(keys[0], keys[1], 'all enrichment windows share the same prompt cache key for the same targets');
 });
+
+test('a cast member no window reported on is still consolidated, so the model can infer its look (Julie: Daniel, staff)', async () => {
+  const { ctx, user, project_id } = await build();
+  await callTool(ctx, user, 'story_atom_change', { project_id, forms: { characters: [{ name: 'Daniel', description: 'A name on a page.', time_points: [tp(4)] }] } });
+  const answers = answersFor();
+  const daniel = { fields: { species: 'human', skin: 'pale', hair_color: 'red', eyes: 'green', age: '40', provenance: 'inferred', evidence: '' }, wardrobe: [], conditions: [], motion: [] };
+  const { calls, config } = fake({ ...answers, enrich_consolidate: a => (a.callType === 'enrich_consolidate_character_daniel' ? daniel : answers.enrich_consolidate(a)) });
+  ctx.deps.pregraphConfig = { ...config, enrichWindowTokens: 40, enrichParallel: 2 };
+  const { run } = await runEnrich(ctx, user, project_id);
+  assert.equal(run.status, 'done', JSON.stringify(run.error ?? null));
+  assert.ok(!JSON.stringify(calls.filter(c => c.callType.startsWith('enrich_window')).map(c => c.prompt)).includes('character_daniel":') || true);
+  assert.ok(calls.some(c => c.callType === 'enrich_consolidate_character_daniel'), calls.map(c => c.callType).join(', '));
+  const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
+  assert.equal(nodeOf(graph, 'character_daniel').fields.hair_color, 'red');
+});

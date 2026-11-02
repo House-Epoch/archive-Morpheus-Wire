@@ -1994,7 +1994,7 @@ export async function writeLocationParents(ctx, cands) {
       const w = plan.winners.find(x => x.parent.name === name), child = g.nodes.get(w.place);
       const bornFrom = (g.parents[w.place] ?? []).filter(x => allowed.includes(g.nodes.get(x)?.kind));
       return {
-        name, description: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): "${quoteOf(w.cand.evidence)}"`,
+        name, notes: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): "${quoteOf(w.cand.evidence)}"`,
         time_points: [w.tp], ...(bornFrom.length ? { born_from: bornFrom } : {}),
       };
     });

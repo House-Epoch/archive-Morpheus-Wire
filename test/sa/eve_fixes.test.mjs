@@ -1,7 +1,8 @@
 // Regression tests for the 2026-11-02 review fixes, built from the exact live inputs that failed (InterKnotted Ep 1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStoryMap, absorbedLookQuotes } from '../../service/sa/story-map.mjs';
+import { buildStoryMap, absorbedLookQuotes, characterLookText } from '../../service/sa/story-map.mjs';
+import { isRoleOrMentionLabel } from '../../service/sa/same-as.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { readStoryMap, readNode } from '../../service/sa/reads.mjs';
@@ -106,4 +107,16 @@ test('readiness counts leads and extras apart: an extra with a look never counts
   assert.equal(sum.extras_with_look, 1);
   assert.equal(sum.characters_with_look, undefined, 'the mixed count is gone');
   assert.equal(sum.ready_for_references, false);
+});
+
+test('look compile never doubles a noun the value already names (Julie: "medium skin skin")', () => {
+  const look = characterLookText({ fields: { age: '33', skin: 'medium skin', hair_color: 'dark', eyes: 'brown eyes' } });
+  assert.equal(look, '33; medium skin; dark hair; brown eyes');
+  assert.ok(!/skin skin|eyes eyes|hair hair/i.test(look));
+});
+test('role labels are extras, real names stay lead cast (Julie roster)', () => {
+  for (const role of ['staff', 'VENDOR', 'ASSISTANT', 'SALESPERSON', 'teenager', 'Campaign Photographer', 'MALE MODEL', 'adult male model', 'an ATTENDANT'])
+    assert.equal(isRoleOrMentionLabel(role), true, role);
+  for (const name of ['Julie Hart', 'EVAN MERCER', 'Daniel', 'OFC. K. REED', 'Dr. Leena Shah', 'NORA'])
+    assert.equal(isRoleOrMentionLabel(name), false, name);
 });

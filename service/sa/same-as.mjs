@@ -40,9 +40,12 @@ const ROLE_WORDS = new Set([
   'shopkeeper', 'shopkeepers', 'organizer', 'organizers', 'seamstress', 'singer', 'singers',
   'villager', 'villagers', 'family', 'families', 'couple', 'couples', 'guest', 'guests',
   'creature', 'creatures', 'bird', 'birds', 'animal', 'animals',
+  // Julie review (2026-11-02): role labels that were read as lead cast
+  'staff', 'vendor', 'vendors', 'assistant', 'assistants', 'salesperson', 'salespeople', 'teen', 'teens', 'teenager', 'teenagers',
+  'photographer', 'photographers', 'model', 'models', 'attendant', 'attendants',
 ]);
 const MODIFIER_WORDS = new Set([
-  'male', 'female', 'young', 'old', 'older', 'elder', 'tall', 'short', 'tiny', 'winged', 'long', 'tailed', 'long-tailed',
+  'male', 'female', 'adult', 'adults', 'young', 'old', 'older', 'elder', 'tall', 'short', 'tiny', 'winged', 'long', 'tailed', 'long-tailed',
   'first', 'second', 'third', 'bridge', 'festival', 'high', 'forest', '1', '2', '3',
 ]);
 const FOLDABLE_OCCUPATION_ROLES = new Set(['stylist', 'barber', 'hairdresser', 'bartender']);

@@ -317,7 +317,9 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   // 2. consolidate: lead targets individually, minor extras batched in chunks of 8 when targets.length > 8
   await progress(1, 'consolidate');
   const consolidated = new Map();
-  const withObservations = targets.map(t => ({ target: t, observations: observationsFor(t, perWindow) })).filter(x => x.observations.length);
+  // Every target is consolidated, with or without observations (Julie 2026-11-02: four cast nodes no window reported on were
+  // dropped here and kept no look). With none, the consolidator infers the look from the setting, as its instructions say.
+  const withObservations = targets.map(t => ({ target: t, observations: observationsFor(t, perWindow) }));
   const useExtrasBatching = targets.length > 8 && config.batchExtras !== false;
   const leadWithObs = useExtrasBatching
     ? withObservations.filter(x => x.target.kind === 'locations' || (x.target.time_points?.length ?? 0) >= 3)
