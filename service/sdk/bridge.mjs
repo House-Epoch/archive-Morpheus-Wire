@@ -282,9 +282,24 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   async function invoke(who,name,a,token) {
     if(HOST_HIDDEN.has(name)) throw error('WINDOW_FLOW_RETIRED');   // the SDK bridge serves outside hosts only: the graph is built with story_atom_pregraph_start
     if (typeof a?.project_id === 'string') {
-      const lifecycle=(name==='story_atom_projects' && String(a.action).startsWith('delete')) || (name==='studio_projects' && String(a.arguments?.action).startsWith('delete'));
+      const lifecycle=(name==='story_atom_projects' && String(a.action).startsWith('delete'))
+        || (name==='studio_projects' && String(a.arguments?.action).startsWith('delete'))
+        || name==='morpheus_delete_project_media';
       const project = await ownedProject(store, who.user_id, a.project_id,{allowDeleting:lifecycle});
-      a = { ...a, project_id: project.id };
+      const matchesProject = v => typeof v === 'string' && [a.project_id, project.id, project.identity_id, project.legacy_id].filter(Boolean).includes(v);
+      const nextArgs = a.arguments && typeof a.arguments === 'object'
+        ? {
+            ...a.arguments,
+            ...(matchesProject(a.arguments.project_id) ? { project_id: project.id } : {}),
+            ...(matchesProject(a.arguments.confirm_project_id) ? { confirm_project_id: project.id } : {}),
+          }
+        : a.arguments;
+      a = {
+        ...a,
+        project_id: project.id,
+        ...(matchesProject(a.confirm_project_id) ? { confirm_project_id: project.id } : {}),
+        ...(nextArgs !== undefined ? { arguments: nextArgs } : {}),
+      };
     }
     if(name.startsWith('studio_')){
       const out=await studioOperations.invoke(who,name,a,token);
