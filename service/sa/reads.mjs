@@ -457,6 +457,7 @@ export async function readGraph(store, project_id, { mode, include_cards = false
       mode: 'cards',
       seconds_per_time_point: SECONDS_PER_TIME_POINT,
       counts,
+      parents,
       scenes: map.scenes.map(toSceneTocItem),
       cast_roster: map.cast_roster.filter(c => !c.is_extra),
       location_roster: map.location_roster,

@@ -153,8 +153,8 @@ export async function locationSlice(store, project_id, nodeId) {
   const weak = /\b(?:lamps?|lanterns?|sun|moon|candles?|dusk|dawn|shadows?|morning|afternoon|evening|night|twilight|sunset|sunrise|noon)\b/i;
   const latest = re => [...said].reverse().find(t => re.test(t));
   const tod = here.map(t => clean(t.time_of_day)).find(Boolean) ?? null;
-  const hasLocMedia = Array.isArray(loc.media) && loc.media.some(m => !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role));
-  const lighting = clean(loc.fields?.lighting) ?? latest(strong) ?? latest(weak) ?? (tod ? `${tod} lighting` : (hasLocMedia || slice.description || slice.appearance ? 'natural ambient lighting' : null));
+  const hasLocMedia = Array.isArray(loc.media) && loc.media.some(m => !m.superseded && !m.superseded_by && ['reference', 'icon', 'sheet'].includes(m.role));
+  const lighting = clean(loc.fields?.lighting) ?? latest(strong) ?? latest(weak) ?? (tod ? `${tod} lighting` : (hasLocMedia || slice.description || slice.appearance || slice.name ? 'natural ambient lighting' : null));
   return { node: loc.id, contents: [...new Set(tags)], slice: { ...slice, lighting }, lighting };
 }
 
