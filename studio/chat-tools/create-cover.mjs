@@ -249,21 +249,110 @@ async function plan(ctx, project) {
 }
 
 /**
- * Checks that EVERY cast node and EVERY location node in the project has a locked identity picture (icon/reference/sheet)
- * before the chat agent is allowed to move to storyboards or final output movement.
+ * Checks that EVERY cast node and EVERY location node in the project (or in the workspace's arrangement when workspace_id is scoped)
+ * has a locked identity picture (icon/reference/sheet) before the chat agent is allowed to move to storyboards or final output movement.
  */
-export async function allIdentitiesNeeds(ctx, project) {
-  const [castList, locList] = await Promise.all([
-    castOf(ctx, project).catch(() => []),
+export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
+  const [allCastNodes, parents, locList] = await Promise.all([
+    nodesOf(ctx, project, 'characters').catch(() => []),
+    parentsOf(ctx, project),
     nodesOf(ctx, project, 'locations').catch(() => []),
   ]);
+  const castList = parents ? foldCharacters(allCastNodes, parents) : allCastNodes;
+  const castNodeByName = new Map(allCastNodes.map(n => [normName(n.name), n.id]));
+
+  let wsTps = null;
+  const wsId = workspace_id || ctx?.workspaceId || null;
+  if (wsId) {
+    const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id: project, workspace_id: wsId }).catch(() => null);
+    const tps = Array.isArray(ws?.time_points) ? ws.time_points : Array.isArray(ws?.arrangement?.picks) ? ws.arrangement.picks.flatMap(p => p?.time_points || []) : null;
+    if (Array.isArray(tps) && tps.length > 0) wsTps = new Set(tps);
+  }
+
+  let usedCastIds = null, usedLocIds = null;
+  if (wsTps) {
+    usedCastIds = new Set();
+    usedLocIds = new Set();
+    const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
+    const gTps = Array.isArray(graph?.time_points) ? graph.time_points : [];
+    const gNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+    const hasTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length)))
+      || gNodes.some(n => Array.isArray(n.time_points) && n.time_points.some(tp => wsTps.has(tp)));
+    if (hasTpDetails) {
+      for (const t of gTps) {
+        const tid = t.id ?? t.time_point;
+        if (!wsTps.has(tid)) continue;
+        if (t.location) usedLocIds.add(t.location);
+        for (const c of t.cast || []) usedCastIds.add(c);
+      }
+      for (const n of gNodes) {
+        const nid = n.id ?? n.node;
+        if (!Array.isArray(n.time_points) || !n.time_points.some(tp => wsTps.has(tp))) continue;
+        if (n.kind === 'characters') usedCastIds.add(nid);
+        if (n.kind === 'locations') usedLocIds.add(nid);
+      }
+    } else {
+      usedCastIds = null;
+      usedLocIds = null;
+    }
+  }
+
   const [castFulls, locFulls] = await Promise.all([
-    Promise.all(castList.map(c => readFull(ctx, project, c.id))),
+    Promise.all(castList.map(async c => {
+      const full = await readFull(ctx, project, c.id);
+      const aliasIds = (c.aliases || []).map(a => castNodeByName.get(normName(a))).filter(id => id && id !== c.id);
+      // Also fold unambiguous short-name / full-name character nodes (e.g. character_julie <-> character_julie_miller)
+      const tokens = normName(c.name).split(/\s+/).filter(Boolean);
+      for (const other of allCastNodes) {
+        if (other.id === c.id || aliasIds.includes(other.id)) continue;
+        const oTokens = normName(other.name).split(/\s+/).filter(Boolean);
+        if ((tokens.length === 1 && oTokens[0] === tokens[0]) || (oTokens.length === 1 && tokens[0] === oTokens[0])) aliasIds.push(other.id);
+      }
+      const aliasFulls = aliasIds.length ? await Promise.all(aliasIds.map(id => readFull(ctx, project, id))) : [];
+      return { full, aliasIds, aliasFulls };
+    })),
     Promise.all(locList.map(l => readFull(ctx, project, l.id))),
   ]);
-  const cast = castList.map((c, i) => ({ id: c.id, name: c.name, pictured: Boolean(pictureOf(castFulls[i])) }));
-  const locations = parentPlaces(locList.map((l, i) => ({ id: l.id, name: l.name, full: locFulls[i] })), l => l.full)
+
+  // When wsTps is present and graph didn't give per-node time_points, check full.time_points if present on readFull nodes
+  if (wsTps && !usedCastIds) {
+    const anyNodeHasTps = castFulls.some(x => Array.isArray(x.full?.time_points)) || locFulls.some(f => Array.isArray(f?.time_points));
+    if (anyNodeHasTps) {
+      usedCastIds = new Set();
+      usedLocIds = new Set();
+      castList.forEach((c, i) => {
+        const tps = [...(castFulls[i].full?.time_points || []), ...castFulls[i].aliasFulls.flatMap(af => af?.time_points || [])];
+        if (tps.some(tp => wsTps.has(tp))) usedCastIds.add(c.id);
+      });
+      locList.forEach((l, i) => {
+        if ((locFulls[i]?.time_points || []).some(tp => wsTps.has(tp))) usedLocIds.add(l.id);
+      });
+    }
+  }
+
+  // Resolve sub-locations to their parent places for workspace scoping
+  if (usedLocIds) {
+    const locById = new Map(locList.map((l, i) => [l.id, locFulls[i]]));
+    for (const lid of [...usedLocIds]) {
+      let cur = locById.get(lid)?.fields?.parent;
+      const seen = new Set([lid]);
+      while (cur && !seen.has(cur)) { seen.add(cur); usedLocIds.add(cur); cur = locById.get(cur)?.fields?.parent; }
+    }
+  }
+
+  const filteredCast = castList.map((c, i) => ({ c, ...castFulls[i] }))
+    .filter(({ c, aliasIds }) => !usedCastIds || usedCastIds.has(c.id) || aliasIds.some(id => usedCastIds.has(id)));
+  const cast = filteredCast.map(({ c, full, aliasFulls }) => ({
+    id: c.id,
+    name: c.name,
+    pictured: Boolean(pictureOf(full) || aliasFulls.some(af => pictureOf(af))),
+  }));
+
+  const allParentLocations = parentPlaces(locList.map((l, i) => ({ id: l.id, name: l.name, full: locFulls[i] })), l => l.full);
+  const locations = allParentLocations
+    .filter(l => !usedLocIds || usedLocIds.has(l.id))
     .map(l => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(l.full)) }));
+
   const missing_cast = cast.filter(c => !c.pictured).map(c => c.name);
   const missing_locations = locations.filter(l => !l.pictured).map(l => l.name);
   const needs = [

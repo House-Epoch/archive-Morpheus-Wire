@@ -559,6 +559,55 @@ test('wave: storyboards and output waves are blocked until all cast and location
   assert.notEqual(sbOk.data.ready, false);
 });
 
+test('wave: workspace-scoped identity gate only requires cast and locations present on the workspace arrangement and satisfies short-name/alias pictures', async () => {
+  const nodesByKind = {
+    characters: [
+      { id: 'character_julie', name: 'Julie', kind: 'characters' },
+      { id: 'character_julie_miller', name: 'Julie Miller', kind: 'characters' },
+      { id: 'character_unused_guard', name: 'Unused Guard', kind: 'characters' },
+    ],
+    locations: [
+      { id: 'location_diner', name: 'Diner', kind: 'locations' },
+      { id: 'location_unused_castle', name: 'Unused Castle', kind: 'locations' },
+    ],
+  };
+  const mediaByNode = {
+    // Picture is linked on the full-name node character_julie_miller while time_point_0001 references character_julie
+    character_julie: [],
+    character_julie_miller: [{ role: 'icon', media_id: 'media_' + '1'.repeat(32) }],
+    character_unused_guard: [], // Not on workspace_trailer, so must NOT block!
+    location_diner: [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }],
+    location_unused_castle: [], // Not on workspace_trailer, so must NOT block!
+  };
+  const ctx = stubCtx({
+    checkIdentities: true,
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_workspace' && args.action === 'read') {
+        return ok({ id: 'workspace_trailer', output: 'trailer', time_points: ['time_point_0001'] });
+      }
+      if (name === 'story_atom_graph') {
+        return ok({
+          parents: { character_julie: ['character_julie_miller'] },
+          time_points: [{ id: 'time_point_0001', location: 'location_diner', cast: ['character_julie'] }],
+          nodes: [...nodesByKind.characters, ...nodesByKind.locations],
+        });
+      }
+      if (name === 'story_atom_find') return ok({ nodes: nodesByKind[args.kind] ?? [] });
+      if (name === 'story_atom_node') {
+        const all = [...nodesByKind.characters, ...nodesByKind.locations];
+        const found = all.find(n => n.id === args.node);
+        return ok({ ...found, media: mediaByNode[args.node] ?? [] });
+      }
+      return ok({ project_id: P, current_workspace_id: 'workspace_trailer' });
+    },
+  });
+
+  const sbRes = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'workspace_trailer' }));
+  assert.equal(sbRes.ok, true);
+  assert.notEqual(sbRes.data.ready, false, 'Unused Guard and Unused Castle do not block trailer workspace, and Julie alias satisfies Julie Miller');
+});
+
 test('workspace song (D-20261028-023): an uploaded track becomes the workspace A1 through set_master_audio', async () => {
   const { conversationWorkspace } = await import('./tools.mjs');
   const calls = [];

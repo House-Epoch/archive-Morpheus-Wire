@@ -183,7 +183,7 @@ export async function conversationWorkspace(ctx, args) {
     }
     // A call about "the workspace" with no id is about the project's current one (live: a read without an id came back "not found" and
     // the chat asked the person to reopen their workspace).
-    if (['read', 'aspect', 'style', 'reorder'].includes(args.action) && !args.workspace_id) {
+    if (['read', 'aspect', 'style', 'reorder', 'arrangement'].includes(args.action) && !args.workspace_id) {
       const current = (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
       if (current) args = { ...args, workspace_id: current };
     }
@@ -436,7 +436,7 @@ const BASE_TOOLS = [
   {
     name: 'projects',
     description: 'List, open, create, rename, archive, unarchive, making; confirm_story on their yes. delete_preview, delete (only after they confirm that exact project; pass confirm_project_id).',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
       confirm_project_id:{type:'string'},
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
@@ -454,7 +454,7 @@ const BASE_TOOLS = [
         if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404,'not_found');
         return ctx.deleteProject(project_id,a.confirm_project_id,a.action==='delete_preview');
       }
-      if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
+      if (a.action === 'open' || a.action === 'story_map') return sa(ctx, 'story_atom_projects', { action: a.action, project_id });
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
       if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
@@ -508,11 +508,12 @@ const BASE_TOOLS = [
   {
     name: 'workspace',
     description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
+      arrangement: { type: 'object' },
       runtime_seconds: { type: 'integer', minimum: 1 },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: conversationWorkspace,
@@ -587,7 +588,7 @@ const BASE_TOOLS = [
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
       }
       if ((args.wave === 'storyboards' || args.wave === 'output') && action !== 'read' && ctx.checkIdentities) {
-        const idCheck = await allIdentitiesNeeds(ctx, args.project_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
+        const idCheck = await allIdentitiesNeeds(ctx, args.project_id, args.workspace_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
         if ((idCheck.cast.length > 0 || idCheck.locations.length > 0) && !idCheck.ready) {
           return {
             ready: false,
