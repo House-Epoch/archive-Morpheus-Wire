@@ -8,7 +8,7 @@ const check = ({data,error}) => { if(error) throw Object.assign(Error('project_c
 export async function purgeMediaProject(db, owner, project, {dry_run=false}={}) {
   const owned=check(await db.from('sa_projects').select('owner_id').eq('id',project).eq('owner_id',owner).limit(1));
   if(!owned.length)throw Object.assign(Error('not_found'),{status:404});
-  const jobs = check(await db.from('mwcp_execution_jobs').select('state').eq('project_id',project).eq('owner_user_id',owner).not('state','in','(ingested,provider_failed,cancelled)').limit(1));
+  const jobs = check(await db.from('mwcp_execution_jobs').select('state').eq('project_id',project).eq('owner_user_id',owner).not('state','in','(prepared,approved,needs_reconciliation,ingested,provider_failed,cancelled)').limit(1));
   if(jobs.length)
     throw Object.assign(Error('project_has_active_media_jobs'),{status:409});
   const assemblies=check(await db.from('mwcp_assemblies').select('state').eq('project_id',project).eq('owner_user_id',owner).in('state',['queued','running','submitting']).limit(1));

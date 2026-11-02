@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "3cdf71c046debf57149c9a73771828a1ab9ce101",
+  "commit": "0c40b043d3f5f68cfd9d040b86fbea055d1bc4fb",
   "files": {
     "src/core/app.js": "9feaa71926c3d8747554f30cf9d91b46802fad1ae934a7a244db462eb4a4ba9d",
     "src/core/board-policy.js": "f1b1290c7bb99db997d39408cbcd4dc198ef5d4058926dfd4d8cf19e16a6a6bd",
@@ -22,7 +22,7 @@
     "src/core/compose/text.js": "f34ffaaa1abb44aeb455e162dba6f5084a2efaf941a5d45ad9f3b8b4a64fe41c",
     "src/core/config.js": "ca74d7e2fe5384b8459f34e6000174c9c33dbb9d9e0aecbec8cb991a77ad379a",
     "src/core/db.js": "71a81e412c0a343cb72ec14bb948496cad06278c0503e9168fe1c7d79c96d4fe",
-    "src/core/delete-project.js": "b437c9e9fc823b1d265533b0c7a0b7df0711eaf4bed81fa2187d068d6b4d98d7",
+    "src/core/delete-project.js": "777c0e2739d3c2862f5719f6e12a8085a217440f48d9b9ced8ecac61d93ed5f9",
     "src/core/execution/approval.js": "c2a58541fa60cb315e7fb641e1e0fd3b56a54fedf379d9d6e84988fffa24122e",
     "src/core/execution/audio-segment.js": "72366b6a7cf57396b5d226d6fb5f344aa3beaee94c04d1ce2c96d8c231d20bd9",
     "src/core/execution/conversation-approval.js": "3a2c759e983e6faed40e5ccb5bb2893606a5f41345142ac44fedb33bfca5cc92",
