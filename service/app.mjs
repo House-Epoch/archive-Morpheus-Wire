@@ -13,6 +13,7 @@ import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
+import { putReservedSource, getReservedSource } from './sa/sources.mjs';
 import { linkToken } from './sa/dev-link.mjs';
 import { devOpen, devRequestAllowed } from './sa/dev-local.mjs';
 
@@ -52,6 +53,12 @@ const readBody = req => new Promise(resolve => {
   req.on('error', () => resolve({ error: 'parse' }));
 });
 const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...cors, ...h }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+const readRawBytes = req => new Promise(resolve => {
+  const chunks = []; let size = 0, over = false;
+  req.on('data', d => { size += d.length; if (size > MAX_BODY * 8) over = true; else chunks.push(Buffer.from(d)); });
+  req.on('end', () => resolve(over ? { error: 'too_large' } : { bytes: Buffer.concat(chunks) }));
+  req.on('error', () => resolve({ error: 'parse' }));
+});
 
 // Local development (SA_DEV_USER set, no SERVICE_TOKEN) with no SA_PUBLIC_URL: the service names itself
 // http://localhost:<port>, so open_workspace issues a Graph stream on this port. Any other env is returned unchanged.
@@ -135,6 +142,33 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
       if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);
+      if (path.startsWith('/upload/')) {
+        const token = path.slice('/upload/'.length);
+        if (req.method === 'PUT' || req.method === 'POST') {
+          const raw = await readRawBytes(req);
+          if (raw.error) return send(res, 400, { error: raw.error });
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          let payload = { bytes: raw.bytes, mime_type: ct || null };
+          if (ct.includes('application/json')) {
+            try {
+              const parsed = JSON.parse(raw.bytes.toString('utf8'));
+              if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') {
+                payload = { text: parsed.text, file_name: parsed.file_name || null, mime_type: 'text/plain' };
+              }
+            } catch { /* treat as raw bytes */ }
+          }
+          try { return send(res, 200, putReservedSource(token, payload)); }
+          catch (e) { return send(res, 404, { error: e.message || 'UPLOAD_FAILED' }); }
+        }
+        if (req.method === 'GET') {
+          const rec = getReservedSource(token);
+          if (!rec) return send(res, 404, { error: 'NO_SUCH_UPLOAD_RESERVATION' });
+          const bodyBuf = rec.bytes ?? Buffer.from(rec.text || '', 'utf8');
+          res.writeHead(200, { 'Content-Type': rec.mime_type || 'text/plain; charset=utf-8', ...cors });
+          res.end(bodyBuf);
+          return;
+        }
+      }
       if (path === '/internal/sdk/mcp' && req.method === 'POST') {
         const b = await readBody(req);
         if (b.error) return send(res, 400, {error:'invalid_request'});

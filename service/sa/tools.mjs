@@ -15,10 +15,10 @@ import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
 import { startEnrichment } from '../../skills/sa-enrich/run/enrich.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
-import { placementAnchor } from './sources.mjs';
+import { placementAnchor, reserveSourceUpload, getReservedSource } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
-import { find, readNode, readWindow, readGraph, readStoryMap, readSource, overview } from './reads.mjs';
+import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
 import { compileStoryMap } from './story-map.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
@@ -94,14 +94,14 @@ export const TOOLS = [
       batch_time_points: { type: 'array', items: { type: 'string' }, description: 'Extract only: the time point ids these forms answer (any set, any order). Written now as one batch; the pass moves on once every time point is in. A replayed batch writes nothing.' } }, ['project_id', 'job', 'forms']) },
   { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node; the change is applied to its current version, and anything that does not fit a field is kept as text in notes. Notes are appended by default; to replace a known node\'s notes text give node, replace_notes: true and notes (the full new text; "" removes the notes). Earlier versions stay readable. GRAPH EDITS (same forms the web Studio uses; ids come from story_atom_find / story_atom_node, never invented): RENAME {forms:{<kind>:[{node:"character_ren",name:"Ren Okada"}]}}. MERGE two characters into one person (alias; born_from is the node full parent list: give its current parents plus the target): {forms:{characters:[{node:"character_ren",born_from:["character_ren_okada"]}]}}. UNMERGE (unalias): write the same node with its born_from without that character, [] when none is left. RETIRE an erroneous node nothing references: {forms:{node_retire:[{node,expected_version,reason,time_points:["time_point_0001"]}]}}; a refusal lists the blockers. SEMANTIC RELATION (done_by, spoken_by, held_by, involves, positioned_at, same_as): {forms:{semantic_relation:[{node,relation:"held_by",target,time_points:[...]}]}} (operation:"remove" takes one away). TIME POINT: {forms:{time_point:[{time_point:"time_point_0001",location,cast,props,action,dialogue}]}}. Read the answer: rejected lists what was refused and why.',
     inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
-  { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: query matches id / name / description / notes; filter by kind, level (1-6) or a time point range (from/to). Returns matching canonical nodes (up to 60) and the verbatim source slices of the time points they touch. Use to discover character/location IDs, find where entities appear, or check prop/wardrobe connections without dumping the whole graph.',
-    inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id']) },
-  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, born_from parents, children, current media links, and exact verbatim source slices. Use before generating character reference sheets, setting up costume changes, or checking visual style continuity.',
+  { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: whole-word ranked search over id / name / folded aliases / description / notes; filter by kind, level (1-6) or a time point range (from/to). Returns matching canonical nodes with summary cards and scenes, plus up to 8 verbatim source slices (pass with_source: true for up to 24).',
+    inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.'), with_source: { type: 'boolean', description: 'Include up to 24 source slices instead of the default 8.' } }, ['project_id']) },
+  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, current media links, and exact verbatim source slices.',
     inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
-  { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, unified dialogue (speaker, delivery, line), actions, cast, props, and location. Use to inspect candidate 4-cell boards, verify scene dialogue, or review continuity before generating storyboards or clips.',
-    inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
-  { name: 'story_atom_graph', annotations: READ, description: 'Full active graph dump: time points with verbatim text, nodes, born_from parents, semantic facts, story_map and counts. CAUTION: Contains thousands of nodes on full scripts (~50k tokens); prefer Tier 1 story_map (via story_atom_projects) or Tier 2/3 (story_atom_find / story_atom_window) for standard tasks.',
-    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, 1-line card summaries, unified dialogue, actions, cast, props, and location. Pass snap: true to expand outward so split sentences and multi-TP dialogue stay whole.',
+    inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
+  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (node_cards, time_point_cards, scenes, cast_roster, location_roster, indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "story_map" or mode "cards" for navigation).',
+    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'cards'], description: 'Use "cards" for compact node & time-point summary cards, scenes, rosters, and deterministic indexes.' } }, ['project_id']) },
   { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
@@ -140,10 +140,14 @@ export const TOOLS = [
     description: 'Graph note, path (b) INBOX HANDOFF, for a moderate, larger or complex request: the item goes to the inbox, Postman splits it per level and each level specialist writes its part. Returns inbox_id / run at once; poll story_atom_run {run} for the receipt (deliveries, what each level wrote, changed). You choose this path; small simple notes can use story_atom_graph_note_write.' },
   { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
     description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
-  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS & TIER 1 MACRO STRUCTURE: list projects, create, open (overview summary), or read story_map (Tier 1 Macro Structure: compact index of scenes, locations, complete 4-cell board_candidates with complete_beat flags, spoiler_line, and workspace output_guides). Use action "story_map" first for trailer planning, scene pacing, and macro story navigation. ' +
+  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS & TIER 1 MACRO STRUCTURE: list projects, create, open (overview with scenes, cast_roster, location_roster, and start_here), story_map (scenes, 4-cell board_candidates with shot_packet, time_point_cards, cast_roster, location_roster, deterministic indexes: name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report), scenes (scene list or single scene), state_at (point-in-time character look, wardrobe, active states, co-present cast, and dialogue in a scene or time_point), readiness (pre-generation readiness check), or reserve_source_upload (get a signed upload_url/upload_token to PUT/POST a local script file). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
       'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id. delete_preview checks readiness; delete permanently erases story data after exact confirm_project_id. For a complete project deletion, use studio_projects delete to clean chats and media before the story.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'story_map', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create.'), project_id: project,
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'story_map', 'scenes', 'state_at', 'readiness', 'reserve_source_upload', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create or file_name for reserve_source_upload.'), project_id: project,
+      scene_id: s('For scenes or state_at: scene id (e.g. scene_01).'),
+      node: s('For state_at: character node id or name.'),
+      time_point: s('For state_at: time point id.'),
+      include_cards: { type: 'boolean', description: 'For scenes: include time_point_cards.' },
       confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
@@ -218,6 +222,11 @@ async function sourceInput(a, { textOnly, readFile }) {
   if (a.source_path !== undefined) {
     const src = String(a.source_path || '').trim();
     if (!src) fail('MISSING_SOURCE');
+    const reserved = getReservedSource(src);
+    if (reserved) {
+      if (reserved.text) return { text: reserved.text, file_name: reserved.file_name };
+      if (reserved.bytes) return { bytes: reserved.bytes, file_name: reserved.file_name, mime_type: reserved.mime_type };
+    }
     if (/^https?:\/\//i.test(src)) {
       let file_name = null;
       try { file_name = decodeURIComponent(new URL(src).pathname.split('/').filter(Boolean).at(-1) || '') || null; } catch { fail('INVALID_FILE_URL'); }
@@ -318,8 +327,8 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
-    case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);
-    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id);
+    case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
+    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode });
     case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
@@ -342,6 +351,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_projects': {
       if(['delete_begin','delete_commit','delete_abort'].includes(a.action))return projectDeletionPhase(store,user,a.project_id,a.confirm_project_id,a.action);
       if (a.action === 'delete' || a.action === 'delete_preview') return deleteProject(store, user, a.project_id, a.confirm_project_id, a.action === 'delete_preview');
+      if (a.action === 'reserve_source_upload') return reserveSourceUpload({ user, file_name: a.name || 'script.md' });
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
@@ -351,6 +361,9 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
         story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
       if (a.action === 'story_map') { await owned(); return readStoryMap(store, a.project_id); }
+      if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true }); }
+      if (a.action === 'state_at') { await owned(); return readStateAt(store, a.project_id, { node: a.node, scene_id: a.scene_id, time_point: a.time_point }); }
+      if (a.action === 'readiness') { await owned(); return readReadiness(store, a.project_id); }
       if (a.action === 'confirm_story') {
         const p = await markStoryConfirmed(store, user, a.project_id);
         return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };

@@ -1,15 +1,30 @@
-// agent: Roxy. Owned saved-media display (image, video player & gallery); no provider calls or generation controls.
+// agent: Roxy. Owned saved-media display (image, video player & 2x2 storyboard gallery); no provider calls or generation controls.
 import {bootstrapUI} from './ui-bootstrap.mjs';
 export const MEDIA_URI='ui://morpheus-wire/saved-media-v2.html';
-export const MEDIA_HTML=bootstrapUI(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;overflow:hidden;font:12px/1.4 system-ui,sans-serif;color:light-dark(#172031,#eee);background:light-dark(#fff,#171a22);color-scheme:light dark}#wrap{padding:6px 8px}img,video{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:8px;background:light-dark(#f4f6fa,#0f1218)}p{margin:4px 0 0;line-height:1.3}a{color:light-dark(#245caa,#a6c6ff);text-decoration:none}a:hover{text-decoration:underline}#gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.card{margin:0;padding:6px;border-radius:8px;border:1px solid light-dark(#dfe5f0,#283040)}[hidden]{display:none}</style></head><body><div id="wrap"><p id="status" role="status" hidden></p><img id="preview" hidden alt="Saved project image"><video id="player" hidden controls playsinline preload="metadata"></video><p id="link-row" hidden><a id="download" target="_blank" rel="noreferrer">Open original image</a></p><div id="gallery" hidden></div></div><script>
-const wrap=document.getElementById('wrap'),picture=document.getElementById('preview'),player=document.getElementById('player'),status=document.getElementById('status'),linkRow=document.getElementById('link-row'),download=document.getElementById('download'),gallery=document.getElementById('gallery');
-const reportSize=()=>window.__morpheusNotifySize?.(wrap?.hidden?0:Math.ceil(wrap?.getBoundingClientRect?.().height||document.body.scrollHeight||0));
+export const MEDIA_HTML=bootstrapUI(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;overflow:hidden;font:12px/1.4 system-ui,sans-serif;color:light-dark(#172031,#eee);background:light-dark(#fff,#171a22);color-scheme:light dark}#wrap{padding:6px 8px;box-sizing:border-box}img,video{display:block;width:100%;max-height:min(72vh,400px);object-fit:contain;border-radius:8px;background:light-dark(#f4f6fa,#0f1218)}p{margin:4px 0 0;line-height:1.3}a{color:light-dark(#245caa,#a6c6ff);text-decoration:none}a:hover{text-decoration:underline}#gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#gallery img,#gallery video{max-height:min(36vh,200px)}.card{margin:0;padding:5px;border-radius:8px;border:1px solid light-dark(#dfe5f0,#283040);min-width:0}#lightbox{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;background:rgba(10,12,18,.92);padding:12px;box-sizing:border-box;cursor:zoom-out}#lightbox img{max-height:94vh;max-width:96vw;width:auto;height:auto;object-fit:contain}[hidden]{display:none!important}</style></head><body><div id="wrap"><p id="status" role="status" hidden></p><img id="preview" hidden alt="Saved project image"><video id="player" hidden controls playsinline preload="metadata"></video><p id="link-row" hidden><a id="download" target="_blank" rel="noreferrer">Open original image</a></p><div id="gallery" hidden></div><div id="lightbox" hidden><img id="lightbox-img" alt="Fullscreen preview"></div></div><script>
+const wrap=document.getElementById('wrap'),picture=document.getElementById('preview'),player=document.getElementById('player'),status=document.getElementById('status'),linkRow=document.getElementById('link-row'),download=document.getElementById('download'),gallery=document.getElementById('gallery'),lightbox=document.getElementById('lightbox'),lightboxImg=document.getElementById('lightbox-img');
+const reportSize=()=>{const rect=wrap?.getBoundingClientRect?.();window.__morpheusNotifySize?.(wrap?.hidden?0:Math.ceil(rect?.height||document.body.scrollHeight||0),Math.ceil(rect?.width||0));};
 if(typeof ResizeObserver==='function'&&wrap)new ResizeObserver(()=>reportSize()).observe(wrap);
-function bindLink(el,url){
- if(!el||typeof url!=='string'||!url.startsWith('https://'))return;
- if(el.tagName==='A'){el.href=url;el.target='_blank';el.rel='noreferrer';}
- else el.style.cursor='pointer';
- el.onclick=e=>{if(window.__morpheusOpenLink?.(url))e.preventDefault();};
+if(lightbox)lightbox.onclick=()=>{lightbox.hidden=true;if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});reportSize();};
+function openFullscreenImage(src,url){
+ if(lightbox&&lightboxImg&&src){
+  lightboxImg.src=src;lightbox.hidden=false;
+  window.openai?.requestDisplayMode?.({mode:'fullscreen'});
+  document.documentElement?.requestFullscreen?.().catch(()=>{});
+  reportSize();
+  return true;
+ }
+ return typeof url==='string'&&url.startsWith('https://')?Boolean(window.__morpheusOpenLink?.(url)):false;
+}
+function bindLink(el,url,imgSrc){
+ if(!el)return;
+ if(el.tagName==='A'&&typeof url==='string'&&url.startsWith('https://')){
+  el.href=url;el.target='_blank';el.rel='noreferrer';
+  el.onclick=e=>{if(window.__morpheusOpenLink?.(url))e.preventDefault();};
+  return;
+ }
+ el.style.cursor='zoom-in';
+ el.onclick=e=>{if(openFullscreenImage(imgSrc||el.src,url))e.preventDefault();};
 }
 function metadata(value){if(typeof value==='string'){try{return metadata(JSON.parse(value));}catch{return;}}if(!value||typeof value!=='object')return;if(value['morpheus/media_delivery'])return value['morpheus/media_delivery'];for(const key of ['_meta','result','mcp_tool_result','call_tool_result']){const found=metadata(value[key]);if(found)return found;}}
 function blocks(value){if(typeof value==='string'){try{return blocks(JSON.parse(value));}catch{return[];}}if(!value||typeof value!=='object')return[];if(Array.isArray(value.content))return value.content;for(const key of ['result','mcp_tool_result','call_tool_result']){const found=blocks(value[key]);if(found.length)return found;}return[];}
@@ -33,7 +48,7 @@ function hydrate(value=window.__morpheusToolResult||window.openai?.toolResponseM
     fig.appendChild(vid);
    }else{
     const img=document.createElement('img');img.src=src;img.alt=item.label||'Saved project image';img.onload=reportSize;
-    if(typeof item.url==='string'&&item.url.startsWith('https://'))bindLink(img,item.url);
+    bindLink(img,item.url,src);
     fig.appendChild(img);
    }
    if(item.label||item.url){
@@ -70,7 +85,7 @@ function hydrate(value=window.__morpheusToolResult||window.openai?.toolResponseM
  const imgSrc=posterSrc||(typeof single.url==='string'&&single.url.startsWith('https://')?single.url:null);
  if(!imgSrc){wrap.hidden=true;status.hidden=true;window.__morpheusNotifySize?.(0);return;}
  player.hidden=true;status.hidden=true;picture.src=imgSrc;picture.hidden=false;
- if(typeof single.url==='string'&&single.url.startsWith('https://'))bindLink(picture,single.url);
+ bindLink(picture,single.url,imgSrc);
  picture.onload=reportSize;
  picture.onerror=()=>{status.textContent='Preview could not load. Open the original media below.';status.hidden=false;reportSize();};
  reportSize();

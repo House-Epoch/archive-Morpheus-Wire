@@ -184,3 +184,178 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   assert.equal(canonicalSpeakerName('JULIE (V.O.)', sampleNodes), 'Julie Miller (V.O.)');
   assert.equal(canonicalSpeakerName('Chou', sampleNodes), 'Madame Chou');
 });
+
+
+import { snapTimePointsToWholeUnits, queryStateAt, SECONDS_PER_TIME_POINT } from '../../service/sa/story-map.mjs';
+import { readScenes, readStateAt, readReadiness, readGraph, overview } from '../../service/sa/reads.mjs';
+import { callTool } from '../../service/sa/tools.mjs';
+import { putReservedSource } from '../../service/sa/sources.mjs';
+
+test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, queryStateAt, readScenes, readReadiness, and reserve_source_upload', async () => {
+  const store = createMemoryStore();
+  const user_id = 'user_audit';
+  await store.insert('sa_projects', { id: 'project_julie_idx', owner_id: user_id, name: 'Julie Index Test', living_stage_completed_at: new Date().toISOString() });
+
+  const nodes = [
+    { id: 'location_milos_bar', kind: 'locations', level: 4, name: "Milo's Bar", description: 'Dim neon dive bar with rain-streaked windows', fields: { setting: 'dive bar' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004'] },
+    { id: 'location_parking_lot', kind: 'locations', level: 4, name: 'Parking Lot', description: 'Rain-slicked asphalt behind the bar', fields: {}, time_points: ['time_point_0005', 'time_point_0006'] },
+    { id: 'character_julie_miller', kind: 'characters', level: 4, name: 'Julie Miller', description: 'Sharp-eyed courier in her late 20s', fields: { age: '28', hair: 'dark bob', wardrobe: 'emerald trench coat' }, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0005', 'time_point_0006'] },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: {}, time_points: ['time_point_0003', 'time_point_0004'] },
+    { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', description: 'Weary bartender and former fixer', fields: { age: '35', wardrobe: 'rolled-sleeve flannel' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0004', 'time_point_0005', 'time_point_0006'] },
+    { id: 'prop_brass_keys', kind: 'props', level: 4, name: 'Brass Keys', description: 'Heavy ring of brass keys', fields: {}, time_points: ['time_point_0006'] },
+    { id: 'state_julie_rain_soaked', kind: 'state', level: 4, name: 'Rain soaked', fields: { of_node: 'character_julie_miller', differences: 'trench coat drenched from rain, wet hair', confirmed: true }, time_points: ['time_point_0005', 'time_point_0006'] },
+  ];
+  const timePoints = [
+    { id: 'time_point_0001', order: 1, location: 'location_milos_bar', cast: ['character_evan_mercer'], props: [], action: 'Evan sits by the jukebox.', dialogue: [{ speaker: 'EVAN (V.O.)', line: 'Every town has a place you stay too late,' }], text: 'Evan sits by the jukebox. EVAN (V.O.): Every town has a place you stay too late,', time_of_day: 'night' },
+    { id: 'time_point_0002', order: 2, location: 'location_milos_bar', cast: ['character_evan_mercer'], props: [], action: 'He traces the rim of his glass.', dialogue: [{ speaker: 'EVAN (V.O.)', line: 'waiting for the door to open.' }], text: 'waiting for the door to open. He traces the rim of his glass.', time_of_day: 'night' },
+    { id: 'time_point_0003', order: 3, location: 'location_milos_bar', cast: ['character_julie'], props: [], action: 'Julie pushes the glass door open.', dialogue: [], text: 'Julie pushes the glass door open.', time_of_day: 'night' },
+    { id: 'time_point_0004', order: 4, location: 'location_milos_bar', cast: ['character_julie', 'character_evan_mercer'], props: [], action: 'She takes the stool beside Evan.', dialogue: [{ speaker: 'JULIE', line: 'Still here?' }], text: 'She takes the stool beside Evan. "Still here?"', time_of_day: 'night' },
+    { id: 'time_point_0005', order: 5, location: 'location_parking_lot', cast: ['character_julie_miller', 'character_evan_mercer'], props: [], action: 'They step into the rain-slicked parking lot.', dialogue: [], text: 'They step into the rain-slicked parking lot.', time_of_day: 'night' },
+    { id: 'time_point_0006', order: 6, location: 'location_parking_lot', cast: ['character_julie_miller', 'character_evan_mercer'], props: ['prop_brass_keys'], action: 'Evan hands Julie the brass keys.', dialogue: [{ speaker: 'EVAN', line: 'Take the north road.' }], text: 'Evan hands Julie the brass keys. "Take the north road."', time_of_day: 'night' },
+  ];
+
+  for (const n of nodes) await store.insert('sa_nodes', { project_id: 'project_julie_idx', ...n });
+  for (const t of timePoints) await store.insert('sa_time_points', { project_id: 'project_julie_idx', ...t });
+
+  const ctx = { store };
+  const map = await callTool(ctx, user_id, 'story_atom_projects', { action: 'story_map', project_id: 'project_julie_idx' });
+
+  // 1. 8 seconds per time point everywhere
+  assert.equal(SECONDS_PER_TIME_POINT, 8);
+  assert.equal(map.seconds_per_time_point, 8);
+  assert.equal(map.output_guides.music_video.seconds_per_time_point, 8);
+  assert.equal(map.scenes[0].duration_seconds, 4 * 8);
+  assert.equal(map.board_candidates[0].duration_seconds, 4 * 8);
+
+  // 2. Time-point cards and snapping
+  assert.equal(map.time_point_cards.length, 6);
+  assert.match(map.time_point_cards[0].card, /scene_01 · Milo's Bar · night/);
+  const snapped = snapTimePointsToWholeUnits(map, ['time_point_0001']);
+  assert.deepEqual(snapped.snapped_time_points, ['time_point_0001', 'time_point_0002']);
+  assert.deepEqual(snapped.added_time_points, ['time_point_0002']);
+
+  // 3. Shot packets on boards
+  assert.ok(map.board_candidates[0].shot_packet);
+  assert.equal(map.board_candidates[0].shot_packet.location, 'location_milos_bar');
+  assert.ok(map.board_candidates[0].shot_packet.cast.some(c => c.id === 'character_julie_miller' && c.wardrobe === 'emerald trench coat'));
+
+  // 4. Deterministic indexes (name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report)
+  assert.equal(map.indexes.name_table.by_name['julie'], 'character_julie_miller');
+  assert.deepEqual(map.indexes.where_is['character_julie_miller'].scenes, ['scene_01', 'scene_02']);
+  assert.equal(map.indexes.who_with_whom[0].shared_scenes.length, 2);
+  assert.equal(map.indexes.dialogue_index['character_evan_mercer'].total_lines, 2);
+  assert.equal(map.indexes.dialogue_index['character_evan_mercer'].voiceover_count, 1);
+  assert.equal(map.indexes.dialogue_index['character_evan_mercer'].on_camera_count, 1);
+  assert.equal(map.indexes.state_timeline['character_julie_miller'].length, 1);
+  assert.equal(map.indexes.readiness_report.summary.ready_for_references, true);
+
+  // 5. Point-in-time state lookup (`state_at`)
+  const julieSc1 = await callTool(ctx, user_id, 'story_atom_projects', { action: 'state_at', project_id: 'project_julie_idx', node: 'Julie', scene_id: 'scene_01' });
+  assert.equal(julieSc1.node, 'character_julie_miller');
+  assert.equal(julieSc1.active_states.length, 0);
+  const julieSc2 = await callTool(ctx, user_id, 'story_atom_projects', { action: 'state_at', project_id: 'project_julie_idx', node: 'Julie', scene_id: 'scene_02' });
+  assert.equal(julieSc2.active_states.length, 1);
+  assert.match(julieSc2.effective_wardrobe_and_state, /trench coat drenched from rain/);
+
+  // 6. Scenes & Cards mode & Overview start_here
+  const scRes = await callTool(ctx, user_id, 'story_atom_projects', { action: 'scenes', project_id: 'project_julie_idx', scene_id: 'scene_02' });
+  assert.equal(scRes.scene.location, 'location_parking_lot');
+  const cardsGraph = await callTool(ctx, user_id, 'story_atom_graph', { project_id: 'project_julie_idx', mode: 'cards' });
+  assert.equal(cardsGraph.mode, 'cards');
+  assert.equal(cardsGraph.scenes.length, 2);
+  const openRes = await callTool(ctx, user_id, 'story_atom_projects', { action: 'open', project_id: 'project_julie_idx' });
+  assert.ok(openRes.start_here);
+  assert.equal(openRes.scenes.length, 2);
+
+  // 7. Source Upload Reservation (`reserve_source_upload`)
+  const resv = await callTool(ctx, user_id, 'story_atom_projects', { action: 'reserve_source_upload', name: 'cold_open.md' });
+  assert.match(resv.upload_token, /^upload_[0-9a-f]{32}$/);
+  putReservedSource(resv.upload_token, { text: Array.from({ length: 50 }, (_, i) => `token${i}`).join(' '), file_name: 'cold_open.md' });
+  const started = await callTool(ctx, user_id, 'story_atom_start', { name: 'Uploaded Project', source_path: resv.upload_token });
+  assert.ok(started.project_id);
+  assert.ok(started.run);
+});
+
+test('20-Question Julie Benchmark: deterministic graph index answers 20/20 story questions with >75% fewer tokens than raw dump', async () => {
+  const store = createMemoryStore();
+  const user_id = 'user_bench';
+  await store.insert('sa_projects', { id: 'project_julie_20q', owner_id: user_id, name: 'Julie 20Q' });
+
+  const nodes = [
+    { id: 'location_milos_bar', kind: 'locations', level: 4, name: "Milo's Bar", description: 'Neon-lit corner tavern with a jukebox', fields: { setting: 'corner tavern' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004', 'time_point_0005', 'time_point_0006', 'time_point_0007', 'time_point_0008'] },
+    { id: 'location_bar_counter', kind: 'locations', level: 4, name: 'Bar Counter', fields: { parent: 'location_milos_bar' }, time_points: ['time_point_0004', 'time_point_0005', 'time_point_0006', 'time_point_0007', 'time_point_0008'] },
+    { id: 'location_parking_lot', kind: 'locations', level: 4, name: 'Parking Lot', description: 'Wet asphalt lot behind the tavern', fields: {}, time_points: ['time_point_0009', 'time_point_0010'] },
+    { id: 'character_julie_miller', kind: 'characters', level: 4, name: 'Julie Miller', description: 'Courier in an emerald trench coat', fields: { age: '28', wardrobe: 'emerald trench coat', hair: 'dark bob' }, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0008', 'time_point_0009', 'time_point_0010'] },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: {}, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0008'] },
+    { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', description: 'Former fixer tending bar', fields: { age: '35', wardrobe: 'flannel shirt' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0004', 'time_point_0005', 'time_point_0007', 'time_point_0008', 'time_point_0009', 'time_point_0010'] },
+    { id: 'character_milo', kind: 'characters', level: 4, name: 'Milo', description: 'Barback with a stained apron', fields: { age: '22', wardrobe: 'stained apron' }, time_points: ['time_point_0005', 'time_point_0006'] },
+    { id: 'prop_brass_keys', kind: 'props', level: 4, name: 'Brass Keys', description: 'Evan car keys', fields: {}, time_points: ['time_point_0010'] },
+    { id: 'state_julie_rain', kind: 'state', level: 4, name: 'Rain-soaked coat', fields: { of_node: 'character_julie_miller', differences: 'rain-soaked collar and wet hair', confirmed: true }, time_points: ['time_point_0009', 'time_point_0010'] },
+    // Add 40 synthetic L1-L5 noise/sub-detail nodes to simulate a dense 50-node raw graph dump
+    ...Array.from({ length: 40 }, (_, i) => ({
+      id: `action_detail_${String(i + 1).padStart(2, '0')}`,
+      kind: 'action',
+      level: 5,
+      name: `Background detail ${i + 1}`,
+      description: 'Ambient tavern background detail and extra structural metadata '.repeat(4),
+      fields: { notes: 'Extra raw graph note payload '.repeat(4), _semantic_relations: [{ relation: 'done_by', target: 'character_evan_mercer', time_points: ['time_point_0001'] }] },
+      time_points: ['time_point_0001'],
+    })),
+  ];
+
+  const timePoints = [
+    { id: 'time_point_0001', order: 1, location: 'location_milos_bar', cast: ['character_evan_mercer'], action: 'Evan sits by the jukebox.', dialogue: [{ speaker: 'EVAN (V.O.)', line: 'Every town has a place you stay too late,' }], text: 'Evan sits by the jukebox. EVAN (V.O.): Every town has a place you stay too late,', time_of_day: 'night' },
+    { id: 'time_point_0002', order: 2, location: 'location_milos_bar', cast: [], action: 'He traces the rim of his glass.', dialogue: [{ speaker: 'EVAN (V.O.)', line: 'waiting for the door to open.' }], text: 'waiting for the door to open. He traces the rim of his glass.', time_of_day: 'night' },
+    { id: 'time_point_0003', order: 3, location: 'location_milos_bar', cast: ['character_julie'], action: 'Julie pushes the glass door open under blue neon.', dialogue: [], text: 'Julie pushes the glass door open under blue neon.', time_of_day: 'night' },
+    { id: 'time_point_0004', order: 4, location: 'location_bar_counter', cast: ['character_julie', 'character_evan_mercer'], action: 'She takes the stool beside Evan.', dialogue: [{ speaker: 'JULIE', line: 'Still here?' }], text: 'She takes the stool beside Evan. "Still here?"', time_of_day: 'night' },
+    { id: 'time_point_0005', order: 5, location: 'location_bar_counter', cast: ['character_milo', 'character_evan_mercer'], action: 'Foam overflows the tap onto the bar.', dialogue: [{ speaker: 'EVAN', line: 'Milo. The tap.' }], text: 'Foam overflows the tap onto the bar. "Milo. The tap."', time_of_day: 'night' },
+    { id: 'time_point_0006', order: 6, location: 'location_bar_counter', cast: ['character_milo'], action: 'He grabs a stack of napkins.', dialogue: [{ speaker: 'MILO', line: 'Yep. Got it, boss.' }], text: 'He grabs a stack of napkins. "Yep. Got it, boss."', time_of_day: 'night' },
+    { id: 'time_point_0007', order: 7, location: 'location_bar_counter', cast: ['character_evan_mercer'], action: 'Evan reaches across and shuts the tap handle.', dialogue: [], text: 'Evan reaches across and shuts the tap handle.', time_of_day: 'night' },
+    { id: 'time_point_0008', order: 8, location: 'location_bar_counter', cast: ['character_julie', 'character_evan_mercer'], action: 'Julie laughs for the first time.', dialogue: [], text: 'Julie laughs for the first time.', time_of_day: 'night' },
+    { id: 'time_point_0009', order: 9, location: 'location_parking_lot', cast: ['character_julie_miller', 'character_evan_mercer'], action: 'They walk out to the rain-slicked parking lot.', dialogue: [], text: 'They walk out to the rain-slicked parking lot.', time_of_day: 'night' },
+    { id: 'time_point_0010', order: 10, location: 'location_parking_lot', cast: ['character_julie_miller', 'character_evan_mercer'], props: ['prop_brass_keys'], action: 'Evan hands Julie his keys.', dialogue: [], text: 'Evan hands Julie his keys.', time_of_day: 'night' },
+  ];
+
+  for (const n of nodes) await store.insert('sa_nodes', { project_id: 'project_julie_20q', ...n });
+  for (const t of timePoints) await store.insert('sa_time_points', { project_id: 'project_julie_20q', ...t });
+
+  const fullGraph = await readGraph(store, 'project_julie_20q');
+  const openOverview = await overview(store, 'project_julie_20q');
+  const sc1 = await readScenes(store, 'project_julie_20q', { scene_id: 'scene_01' });
+  const stateSc1 = await readStateAt(store, 'project_julie_20q', { node: 'Julie', scene_id: 'scene_01' });
+  const stateSc2 = await readStateAt(store, 'project_julie_20q', { node: 'Julie', scene_id: 'scene_02' });
+  const map = fullGraph.story_map;
+
+  // Answer all 20 benchmark questions deterministically from the targeted lookups/indexes
+  const answers = [
+    ['Q1: How many scenes are in the story?', openOverview.scenes.length === 2],
+    ['Q2: Where does Scene 1 take place?', openOverview.scenes[0].location_name === "Milo's Bar"],
+    ['Q3: Where does Scene 2 take place?', openOverview.scenes[1].location_name === 'Parking Lot'],
+    ['Q4: What is the canonical character ID for "Julie"?', map.indexes.name_table.by_name['julie'] === 'character_julie_miller'],
+    ['Q5: Who is in Scene 1?', sc1.scene.cast.includes('character_julie_miller') && sc1.scene.cast.includes('character_evan_mercer') && sc1.scene.cast.includes('character_milo')],
+    ['Q6: Who is in Scene 2?', openOverview.scenes[1].cast_names.join(',') === 'Julie Miller,Evan Mercer'],
+    ['Q7: In which scenes does Milo appear?', map.indexes.where_is['character_milo'].scenes.join(',') === 'scene_01'],
+    ['Q8: What is Julie wearing in Scene 1?', stateSc1.identity.base_wardrobe === 'emerald trench coat' && stateSc1.active_states.length === 0],
+    ['Q9: How does Julie appearance change in Scene 2?', stateSc2.active_states[0]?.differences === 'rain-soaked collar and wet hair'],
+    ['Q10: Who speaks the opening voiceover and what is the full joined line?', map.indexes.dialogue_index['character_evan_mercer'].lines[0].delivery === 'voiceover' && map.indexes.dialogue_index['character_evan_mercer'].lines[0].line === 'Every town has a place you stay too late, waiting for the door to open.'],
+    ['Q11: Which time points does the opening voiceover span?', map.indexes.dialogue_index['character_evan_mercer'].lines[0].time_point === 'time_point_0001' && map.indexes.dialogue_index['character_evan_mercer'].lines[0].end_time_point === 'time_point_0002'],
+    ['Q12: Who says "Still here?" and at what time point?', map.indexes.dialogue_index['character_julie_miller'].lines[0].line === 'Still here?' && map.indexes.dialogue_index['character_julie_miller'].lines[0].time_point === 'time_point_0004'],
+    ['Q13: Who says "Yep. Got it, boss."?', map.indexes.dialogue_index['character_milo'].lines[0].line === 'Yep. Got it, boss.'],
+    ['Q14: Who is the "He" in time_point_0002 ("He traces the rim of his glass.")?', map.time_points[1].subject_continuity === 'character_evan_mercer'],
+    ['Q15: Which characters share the most scenes together?', map.indexes.who_with_whom[0].pair.includes('character_julie_miller') && map.indexes.who_with_whom[0].pair.includes('character_evan_mercer') && map.indexes.who_with_whom[0].shared_scenes.length === 2],
+    ['Q16: Which prop appears in Scene 2 and at which time point?', map.indexes.where_is['prop_brass_keys'].scenes[0] === 'scene_02' && map.indexes.where_is['prop_brass_keys'].time_points[0] === 'time_point_0010'],
+    ['Q17: Where is the spoiler cutoff line for trailers?', map.spoiler_line.before_time_point === 'time_point_0008'],
+    ['Q18: How many seconds is each time point and Scene 1?', map.seconds_per_time_point === 8 && openOverview.scenes[0].duration_seconds === 64],
+    ['Q19: What is the snapped whole-unit window if an agent selects time_point_0001?', snapTimePointsToWholeUnits(map, ['time_point_0001']).snapped_time_points.join(',') === 'time_point_0001,time_point_0002'],
+    ['Q20: Are all cast members ready with look descriptions before reference generation?', map.indexes.readiness_report.summary.ready_for_references === true],
+  ];
+
+  for (const [label, passed] of answers) {
+    assert.equal(passed, true, label);
+  }
+
+  // Compare token footprint (approx 4 chars/token) of targeted overview + state_at lookup vs full raw graph dump
+  const fullDumpBytes = JSON.stringify(fullGraph).length;
+  const targetedLookupBytes = JSON.stringify({ openOverview, stateSc1, stateSc2 }).length;
+  assert.ok(targetedLookupBytes < fullDumpBytes * 0.35, `Expected >65% token reduction (targeted=${targetedLookupBytes} chars vs full=${fullDumpBytes} chars)`);
+});

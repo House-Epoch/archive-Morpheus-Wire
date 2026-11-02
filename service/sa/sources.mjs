@@ -1,7 +1,7 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
 // 25-word time points (rule 17: 25 words = 1 time point = 8 s), numbered after any existing ones.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
 import { sourceId, timePointId, isTimePoint } from './ids.mjs';
 
@@ -119,4 +119,74 @@ export function segmentSource(store, project_id, source_id, { after_time_point =
     }
     throw new Error('TIME_POINT_ID_EXHAUSTED');
   });
+}
+
+
+// Signed upload reservations so external agents can upload a local script file via HTTP PUT/POST without pasting 50 KB into chat
+const UPLOAD_TTL_MS = 15 * 60 * 1000;
+const _uploadReservations = new Map();
+
+function sweepExpiredReservations() {
+  const now = Date.now();
+  for (const [k, v] of _uploadReservations.entries()) {
+    if (v.expires_at <= now) _uploadReservations.delete(k);
+  }
+}
+
+export function reserveSourceUpload({ user, file_name = 'script.md', publicUrl = '' } = {}) {
+  sweepExpiredReservations();
+  const upload_token = `upload_${randomUUID().replace(/-/g, '')}`;
+  const base = String(publicUrl || process.env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
+  const upload_url = `${base}/upload/${upload_token}`;
+  _uploadReservations.set(upload_token, {
+    upload_token,
+    user,
+    file_name: file_name || 'script.md',
+    expires_at: Date.now() + UPLOAD_TTL_MS,
+    bytes: null,
+    text: null,
+    mime_type: null,
+  });
+  return {
+    upload_token,
+    upload_url,
+    file_name: file_name || 'script.md',
+    expires_in_seconds: UPLOAD_TTL_MS / 1000,
+    how: 'PUT or POST the raw file bytes (or JSON {text, file_name}) to upload_url, then pass source_path: upload_token (or upload_url) to story_atom_start or story_atom_add_source.',
+  };
+}
+
+export function putReservedSource(tokenInput, { bytes = null, text = null, file_name = null, mime_type = null } = {}) {
+  sweepExpiredReservations();
+  const match = String(tokenInput || '').match(/upload_[0-9a-f]{32}/i);
+  const token = match ? match[0].toLowerCase() : null;
+  const rec = token ? _uploadReservations.get(token) : null;
+  if (!rec || rec.expires_at <= Date.now()) throw new Error('NO_SUCH_UPLOAD_RESERVATION');
+  if (file_name) rec.file_name = file_name;
+  if (mime_type) rec.mime_type = mime_type;
+  if (typeof text === 'string' && text.trim()) {
+    rec.text = text;
+    rec.bytes = null;
+  } else if (bytes && bytes.length > 0) {
+    rec.bytes = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+    rec.text = null;
+  } else {
+    throw new Error('EMPTY_SOURCE');
+  }
+  return {
+    ok: true,
+    upload_token: rec.upload_token,
+    file_name: rec.file_name,
+    bytes_received: rec.bytes ? rec.bytes.length : Buffer.byteLength(rec.text || '', 'utf8'),
+  };
+}
+
+export function getReservedSource(tokenOrUrl) {
+  sweepExpiredReservations();
+  const match = String(tokenOrUrl || '').match(/upload_[0-9a-f]{32}/i);
+  if (!match) return null;
+  const rec = _uploadReservations.get(match[0].toLowerCase());
+  if (!rec || rec.expires_at <= Date.now()) return null;
+  if (!rec.text && !rec.bytes) return null;
+  return rec;
 }

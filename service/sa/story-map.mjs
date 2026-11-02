@@ -19,6 +19,7 @@ const normSpeaker = s => String(s ?? '')
   .toLowerCase();
 const normLineKey = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+export const SECONDS_PER_TIME_POINT = 8;
 const PRONOUN_START_RE = /^(?:he|she|they|him|her|his|their|it)\b/i;
 
 /**
@@ -730,13 +731,38 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       voiceover_dialogue: r.dialogue.filter(d => d.delivery !== 'on_camera').map(d => ({ ...(d.speaker ? { speaker: d.speaker } : {}), line: d.line, delivery: d.delivery })),
     }));
 
+    const candProps = [...new Set(cRows.flatMap(r => r.props))];
+    const timeOfDay = firstRow?.time_of_day ?? sc.time_of_day;
+    const shot_packet = {
+      location: sc.location,
+      location_name: sc.location_name,
+      time_of_day: timeOfDay,
+      continuity_key: `${sc.scene_id}:${sc.location || 'unplaced'}:${timeOfDay || 'unspecified'}`,
+      cast: cast.map(cid => {
+        const cn = byId.get(cid);
+        const f = cn?.fields || {};
+        const lookParts = [f.age ? `${f.age}` : null, f.build, f.face, f.hair, cn?.description].filter(Boolean);
+        const activeStates = nodes.filter(s => s.kind === 'state' && !s.fields?._retired && rootCastOf(s.fields?.of_node) === cid && (s.time_points || []).some(tp => inBoard.has(tp)));
+        return {
+          id: cid,
+          name: clean(cn?.name) ?? cid,
+          look: safeSummary(lookParts.join('; '), 160) || null,
+          wardrobe: clean(f.wardrobe) ?? null,
+          active_states: activeStates.map(s => ({ id: s.id, differences: s.fields?.differences ?? s.description ?? null, confirmed: s.fields?.confirmed === true })),
+        };
+      }),
+      props: candProps.map(pid => ({ id: pid, name: clean(byId.get(pid)?.name) ?? pid })),
+      dialogue_summary: [...on_screen_dialogue, ...voiceover_dialogue].map(d => `${d.speaker ? `${d.speaker}: ` : ''}"${safeSummary(d.line, 80)}"`).join(' / ') || null,
+    };
+
     return {
       scene_id: sc.scene_id,
       location: sc.location,
       location_name: sc.location_name,
-      time_of_day: firstRow?.time_of_day ?? sc.time_of_day,
+      time_of_day: timeOfDay,
       time_points: boardIds,
       cell_count: boardIds.length,
+      duration_seconds: boardIds.length * SECONDS_PER_TIME_POINT,
       full_board: boardIds.length === BOARD_SIZE,
       ...extra,
       complete_beat,
@@ -744,13 +770,21 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       boundary_notes,
       cast,
       cast_names,
+      props: candProps,
       on_screen_dialogue,
       voiceover_dialogue,
       past_spoiler_line,
       summary: safeSummary(cRows.map(r => r.resolved_action || r.clean_text || r.text).filter(Boolean).join(' | '), 260),
+      shot_packet,
       cells,
     };
   };
+
+  // Map time points to scenes
+  const tpToScene = new Map();
+  for (const sc of scenes) {
+    for (const tpId of sc.time_points) tpToScene.set(tpId, sc);
+  }
 
   // 3. Build 4-Cell Board Candidates within each scene (base sequential cover + all `complete_beat: true` 4-cell sliding windows)
   const board_candidates = [];
@@ -759,6 +793,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     sc.start_time_point = rows[0]?.id ?? null;
     sc.end_time_point = rows.at(-1)?.id ?? null;
     sc.count = rows.length;
+    sc.duration_seconds = rows.length * SECONDS_PER_TIME_POINT;
     sc.cast = [...new Set(rows.flatMap(r => r.cast))];
     sc.cast_names = sc.cast.map(id => clean(byId.get(id)?.name) ?? id);
     sc.props = [...new Set(rows.flatMap(r => r.props))];
@@ -836,10 +871,293 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     delete sc._rows;
   }
 
+  // 4. Build deterministic Time-Point Cards + whole-unit snap windows before stripping internal span pointers
+  const time_point_cards = resolvedTps.map((r, idx) => {
+    const sc = tpToScene.get(r.id);
+    const scene_id = sc?.scene_id ?? null;
+    const location_name = sc?.location_name ?? r.place ?? 'Unplaced';
+    const cast_names = r.cast.map(id => clean(byId.get(id)?.name) ?? id);
+    const firstLine = r.dialogue[0] ?? null;
+    const speaker = firstLine?.speaker ?? null;
+    const line_preview = firstLine ? safeSummary(firstLine.line, 90) : null;
+    const action_preview = safeSummary(r.resolved_action || r.clean_text || r.text || '', 110);
+    let snapStart = r._dialogue_in?.startTp ?? r.id;
+    let snapEnd = r._dialogue_out?.endTp ?? firstLine?.end_time_point ?? r.id;
+    if (r.sentence_open_start && idx > 0 && snapStart === r.id) snapStart = resolvedTps[idx - 1].id;
+    if (r.sentence_open_end && idx + 1 < resolvedTps.length && snapEnd === r.id) snapEnd = resolvedTps[idx + 1].id;
+    const cardParts = [
+      `[${scene_id || 'scene'} · ${location_name}${r.time_of_day ? ` · ${r.time_of_day}` : ''}]`,
+      cast_names.length ? `Cast: ${cast_names.join(', ')}` : null,
+      action_preview ? `Action: ${action_preview}` : null,
+      line_preview ? `${speaker || 'Dialogue'}: "${line_preview}"` : null,
+    ].filter(Boolean);
+    const card = cardParts.join(' | ');
+    r.scene_id = scene_id;
+    r.card = card;
+    return {
+      time_point: r.id,
+      order: r.order,
+      scene_id,
+      location: r.place,
+      location_name,
+      time_of_day: r.time_of_day,
+      cast: r.cast,
+      cast_names,
+      speaker,
+      line_preview,
+      action: action_preview,
+      card,
+      snap_window: [snapStart, snapEnd],
+    };
+  });
+
   for (const r of resolvedTps) {
     delete r._dialogue_in;
     delete r._dialogue_out;
   }
+
+  // 5. Build Deterministic Cast Roster, Location Roster & Indexes (name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report)
+  const where_is = {};
+  const recordWhere = (id, name, kind, tpId) => {
+    if (!id || !tpId) return;
+    if (!where_is[id]) where_is[id] = { id, name: name ?? id, kind, scenes: [], time_points: [], count: 0 };
+    const entry = where_is[id];
+    if (!entry.time_points.includes(tpId)) {
+      entry.time_points.push(tpId);
+      entry.count = entry.time_points.length;
+    }
+    const scId = tpToScene.get(tpId)?.scene_id;
+    if (scId && !entry.scenes.includes(scId)) entry.scenes.push(scId);
+  };
+
+  for (const r of resolvedTps) {
+    if (r.place) recordWhere(r.place, clean(byId.get(r.place)?.name) ?? tpToScene.get(r.id)?.location_name ?? r.place, 'locations', r.id);
+    for (const cid of r.cast) recordWhere(cid, clean(byId.get(cid)?.name) ?? cid, 'characters', r.id);
+    for (const pid of r.props) recordWhere(pid, clean(byId.get(pid)?.name) ?? pid, 'props', r.id);
+  }
+  for (const n of nodes) {
+    if (n.fields?._retired || !['characters', 'locations', 'props'].includes(n.kind)) continue;
+    const cid = n.kind === 'characters' ? rootCastOf(n.id) : (n.kind === 'locations' ? (topLocation(n.id, byId) ?? n.id) : canonOf(n.id));
+    if (cid === n.id && !isRoleOrMentionLabel(n)) {
+      for (const tpId of n.time_points || []) {
+        if (tpToScene.has(tpId)) recordWhere(cid, clean(n.name) ?? cid, n.kind, tpId);
+      }
+    }
+  }
+
+  // Name table with per-alias evidence
+  const name_table = { entities: {}, by_name: {} };
+  const registerName = (nm, canonId) => {
+    const k = String(nm || '').trim().toLowerCase();
+    if (k && !name_table.by_name[k]) name_table.by_name[k] = canonId;
+  };
+  for (const n of rawNodes) {
+    if (n?.fields?._retired || !['characters', 'locations', 'props'].includes(n?.kind)) continue;
+    const canonId = n.kind === 'characters' ? rootCastOf(canonOf(n.id)) : (n.kind === 'locations' ? (topLocation(canonOf(n.id), byId) ?? canonOf(n.id)) : canonOf(n.id));
+    const canonNode = byId.get(canonId) ?? n;
+    if (n.kind === 'characters' && isRoleOrMentionLabel(canonNode)) continue;
+    if (!name_table.entities[canonId]) {
+      name_table.entities[canonId] = {
+        canonical_id: canonId,
+        canonical_name: clean(canonNode.name) ?? canonId,
+        kind: canonNode.kind,
+        scenes: where_is[canonId]?.scenes ?? [],
+        time_points: where_is[canonId]?.time_points ?? [],
+        aliases: [],
+      };
+      registerName(canonNode.name, canonId);
+      registerName(canonId, canonId);
+      for (const fn of canonNode.folded_names || []) registerName(fn, canonId);
+    }
+    if (n.id !== canonId || (clean(n.name) && clean(n.name) !== name_table.entities[canonId].canonical_name)) {
+      const tps = (n.time_points || []).filter(tp => tpToScene.has(tp));
+      const scs = [...new Set(tps.map(tp => tpToScene.get(tp)?.scene_id).filter(Boolean))];
+      const sampleTp = resolvedTps.find(t => t.id === tps[0]);
+      const relation = n.id === canonId ? 'canonical' : (n.fields?.identity_of ? 'identity_of' : (canonOf(n.id) === canonId ? 'same_as' : 'born_from'));
+      name_table.entities[canonId].aliases.push({
+        alias_id: n.id,
+        name: clean(n.name) ?? n.id,
+        relation,
+        scenes: scs,
+        time_points: tps,
+        sample_text: sampleTp ? safeSummary(sampleTp.text, 120) : null,
+      });
+      registerName(n.name, canonId);
+      registerName(n.id, canonId);
+    }
+  }
+
+  // Co-presence (`who_with_whom`)
+  const pairMap = new Map();
+  for (const r of resolvedTps) {
+    const sortedCast = [...new Set(r.cast)].sort();
+    for (let i = 0; i < sortedCast.length; i++) {
+      for (let j = i + 1; j < sortedCast.length; j++) {
+        const a = sortedCast[i], b = sortedCast[j];
+        const key = `${a}|${b}`;
+        if (!pairMap.has(key)) {
+          pairMap.set(key, {
+            pair: [a, b],
+            names: [clean(byId.get(a)?.name) ?? a, clean(byId.get(b)?.name) ?? b],
+            shared_scenes: [],
+            shared_time_points: [],
+            shared_count: 0,
+          });
+        }
+        const entry = pairMap.get(key);
+        if (!entry.shared_time_points.includes(r.id)) {
+          entry.shared_time_points.push(r.id);
+          entry.shared_count = entry.shared_time_points.length;
+        }
+        if (r.scene_id && !entry.shared_scenes.includes(r.scene_id)) entry.shared_scenes.push(r.scene_id);
+      }
+    }
+  }
+  const who_with_whom = [...pairMap.values()].sort((a, b) => b.shared_count - a.shared_count);
+
+  // Dialogue index by canonical speaker
+  const dialogue_index = {};
+  for (const r of resolvedTps) {
+    for (const d of r.dialogue) {
+      const rawSpk = d.speaker || 'Unknown';
+      const normSpk = normSpeaker(rawSpk);
+      const spkId = name_table.by_name[normSpk]
+        ?? Object.values(name_table.entities).find(e => e.kind === 'characters' && e.canonical_name.toLowerCase().split(/\s+/)[0] === normSpk.split(/\s+/)[0])?.canonical_id
+        ?? rawSpk;
+      const spkName = byId.get(spkId)?.name ?? rawSpk;
+      if (!dialogue_index[spkId]) {
+        dialogue_index[spkId] = {
+          speaker_id: spkId,
+          speaker_name: spkName,
+          total_lines: 0,
+          on_camera_count: 0,
+          voiceover_count: 0,
+          scenes: [],
+          lines: [],
+        };
+      }
+      const entry = dialogue_index[spkId];
+      entry.total_lines += 1;
+      if (d.delivery === 'voiceover' || d.delivery === 'off_screen') entry.voiceover_count += 1;
+      else entry.on_camera_count += 1;
+      if (r.scene_id && !entry.scenes.includes(r.scene_id)) entry.scenes.push(r.scene_id);
+      entry.lines.push({
+        scene_id: r.scene_id,
+        time_point: r.id,
+        ...(d.end_time_point ? { end_time_point: d.end_time_point } : {}),
+        delivery: d.delivery,
+        line: d.line,
+      });
+    }
+  }
+
+  // State timeline per character
+  const state_timeline = {};
+  for (const s of nodes) {
+    if (s.kind !== 'state' || s.fields?._retired || !s.fields?.of_node) continue;
+    const rootId = rootCastOf(s.fields.of_node);
+    if (!state_timeline[rootId]) state_timeline[rootId] = [];
+    const tps = (s.time_points || []).filter(tp => tpToScene.has(tp));
+    const scs = [...new Set(tps.map(tp => tpToScene.get(tp)?.scene_id).filter(Boolean))];
+    state_timeline[rootId].push({
+      state_id: s.id,
+      identity_id: s.fields.of_node,
+      differences: s.fields?.differences ?? s.description ?? null,
+      confirmed: s.fields?.confirmed === true,
+      scenes: scs,
+      time_points: tps,
+    });
+  }
+
+  // Cast Roster & Location Roster & Readiness Report
+  const rootCastNodes = nodes.filter(n => n.kind === 'characters' && !n.fields?._retired && rootCastOf(n.id) === n.id && !isRoleOrMentionLabel(n));
+  rootCastNodes.sort((a, b) => ((where_is[b.id]?.count ?? (b.time_points || []).length) - (where_is[a.id]?.count ?? (a.time_points || []).length)) || a.id.localeCompare(b.id));
+
+  const cast_roster = rootCastNodes.map((n, idx) => {
+    const f = n.fields || {};
+    const lookParts = [f.age ? `${f.age}` : null, f.build, f.face, f.hair, n.description].filter(Boolean);
+    const look = safeSummary(lookParts.join('; '), 180) || null;
+    const wardrobe = clean(f.wardrobe) ?? null;
+    const mediaLinks = (Array.isArray(n.media) ? n.media : []).filter(l => !l.stale && l.is_current !== false);
+    const has_reference = mediaLinks.some(l => l.role === 'sheet' || l.role === 'reference' || l.role === 'icon');
+    const stList = state_timeline[n.id] ?? [];
+    const scs = where_is[n.id]?.scenes ?? [];
+    const tpCount = where_is[n.id]?.count ?? (n.time_points || []).length;
+    const aliases = (name_table.entities[n.id]?.aliases || []).map(a => a.name).filter(nm => nm !== n.name);
+    const missing_fields = [];
+    if (!look) missing_fields.push('look/description');
+    if (!wardrobe) missing_fields.push('wardrobe');
+    return {
+      id: n.id,
+      billing_rank: idx + 1,
+      name: clean(n.name) ?? n.id,
+      age: clean(f.age) ?? null,
+      description: clean(n.description) ?? null,
+      look,
+      wardrobe,
+      aliases: [...new Set(aliases)],
+      scenes: scs,
+      time_point_count: tpCount,
+      states_count: stList.length,
+      confirmed_states_count: stList.filter(s => s.confirmed).length,
+      has_look: Boolean(look),
+      has_reference,
+      missing_fields,
+      summary_card: `${clean(n.name) ?? n.id}${f.age ? ` (${f.age})` : ''} — ${look || 'no look yet'}${wardrobe ? ` | Wardrobe: ${wardrobe}` : ''} | Scenes: ${scs.join(', ') || 'none'} (${tpCount} TPs)`,
+    };
+  });
+
+  const topLocNodes = nodes.filter(n => n.kind === 'locations' && !n.fields?._retired && (topLocation(n.id, byId) ?? n.id) === n.id);
+  topLocNodes.sort((a, b) => ((where_is[b.id]?.count ?? (b.time_points || []).length) - (where_is[a.id]?.count ?? (a.time_points || []).length)) || a.id.localeCompare(b.id));
+
+  const location_roster = topLocNodes.map(n => {
+    const f = n.fields || {};
+    const lookParts = [f.setting, f.lighting, f.atmosphere, n.description].filter(Boolean);
+    const look = safeSummary(lookParts.join('; '), 180) || null;
+    const mediaLinks = (Array.isArray(n.media) ? n.media : []).filter(l => !l.stale && l.is_current !== false);
+    const has_reference = mediaLinks.some(l => l.role === 'sheet' || l.role === 'reference' || l.role === 'icon');
+    const scs = where_is[n.id]?.scenes ?? [];
+    const tpCount = where_is[n.id]?.count ?? (n.time_points || []).length;
+    const missing_fields = !look ? ['description/setting'] : [];
+    return {
+      id: n.id,
+      name: clean(n.name) ?? n.id,
+      description: clean(n.description) ?? null,
+      look,
+      scenes: scs,
+      time_point_count: tpCount,
+      has_look: Boolean(look),
+      has_reference,
+      missing_fields,
+      summary_card: `${clean(n.name) ?? n.id} — ${look || 'no setting description yet'} | Scenes: ${scs.join(', ') || 'none'} (${tpCount} TPs)`,
+    };
+  });
+
+  const unconfirmed_states_count = Object.values(state_timeline).flat().filter(s => !s.confirmed).length;
+  const readiness_report = {
+    summary: {
+      characters_total: cast_roster.length,
+      characters_with_look: cast_roster.filter(c => c.has_look).length,
+      characters_with_reference: cast_roster.filter(c => c.has_reference).length,
+      locations_total: location_roster.length,
+      locations_with_look: location_roster.filter(l => l.has_look).length,
+      locations_with_reference: location_roster.filter(l => l.has_reference).length,
+      unconfirmed_states_count,
+      ready_for_references: cast_roster.length > 0 && cast_roster.every(c => c.has_look),
+      ready_for_storyboards: cast_roster.length > 0 && cast_roster.every(c => c.has_reference) && unconfirmed_states_count === 0,
+    },
+    characters: cast_roster,
+    locations: location_roster,
+  };
+
+  const indexes = {
+    name_table,
+    where_is,
+    who_with_whom,
+    dialogue_index,
+    state_timeline,
+    readiness_report,
+  };
 
   const fullSafeBoards = board_candidates.filter(b => b.full_board && !b.past_spoiler_line);
   const completeSafeBoards = fullSafeBoards.filter(b => b.complete_beat);
@@ -849,6 +1167,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     film: {
       selection_unit: 'all_scenes_in_story_order',
       board_size: BOARD_SIZE,
+      seconds_per_time_point: SECONDS_PER_TIME_POINT,
       total_scenes: scenes.length,
       total_boards: board_candidates.filter(b => b.film_cover).length,
       audio_model: 'on_screen_dialogue_plus_scene_vo',
@@ -856,6 +1175,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     trailer: {
       selection_unit: '4_cell_board_picks',
       board_size: BOARD_SIZE,
+      seconds_per_time_point: SECONDS_PER_TIME_POINT,
       default_target_seconds: 60,
       default_board_budget: 4,
       spoiler_line: spoiler_line?.before_time_point ?? null,
@@ -865,6 +1185,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     social: {
       selection_unit: '1_to_2_contiguous_4_cell_boards',
       board_size: BOARD_SIZE,
+      seconds_per_time_point: SECONDS_PER_TIME_POINT,
       default_aspect_ratio: '9:16',
       eligible_full_boards: trailerPool.slice(0, 4).map(b => b.board_id),
       audio_model: 'hook_in_cell_1_tight_on_screen_audio',
@@ -872,7 +1193,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     music_video: {
       selection_unit: '4_cell_boards_on_song_grid',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: 5,
+      seconds_per_time_point: SECONDS_PER_TIME_POINT,
       audio_model: 'master_song_replaces_clip_dialogue',
     },
     comic: {
@@ -886,12 +1207,150 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     project_id,
     format: scriptStructure.format,
     total_time_points: totalTps,
+    seconds_per_time_point: SECONDS_PER_TIME_POINT,
     board_size: BOARD_SIZE,
     spoiler_line,
     scenes,
     board_candidates,
     time_points: resolvedTps,
+    time_point_cards,
+    cast_roster,
+    location_roster,
+    indexes,
     output_guides,
+  };
+}
+
+/**
+ * Deterministic Dialogue & Scene Snapping:
+ * Given a compiled Story Map and a list of requested time points (or `{ from, to }`), expands the selection outward
+ * so no multi-TP dialogue quote or open sentence is cut mid-unit, and recommends the cleanest 4-cell board cover.
+ */
+export function snapTimePointsToWholeUnits(map, input = []) {
+  const cards = Array.isArray(map?.time_point_cards) ? map.time_point_cards : [];
+  if (!cards.length) return { requested_time_points: [], snapped_time_points: [], added_time_points: [], snapped_to_board_id: null };
+  const idxById = new Map(cards.map((c, i) => [c.time_point, i]));
+  let requested = [];
+  if (Array.isArray(input)) {
+    requested = input.filter(id => idxById.has(id));
+  } else if (input && typeof input === 'object') {
+    const s = idxById.get(input.from) ?? 0;
+    const e = idxById.get(input.to) ?? s;
+    requested = cards.slice(Math.min(s, e), Math.max(s, e) + 1).map(c => c.time_point);
+  }
+  if (!requested.length) return { requested_time_points: [], snapped_time_points: [], added_time_points: [], snapped_to_board_id: null };
+
+  let minIdx = Math.min(...requested.map(id => idxById.get(id)));
+  let maxIdx = Math.max(...requested.map(id => idxById.get(id)));
+
+  // Expand outward across snap_window boundaries
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = minIdx; i <= maxIdx; i++) {
+      const [wStart, wEnd] = cards[i].snap_window || [cards[i].time_point, cards[i].time_point];
+      const sIdx = idxById.get(wStart);
+      const eIdx = idxById.get(wEnd);
+      if (sIdx !== undefined && sIdx < minIdx) { minIdx = sIdx; changed = true; }
+      if (eIdx !== undefined && eIdx > maxIdx) { maxIdx = eIdx; changed = true; }
+    }
+  }
+
+  const snapped = cards.slice(minIdx, maxIdx + 1).map(c => c.time_point);
+  const reqSet = new Set(requested);
+  const added = snapped.filter(id => !reqSet.has(id));
+  const coveringBoard = (map.board_candidates || []).find(b => b.complete_beat && snapped.every(tp => b.time_points.includes(tp)))
+    ?? (map.board_candidates || []).find(b => snapped.every(tp => b.time_points.includes(tp)))
+    ?? null;
+
+  return {
+    requested_time_points: requested,
+    snapped_time_points: snapped,
+    added_time_points: added,
+    snapped_to_board_id: coveringBoard?.board_id ?? null,
+    board_time_points: coveringBoard?.time_points ?? null,
+  };
+}
+
+/**
+ * Deterministic Point-in-Time Character State Lookup ("Mei as of scene 4" / "Julie at time_point_0015"):
+ * Returns ONLY what is true for that character in the target scene or time point.
+ */
+export function queryStateAt(map, { node, scene_id = null, time_point = null } = {}) {
+  if (!map || !node) return null;
+  const rawQuery = String(node).trim();
+  const normQ = rawQuery.toLowerCase();
+  const nameTable = map.indexes?.name_table ?? { entities: {}, by_name: {} };
+  const canonId = (map.cast_roster || []).find(c => c.id === rawQuery)?.id
+    ?? nameTable.by_name?.[normQ]
+    ?? (map.cast_roster || []).find(c => c.name.toLowerCase().includes(normQ) || c.id.toLowerCase().includes(normQ))?.id
+    ?? rawQuery;
+
+  const rosterEntry = (map.cast_roster || []).find(c => c.id === canonId) ?? null;
+  const targetScene = scene_id
+    ? (map.scenes || []).find(s => s.scene_id === scene_id || String(s.index) === String(scene_id).replace(/^scene_0*/i, ''))
+    : time_point
+      ? (map.scenes || []).find(s => (s.time_points || []).includes(time_point))
+      : (map.scenes || []).find(s => (s.cast || []).includes(canonId)) ?? map.scenes?.[0] ?? null;
+
+  const targetTpIds = new Set(
+    time_point && (!scene_id)
+      ? [time_point]
+      : (targetScene?.time_points ?? (time_point ? [time_point] : []))
+  );
+  const sceneTpIds = new Set(targetScene?.time_points ?? [...targetTpIds]);
+  const allStates = map.indexes?.state_timeline?.[canonId] ?? [];
+  const active_states = allStates.filter(s =>
+    s.time_points.some(tp => targetTpIds.has(tp)) || (targetScene && s.scenes.includes(targetScene.scene_id))
+  );
+
+  const sceneRows = (map.time_points || []).filter(t => sceneTpIds.has(t.id));
+  const present_in_scene = sceneRows.some(r => (r.cast || []).includes(canonId));
+  const co_present_cast = [...new Set(sceneRows.flatMap(r => r.cast || []))].filter(id => id !== canonId).map(id => {
+    const c = (map.cast_roster || []).find(x => x.id === id);
+    return { id, name: c?.name ?? id };
+  });
+  const props_in_scene = [...new Set(sceneRows.flatMap(r => r.props || []))];
+  const spkDialogue = (map.indexes?.dialogue_index?.[canonId]?.lines || []).filter(l =>
+    sceneTpIds.has(l.time_point) || (targetScene && l.scene_id === targetScene.scene_id)
+  );
+  const actions_in_scene = sceneRows
+    .filter(r => (r.cast || []).includes(canonId) || r.subject_continuity === canonId)
+    .map(r => ({ time_point: r.id, action: r.resolved_action || r.action || r.clean_text }));
+
+  const stateDiffs = active_states.map(s => s.differences).filter(Boolean);
+  const effective_wardrobe_and_state = [
+    rosterEntry?.wardrobe ? `Base wardrobe: ${rosterEntry.wardrobe}` : null,
+    stateDiffs.length ? `Active state changes: ${stateDiffs.join('; ')}` : 'No special state overrides in this scene',
+  ].filter(Boolean).join(' | ');
+
+  return {
+    node: canonId,
+    name: rosterEntry?.name ?? canonId,
+    query: { scene_id: targetScene?.scene_id ?? scene_id, time_point },
+    present_in_scene,
+    scene: targetScene ? {
+      scene_id: targetScene.scene_id,
+      location: targetScene.location,
+      location_name: targetScene.location_name,
+      time_of_day: targetScene.time_of_day,
+      start_time_point: targetScene.start_time_point,
+      end_time_point: targetScene.end_time_point,
+    } : null,
+    identity: rosterEntry ? {
+      id: rosterEntry.id,
+      name: rosterEntry.name,
+      age: rosterEntry.age,
+      look: rosterEntry.look,
+      base_wardrobe: rosterEntry.wardrobe,
+      has_reference: rosterEntry.has_reference,
+    } : { id: canonId, name: canonId },
+    active_states,
+    effective_wardrobe_and_state,
+    co_present_cast,
+    props_in_scene,
+    dialogue_in_scene: spkDialogue,
+    actions_in_scene,
   };
 }
 
