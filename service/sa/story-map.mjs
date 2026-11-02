@@ -2,7 +2,7 @@
 // Groups time points by top-level location into scenes, groups each scene into 4-cell board candidates (the atomic unit
 // of a storyboard and a video clip), folds same_as and born_from character aliases, joins split quotes across 25-word
 // slice boundaries, and resolves subject continuity on pronoun-leading slices.
-import { foldSameAs } from './same-as.mjs';
+import { foldSameAs, swapMentionsToParent, canonicalSpeakerName } from './same-as.mjs';
 import { resolveTimeOfDay } from './time_points.mjs';
 import { topLocation, BOARD_SIZE } from './media.mjs';
 import { deliveryOfSpeaker } from './media-inputs.mjs';
@@ -51,14 +51,15 @@ export function buildCastRootMap(nodes = [], edges = [], canonOf = x => x) {
   return rootOf;
 }
 
-function normalizeDialogueList(raw) {
+function normalizeDialogueList(raw, rawNodes = [], edges = []) {
   return (Array.isArray(raw) ? raw : []).map(x => {
     if (typeof x === 'string') {
       const line = x.trim();
       return line ? { line, delivery: 'on_camera' } : null;
     }
-    const spk = x?.speaker ? String(x.speaker).trim() : undefined;
-    const delivery = deliveryOfSpeaker(spk, x?.delivery);
+    const rawSpk = x?.speaker ? String(x.speaker).trim() : undefined;
+    const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
+    const delivery = deliveryOfSpeaker(rawSpk, x?.delivery);
     const line = String(x?.line ?? x?.text ?? '').trim();
     return line ? { ...(spk ? { speaker: spk } : {}), line, delivery } : null;
   }).filter(Boolean);
@@ -69,14 +70,15 @@ function normalizeDialogueList(raw) {
  * and workspace output guides) from nodes, timePoints, and edges.
  */
 export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoints: rawTps = [], edges = [] } = {}) {
-  const { nodes, timePoints: foldedTps, canonOf } = foldSameAs(rawNodes, rawTps);
+  const { nodes, timePoints: foldedTps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const rootCastOf = buildCastRootMap(nodes, edges, canonOf);
   const byId = new Map(nodes.map(n => [n.id, n]));
+  const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...foldedTps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const todByTp = new Map(resolveTimeOfDay(orderedTps).map(r => [r.time_point, r.time_of_day]));
 
   // 1. Canonicalize cast, locations, props, and dialogue per time point
-  const dialogueByTp = new Map(orderedTps.map(t => [t.id, normalizeDialogueList(t.dialogue)]));
+  const dialogueByTp = new Map(orderedTps.map(t => [t.id, normalizeDialogueList(t.dialogue, rawNodes, edges)]));
   for (let i = 0; i < orderedTps.length - 1; i++) {
     const tA = orderedTps[i], tB = orderedTps[i + 1];
     const placeA = topLocation(tA.location || null, byId), placeB = topLocation(tB.location || null, byId);
@@ -131,14 +133,14 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     resolvedTps.push({
       id: t.id,
       order: t.order,
-      text: clean(t.text) ?? '',
+      text: swapProse(clean(t.text) ?? ''),
       place,
       sublocation,
       time_of_day: todByTp.get(t.id) ?? clean(t.time_of_day) ?? null,
       cast,
       props,
-      action: rawAction,
-      resolved_action,
+      action: swapProse(rawAction),
+      resolved_action: swapProse(resolved_action),
       ...(subject_continuity ? { subject_continuity } : {}),
       dialogue,
       sentence_open_start: textOpenStart || dialogue.some(d => Boolean(d.continued_from)),

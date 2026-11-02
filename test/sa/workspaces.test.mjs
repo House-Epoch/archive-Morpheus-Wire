@@ -236,3 +236,37 @@ test('trailer workspace arrangement: derives time_points from picks, validates n
     /INVALID_WORKSPACE/
   );
 });
+
+
+test('Shared Media Pool (3-Layer Model): trailer media populates the shared pool for the film, and film media populates the pool for trailers when board boundaries match', async () => {
+  const { store, project_id } = await julie(5);
+  const trailer = await createWorkspace(store, { project_id, name: 'Trailer', output: 'trailer', time_points: [tp(1), tp(2), tp(3), tp(4)] });
+  const film = await createWorkspace(store, { project_id, name: 'Film', output: 'film', time_points: [tp(1), tp(2), tp(3), tp(4), tp(5)] });
+
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(1), role: 'reference', slot: 'cast_turnaround_front', workspace_id: trailer.id });
+  await linkMedia(store, { project_id, node: 'character_evan', media_id: media(2), role: 'reference', slot: 'cast_turnaround_front', workspace_id: trailer.id });
+  await linkMedia(store, { project_id, node: 'location_bar', media_id: media(3), role: 'reference', slot: 'location_draft', workspace_id: trailer.id });
+  await linkMedia(store, { project_id, node: 'location_bar', media_id: media(4), role: 'icon', slot: 'location_icon', workspace_id: trailer.id });
+  await linkMedia(store, { project_id, node: 'location_bar', media_id: media(5), role: 'reference', slot: 'location_final', workspace_id: trailer.id });
+  for (const id of [tp(1), tp(2), tp(3), tp(4)]) {
+    await linkMedia(store, { project_id, node: id, media_id: media(10), role: 'frame', workspace_id: trailer.id, time_point: id });
+  }
+  await linkMedia(store, { project_id, node: tp(1), media_id: media(20), role: 'clip', workspace_id: trailer.id, time_point: tp(1) });
+
+  assert.deepEqual(await requiredMedia(store, project_id, trailer.id), []);
+
+  const filmMissing = await requiredMedia(store, project_id, film.id);
+  const filmKeys = filmMissing.map(i => `${i.node}:${i.slot}`);
+  assert.ok(!filmKeys.includes('character_julie:cast_turnaround'));
+  assert.ok(!filmKeys.includes('character_evan:cast_turnaround'));
+  assert.ok(!filmKeys.includes('location_bar:location_draft'));
+  assert.ok(!filmKeys.includes(`${tp(1)}:storyboard`), 'Board 1 storyboard is satisfied from shared pool');
+  assert.ok(!filmKeys.includes(`${tp(1)}:clip`), 'Board 1 clip is satisfied from shared pool because board time_points match');
+  assert.ok(filmKeys.includes(`${tp(5)}:storyboard`), 'Gap board tp(5) still needs storyboard');
+  assert.ok(filmKeys.includes(`${tp(5)}:clip`), 'Gap board tp(5) still needs clip');
+
+  const cut2 = await createWorkspace(store, { project_id, name: 'Short Teaser', output: 'trailer', time_points: [tp(1), tp(2)] });
+  const cut2Missing = (await requiredMedia(store, project_id, cut2.id)).map(i => `${i.node}:${i.slot}`);
+  assert.ok(!cut2Missing.includes(`${tp(1)}:storyboard`), 'Per-time-point frames satisfy any board subset');
+  assert.ok(cut2Missing.includes(`${tp(1)}:clip`), 'Clip requires matching board time_points');
+});

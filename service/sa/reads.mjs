@@ -6,6 +6,7 @@ import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 import { buildStoryMap, compileStoryMap } from './story-map.mjs';
+import { foldSameAs } from './same-as.mjs';
 
 export const MAX_NODES = 60;
 export const MAX_SLICES = 24;
@@ -48,12 +49,17 @@ const slicesOf = (ids, byId) => [...new Set(ids)].map(id => byId.get(id)).filter
 
 /** find: query matches id / name / description / notes; filter by kind, level, or a time point range (from/to). */
 export async function find(store, project_id, { query, kind, level, from, to } = {}) {
-  const [{ byId }, nodes] = await Promise.all([timePoints(store, project_id), store.list('sa_nodes', { project_id }, { order: 'id.asc' })]);
+  const [{ byId }, rawNodes, edges] = await Promise.all([
+    timePoints(store, project_id),
+    store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
+    store.list('sa_edges', { project_id }),
+  ]);
+  const { nodes } = foldSameAs(rawNodes, [], edges);
   const { lo, hi } = range(byId, from, to);
   const q = typeof query === 'string' ? query.toLowerCase().trim() : '';
   const lvl = level == null ? null : Number(String(level).replace(/^l/i, ''));
   const hits = nodes.filter(n => (!kind || n.kind === kind) && (lvl == null || n.level === lvl)
-    && (!q || [n.id, n.name, n.description, n.fields?.notes].some(s => String(s || '').toLowerCase().includes(q)))
+    && (!q || [n.id, n.name, n.description, n.fields?.notes, ...(n.same_as_members || []), ...(n.folded_names || [])].some(s => String(s || '').toLowerCase().includes(q)))
     && (lo === -Infinity && hi === Infinity ? true : (n.time_points || []).some(id => { const o = byId.get(id)?.order; return o >= lo && o <= hi; })));
   const shown = hits.slice(0, MAX_NODES);
   return { project_id, total: hits.length, nodes: shown.map(brief), source: slicesOf(shown.flatMap(n => n.time_points || []), byId) };
@@ -88,7 +94,12 @@ export async function readNode(store, project_id, id) {
 
 /** window: the time points from..to with verbatim text and their TIME POINT fields, plus the nodes touching them. */
 export async function readWindow(store, project_id, from, to) {
-  const [{ tps, byId }, nodes] = await Promise.all([timePoints(store, project_id), store.list('sa_nodes', { project_id }, { order: 'id.asc' })]);
+  const [{ tps: rawTps, byId }, rawNodes, edges] = await Promise.all([
+    timePoints(store, project_id),
+    store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
+    store.list('sa_edges', { project_id }),
+  ]);
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
   const { lo, hi } = range(byId, from, to);
   const inRange = tps.filter(t => t.order >= lo && t.order <= hi);
   if (inRange.length > MAX_SLICES * 4) fail('WINDOW_TOO_LARGE');
@@ -122,18 +133,33 @@ export async function readGraph(store, project_id) {
   const map = buildStoryMap({ project_id, nodes, timePoints: tps, edges });
   const out = {
     project_id,
-    time_points: tps.map(t => ({ id: t.id, order: t.order, text: t.text, location: t.location, cast: t.cast || [], props: t.props || [], action: t.action, dialogue: t.dialogue || [], time_of_day: t.time_of_day })),
+    time_points: tps.map(t => ({
+      id: t.id,
+      order: t.order,
+      text: t.text,
+      ...(t.location ? { location: t.location } : {}),
+      ...(Array.isArray(t.cast) && t.cast.length ? { cast: t.cast } : {}),
+      ...(Array.isArray(t.props) && t.props.length ? { props: t.props } : {}),
+      ...(t.action ? { action: t.action } : {}),
+      ...(Array.isArray(t.dialogue) && t.dialogue.length ? { dialogue: t.dialogue } : {}),
+      ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}),
+    })),
     nodes: nodes.map(n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, description: n.description, fields: n.fields,
       time_points: n.time_points || [], ...(n.fields?._retired ? { retired: true } : {}) })),
     parents, semantic,
-    story_map: {
+    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length },
+  };
+  Object.defineProperty(out, 'story_map', {
+    value: {
       spoiler_line: map.spoiler_line,
       scenes: map.scenes,
       board_candidates: map.board_candidates,
       output_guides: map.output_guides,
     },
-    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length },
-  };
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
   // one-line text for the MCP content (non-enumerable: the payload travels in structuredContent only)
   Object.defineProperty(out, 'content_text', { value: `Graph ${project_id}: ${tps.length} time points, ${nodes.length} nodes, ${born_from} born_from, ${semantic.length} semantic facts.` });
   return out;

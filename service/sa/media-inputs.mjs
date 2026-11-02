@@ -12,7 +12,7 @@ import { getWorkspace } from './workspaces.mjs';
 import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
-import { foldSameAs } from './same-as.mjs';
+import { foldSameAs, swapMentionsToParent, canonicalSpeakerName } from './same-as.mjs';
 import { stateConfirmed } from './states.mjs';
 import { castSheet } from './media.mjs';
 
@@ -285,9 +285,14 @@ const normSpeaker = s => String(s ?? '')
 export async function boardInputs(store, { project_id, workspace_id, time_point }) {
   const { boardsOf, topLocation } = await import('./media.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
-  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
-  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
+  const [rawNodes, rawTps, edges] = await Promise.all([
+    store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
+    store.list('sa_time_points', { project_id }),
+    store.list('sa_edges', { project_id }),
+  ]);
+  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
+  const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
   const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
@@ -305,8 +310,9 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
       Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
       return entry;
     }
-    const spk = x?.speaker ? String(x.speaker) : undefined;
-    const delivery = deliveryOfSpeaker(spk, x?.delivery);
+    const rawSpk = x?.speaker ? String(x.speaker) : undefined;
+    const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
+    const delivery = deliveryOfSpeaker(rawSpk, x?.delivery);
     const entry = {
       ...(spk ? { speaker: spk } : {}),
       line: String(x?.line ?? x?.text ?? '').trim(),
@@ -368,10 +374,10 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   }
 
   const time_points = rows.map(t => ({
-    time_point: t.id, source: clean(t.text) ?? '', location: t.location ?? null,
+    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null,
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
-    action: resolvedActionByTp.get(t.id) ?? clean(t.action), dialogue: linesByTp.get(t.id) ?? [],
+    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],
   }));
 
   const firstIdx = idxById.get(board[0]) ?? -1;
@@ -383,8 +389,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const toContextTp = (t, extra = {}) => ({
     time_point: t.id,
     ...extra,
-    source: clean(t.text) ?? '',
-    action: clean(t.action),
+    source: swapProse(clean(t.text) ?? ''),
+    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)),
     dialogue: linesByTp.get(t.id) ?? [],
     cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST),
     context_only: true,
@@ -420,8 +426,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const cutSummary = t => ({
     time_point: t.id,
     location: topLocation(t.location || null, byId) ?? t.location ?? null,
-    source: clean(t.text) ?? '',
-    action: clean(t.action),
+    source: swapProse(clean(t.text) ?? ''),
+    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)),
   });
   const prevWs = wsFirst > 0 ? tpById.get(ws.time_points[wsFirst - 1]) : null;
   const cut_from = prevWs && (idxById.get(prevWs.id) !== firstIdx - 1 || !sameScene(prevWs)) ? cutSummary(prevWs) : null;
@@ -435,7 +441,6 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const statesOf = owners => nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && owners.includes(s.fields?.of_node))
     .map(s => ({ node: s.id, time_points: (s.time_points || []).filter(t => inBoard.has(t)), differences: s.fields?.differences ?? null })).filter(s => s.time_points.length);
   const worn = id => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).includes(id)).map(w => w.id);
-  const edges = await store.list('sa_edges', { project_id });
   const motionIds = new Map();
   for (const e of edges) { if (!motionIds.has(e.parent_id)) motionIds.set(e.parent_id, new Set()); motionIds.get(e.parent_id).add(e.child_id); }
   const motionFor = id => {

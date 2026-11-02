@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { buildStoryMap, compileStoryMap } from '../../service/sa/story-map.mjs';
+import { swapMentionsToParent, canonicalSpeakerName } from '../../service/sa/same-as.mjs';
+import { find, readWindow } from '../../service/sa/reads.mjs';
 
 test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun actions, and builds 4-cell board candidates', async () => {
   const nodes = [
@@ -159,4 +161,24 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   const compiled = await compileStoryMap(store, 'project_julie');
   assert.equal(compiled.scenes.length, 2);
   assert.equal(compiled.board_candidates.length, 3);
+
+  // 8. Rule 1: Children collapse to parent on every read (find & readWindow)
+  const foundChars = await find(store, 'project_julie', { kind: 'characters', query: 'Julie' });
+  assert.deepEqual(foundChars.nodes.map(n => n.node), ['character_julie_miller']);
+  const win = await readWindow(store, 'project_julie', 'time_point_0003', 'time_point_0004');
+  assert.ok(win.time_points[0].cast.includes('character_julie_miller'));
+  assert.ok(!win.time_points[0].cast.includes('character_julie'));
+  assert.ok(!win.nodes.some(n => n.node === 'character_julie'));
+
+  // 9. Rule 2 & Rule 3: Mentions swapped for parent name in prose/action, but quoted dialogue stays word-for-word
+  const sampleNodes = [
+    ...nodes,
+    { id: 'character_madame_chou', kind: 'characters', level: 4, name: 'Madame Chou', fields: {} },
+    { id: 'character_chou', kind: 'characters', level: 4, name: 'Chou', fields: { born_from: ['character_madame_chou'] } },
+  ];
+  const sampleText = 'Julie steps toward Chou and says, "Julie is my name, Chou, tell Evan I waited."';
+  const swapped = swapMentionsToParent(sampleText, sampleNodes);
+  assert.equal(swapped, 'Julie Miller steps toward Madame Chou and says, "Julie is my name, Chou, tell Evan I waited."');
+  assert.equal(canonicalSpeakerName('JULIE (V.O.)', sampleNodes), 'Julie Miller (V.O.)');
+  assert.equal(canonicalSpeakerName('Chou', sampleNodes), 'Madame Chou');
 });
