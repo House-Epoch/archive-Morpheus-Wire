@@ -246,11 +246,20 @@ mountExternalAgent(app, {
   json: express.json({ limit: '36mb' }), serviceToken: env.SERVICE_TOKEN, verifyPerson: externalIdentity,
   modelTools, publicOrigin: HOMEPAGE, loopbackOrigin: 'http://127.0.0.1:' + PORT, sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
   executeTool: async (person, body) => {
-    const project = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
+    const isDelete = body.name === 'projects' && String(body.arguments?.action).startsWith('delete');
+    const resolvedProject = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
+    const project = isDelete ? null : resolvedProject;
     if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && body.name !== 'build_graph' && !project) throw fail(400, 'project_required');
     const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
     const runtime = conversation ? runtimeFor(person, project, conversation) : null;
-    return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args: body.arguments, message: body.message, runTool, formatResult: studioToolResult });
+    const args = isDelete && resolvedProject && body.arguments && typeof body.arguments === 'object'
+      ? {
+          ...body.arguments,
+          project_id: body.arguments.project_id || resolvedProject,
+          confirm_project_id: body.arguments.confirm_project_id || resolvedProject,
+        }
+      : body.arguments;
+    return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args, message: body.message, runTool, formatResult: studioToolResult });
   },
 });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
@@ -1390,7 +1399,9 @@ app.get('/studio-api/projects/:id', route(async (req, res) => {
 app.delete('/studio-api/projects/:id', route(async (req,res)=>{
   const person=await personFor(req);
   const project=await findProject(person,req.params.id);
-  res.json(await chatCtx(person,null).deleteProject(project.project_id,req.body?.confirm_project_id));
+  const rawConfirm=req.body?.confirm_project_id ?? project.project_id;
+  const confirm=[project.project_id,project.identity_id,req.params.id].includes(rawConfirm)?project.project_id:rawConfirm;
+  res.json(await chatCtx(person,null).deleteProject(project.project_id,confirm));
 }));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const person = await personFor(req);

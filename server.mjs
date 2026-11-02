@@ -467,8 +467,11 @@ if (existsSync(dist)) {
   // Built assets carry a content hash in their names, so they can be cached for good.
   app.use('/assets', express.static(path.join(dist, 'assets'), { index: false, immutable: true, maxAge: '1y', fallthrough: false }));
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
-  // Every other route is the page itself.
-  app.get(SPA_ROUTE, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  // Every other route is the page itself (never cached so a new deploy's bundle shows up at once).
+  app.get(SPA_ROUTE, (_req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.sendFile(path.join(dist, 'index.html'));
+  });
 }
 
 // Errors answer in JSON with a plain message; the details go to the log, never to the browser.

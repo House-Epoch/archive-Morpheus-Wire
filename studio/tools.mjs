@@ -471,7 +471,7 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename, archive, unarchive, making; confirm_story on their yes. delete_preview, delete (only after they confirm that exact project; pass confirm_project_id).',
+    description: 'List, open, story_map, create, rename, archive, unarchive, making; confirm_story on their yes; delete_preview, delete (pass confirm_project_id).',
     params: obj({ action: { type: 'string', enum: ['list', 'open', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
       confirm_project_id:{type:'string'},
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
@@ -486,9 +486,13 @@ const BASE_TOOLS = [
       }
       const project_id = needProject(ctx, a);
       if (a.action === 'delete' || a.action === 'delete_preview') {
-        if (!ctx.external) throw new Error('use_project_menu: delete this project from its website menu');
-        if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404,'not_found');
-        return ctx.deleteProject(project_id,a.confirm_project_id,a.action==='delete_preview');
+        const found = findMergedProject(await listMerged(ctx), project_id);
+        if (!found) throw fail(404,'not_found');
+        const rawConfirm = a.confirm_project_id ?? found.project_id;
+        const confirm = [found.project_id, found.identity_id, project_id, found.name].filter(Boolean).includes(rawConfirm)
+          ? found.project_id
+          : rawConfirm;
+        return ctx.deleteProject(found.project_id, confirm, a.action === 'delete_preview');
       }
       if (a.action === 'open' || a.action === 'story_map') return sa(ctx, 'story_atom_projects', { action: a.action, project_id });
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
@@ -510,7 +514,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_find',
-    description: 'Search the graph by name or words; kind: characters, locations or props (omit for all).',
+    description: 'Search the graph by name/words; kind: characters, locations or props (or from..to range).',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
     handler: async (ctx, a) => {
@@ -521,13 +525,13 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_node',
-    description: 'Read one graph node.',
+    description: 'Read one graph node (fields, states, links).',
     params: obj({ project_id: PID_NOTE, node: { type: 'string', minLength: 1, maxLength: 200 } }, ['node']),
     handler: (ctx, a) => sa(ctx, 'story_atom_node', { project_id: needProject(ctx, a), node: a.node }),
   },
   {
     name: 'graph_window',
-    description: 'Read a range of time points, from to to.',
+    description: 'Read a range of time points (from..to, one 4-point board).',
     params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }, ['from', 'to']),
     handler: async (ctx, a) => {
       const project_id = needProject(ctx, a);

@@ -233,17 +233,19 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   };
 
   const q = query.trim().toLowerCase();
-  const deleteProject = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!deleting || deleteName !== deleting.name) return;
-    const project = deleting;
+  const removeProject = async (project: StudioProject) => {
     setSaving(true); setError('');
     try {
-      await studio(token, '/projects/' + encodeURIComponent(project.project_id), {method:'DELETE',body:JSON.stringify({confirm_project_id:project.project_id})});
+      await studio(token, '/projects/' + encodeURIComponent(project.project_id), { method: 'DELETE', body: JSON.stringify({ confirm_project_id: project.project_id }) });
       setProjects(all => (all ?? []).filter(p => p.project_id !== project.project_id));
       setDeleting(null); setDeleteName('');
     } catch (error) { setError(error instanceof Error && error.message.toLowerCase().includes('project_has_active') ? 'A build or media job is still active. Stop it before deleting this project.' : 'The project could not be deleted. Please try again.'); }
     finally { setSaving(false); }
+  };
+  const deleteProject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleting || deleteName !== deleting.name) return;
+    await removeProject(deleting);
   };
   const archivedCount = (projects ?? []).filter(p => p.archived).length;
   const shown = sortProjects((projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q))), projects ?? [], sort);
@@ -343,7 +345,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
                       <div className="st-menu" role="menu">
                         <button type="button" role="menuitem" autoFocus data-testid={'tape-rename-' + p.project_id} onClick={() => { setMenu(null); setRenaming(p.project_id); }}>Rename</button>
                         <button type="button" role="menuitem" data-testid={'tape-archive-' + p.project_id} onClick={() => { setMenu(null); void patch(p.project_id, { archived: !p.archived }); }}>{p.archived ? 'Unarchive' : 'Archive'}</button>
-                        <button type="button" role="menuitem" onClick={() => {setMenu(null); setError(''); setDeleteName(''); setDeleting(p);}}>Delete permanently…</button>
+                        <button type="button" role="menuitem" data-testid={'tape-delete-' + p.project_id} disabled={saving} onClick={() => { setMenu(null); void removeProject(p); }}>Delete</button>
                       </div>
                     ) : null}
                   </>
