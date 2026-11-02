@@ -929,7 +929,9 @@ async function explore(ctx, project, a) {
     if (!isFresh && typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
       const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
       const lastUser = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
-      if (lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|fallback|fall back)\b/i.test(String(lastUser.content || ''))) {
+      const userTurns = (entries ?? []).filter(e => e?.role === 'user' && !e.notice);
+      if ((lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|this is (?:the |my )?style reference|use (?:this|it) as (?:the |my )?style reference|rough|still rough|fallback|fall back)\b/i.test(String(lastUser.content || ''))) || (samples.length > 0 && userTurns.length >= 2 && userTurns.some(u => /\b(style reference|yes|yep|yeah|sure|ok|okay|continue|use (?:it|this))\b/i.test(String(u.content || ''))))) chatAskedFallback = true;
+      if (false && lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|fallback|fall back)\b/i.test(String(lastUser.content || ''))) {
         chatAskedFallback = true;
       }
     }

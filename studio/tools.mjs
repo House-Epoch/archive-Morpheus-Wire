@@ -647,6 +647,7 @@ const BASE_TOOLS = [
         const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
+        if (!args.include?.length && !Array.isArray(args.kinds)) args.kinds = ['cast', 'location', 'state'];
       }
       if ((args.wave === 'storyboards' || args.wave === 'output') && action !== 'read' && ctx.checkIdentities) {
         const idCheck = await allIdentitiesNeeds(ctx, args.project_id, args.workspace_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));

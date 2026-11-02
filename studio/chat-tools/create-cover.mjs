@@ -278,7 +278,17 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
     const gNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
     const hasTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length)))
       || gNodes.some(n => Array.isArray(n.time_points) && n.time_points.some(tp => wsTps.has(tp)));
-    if (hasTpDetails) {
+    const gScenes = Array.isArray(graph?.scenes) ? graph.scenes : [];
+    const hasSceneTpDetails = hasTpDetails
+      || gScenes.some(s => (s.location || (Array.isArray(s.cast) && s.cast.length)) && ((Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point))));
+    if (hasSceneTpDetails) {
+      for (const s of gScenes) {
+        const inScene = (Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point));
+        if (!inScene) continue;
+        if (s.location) usedLocIds.add(s.location);
+        for (const sub of s.sublocations || []) usedLocIds.add(sub);
+        for (const c of s.cast || []) usedCastIds.add(c);
+      }
       for (const t of gTps) {
         const tid = t.id ?? t.time_point;
         if (!wsTps.has(tid)) continue;
@@ -317,7 +327,20 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   // When wsTps is present and graph didn't give per-node time_points, check full.time_points if present on readFull nodes
   if (wsTps && !usedCastIds) {
     const anyNodeHasTps = castFulls.some(x => Array.isArray(x.full?.time_points)) || locFulls.some(f => Array.isArray(f?.time_points));
-    if (anyNodeHasTps) {
+    const nodeTpsOf = f => Array.isArray(f?.time_points) ? f.time_points : (Array.isArray(f?.time_point_ids) ? f.time_point_ids : (Array.isArray(f?.node?.time_points) ? f.node.time_points : []));
+    const anyNodeHasTpIds = anyNodeHasTps || castFulls.some(x => nodeTpsOf(x.full).length > 0) || locFulls.some(f => nodeTpsOf(f).length > 0);
+    if (anyNodeHasTpIds) {
+      if (!usedCastIds) usedCastIds = new Set();
+      if (!usedLocIds) usedLocIds = new Set();
+      castList.forEach((c, i) => {
+        const tps = [...nodeTpsOf(castFulls[i].full), ...castFulls[i].aliasFulls.flatMap(af => nodeTpsOf(af))];
+        if (tps.some(tp => wsTps.has(tp))) usedCastIds.add(c.id);
+      });
+      locList.forEach((l, i) => {
+        if (nodeTpsOf(locFulls[i]).some(tp => wsTps.has(tp))) usedLocIds.add(l.id);
+      });
+    }
+    if (false) {
       usedCastIds = new Set();
       usedLocIds = new Set();
       castList.forEach((c, i) => {
@@ -341,7 +364,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   }
 
   const filteredCast = castList.map((c, i) => ({ c, ...castFulls[i] }))
-    .filter(({ c, aliasIds }) => !usedCastIds || usedCastIds.has(c.id) || aliasIds.some(id => usedCastIds.has(id)));
+    .filter(({ c, aliasIds }) => !usedCastIds || !usedCastIds.size || usedCastIds.has(c.id) || aliasIds.some(id => usedCastIds.has(id)));
   const cast = filteredCast.map(({ c, full, aliasFulls }) => ({
     id: c.id,
     name: c.name,
@@ -350,7 +373,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
 
   const allParentLocations = parentPlaces(locList.map((l, i) => ({ id: l.id, name: l.name, full: locFulls[i] })), l => l.full);
   const locations = allParentLocations
-    .filter(l => !usedLocIds || usedLocIds.has(l.id))
+    .filter(l => !usedLocIds || !usedLocIds.size || usedLocIds.has(l.id))
     .map(l => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(l.full)) }));
 
   const missing_cast = cast.filter(c => !c.pictured).map(c => c.name);
@@ -850,7 +873,12 @@ async function styleRefOnce(ctx, project, a) {
   // look's own clean picture (its reference, else its style reference) is made into the sheet again (loop 7: "set my picture as the
   // style reference" was answered with the newest upload, a place's picture).
   const before = await currentLookPicture(ctx, project).catch(() => null);
-  const media_id = (await mediaOf(ctx, a)) ?? before;
+  let media_id = (await mediaOf(ctx, a)) ?? before;
+  if (!media_id && a.explore_id === undefined && ctx.person?.id && typeof ctx.store?.readChat === 'function') {
+    const chatEntries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+    const chatImgs = (chatEntries ?? []).filter(e => e?.role === 'user' && Array.isArray(e.files)).flatMap(e => e.files.filter(f => f?.kind === 'image' && MEDIA_ID.test(String(f?.media_id ?? ''))));
+    if (chatImgs.length) media_id = chatImgs.at(-1).media_id;
+  }
   if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
   const building = Boolean(await buildFor(ctx, project));
   let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');

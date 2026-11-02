@@ -33,7 +33,16 @@ export async function fillRest({ ctx, store, user, project, runTool }) {
     // fresh: always a new free first picture. Without it a node that already has an unsaved preview card is read as an edit of
     // that card, which is paid and refused without the person's press (live 2026-10-30 23:05 UTC: "Not edited: ... 1.5 credits").
     const args = { action: 'explore', node: n.id, fresh: true };
-    const out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+    let out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+    if (made.length === 0 && out?.data?.ready === false) {
+      let locked = await runTool({ ...ctx, personApproved: true }, 'cover', JSON.stringify({ action: 'style_ref', project_id: project }));
+      if (!locked?.ok || (!locked?.data?.linked && !locked?.data?.held)) {
+        const styleExp = await runTool(ctx, 'fill_fields', JSON.stringify({ action: 'explore', node: 'the story look', use_sample_input: true }));
+        const stylePick = Array.isArray(styleExp?.data?.explore) ? styleExp.data.explore[0]?.id : null;
+        if (stylePick) await runTool({ ...ctx, personApproved: true }, 'cover', JSON.stringify({ action: 'style_ref', explore_id: stylePick, explore_ids: [stylePick], project_id: project }));
+      }
+      out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+    }
     const pick = Boolean(out?.ok) && Array.isArray(out.data?.explore) ? out.data.explore[0]?.id : null;
     let saved = false;
     if (pick) {

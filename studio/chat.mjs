@@ -783,7 +783,7 @@ export function uploadedImagesNote(entries = []) {
     'Cached reference images provided by the person in this chat (NEVER propose an unrelated look like "painterly" when they provided specific reference images):',
     ...lines,
     'PURPOSE FIRST: if the person did not say what an image is for, ask in one line (the story\'s look, a character, a place or an important prop) before linking it.',
-    'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference is not locked yet, ask them if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), redo it with the given sample(s) as image input (Nano Banana 2.1) by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to draw the look from them.',
+    'STYLE BOOTSTRAP RULE FOR GIVEN IMAGES: (1) When the person gives an image and the Style Reference is not locked yet, if they explicitly state it IS the style reference (e.g. "this is the style reference") or confirm "yes" to using its style, call cover(action: "style_ref", media_id: "<media_id>") to lock it or call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) NOW in this turn (NEVER reply in text saying the preview hasn\'t been made yet without calling the tool!). Otherwise ask if they want to reuse the styling/aesthetic of that image for the story look. (2) If yes, analyze/use its Aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and call fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") to practice replicating that core aesthetic via prompt first (Z-Image) and apply that prompt to all images generated afterwards. (3) If the prompt replication fails to get close enough to their sample(s), redo it with the given sample(s) as image input (Nano Banana 2.1) by calling fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true) to draw the look from them.',
   ].join('\n');
 }
 
@@ -1906,18 +1906,30 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   const passive = notice ? null : passiveQuestion(text, stored);
   const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose: propose one concrete option for ${passive} and ask them to confirm it.` }] : [];
   let exploreYesNote = [];
-  if (!notice && /^\s*(?:yes|yep|yeah|yup|sure|ok|okay|approve|lock\s+it|use\s+(?:it|this|these)|that\s+works|looks\s+good|i\s+like\s+(?:it|this|these)|perfect)\b/i.test(String(text ?? '')) && !/\b(?:but|except|change|different|instead|however|no|not)\b/i.test(String(text ?? ''))) {
+  if (!notice && (/^\s*(?:yes|yep|yeah|yup|sure|ok|okay|approve|lock\s+it|use\s+(?:it|this|these)|that\s+works|looks\s+good|i\s+like\s+(?:it|this|these)|perfect)\b/i.test(String(text ?? '')) || /\b(?:this is (?:the |my )?style reference|use (?:this|it) as (?:the |my )?style reference)\b/i.test(String(text ?? ''))) && !/\b(?:but|except|change|different|instead|however|no|not)\b/i.test(String(text ?? ''))) {
     const prevUserIdx = stored.findLastIndex(e => e?.role === 'user' && !e.notice);
     const tail = prevUserIdx >= 0 ? stored.slice(prevUserIdx + 1) : stored;
     const expIdx = tail.findLastIndex(e => e?.role === 'tool' && e.name === 'fill_fields' && e.ok !== false && Array.isArray(e.structured?.explore) && e.structured.explore.length > 0);
     const alreadyLinked = expIdx >= 0 && tail.slice(expIdx + 1).some(e => e?.role === 'tool' && (e.name === 'cover' || e.name === 'media') && e.ok !== false && (e.structured?.linked || e.structured?.held));
+    if (expIdx < 0 && !state?.facts?.styleRef) { const lastImg = entries.filter(e => e?.role === 'user' && Array.isArray(e.files)).flatMap(e => e.files.filter(f => f?.kind === 'image')).at(-1); if (lastImg) exploreYesNote = [{ role: 'system', content: `The person confirmed using their uploaded image "${lastImg.name}" (${lastImg.media_id ? 'media_id: "' + lastImg.media_id + '"' : 'attachment_id: "' + lastImg.id + '"'}) for the story's style reference: call fill_fields(action: "explore", node: "the story look", candidate_style: ${JSON.stringify(lastImg.vision_summary || 'cinematic film look matching the reference image')}, use_sample_input: true) or cover(action: "style_ref"${lastImg.media_id ? ', media_id: "' + lastImg.media_id + '"' : ''}) NOW in this turn so the style reference preview is generated/locked immediately—never reply in text saying the preview hasn't been created yet without calling the tool!` }]; }
     if (expIdx >= 0 && !alreadyLinked) {
       const st = tail[expIdx].structured;
       const ids = st.explore.map(x => x?.id).filter(Boolean);
       if (st.type === 'style' && ids.length) {
         exploreYesNote = [{ role: 'system', content: `The person approved the style reference preview: call cover with action "style_ref" and explore_ids ${JSON.stringify(ids.slice(0, 1))} now: the one approved look picture locks the Style Reference, and lock the story look, then move to the next gap.` }];
       } else if (st.node_name && ids[0]) {
-        exploreYesNote = [{ role: 'system', content: `The person approved the suggested look for ${st.node_name}: call media with action "link", name "${st.node_name}", explore_id "${ids[0]}", role "icon" now to lock it onto ${st.node_name}'s node, then move to the next gap.` }];
+        if (st.node_name && ids[0]) exploreYesNote = [{ role: 'system', content: `The person approved the suggested look for ${st.node_name}: call media with action "link", name "${st.node_name}", explore_id "${ids[0]}", role "icon" now to lock it onto ${st.node_name}'s node, then move to the next gap.` }];
+      if (false) {
+      }
+    } else if (!alreadyLinked && !state?.facts?.styleRef) {
+      const chatImgs = entries.filter(e => e?.role === 'user' && Array.isArray(e.files)).flatMap(e => e.files.filter(f => f?.kind === 'image'));
+      const lastImg = chatImgs.at(-1);
+      if (lastImg) {
+        exploreYesNote = [{ role: 'system', content: `The person confirmed using their uploaded image "${lastImg.name}" (${lastImg.media_id ? 'media_id: "' + lastImg.media_id + '"' : 'attachment_id: "' + lastImg.id + '"'}) for the story's style reference: call fill_fields(action: "explore", node: "the story look", candidate_style: ${JSON.stringify(lastImg.vision_summary || 'cinematic film look matching the reference image')}, use_sample_input: true) or cover(action: "style_ref"${lastImg.media_id ? ', media_id: "' + lastImg.media_id + '"' : ''}) NOW in this turn so the style reference preview is generated/locked immediately—never reply in text saying the preview hasn't been created yet without calling the tool!` }];
+      }
+    }
+        if (st.node_name && ids[0]) exploreYesNote = [{ role: 'system', content: `The person approved the suggested look for ${st.node_name}: call media with action "link", name "${st.node_name}", explore_id "${ids[0]}", role "icon" now to lock it onto ${st.node_name}'s node, then move to the next gap.` }];
+      if (false) {
       }
     }
   }
