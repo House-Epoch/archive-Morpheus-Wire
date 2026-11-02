@@ -96,8 +96,8 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
   { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: whole-word ranked search over id / name / folded aliases / description / notes; filter by kind, level (1-6), co-occurring with_nodes, or a time point range (from/to). Returns matching canonical nodes with summary cards and scenes, plus up to 8 verbatim source slices (pass with_source: true for up to 24).',
     inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.'), with_nodes: { type: 'array', items: { type: 'string' }, description: 'Optional list of node ids that must co-occur on the same time points.' }, with_source: { type: 'boolean', description: 'Include up to 24 source slices instead of the default 8.' } }, ['project_id']) },
-  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, current media links, and exact verbatim source slices.',
-    inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
+  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, inbound relation counts + 5 most recent (pass include_inbound: true for the full list), current media links, and exact verbatim source slices.',
+    inputSchema: obj({ project_id: project, node: s('Node id.'), include_inbound: { type: 'boolean', description: 'Include the full inbound_relations.items list instead of only counts per relation and the 5 most recent.' } }, ['project_id', 'node']) },
   { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, 1-line card summaries, unified dialogue, actions, cast, props, and location. Pass snap: true to expand outward so split sentences and multi-TP dialogue stay whole.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (node_cards, time_point_cards, scenes, cast_roster, location_roster, indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "story_map" or mode "cards" for navigation).',
@@ -327,7 +327,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     }
     case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
-    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
+    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true });
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
     case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode });
     case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);

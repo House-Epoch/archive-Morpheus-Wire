@@ -21,7 +21,17 @@ test('Upgrade 1: Path B 25-token punctuation-snapped slicer on ingest snaps to c
   ].join(' ');
   const { slices } = splitSourceInto25TokenSlices(sample);
   assert.ok(slices.length >= 2);
-  assert.match(slices[0].text, /[.!?;:—,"”]$/, 'First slice snaps cleanly to punctuation boundary');
+  assert.match(slices[0].text, /[.!?;—,"”]$/, 'First slice snaps cleanly to punctuation boundary');
+
+  // Never split a speaker cue (`KIRYA:`) from their line even when `KIRYA:` lands right at token 24-25
+  const speakerBoundarySample = [
+    'Around them the ancient cedar forest glowed softly beneath a pale canopy of drifting silver lantern spores in the quiet dusk.',
+    'KIRYA: "We cannot stay on this ridge much longer, the lower bridge is already collapsing into the river."'
+  ].join(' ');
+  const { slices: cueSlices } = splitSourceInto25TokenSlices(speakerBoundarySample);
+  assert.ok(cueSlices.length >= 2);
+  assert.ok(!/KIRYA\s*:?\s*$/.test(cueSlices[0].text), `Slice must never end on a speaker cue: got "${cueSlices[0].text}"`);
+  assert.match(cueSlices[1].text, /^KIRYA:\s*"We cannot stay/, 'Next slice begins cleanly with the speaker cue and quote together');
 
   const store = createMemoryStore();
   const user = await createUser(store, { name: 'Tester' });
@@ -170,7 +180,7 @@ test('Upgrade 5: Story Map & Reads promote enriched looks/wardrobe, scene_key, t
     kind: 'locations',
     entries: [
       { name: 'Council Hall', architecture: 'carved cedar', lighting: 'torchlight', interior_exterior: 'interior', time_points: ['time_point_0001'] },
-      { name: 'Stone Bridge', architecture: 'ancient granite arch', interior_exterior: 'exterior', time_points: ['time_point_0002'] },
+      { name: 'Stone Bridge', interior_exterior: 'exterior', time_points: ['time_point_0002'] },
     ],
   });
   await submitForm(store, {
@@ -208,6 +218,12 @@ test('Upgrade 5: Story Map & Reads promote enriched looks/wardrobe, scene_key, t
   const hallRoster = map.location_roster.find(l => l.id === 'location_council_hall');
   assert.ok(hallRoster.has_look, 'Enriched architecture/lighting fields populate location_roster.has_look');
   assert.match(hallRoster.look, /carved cedar/);
+  assert.ok(!/interior/i.test(hallRoster.look), 'interior_exterior flag is not mixed into look text');
+
+  const bridgeRoster = map.location_roster.find(l => l.id === 'location_stone_bridge');
+  assert.equal(bridgeRoster.look, null, 'Location with only interior_exterior flag has null look');
+  assert.equal(bridgeRoster.has_look, false, 'Location with only interior_exterior flag does not count as ready');
+  assert.equal(map.indexes.readiness_report.summary.locations_with_look, 1);
 
   assert.equal(map.scenes[0].scene_key, 'scene_time_point_0001');
   assert.ok(map.scenes[1].transition_from_prev, 'Scene 2 includes transition_from_prev delta');
@@ -217,11 +233,17 @@ test('Upgrade 5: Story Map & Reads promote enriched looks/wardrobe, scene_key, t
   assert.equal(map.indexes.readiness_report.summary.foundations_status, 'populated');
   assert.equal(map.story_compass.roots_l1.length, 1);
 
-  // readNode: compressed notes (>5 absorbed mentions), inbound_relations
+  // readNode: compressed notes (>5 absorbed mentions), bounded inbound_relations (counts + recent, full list opt-in)
   const lyraNode = await readNode(store, project_id, 'character_lyra');
   assert.equal(lyraNode.node.fields.absorbed_mentions_count, 8);
   assert.match(lyraNode.node.fields.notes, /\(\+8 absorbed pronoun\/alias mentions\)/);
-  assert.ok(lyraNode.inbound_relations?.some(r => r.relation === 'spoken_by' && r.from_node === 'dialogue_we_must_leave_before_dawn'));
+  assert.equal(lyraNode.inbound_relations?.total, 1);
+  assert.equal(lyraNode.inbound_relations?.counts?.spoken_by, 1);
+  assert.ok(lyraNode.inbound_relations?.recent?.some(r => r.relation === 'spoken_by' && r.from_node === 'dialogue_we_must_leave_before_dawn'));
+  assert.equal(lyraNode.inbound_relations?.items, undefined, 'Full inbound items list is omitted by default');
+
+  const lyraFullInbound = await readNode(store, project_id, 'character_lyra', { include_inbound: true });
+  assert.equal(lyraFullInbound.inbound_relations?.items?.length, 1);
 
   // find: with_nodes co-occurrence filter + owner on brief
   const coFound = await find(store, project_id, { with_nodes: ['character_lyra', 'character_kirya'] });

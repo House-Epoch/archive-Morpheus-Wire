@@ -49,7 +49,10 @@ const SLUGLINE_INLINE_RE = /\b(?:INT\.|EXT\.|INT\/EXT\.|I\/E\.)\s+[A-Z0-9][^\n.!
 function stripSpeakerPrefix(text) {
   const s = clean(text);
   if (!s) return null;
-  return s.replace(/^[A-Z][a-zA-Z0-9\s'’-]{0,24}:\s+(?=[A-Z“"])/, '').trim() || s;
+  return s
+    .replace(/^[A-Z][a-zA-Z0-9\s'’-]{0,24}:\s+(?=[A-Z“"])/, '')
+    .replace(/(?:^|\s+)[A-Z][A-Z0-9\s'’()-]{1,24}:\s*$/, '')
+    .trim() || s;
 }
 
 function stripFrontMatterAndCues(text) {
@@ -153,10 +156,12 @@ export function characterWardrobeText(cid, n, allNodes = [], rootCastOf = x => x
   return outfits.length ? safeSummary([...new Set(outfits)].join('; '), 180) : null;
 }
 
+const BARE_LOCATION_FLAGS = /^(?:int\.?|ext\.?|interior|exterior|int\s*\/\s*ext\.?|interior\s*\/\s*exterior|day|night|dawn|dusk|morning|evening|afternoon|continuous|later|same|unknown|n\/a|none)$/i;
+
 export function locationLookText(n) {
   const f = n?.fields || {};
+  const locName = (clean(n?.name) || '').toLowerCase();
   const parts = [
-    f.interior_exterior,
     f.appearance,
     f.architecture,
     f.era,
@@ -164,8 +169,11 @@ export function locationLookText(n) {
     f.weather,
     f.setting,
     f.atmosphere,
+    ...absorbedLookQuotes(f.notes),
     n?.description,
-  ].map(clean).filter(Boolean);
+  ]
+    .map(clean)
+    .filter(p => p && !BARE_LOCATION_FLAGS.test(p) && p.toLowerCase() !== locName);
   return safeSummary([...new Set(parts)].join('; '), 220) || null;
 }
 
@@ -1316,6 +1324,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     return {
       id: n.id,
       name: clean(n.name) ?? n.id,
+      interior_exterior: clean(n.fields?.interior_exterior) ?? null,
       description: clean(n.description) ?? null,
       look,
       scenes: scs,

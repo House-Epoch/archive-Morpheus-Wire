@@ -113,8 +113,8 @@ const brief = (n, tpToScene = null) => {
       : null,
     f.wardrobe ? `wardrobe: ${f.wardrobe}` : null,
     f.differences ? `state: ${f.differences}` : null,
-    f.setting || f.architecture || f.interior_exterior
-      ? [f.interior_exterior, f.architecture, f.setting].filter(Boolean).join(', ')
+    f.setting || f.architecture || f.appearance || f.lighting || f.weather
+      ? [f.appearance, f.architecture, f.setting, f.lighting, f.weather].filter(Boolean).join(', ')
       : null,
   ].filter(Boolean).join(' · ');
   const semRels = Array.isArray(f._semantic_relations) ? f._semantic_relations : [];
@@ -264,7 +264,7 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
 }
 
 /** node: one node, its born_from parents and children, current media, version count and its source slices. */
-export async function readNode(store, project_id, id) {
+export async function readNode(store, project_id, id, { include_inbound = false } = {}) {
   if (isTimePoint(id)) return readWindow(store, project_id, id, id);
   const [rawNodes, { tps, byId }, allEdges, versions] = await Promise.all([
     store.list('sa_nodes', { project_id }, { includeRetired: true }),
@@ -295,20 +295,30 @@ export async function readNode(store, project_id, id) {
     : (n.time_points || []);
   const scenes = [...new Set(mergedTpIds.map(tp => tpToScene.get(tp)).filter(Boolean))];
   const targetMemberIds = new Set([id, canonId, ...(folded?.same_as_members || [])]);
-  const inbound_relations = [];
+  const allInbound = [];
+  const inboundCounts = {};
   for (const other of activeNodes) {
     for (const r of Array.isArray(other.fields?._semantic_relations) ? other.fields._semantic_relations : []) {
       if (r && targetMemberIds.has(r.target)) {
-        inbound_relations.push({
+        const rel = String(r.relation || 'related');
+        inboundCounts[rel] = (inboundCounts[rel] || 0) + 1;
+        const relTps = Array.isArray(r.time_points) && r.time_points.length ? r.time_points : (other.time_points || []);
+        const lastOrder = relTps.reduce((max, tpId) => Math.max(max, byId.get(tpId)?.order ?? -1), -1);
+        const rawName = String(other.name || '');
+        allInbound.push({
           from_node: other.id,
           from_kind: other.kind,
-          from_name: other.name,
-          relation: r.relation,
-          time_points: r.time_points || other.time_points || [],
+          from_name: rawName.length > 120 ? `${rawName.slice(0, 117)}...` : rawName,
+          relation: rel,
+          time_points: include_inbound ? relTps : relTps.slice(-3),
+          _lastOrder: lastOrder,
         });
       }
     }
   }
+  allInbound.sort((a, b) => (a._lastOrder - b._lastOrder) || a.from_node.localeCompare(b.from_node));
+  const cleanInbound = allInbound.map(({ _lastOrder, ...rest }) => rest);
+  const recentInbound = cleanInbound.slice(-5).reverse();
 
   return {
     project_id,
@@ -329,7 +339,14 @@ export async function readNode(store, project_id, id) {
     media: currentLinks(n.media).map(l => ({ media_id: l.media_id, role: l.role, workspace_id: l.workspace_id, time_point: l.time_point, stale: Boolean(l.stale) })),
     versions: versions.length,
     semantic_relations: n.fields?._semantic_relations || [],
-    ...(inbound_relations.length ? { inbound_relations } : {}),
+    ...(cleanInbound.length ? {
+      inbound_relations: {
+        total: cleanInbound.length,
+        counts: inboundCounts,
+        recent: recentInbound,
+        ...(include_inbound ? { items: cleanInbound } : {}),
+      },
+    } : {}),
     ...(billing ? { billing: billing.billing } : {}),
     source: slicesOf(n.time_points || [], byId, MAX_SLICES),
   };

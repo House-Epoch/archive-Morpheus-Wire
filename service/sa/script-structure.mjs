@@ -240,6 +240,15 @@ function computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolv
   return tpSentenceMeta;
 }
 
+function speakerFromPrecedingWords(beforeWords = '') {
+  const m = String(beforeWords ?? '').trim().match(/(?:^|[\s.!?;—"”’')\]])([A-Z\p{Lu}][\p{L}\p{N}'’\- ]{0,28}?)(?:\s*\([^)]*\))?\s*:\s*$/u);
+  if (!m) return null;
+  const candidate = m[1].trim();
+  if (/^(?:INT|EXT|I\/E|ACT|SCENE|EPISODE|NOTE|TIME|PLACE|SETTING|PROPS|CAST|ACTION|SUMMARY|PART|CHAPTER)$/i.test(candidate)) return null;
+  if (candidate.split(/\s+/).length > 4) return null;
+  return candidate;
+}
+
 /**
  * Extracts quoted dialogue spans ("..." or “...”) from unstructured prose / text streams, mapping each quote
  * to its `start_time_point` and `end_time_point` and checking nearby context words for voiceover/off-screen cues.
@@ -259,9 +268,10 @@ function extractQuotedSpansFromWords(allWords, resolver) {
         const cleaned = w.replace(/^["“”]+|["“”]+([.,!?…;:)\]]*)$/g, '$1').replace(/^["“”]+|["“”]+$/g, '').trim();
         if (cleaned && !/["“”]/.test(cleaned)) {
           const tp = resolver.byIdx(i)?.id;
+          const beforeWords = allWords.slice(Math.max(0, i - 8), i).map(x => x.word).join(' ');
           const ctxWords = allWords.slice(Math.max(0, i - 8), Math.min(allWords.length, i + 6)).map(x => x.word).join(' ');
           blocks.push({
-            speaker: null,
+            speaker: speakerFromPrecedingWords(beforeWords),
             delivery: inferDeliveryFromProseContext(ctxWords),
             line: cleaned,
             start_time_point: tp,
@@ -286,7 +296,7 @@ function extractQuotedSpansFromWords(allWords, resolver) {
         const afterWords = allWords.slice(i + 1, Math.min(allWords.length, i + 10)).map(x => x.word).join(' ');
         const delivery = inferDeliveryFromProseContext(`${beforeWords} ${afterWords}`);
         blocks.push({
-          speaker: null,
+          speaker: speakerFromPrecedingWords(beforeWords),
           delivery,
           line: rawJoined,
           start_time_point: startTp,
