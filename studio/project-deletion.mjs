@@ -1,7 +1,15 @@
 // agent: Roxy. Each service erases only its own project data.
 const check = r => { if(r.error) throw Object.assign(Error('project_cleanup_failed'),{status:502}); return r.data; };
 const fail = message => { throw Object.assign(Error(message),{status:409}); };
-const unwrap = r => { if(r?.isError) throw Error(r.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n')||'project_delete_failed'); return r.structuredContent??r; };
+const unwrap = r => {
+  if(r?.isError) {
+    const code = r?.structuredContent?.code || '';
+    const msg = r.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n') || code || 'project_delete_failed';
+    const status = code === 'NO_SUCH_PROJECT' || /not[_\s]found/i.test(msg) ? 404 : 409;
+    throw Object.assign(Error(msg), { status, code });
+  }
+  return r.structuredContent??r;
+};
 async function rows(db, table, user, project) {
   const out=[];
   for(let start=0;;start+=500) {
