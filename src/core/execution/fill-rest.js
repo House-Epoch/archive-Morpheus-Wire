@@ -21,7 +21,7 @@ const text = v => (typeof v === 'string' ? v.trim() : '');
 export function identityNodes(items) {
   const nodes = new Map();
   for (const it of items) {
-    const kind = KIND_OF[it.kind];
+    const kind = KIND_OF[it.kind] ?? (it.kind === 'reference' ? ((it.route === 'cast_turnaround' || it.slot === 'cast_turnaround' || String(it.node || '').startsWith('character_')) ? 'cast' : ((String(it.route || it.slot || '').startsWith('location_') || String(it.node || '').startsWith('location_')) ? 'location' : null)) : null);
     if (!kind || !it.node || it.parent || it.of_node || ['sublocation', 'identity_variant'].includes(it.route)) continue;
     if (!nodes.has(it.node)) nodes.set(it.node, { node: it.node, kind });
   }

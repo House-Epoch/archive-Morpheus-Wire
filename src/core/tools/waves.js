@@ -27,7 +27,11 @@ const boardWarningsOf = items => (items ?? [])
   .map(i => ({ item: i.key, node: i.node, ...i.board_warnings }));
 
 async function count(ctx, p) {
-  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
+  const { items: rawItems, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
+  const propGridNodes = new Set(rawItems.filter(it => it.route === 'prop_grid' || it.slot === 'prop_grid').map(it => it.node));
+  const items = (p.wave === 'references' && !p.kinds?.includes('prop') && !p.include?.length)
+    ? rawItems.filter(it => !(it.kind === 'reference' && (it.route === 'prop_base' || it.slot === 'prop_base') && !propGridNodes.has(it.node)))
+    : rawItems;
   const chosen = selected(items, p);
   return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
 }
@@ -54,6 +58,9 @@ async function generateAll(ctx, p) {
     try {
       if (wave === 'references') {
         found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+        // Props are optional in auto-generation ("Generate the rest"): exclude unchosen Story Atom reference prop_base items unless a prop state grid is in the wave.
+        const propGridNodes = new Set(found.items.filter(it => it.route === 'prop_grid' || it.slot === 'prop_grid').map(it => it.node));
+        found = { ...found, items: found.items.filter(it => !(it.kind === 'reference' && (it.route === 'prop_base' || it.slot === 'prop_base') && !propGridNodes.has(it.node))) };
         if (found.items.length) {
           await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
           const style_ref = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id, node: null }))?.style_ref;
@@ -116,7 +123,7 @@ export const waveTools = [
   },
   {
     name: 'generate_all', title: 'Generate the rest of the workspace', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'The Studio "Generate the rest" as one call: count every wave the workspace still lacks (references for identities with no picture, storyboards, output clips), freeze them as ONE wave and return ONE item list, ONE total price and ONE handle (wave_id). ' +
+    description: 'The Studio "Generate the rest" as one call: automatically generates and links first identity pictures (via explore_image on Z-Image / Nano Banana 2.1) for all remaining unpictured cast members and locations, counts every wave the workspace still lacks (references for cast & locations, storyboards, output clips; props are optional and excluded from auto-generation unless chosen), and freezes them as ONE wave with ONE item list, ONE total price and ONE handle (wave_id). ' +
       'Show the list and the total to the person; one approval (handle + manifest_hash + expected_version from approve) approves the whole list. Text only. Repeat the same idempotency_key to read the same wave back. ' +
       'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Clips are counted but wait, by design, for kept frames and an approved storyboard. Does not submit paid work.',
     input: z.object({ ...scope, idempotency_key: z.string().min(8).max(100) }).strict(), run: generateAll,

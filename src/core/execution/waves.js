@@ -186,7 +186,20 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // fC: a state served by a twin's media is not an item (no job, no price).
   const reuse = reuseStates(items);
   // Kind scope: an item with no kind (a stale item Story Atom did not kind) is outside any kind scope.
-  const scoped = kinds.length ? reuse.items.filter(i => kinds.includes(i.kind)) : reuse.items;
+  // Story Atom's requiredMedia tags reference items with kind: 'reference'; resolve the canonical kind from route/slot when needed.
+  const kindOfItem = i => {
+    if (!i.kind) return null;
+    if (KINDS.includes(i.kind)) return i.kind;
+    if (i.kind === 'reference') {
+      const r = String(i.route || i.slot || '');
+      if (r === 'cast_turnaround' || r === 'identity_variant') return 'cast';
+      if (r.startsWith('location_') && r !== 'location_state') return 'location';
+      if (r.startsWith('prop_')) return 'prop';
+      if (r === 'cast_state' || r === 'location_state' || r === 'wardrobe') return 'state';
+    }
+    return i.kind;
+  };
+  const scoped = kinds.length ? reuse.items.filter(i => kinds.includes(kindOfItem(i))) : reuse.items;
   // One item per output: the same node and slot asked twice is priced once.
   // The caller's include / exclude is applied here, before the video prompts: a clip the person did not select costs no model call.
   const unique = selected([...new Map(scoped.map(i => [i.key, i])).values()], { include, exclude });
