@@ -6,7 +6,7 @@ export const SLICE_TOOL = {
   type: 'function',
   function: {
     name: 'read_slices',
-    description: 'Read the verbatim source text of the story. Give node ids (every time point of those nodes) and/or time point ids, plus radius = how many neighbouring time points on each side (0-6, default 1). Call it as often as you need before answering.',
+    description: 'Read the verbatim source text of the story. Give node ids (every time point of those nodes) and/or time point ids, plus radius = how many neighbouring time points on each side (default 1). Ask only for what your decision needs: name the nodes or time points in question and keep the radius small; call it again if you need more.',
     parameters: {
       type: 'object',
       properties: {
@@ -20,16 +20,15 @@ export const SLICE_TOOL = {
   },
 };
 
-const MAX_RADIUS = 6;
 const words = s => String(s ?? '').split(/\s+/).filter(Boolean);
 const oneLine = s => String(s ?? '').replace(/\r?\n/g, ' ');
 
 /** Verbatim lines for the requested nodes and time points, widened by radius. */
-export function sliceText(g, args = {}, { maxTps = 60, maxWords = 4000 } = {}) {
+export function sliceText(g, args = {}, { maxTps = Infinity, maxWords = Infinity } = {}) {
   const nodeIds = Array.isArray(args?.node_ids) ? args.node_ids.map(String) : [];
   const tpIds = Array.isArray(args?.time_points) ? args.time_points.map(String) : [];
   let radius = Number.isFinite(Number(args?.radius)) ? Math.trunc(Number(args.radius)) : 1;
-  radius = Math.min(MAX_RADIUS, Math.max(0, radius));
+  radius = Math.max(0, radius);
   const last = g.tps.length - 1;
 
   const base = [];
@@ -96,6 +95,7 @@ export function fullListBlock(g, nodes, { contextWords = 16 } = {}) {
 }
 
 const num = v => Number(v) || 0;
+const readKey = (name, args) => name + JSON.stringify(Object.keys(args).sort().map(k => [k, Array.isArray(args[k]) ? [...args[k]].map(String).sort() : args[k]]));
 
 /**
  * Tool loop around the model client. Each round asks the model; read_slices calls are answered from the source and the
@@ -103,7 +103,7 @@ const num = v => Number(v) || 0;
  */
 export async function toolLoop(ask, {
   callType, tier1, tier2 = '', tier3, format = null, model, effort, maxTokens, signal, config, g,
-  tools = [SLICE_TOOL], maxRounds = 8, onTool = null,
+  tools = [SLICE_TOOL], maxRounds = Infinity, onTool = null,
 }) {
   const messages = tieredMessages({ tier1, tier2, tier3 });
   const toolCalls = [];
@@ -111,10 +111,14 @@ export async function toolLoop(ask, {
   let text = '';
   let rounds = 0;
   let answerFormat = null;
+  // No round cap (Nik 2026-11-02). A round that only repeats reads this call already answered is a stall, not reading:
+  // the next ask goes without tools so the model answers from what it has.
+  const seen = new Set();
+  let stalled = false;
 
   for (let round = 1; ; round++) {
     rounds = round;
-    const lastRound = round >= maxRounds;
+    const lastRound = round >= maxRounds || stalled;
     // the same ask arguments as tieredCall (schema.mjs): wrapped response format, cache key, prompt
     const out = await ask({
       callType, model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages, tools: lastRound ? undefined : tools,
@@ -128,6 +132,7 @@ export async function toolLoop(ask, {
     if (!calls.length || lastRound) { text = out?.text ?? ''; break; }
 
     messages.push({ role: 'assistant', content: out.text ?? '', tool_calls: calls });
+    let fresh = false;
     for (const call of calls) {
       const name = call?.function?.name;
       let args = {};
@@ -138,9 +143,12 @@ export async function toolLoop(ask, {
       let content = 'unknown tool';
       if (name === 'read_slices') content = sliceText(g, args);
       toolCalls.push({ name, args });
+      const key = readKey(name, args);
+      if (!seen.has(key)) { fresh = true; seen.add(key); }
       onTool?.({ name, args, chars: name === 'read_slices' ? content.length : 0 });
       messages.push({ role: 'tool', tool_call_id: call.id, content });
     }
+    if (!fresh) stalled = true;
   }
 
   return { text, rounds, toolCalls, ...usage, format: answerFormat };

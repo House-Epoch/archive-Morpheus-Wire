@@ -121,8 +121,11 @@ export function createGovernor(opts = {}) {
     }
   }
 
+  // The budget only ever grows (pregraph raises it to the script's size once the time points are known).
+  const raise = n => { const v = Math.floor(Number(n)); if (Number.isFinite(v) && v > o.budget) o.budget = v; return o.budget; };
+
   return {
-    send, abort, signal: ctl.signal,
+    send, abort, raise, signal: ctl.signal,
     get aborted() { return !!reason; },
     get reason() { return reason; },
     stats: () => ({ calls, retries, peak_in_flight: peak, in_flight: inFlight, budget: o.budget, max_in_flight: o.maxInFlight, warm, statuses: { ...statuses }, ...(reason ? { aborted: reason.code } : {}) }),

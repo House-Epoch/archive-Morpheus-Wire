@@ -20,6 +20,9 @@ const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 export const PREGRAPH_STEPS = Object.freeze(['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
 
+// The build's call budget grows to this many calls per time point (a 6,334-word script used ~600 calls, ~1.8 per time point):
+// the budget is the runaway guard, never a limit on a real script (Nik 2026-11-02).
+export const CALLS_PER_TIME_POINT = 10;
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
@@ -50,10 +53,10 @@ export const CONFIG = {
   callBudget: GOVERNOR_DEFAULTS.budget,
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
   stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
-  // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
-  // Per time point; a batched call gets stage1MaxTokens x its time points.
-  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),
-  repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 32768),
+  // No output cap by default (Nik 2026-11-02: limits are instructions, not code). At a 400 cap, 10 of 184 calls once spent it all
+  // on reasoning and answered nothing. PREGRAPH_STAGE1_MAX_TOKENS / PREGRAPH_REPAIR_MAX_TOKENS set one only if ever wanted.
+  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 0),
+  repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 0),
   replicateToken: env.REPLICATE_API_TOKEN || '',
   openaiKey: env.OPENAI_API_KEY || '',
   openaiBase: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
@@ -239,7 +242,7 @@ export async function responsesCall({ callType, model, system, prompt, messages,
     const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
     const u = data.usage || {};
     const cached = nz(u.input_tokens_details?.cached_tokens);
-    return answerLogged(config, callType, model, { api: 'responses', text, calls, input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
+    return answerLogged(config, callType, model, { api: 'responses', text, calls, ...(data.status === 'incomplete' ? { incomplete: data.incomplete_details?.reason || 'incomplete' } : {}), input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
       cached: cached ?? 0, uncached: nz(u.input_tokens) !== undefined ? nz(u.input_tokens) - (cached ?? 0) : undefined,
       format: responseFormat ? 'json_schema' : 'none', cache_key: cacheKey ?? null, id: data.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited });
   }
@@ -253,7 +256,7 @@ export async function callModel({ callType, model, system, prompt, messages, too
       const fmt = !responseFormat ? null : state.jsonSchema ? responseFormat : { type: 'json_object' };
       return JSON.stringify({ model: model.replace(/^openai\//, ''), messages: messages ?? [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         ...(tools?.length ? { tools } : {}),
-        ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}),
+        ...(effort ? { reasoning_effort: effort } : {}), ...(maxTokens ? { max_completion_tokens: maxTokens } : {}), ...(verbosity ? { verbosity } : {}),
         ...(fmt ? { response_format: fmt } : {}), ...(cacheKey && state.cacheKey ? { prompt_cache_key: cacheKey } : {}) });
     };
     const headers = { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' };
@@ -287,7 +290,7 @@ export async function callModel({ callType, model, system, prompt, messages, too
   const auth = { Authorization: 'Bearer ' + config.replicateToken };
   let p = await http(`${REPLICATE}/models/${model}/predictions`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' },
-    body: JSON.stringify({ input: { system_prompt: system, prompt, ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}) } }),
+    body: JSON.stringify({ input: { system_prompt: system, prompt, ...(effort ? { reasoning_effort: effort } : {}), ...(maxTokens ? { max_completion_tokens: maxTokens } : {}), ...(verbosity ? { verbosity } : {}) } }),
   }, signal);
   while (p.status && !['succeeded', 'failed', 'canceled'].includes(p.status)) {
     await sleep(1000);
@@ -745,6 +748,7 @@ async function pregraphBody({ client, project, report = () => {}, record = async
         const total = Number(jobOf(await client.call('story_atom_projects', { action: 'open', project_id: project })).time_points) || 0;
         ids = Array.from({ length: Math.max(0, total - first + 1) }, (_, i) => pad(first + i));
       }
+      if (config.callBudget === CONFIG.callBudget) config.governor?.raise?.(ids.length * CALLS_PER_TIME_POINT);   // an explicit budget stays as set
       texts = [];
       for (let i = 0; i < ids.length; i += 96) for (const s of jobOf(await client.call('story_atom_source', { project_id: project, time_points: ids.slice(i, i + 96) })).source ?? []) texts.push(s);
       texts.sort((a, b) => a.order - b.order);
