@@ -17,8 +17,10 @@ const MAX_JOBS = 200;
 /** Finished and failed jobs stay readable this long, so a page that reloads after a restart or a slow poll still sees the real outcome. */
 const JOB_KEEP_MS = 10 * 60 * 1000;
 const STDERR_TAIL = 4096;
+// No advance in FFmpeg's reported output time for this long means the render is stuck (FFMPEG_STALL_MS overrides).
+export const FFMPEG_STALL_MS = Math.max(1000, Number(process.env.FFMPEG_STALL_MS) || 90000);
 
-export function runFfmpeg({ args, duration, onProgress, signal, bin = process.env.FFMPEG_BIN || 'ffmpeg' }) {
+export function runFfmpeg({ args, duration, onProgress, signal, bin = process.env.FFMPEG_BIN || 'ffmpeg', stallMs = FFMPEG_STALL_MS }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(fail(499, 'render_canceled'));
     let child;
@@ -30,7 +32,14 @@ export function runFfmpeg({ args, duration, onProgress, signal, bin = process.en
     let tail = '';
     let buf = '';
     let settled = false;
-    const done = (fn, v) => { if (settled) return; settled = true; signal?.removeEventListener('abort', onAbort); fn(v); };
+    let lastOut = -1, lastMove = Date.now();
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastMove < stallMs) return;
+      try { child.kill('SIGKILL'); } catch {}
+      done(reject, fail(500, 'render_stalled: no progress for ' + Math.round(stallMs / 1000) + ' s'));
+    }, Math.min(5000, stallMs));
+    watchdog.unref?.();
+    const done = (fn, v) => { if (settled) return; settled = true; clearInterval(watchdog); signal?.removeEventListener('abort', onAbort); fn(v); };
     const onAbort = () => { child.kill(); done(reject, fail(499, 'render_canceled')); };
     signal?.addEventListener('abort', onAbort, { once: true });
     child.stderr.on('data', d => { tail = (tail + d.toString()).slice(-STDERR_TAIL); });
@@ -40,8 +49,10 @@ export function runFfmpeg({ args, duration, onProgress, signal, bin = process.en
       buf = lines.pop();
       for (const line of lines) {
         const m = /^out_time_(?:us|ms)=(-?\d+)/.exec(line);
-        if (!m || !onProgress || !(duration > 0)) continue;
+        if (!m) continue;
         const t = Number(m[1]) / 1e6;
+        if (t > lastOut) { lastOut = t; lastMove = Date.now(); }
+        if (!onProgress || !(duration > 0)) continue;
         if (t >= 0) onProgress(Math.min(0.99, t / duration));
       }
     });

@@ -97,6 +97,14 @@ test('ffmpeg integration: preview and final render of a multi-track timeline', {
   }
 });
 
+test('runFfmpeg kills a render whose output time never advances and fails it as render_stalled', async () => {
+  const t0 = Date.now();
+  await assert.rejects(
+    runFfmpeg({ args: ['-e', 'setInterval(() => process.stdout.write("progress=continue\\n"), 50)'], duration: 1, bin: process.execPath, stallMs: 1000 }),
+    e => e.status === 500 && /^render_stalled: /.test(e.message));
+  assert.ok(Date.now() - t0 < 10000, 'fails fast instead of hanging');
+});
+
 test('runFfmpeg reports a missing binary as render_failed', async () => {
   await assert.rejects(runFfmpeg({ args: ['-version'], duration: 1, bin: 'definitely-not-ffmpeg-xyz' }), e => e.status === 500 && /^render_failed: /.test(e.message));
 });

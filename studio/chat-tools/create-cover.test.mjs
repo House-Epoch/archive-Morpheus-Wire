@@ -1,3 +1,4 @@
+import '../test-fast-image-gate.mjs';   // first: no real 10 s image spacing in tests
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

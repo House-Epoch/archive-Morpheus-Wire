@@ -190,7 +190,7 @@ test('no approval input is exposed and the model cannot approve', () => {
   const params = tool('build_graph').params;
   assert.equal(params.properties.approved, undefined);
   assert.equal(params.properties.approve, undefined);
-  assert.match(tool('build_graph').description, /cannot approve/);
+  assert.match(tool('build_graph').description, /Approved on the card or via studio_action/);
 });
 
 test('status mapping: each run status gets its plain sentence', async () => {
