@@ -125,7 +125,7 @@ export function absorbedLookQuotes(notesText) {
 }
 
 // A look value may already name its noun ("medium skin", "brown eyes"): the noun is added only when it is missing.
-const withNoun = (v, noun) => (new RegExp('\\b' + noun + '\\b', 'i').test(String(v)) ? String(v) : `${v} ${noun}`);
+const withNoun = (v, noun) => (new RegExp('\\b' + noun.replace(/s$/, '') + 's?\\b', 'i').test(String(v)) ? String(v) : `${v} ${noun}`);   // "eye colors" names it too
 export function characterLookText(n) {
   const f = n?.fields || {};
   const parts = [

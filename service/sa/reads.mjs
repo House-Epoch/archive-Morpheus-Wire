@@ -38,7 +38,7 @@ function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = [])
 }
 
 // A look value may already name its noun ("medium skin", "brown eyes"): the noun is added only when it is missing.
-const withNoun = (v, noun) => (new RegExp('\\b' + noun + '\\b', 'i').test(String(v)) ? String(v) : `${v} ${noun}`);
+const withNoun = (v, noun) => (new RegExp('\\b' + noun.replace(/s$/, '') + 's?\\b', 'i').test(String(v)) ? String(v) : `${v} ${noun}`);   // "eye colors" names it too
 export function invalidateStoryMapCache(project_id = null) {
   if (project_id) _storyMapCache.delete(project_id);
   else _storyMapCache.clear();

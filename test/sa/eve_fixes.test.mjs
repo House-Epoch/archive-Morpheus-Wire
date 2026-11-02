@@ -113,6 +113,7 @@ test('look compile never doubles a noun the value already names (Julie: "medium 
   const look = characterLookText({ fields: { age: '33', skin: 'medium skin', hair_color: 'dark', eyes: 'brown eyes' } });
   assert.equal(look, '33; medium skin; dark hair; brown eyes');
   assert.ok(!/skin skin|eyes eyes|hair hair/i.test(look));
+  assert.equal(characterLookText({ fields: { skin: 'varied skin tones', eyes: 'varied eye colors' } }), 'varied skin tones; varied eye colors');
 });
 test('role labels are extras, real names stay lead cast (Julie roster)', () => {
   for (const role of ['staff', 'VENDOR', 'ASSISTANT', 'SALESPERSON', 'teenager', 'Campaign Photographer', 'MALE MODEL', 'adult male model', 'an ATTENDANT'])
