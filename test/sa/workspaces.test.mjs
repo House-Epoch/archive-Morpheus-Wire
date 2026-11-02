@@ -6,7 +6,7 @@ import { submitTimePointForm } from '../../service/sa/time_points.mjs';
 import { submitStateForm, statesAction } from '../../service/sa/states.mjs';
 import { openFlags } from '../../service/sa/flags.mjs';
 import { staleSet } from '../../service/sa/stale.mjs';
-import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
   submitWorkspaceForm, buildWorkspaceForm } from '../../service/sa/workspaces.mjs';
 import { linkMedia, requiredMedia, frameFlag, boardsOf, rebaseForm } from '../../service/sa/media.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
@@ -182,4 +182,57 @@ test('frame_flag: regenerate / edit raise a frame_review flag on the time point;
   assert.deepEqual((await openFlags(store, project_id)).filter(f => f.kind === 'frame_review'), []);
   await assert.rejects(frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(3), value: 'keep' }), /TIME_POINT_NOT_IN_WORKSPACE/);
   await assert.rejects(frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(1), value: 'maybe' }), /INVALID_FRAME_VALUE/);
+});
+
+test('trailer workspace arrangement: derives time_points from picks, validates non-repeating existing time points, and splits boards at pick boundaries even in the same location', async () => {
+  const { store, project_id } = await julie(8);
+  const arrangement = {
+    target_seconds: 32,
+    picks: [
+      { pick_id: 'pick_1_hook', role: 'hook', time_points: [tp(1), tp(2)], reason: 'Opening hook at Bar.' },
+      { pick_id: 'pick_2_turn', role: 'turn', time_points: [tp(3), tp(4)], reason: 'Non-consecutive cut back to Bar Top (same parent location_bar).' },
+    ],
+    narration_script: [
+      { span_index: 1, after_pick_id: 'pick_1_hook', at_seconds: 0, line: 'Every night begins the same way.', voice_direction: 'low trailer narrator' },
+    ],
+  };
+  const trailer = await createWorkspace(store, { project_id, name: 'Trailer Cut', output: 'trailer', arrangement });
+  assert.deepEqual(trailer.time_points, [tp(1), tp(2), tp(3), tp(4)]);
+  assert.deepEqual(trailer.arrangement, arrangement);
+
+  // Without arrangement, tp(1)..tp(4) are all under location_bar (or child location_bar_top) so boardsOf groups all 4 into 1 board.
+  // With arrangement, pick_1_hook ([tp(1), tp(2)]) and pick_2_turn ([tp(3), tp(4)]) split into 2 separate boards at the pick boundary!
+  const items = await requiredMedia(store, project_id, trailer.id);
+  const storyboards = items.filter(i => i.slot === 'storyboard');
+  assert.deepEqual(storyboards.map(s => s.time_points), [[tp(1), tp(2)], [tp(3), tp(4)]]);
+
+  // Updating arrangement via setWorkspaceArrangement updates both arrangement and time_points
+  const nextArrangement = {
+    target_seconds: 24,
+    picks: [
+      { pick_id: 'pick_1_hook', role: 'hook', time_points: [tp(5), tp(6)] },
+      { pick_id: 'pick_2_button', role: 'button', time_points: [tp(1)] },
+    ],
+  };
+  const updated = await setWorkspaceArrangement(store, { project_id, workspace_id: trailer.id, arrangement: nextArrangement });
+  assert.deepEqual(updated.time_points, [tp(5), tp(6), tp(1)]);
+  assert.deepEqual(updated.arrangement, nextArrangement);
+
+  // Rejects repeated time points across picks or unknown time points
+  await assert.rejects(
+    setWorkspaceArrangement(store, {
+      project_id,
+      workspace_id: trailer.id,
+      arrangement: { picks: [{ pick_id: 'p1', time_points: [tp(1)] }, { pick_id: 'p2', time_points: [tp(1)] }] },
+    }),
+    /INVALID_WORKSPACE/
+  );
+  await assert.rejects(
+    setWorkspaceArrangement(store, {
+      project_id,
+      workspace_id: trailer.id,
+      arrangement: { picks: [{ pick_id: 'p1', time_points: [tp(99)] }] },
+    }),
+    /INVALID_WORKSPACE/
+  );
 });

@@ -9,6 +9,7 @@ import { CONFIG, callModel, answerOf, pool } from '../../../pregraph/pregraph.mj
 import { tieredCall } from '../../../pregraph/skill/schema.mjs';
 import { changeGraph } from '../../../service/sa/pass.mjs';
 import { readGraph } from '../../../service/sa/reads.mjs';
+import { compileStoryMap } from '../../../service/sa/story-map.mjs';
 import { startBackgroundRun, isLive } from '../../../service/sa/runs.mjs';
 import { setChoice } from '../../../service/sa/states.mjs';
 
@@ -220,8 +221,21 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     await confirmEvidenceStates(store, project_id, target, answer.conditions);
   }
 
+  const story_map = await compileStoryMap(store, project_id);
+  try {
+    await store.update('sa_projects', { id: project_id }, {
+      story_map: {
+        spoiler_line: story_map.spoiler_line,
+        scenes: story_map.scenes,
+        board_candidates: story_map.board_candidates,
+        output_guides: story_map.output_guides,
+      },
+    });
+  } catch { /* live DB without story_map column still completes enrichment */ }
+
   const counts_after = countsOf(await readGraph(store, project_id));
   return { enrichment: { windows: windows.length, calls, targets: targets.length, counts_before, counts_after, written,
+    story_map_scenes: story_map.scenes.length, story_map_boards: story_map.board_candidates.length,
     ...(rejected.length ? { rejected } : {}), ...(errors.length ? { errors } : {}) } };
 }
 

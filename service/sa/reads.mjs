@@ -5,6 +5,7 @@ import { isTimePoint } from './ids.mjs';
 import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
+import { buildStoryMap, compileStoryMap } from './story-map.mjs';
 
 export const MAX_NODES = 60;
 export const MAX_SLICES = 24;
@@ -101,29 +102,49 @@ export async function readWindow(store, project_id, from, to) {
   };
 }
 
-/** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts). */
+/** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts, story_map). */
 export async function readGraph(store, project_id) {
   const [graph, { tps }] = await Promise.all([loadGraph(store, project_id), timePoints(store, project_id)]);
   const nodes = [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const parents = {}, semantic = [], by_kind = {};
+  const parents = {}, semantic = [], by_kind = {}, edges = [];
   let born_from = 0;
   for (const n of nodes) {
     by_kind[n.kind] = (by_kind[n.kind] || 0) + 1;
     const ps = graph.parents.get(n.id);
-    if (ps?.length) { parents[n.id] = [...ps]; born_from += ps.length; }
+    if (ps?.length) {
+      parents[n.id] = [...ps];
+      born_from += ps.length;
+      for (const p of ps) edges.push({ child_id: n.id, parent_id: p, relation: 'born_from' });
+    }
     for (const r of Array.isArray(n.fields?._semantic_relations) ? n.fields._semantic_relations : [])
       semantic.push({ node: n.id, relation: r.relation, target: r.target, time_points: r.time_points || [], ...(r.position !== undefined ? { position: r.position } : {}) });
   }
+  const map = buildStoryMap({ project_id, nodes, timePoints: tps, edges });
   const out = {
     project_id,
-    time_points: tps.map(t => ({ id: t.id, order: t.order, text: t.text })),
+    time_points: tps.map(t => ({ id: t.id, order: t.order, text: t.text, location: t.location, cast: t.cast || [], props: t.props || [], action: t.action, dialogue: t.dialogue || [], time_of_day: t.time_of_day })),
     nodes: nodes.map(n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, description: n.description, fields: n.fields,
       time_points: n.time_points || [], ...(n.fields?._retired ? { retired: true } : {}) })),
     parents, semantic,
-    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length },
+    story_map: {
+      spoiler_line: map.spoiler_line,
+      scenes: map.scenes,
+      board_candidates: map.board_candidates,
+      output_guides: map.output_guides,
+    },
+    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length },
   };
   // one-line text for the MCP content (non-enumerable: the payload travels in structuredContent only)
   Object.defineProperty(out, 'content_text', { value: `Graph ${project_id}: ${tps.length} time points, ${nodes.length} nodes, ${born_from} born_from, ${semantic.length} semantic facts.` });
+  return out;
+}
+
+/** story_map: the compiled Scene & 4-Cell Board Candidate index for the project. */
+export async function readStoryMap(store, project_id) {
+  const out = await compileStoryMap(store, project_id);
+  Object.defineProperty(out, 'content_text', {
+    value: `Story map ${project_id}: ${out.scenes.length} scenes, ${out.board_candidates.length} board candidates (${out.total_time_points} time points).`,
+  });
   return out;
 }
 
@@ -137,13 +158,31 @@ export async function readSource(store, project_id, ids) {
   return { project_id, source: [...new Set(ids)].map(id => byId.get(id)).sort((a, b) => a.order - b.order).map(t => ({ ...slice(t), source_span: t.source_span })) };
 }
 
-// project overview (navigator / first contact): counts per level, time points, open flags, workspaces
+// project overview (navigator / first contact): counts per level, time points, open flags, workspaces, and story_map_summary
 export async function overview(store, project_id) {
-  const [nodes, tps, flags, wss, project] = await Promise.all([store.list('sa_nodes', { project_id }), store.list('sa_time_points', { project_id }),
-    store.list('sa_flags', { project_id, status: 'open' }), store.list('sa_workspaces', { project_id }), store.get('sa_projects', { id: project_id })]);
+  const [nodes, tps, flags, wss, project, edges] = await Promise.all([
+    store.list('sa_nodes', { project_id }),
+    store.list('sa_time_points', { project_id }),
+    store.list('sa_flags', { project_id, status: 'open' }),
+    store.list('sa_workspaces', { project_id }),
+    store.get('sa_projects', { id: project_id }),
+    store.list('sa_edges', { project_id }),
+  ]);
   const levels = {};
   for (const n of nodes) { const l = `l${n.level ?? levelOf(n.kind)}`; levels[l] = (levels[l] || 0) + 1; }
-  return { project_id, name: project.name, time_points: tps.length, nodes: nodes.length, levels, open_flags: flags.length,
+  const map = tps.length ? buildStoryMap({ project_id, nodes, timePoints: tps, edges }) : null;
+  return {
+    project_id, name: project.name, time_points: tps.length, nodes: nodes.length, levels, open_flags: flags.length,
     workspaces: wss.map(w => ({ workspace_id: w.id, name: w.name, output: w.output, time_points: w.time_points.length })),
-    current_workspace_id: project.current_workspace_id ?? null, living_stage_complete: Boolean(project.living_stage_completed_at) };
+    current_workspace_id: project.current_workspace_id ?? null,
+    living_stage_complete: Boolean(project.living_stage_completed_at),
+    ...(map ? {
+      story_map_summary: {
+        scenes: map.scenes.length,
+        board_candidates: map.board_candidates.length,
+        full_boards: map.board_candidates.filter(b => b.full_board).length,
+        spoiler_line: map.spoiler_line?.before_time_point ?? null,
+      },
+    } : {}),
+  };
 }

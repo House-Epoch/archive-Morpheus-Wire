@@ -65,3 +65,33 @@ test('same_as media reads: the twin a time point names carries the canonical not
   const tops = (await requiredMedia(store, P, W)).filter(i => i.slot === 'location_draft');
   assert.deepEqual(tops.map(i => i.node), ['location_mill'], 'the canonical takes its member parent, so it is never a top-level place');
 });
+
+test('same_as fold: unambiguous short-name character folds into full-name character and preserves sheet and same_as_members', () => {
+  const sheetId = 'media_' + 'a'.repeat(32);
+  const nodes = [
+    { id: 'character_julie_miller', kind: 'characters', name: 'Julie Miller', fields: { appearance: 'Dark bob, trench coat.' }, media: [] },
+    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: { sheet: sheetId }, media: [{ link_id: 'l_julie', media_id: sheetId, slot: 'cast_turnaround_front' }] },
+  ];
+  const { nodes: out, timePoints, canonOf } = foldSameAs(nodes, [
+    { id: 'tp_1', cast: ['character_julie', 'character_julie_miller'], props: [] },
+  ]);
+  assert.equal(canonOf('character_julie'), 'character_julie_miller');
+  assert.equal(out.length, 1);
+  assert.equal(out[0].id, 'character_julie_miller');
+  assert.equal(out[0].fields.sheet, sheetId, 'a real sheet media_id on the short-name member is preserved');
+  assert.deepEqual(out[0].same_as_members, ['character_julie']);
+  assert.deepEqual(timePoints[0].cast, ['character_julie_miller']);
+});
+
+test('same_as fold: ambiguous short-name characters (two Julies) or age variants never fold implicitly', () => {
+  const nodes = [
+    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: {} },
+    { id: 'character_julie_miller', kind: 'characters', name: 'Julie Miller', fields: {} },
+    { id: 'character_julie_chen', kind: 'characters', name: 'Julie Chen', fields: {} },
+    { id: 'character_mara', kind: 'characters', name: 'Mara', fields: {} },
+    { id: 'character_mara_young', kind: 'characters', name: 'Young Mara', fields: { identity_of: 'character_mara' } },
+  ];
+  const { canonOf } = foldSameAs(nodes, []);
+  assert.equal(canonOf('character_julie'), 'character_julie', 'two Julies -> ambiguous, never folds');
+  assert.equal(canonOf('character_mara'), 'character_mara', 'identity_of / variant never folds');
+});

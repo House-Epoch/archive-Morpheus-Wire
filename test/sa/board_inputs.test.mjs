@@ -30,10 +30,54 @@ test('board inputs: the board holding a time point, its cells with verbatim sour
   assert.deepEqual(b.time_points.map(t => t.time_point), [tp(1), tp(2)], 'the oven room is inside the bakery: one board; the harbour splits');
   assert.equal(b.time_points[0].source, 'Ada sets the tray down.');
   assert.equal(b.time_points[1].parent_location, 'location_bakery');
+  assert.equal(b.time_points[1].sublocation_name, 'the oven room');
   assert.deepEqual(b.time_points[1].dialogue, [{ speaker: 'Ravi', line: 'Ready.' }]);
   assert.equal(b.location.node, 'location_bakery');
   assert.deepEqual(b.location.sublocations, [{ node: 'location_oven_room', connections: 1 }]);
   assert.deepEqual(b.cast.map(c => [c.node, c.billing]), [['character_ada', 1], ['character_ravi', 2]], 'billed by appearances in the workspace');
-  assert.deepEqual(b.props, [{ node: 'prop_tray', name: 'tray', connections: 1 }]);
+  assert.deepEqual(b.props.map(({ node, name, connections }) => ({ node, name, connections })), [{ node: 'prop_tray', name: 'tray', connections: 1 }]);
   await assert.rejects(boardInputs(store, { project_id: P, workspace_id: W, time_point: 'time_point_0099' }), /NO_SUCH_TIME_POINT/);
+});
+
+test('board inputs: 3-beat context radius (stopping at location boundary), skipped time points, split dialogue join, delivery, and cut_from/cut_to', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_radius', W = 'workspace_trailer';
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_street', kind: 'locations', name: 'Street', fields: {} },
+    { id: 'location_diner', kind: 'locations', name: 'Diner', fields: {} },
+    { id: 'location_alley', kind: 'locations', name: 'Alley', fields: {} },
+    { id: 'character_julie_miller', kind: 'characters', name: 'Julie Miller', fields: { sheet: 'media_' + '1'.repeat(32) } },
+    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: {} },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], ...n });
+  const allTps = [
+    { id: 'time_point_0071', order: 71, text: 'Street outside.', location: 'location_street', cast: ['character_julie'], props: [], action: 'Julie walks down the street.', dialogue: [] },
+    { id: 'time_point_0072', order: 72, text: 'Julie enters the diner.', location: 'location_diner', cast: ['character_julie'], props: [], action: 'Julie enters the diner.', dialogue: [] },
+    { id: 'time_point_0073', order: 73, text: 'Julie sits at the counter.', location: 'location_diner', cast: ['character_julie'], props: [], action: 'Julie sits at the counter.', dialogue: [{ speaker: 'Julie (V.O.)', line: 'I remember the rain,' }] },
+    { id: 'time_point_0074', order: 74, text: 'and the neon sign.', location: 'location_diner', cast: ['character_julie_miller'], props: [], action: 'Julie looks at the window.', dialogue: [{ speaker: 'Julie (V.O.)', line: 'and the neon sign.' }] },
+    { id: 'time_point_0075', order: 75, text: 'Julie stirs her coffee.', location: 'location_diner', cast: ['character_julie'], props: [], action: 'Julie stirs her coffee.', dialogue: [] },
+    { id: 'time_point_0076', order: 76, text: 'Julie stands up.', location: 'location_diner', cast: ['character_julie'], props: [], action: 'Julie stands up.', dialogue: [{ speaker: 'Waiter (O.S.)', line: 'Check, please.' }] },
+    { id: 'time_point_0077', order: 77, text: 'Julie walks toward the door.', location: 'location_diner', cast: ['character_julie'], props: [], action: 'Julie walks toward the door.', dialogue: [] },
+    { id: 'time_point_0078', order: 78, text: 'Alley outside.', location: 'location_alley', cast: ['character_julie'], props: [], action: 'Julie steps into the alley.', dialogue: [] },
+  ];
+  for (const r of allTps) await store.insert('sa_time_points', { project_id: P, media: [], ...r });
+  // Trailer selects 0071 (street), then 0074 and 0076 (diner, skipping 0072, 0073, 0075, 0077), then 0078 (alley).
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Trailer', output: 'film', time_points: ['time_point_0071', 'time_point_0074', 'time_point_0076', 'time_point_0078'], media: {} });
+
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: 'time_point_0074' });
+  assert.deepEqual(b.cast.map(c => c.node), ['character_julie_miller'], 'character_julie folded into character_julie_miller');
+  assert.deepEqual(b.cast[0].same_as_members, ['character_julie']);
+  // Context before 0074: stops at location_street (0071), so only 0072 and 0073 are included
+  assert.deepEqual(b.context_before.map(c => c.time_point), ['time_point_0072', 'time_point_0073']);
+  // Split sentence across 0073 -> 0074 joined into full_line
+  assert.equal(b.time_points[0].dialogue[0].delivery, 'voiceover');
+  assert.equal(b.time_points[0].dialogue[0].full_line, 'I remember the rain, and the neon sign.');
+  assert.equal(b.context_before[1].dialogue[0].merged_into, 'time_point_0074');
+  // Skipped beat between 0074 and 0076 is 0075
+  assert.deepEqual(b.skipped.map(c => [c.time_point, c.after_time_point]), [['time_point_0075', 'time_point_0074']]);
+  assert.equal(b.cut_from.time_point, 'time_point_0071');
+  assert.equal(b.cut_to.time_point, 'time_point_0078');
+  assert.equal(b.time_points[1].dialogue[0].delivery, 'off_screen');
+  // Context after 0076: 0077 (diner), stops before 0078 (alley)
+  assert.deepEqual(b.context_after.map(c => c.time_point), ['time_point_0077']);
 });

@@ -35,6 +35,14 @@ async function motionOf(store, project_id, nodes, owners) {
 const motionLine = a => [clean(a.name), clean(a.fields?.movement), a.fields?.intensity && `${a.fields.intensity} intensity`].filter(Boolean).join(': ');
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export function deliveryOfSpeaker(speaker, explicit = null) {
+  if (explicit === 'voiceover' || explicit === 'off_screen' || explicit === 'on_camera') return explicit;
+  const s = String(speaker ?? '');
+  if (/\b(v\.?o\.?|voice\s*over|narrat(?:or|ion)?)\b/i.test(s)) return 'voiceover';
+  if (/\b(o\.?s\.?|off[- ]?screen)\b/i.test(s)) return 'off_screen';
+  return 'on_camera';
+}
+
 /**
  * Drops every sentence that names a person (a cast or identity name, whole word, any case). A text with no sentence left
  * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
@@ -193,7 +201,7 @@ export async function identityFields(store, project_id, nodeId) {
   const statedAge = ageNumber ?? splitLook(ageText)?.age ?? agePhrase(ageText) ?? clean(ageText)
     ?? splitLook(rawAppearance)?.age ?? agePhrase(rawAppearance) ?? splitLook(n.description)?.age ?? agePhrase(n.description);
   const age = statedAge ?? (hasImage ? 'as shown in the reference portrait' : null);
-  const owners = new Set([n.id, base?.id].filter(Boolean));
+  const owners = new Set([n.id, base?.id, ...(n.same_as_members || []), ...(base?.same_as_members || [])].filter(Boolean));
   // Wardrobe, wherever enrichment puts it: wardrobe nodes worn_by the identity or born_from it (child edges), then wardrobe_* fields on the node,
   // then the wardrobe field, then the clothing the appearance or description names.
   const childIds = new Set((await Promise.all([...owners].map(id => store.list('sa_edges', { project_id, parent_id: id })))).flat().map(e => e.child_id));
@@ -260,6 +268,12 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   return out;
 }
 
+const normSpeaker = s => String(s ?? '')
+  .replace(/\([^)]*\)/g, '')
+  .replace(/\b(v\.?o\.?|o\.?s\.?|voice\s*over|off[- ]?screen)\b/gi, '')
+  .trim()
+  .toLowerCase();
+
 /**
  * POST /internal/board_inputs: what Morpheus Wire builds one storyboard from (EJ 2026-10-26), read for the board that holds
  * `time_point` in the workspace's running order (the same split as required_media). Each time point in cell order: its verbatim
@@ -274,48 +288,197 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
   const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const tpById = new Map(tps.map(t => [t.id, t]));
-  const board = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === LOCATION)).find(b => b.includes(time_point));
+  const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
+  const tpById = new Map(orderedTps.map(t => [t.id, t]));
+  const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
+  const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement).find(b => b.includes(time_point));
   if (!board) throw new Error('NO_SUCH_TIME_POINT');
+  const inBoard = new Set(board);
   const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
   const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
   const rows = board.map(id => tpById.get(id)).filter(Boolean);
   const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
-  const lines = d => (Array.isArray(d) ? d : []).map(x => (typeof x === 'string' ? { line: x } : { ...(x?.speaker ? { speaker: String(x.speaker) } : {}), line: String(x?.line ?? x?.text ?? '') }))
-    .filter(x => x.line.trim());
+  const rawLines = d => (Array.isArray(d) ? d : []).map(x => {
+    if (typeof x === 'string') {
+      const line = x.trim();
+      const entry = { line };
+      Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
+      return entry;
+    }
+    const spk = x?.speaker ? String(x.speaker) : undefined;
+    const delivery = deliveryOfSpeaker(spk, x?.delivery);
+    const entry = {
+      ...(spk ? { speaker: spk } : {}),
+      line: String(x?.line ?? x?.text ?? '').trim(),
+      ...(delivery !== 'on_camera' || x?.delivery ? { delivery } : {}),
+    };
+    if (delivery === 'on_camera' && !x?.delivery) {
+      Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
+    }
+    return entry;
+  }).filter(x => x.line);
+
+  const linesByTp = new Map(orderedTps.map(t => [t.id, rawLines(t.dialogue)]));
+  // Join split dialogue across adjacent story time points in the same top-level location when a speaker's quote continues.
+  for (let i = 0; i < orderedTps.length - 1; i++) {
+    const tA = orderedTps[i], tB = orderedTps[i + 1];
+    const placeA = topLocation(tA.location || null, byId), placeB = topLocation(tB.location || null, byId);
+    if (placeA && placeB && placeA !== placeB) continue;
+    const listA = linesByTp.get(tA.id) ?? [], listB = linesByTp.get(tB.id) ?? [];
+    const lastA = listA.at(-1), firstB = listB[0];
+    if (!lastA || !firstB) continue;
+    const spkA = normSpeaker(lastA.speaker), spkB = normSpeaker(firstB.speaker);
+    if (!spkA || spkA !== spkB) continue;
+    const openEnd = !/[.!?…"”']$/.test(lastA.line.trim());
+    const contStart = /^[a-z,;—\-…]/.test(firstB.line.trim());
+    const crossBoundary = inBoard.has(tA.id) !== inBoard.has(tB.id) && (lastA.line.trim().split(/\s+/).length <= 5 || firstB.line.trim().split(/\s+/).length <= 5);
+    if (openEnd || contStart || crossBoundary) {
+      const baseA = lastA.full_line ?? lastA.line;
+      const joined = `${baseA.replace(/\s+$/, '')} ${firstB.line.replace(/^\s+/, '')}`.trim();
+      lastA.full_line = joined;
+      firstB.full_line = joined;
+      if (inBoard.has(tB.id) && !inBoard.has(tA.id)) lastA.merged_into = tB.id;
+      if (inBoard.has(tA.id) && !inBoard.has(tB.id)) firstB.merged_into = tA.id;
+    }
+  }
+
+  // Resolve pronoun-leading actions across adjacent story time points in the same top-level location so no cell drops its subject.
+  const PRONOUN_LEAD_RE = /^(He|She|They|His|Her|Their)\b/;
+  const resolvedActionByTp = new Map();
+  let lastSceneSubject = null;
+  let lastScenePlace = null;
+  for (const t of orderedTps) {
+    const tpPlace = topLocation(t.location || null, byId) ?? t.location ?? null;
+    if (tpPlace !== lastScenePlace) {
+      lastSceneSubject = null;
+      lastScenePlace = tpPlace;
+    }
+    const rawAct = clean(t.action);
+    const castIds = asIds(t.cast).filter(id => byId.get(id)?.kind === CAST);
+    const firstCastName = castIds.map(id => clean(byId.get(id)?.name)).find(Boolean) ?? null;
+    let resolved = rawAct;
+    if (rawAct && PRONOUN_LEAD_RE.test(rawAct)) {
+      const subj = lastSceneSubject ?? firstCastName;
+      if (subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
+        resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+      }
+    }
+    if (firstCastName) lastSceneSubject = firstCastName;
+    resolvedActionByTp.set(t.id, resolved);
+  }
+
   const time_points = rows.map(t => ({
     time_point: t.id, source: clean(t.text) ?? '', location: t.location ?? null,
-    ...(t.location && t.location !== place ? { parent_location: place } : {}),
+    ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
-    action: clean(t.action), dialogue: lines(t.dialogue),
+    action: resolvedActionByTp.get(t.id) ?? clean(t.action), dialogue: linesByTp.get(t.id) ?? [],
   }));
+
+  const firstIdx = idxById.get(board[0]) ?? -1;
+  const lastIdx = idxById.get(board.at(-1)) ?? -1;
+  const sameScene = t => {
+    const tpPlace = topLocation(t.location || null, byId);
+    return !place || !tpPlace || tpPlace === place;
+  };
+  const toContextTp = (t, extra = {}) => ({
+    time_point: t.id,
+    ...extra,
+    source: clean(t.text) ?? '',
+    action: clean(t.action),
+    dialogue: linesByTp.get(t.id) ?? [],
+    cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST),
+    context_only: true,
+  });
+
+  const context_before = [];
+  for (let i = firstIdx - 1; i >= 0 && context_before.length < 3; i--) {
+    const t = orderedTps[i];
+    if (!sameScene(t)) break;
+    if (inBoard.has(t.id)) continue;
+    context_before.unshift(toContextTp(t));
+  }
+
+  const skipped = [];
+  let prevBoardTp = board[0];
+  for (let i = firstIdx + 1; i < lastIdx; i++) {
+    const t = orderedTps[i];
+    if (inBoard.has(t.id)) { prevBoardTp = t.id; continue; }
+    if (!sameScene(t)) continue;
+    skipped.push(toContextTp(t, { after_time_point: prevBoardTp }));
+  }
+
+  const context_after = [];
+  for (let i = lastIdx + 1; i < orderedTps.length && context_after.length < 3; i++) {
+    const t = orderedTps[i];
+    if (!sameScene(t)) break;
+    if (inBoard.has(t.id)) continue;
+    context_after.push(toContextTp(t));
+  }
+
+  const wsFirst = ws.time_points.indexOf(board[0]);
+  const wsLast = ws.time_points.lastIndexOf(board.at(-1));
+  const cutSummary = t => ({
+    time_point: t.id,
+    location: topLocation(t.location || null, byId) ?? t.location ?? null,
+    source: clean(t.text) ?? '',
+    action: clean(t.action),
+  });
+  const prevWs = wsFirst > 0 ? tpById.get(ws.time_points[wsFirst - 1]) : null;
+  const cut_from = prevWs && (idxById.get(prevWs.id) !== firstIdx - 1 || !sameScene(prevWs)) ? cutSummary(prevWs) : null;
+  const nextWs = wsLast >= 0 && wsLast < ws.time_points.length - 1 ? tpById.get(ws.time_points[wsLast + 1]) : null;
+  const cut_to = nextWs && (idxById.get(nextWs.id) !== lastIdx + 1 || !sameScene(nextWs)) ? cutSummary(nextWs) : null;
+
   const seenCast = [...new Set(time_points.flatMap(t => t.cast))];
   const billed = [...seenCast].sort((a, b) => count(b, 'cast') - count(a, 'cast') || seenCast.indexOf(a) - seenCast.indexOf(b));
   // States at time T (MEDIA_LOCKED §3): each entity's confirmed, not-dropped states pinned to a time point of this board, with those
   // time points; a cast member's include the states of the wardrobe it wears. Morpheus Wire resolves each frame to the state covering it.
-  const inBoard = new Set(board);
   const statesOf = owners => nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && owners.includes(s.fields?.of_node))
     .map(s => ({ node: s.id, time_points: (s.time_points || []).filter(t => inBoard.has(t)), differences: s.fields?.differences ?? null })).filter(s => s.time_points.length);
   const worn = id => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).includes(id)).map(w => w.id);
   const edges = await store.list('sa_edges', { project_id });
   const motionIds = new Map();
   for (const e of edges) { if (!motionIds.has(e.parent_id)) motionIds.set(e.parent_id, new Set()); motionIds.get(e.parent_id).add(e.child_id); }
-  const motionFor = id => nodes.filter(a => a.kind === MOTION && a.fields?.intensity !== undefined && motionIds.get(id)?.has(a.id))
-    .map(a => ({ node: a.id, name: clean(a.name), intensity: a.fields.intensity ?? null, movement: clean(a.fields?.movement), time_points: (a.time_points || []).filter(t => inBoard.has(t)),
-      per_time_point: (Array.isArray(a.fields?.per_time_point) ? a.fields.per_time_point : []).filter(p => p && inBoard.has(p.time_point)) }))
-    .filter(m => m.time_points.length || m.per_time_point.length);
+  const motionFor = id => {
+    const ids = [id, ...(byId.get(id)?.same_as_members || [])];
+    return nodes.filter(a => a.kind === MOTION && a.fields?.intensity !== undefined && ids.some(oid => motionIds.get(oid)?.has(a.id)))
+      .map(a => ({ node: a.id, name: clean(a.name), intensity: a.fields.intensity ?? null, movement: clean(a.fields?.movement), time_points: (a.time_points || []).filter(t => inBoard.has(t)),
+        per_time_point: (Array.isArray(a.fields?.per_time_point) ? a.fields.per_time_point : []).filter(p => p && inBoard.has(p.time_point)) }))
+      .filter(m => m.time_points.length || m.per_time_point.length);
+  };
   const withMotion = (e, id) => { const m = motionFor(id); return m.length ? { ...e, motion: m } : e; };
   const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
+  const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
-  const cast = billed.map((id, i) => withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)) }, id), [id, ...worn(id)]));
-  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props') }, [id]));
+  const cast = billed.map((id, i) => withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]));
+  const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),
     ...(clean(n.fields?.architecture) ? { architecture: clean(n.fields.architecture) } : {}), ...(clean(n.fields?.era) ? { era: clean(n.fields.era) } : {}),
     ...(sceneLooks(n).filter(l => l.time_points.some(t => inBoard.has(t))).length ? { scene_looks: sceneLooks(n).filter(l => l.time_points.some(t => inBoard.has(t))) } : {}) });
-  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, ...placeLook(byId.get(place) ?? {}), sublocations: subs }, [place]) : null;
+  const location = place ? withStates({ node: place, name: clean(byId.get(place)?.name) ?? place, ...aliasField(place), ...placeLook(byId.get(place) ?? {}), sublocations: subs }, [place]) : null;
   const style = await styleReference(store, project_id, workspace_id);
+  const scene_time_points_count = orderedTps.filter(t => sameScene(t)).length;
+  const pick = Array.isArray(ws.arrangement?.picks)
+    ? ws.arrangement.picks.find(p => Array.isArray(p?.time_points) && p.time_points.some(id => inBoard.has(id))) ?? null
+    : null;
+  const non_adjacent_cells = [];
+  for (let i = 0; i < board.length - 1; i++) {
+    const aIdx = idxById.get(board[i]) ?? -1;
+    const bIdx = idxById.get(board[i + 1]) ?? -1;
+    if (aIdx >= 0 && bIdx >= 0 && Math.abs(bIdx - aIdx) > 1) {
+      non_adjacent_cells.push({ from: board[i], to: board[i + 1], gap: Math.abs(bIdx - aIdx) - 1 });
+    }
+  }
   // workspace_offset: the board's first time point's index in the running order (x 5 s = where it sits on the workspace song, A1).
-  return { project_id, workspace_id, node: board[0], workspace_offset: ws.time_points.indexOf(board[0]), time_points, cast, props, location,
-    style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style };
+  return {
+    project_id, workspace_id, workspace_output: ws.output ?? null,
+    node: board[0], workspace_offset: ws.time_points.indexOf(board[0]),
+    story_time_points_count: orderedTps.length, scene_time_points_count,
+    ...(pick ? { pick } : {}),
+    ...(non_adjacent_cells.length ? { non_adjacent_cells } : {}),
+    time_points, context_before, skipped, context_after,
+    ...(cut_from ? { cut_from } : {}), ...(cut_to ? { cut_to } : {}),
+    cast, props, location,
+    style_line: style.style_line, style_ref: style.style_ref, media_style: style.media_style,
+  };
 }

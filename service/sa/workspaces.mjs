@@ -20,9 +20,12 @@ export const WORKSPACE_FIELDS = Object.freeze({
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'The moments it uses, in its own running order; empty = every time point in story order.' },
   media_style: { type: 'ref', kinds: ['media_style'], description: 'The L6 media style node for this output; empty = the core default. Its style reference image is linked on that node.' },
   aspect_ratio: { type: 'enum', enum: ASPECT_RATIOS, description: 'The shape of this output, chosen by the person in conversation (wide 16:9 film, tall 9:16 social, square 1:1...). Empty = 16:9.' },
+  arrangement: { type: 'object', description: 'Optional cut arrangement ({target_seconds, picks, narration_script}) scoping picks and board splits on this workspace without touching the core story graph.' },
 });
 
-export function buildWorkspaceForm({ timePoints = null, mediaStyles = null } = {}) {
+export const ARRANGEMENT_ROLES = Object.freeze(['hook', 'world', 'inciting', 'setup', 'turn', 'escalation', 'button', 'premise']);
+
+export function buildWorkspaceForm({ timePoints = null, mediaStyles = null, storyMap = null } = {}) {
   const fields = {};
   for (const [name, f] of Object.entries(WORKSPACE_FIELDS)) {
     const out = { ...f };
@@ -30,7 +33,19 @@ export function buildWorkspaceForm({ timePoints = null, mediaStyles = null } = {
     if (name === 'media_style' && mediaStyles) out.options = mediaStyles;
     fields[name] = out;
   }
-  return { form: 'workspace_form', fields, how: 'One entry per workspace. To change one, give workspace (its id) and the fields to change. Code builds every id.' };
+  return {
+    form: 'workspace_form',
+    fields,
+    ...(storyMap ? {
+      story_map: {
+        spoiler_line: storyMap.spoiler_line,
+        scenes: storyMap.scenes,
+        board_candidates: storyMap.board_candidates,
+        output_guides: storyMap.output_guides,
+      },
+    } : {}),
+    how: 'One entry per workspace. Select time points in 4-cell board units (see story_map.board_candidates). To change one, give workspace (its id) and the fields to change. Code builds every id.',
+  };
 }
 
 const fail = code => { throw new Error(code); };
@@ -40,11 +55,34 @@ async function checkFields(store, project_id, values) {
   const problems = [];
   if ('name' in values && (typeof values.name !== 'string' || !values.name.trim())) problems.push('name is required');
   if ('output' in values && !WORKSPACE_OUTPUTS.includes(values.output)) problems.push(`output must be one of ${WORKSPACE_OUTPUTS.join(', ')}`);
+  let knownTps = null;
+  const getKnownTps = async () => (knownTps ??= new Set((await store.list('sa_time_points', { project_id })).map(t => t.id)));
   if ('time_points' in values && values.time_points != null) {
     const tps = values.time_points;
-    const known = new Set((await store.list('sa_time_points', { project_id })).map(t => t.id));
+    const known = await getKnownTps();
     if (!Array.isArray(tps) || !tps.every(t => isTimePoint(t) && known.has(t))) problems.push('time_points must list existing time points');
     else if (new Set(tps).size !== tps.length) problems.push('time_points must not repeat a time point');
+  }
+  if ('arrangement' in values && values.arrangement != null) {
+    const arr = values.arrangement;
+    if (typeof arr !== 'object' || Array.isArray(arr) || !Array.isArray(arr.picks) || !arr.picks.length) {
+      problems.push('arrangement must be an object with a non-empty picks list');
+    } else {
+      const known = await getKnownTps();
+      const seen = new Set();
+      for (const [i, p] of arr.picks.entries()) {
+        if (!p || typeof p !== 'object' || typeof p.pick_id !== 'string' || !p.pick_id.trim()) problems.push(`arrangement.picks[${i}].pick_id is required`);
+        if (p?.role != null && !ARRANGEMENT_ROLES.includes(p.role)) problems.push(`arrangement.picks[${i}].role must be one of ${ARRANGEMENT_ROLES.join(', ')}`);
+        if (!Array.isArray(p?.time_points) || !p.time_points.length || !p.time_points.every(t => isTimePoint(t) && known.has(t))) {
+          problems.push(`arrangement.picks[${i}].time_points must list existing time points`);
+        } else {
+          for (const t of p.time_points) {
+            if (seen.has(t)) problems.push('arrangement picks must not repeat a time point');
+            seen.add(t);
+          }
+        }
+      }
+    }
   }
   if (values.media_style != null && values.media_style !== '') {
     const n = await store.get('sa_nodes', { project_id, id: values.media_style });
@@ -57,6 +95,7 @@ async function checkFields(store, project_id, values) {
 }
 
 const storyOrder = async (store, project_id) => (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id);
+const arrangementOrder = arrangement => Array.isArray(arrangement?.picks) ? arrangement.picks.flatMap(p => Array.isArray(p?.time_points) ? p.time_points : []) : [];
 
 // first media style picked becomes the core default (03 §5)
 async function adoptDefaultStyle(store, project_id, media_style) {
@@ -71,19 +110,20 @@ export async function getWorkspace(store, project_id, id) {
   return ws;
 }
 
-export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null }) {
-  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio };
+export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null, arrangement = null }) {
+  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio, ...(arrangement !== null && arrangement !== undefined ? { arrangement } : {}) };
   const problems = await checkFields(store, project_id, values);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
-  const order = time_points?.length ? time_points : await storyOrder(store, project_id);
+  const fromArr = arrangementOrder(arrangement);
+  const order = time_points?.length ? time_points : fromArr.length ? fromArr : await storyOrder(store, project_id);
   const base = workspaceId(name);
   let ws;
   for (let n = 1; !ws; n++) {
     if (n > 999) fail('ID_EXHAUSTED');
     try {
-      // aspect_ratio is written only when the person picked one: a live DB without the column still creates plain workspaces
+      // aspect_ratio and arrangement are written only when provided: a live DB without the column still creates plain workspaces
       ws = await store.insert('sa_workspaces', { project_id, id: n === 1 ? base : `${base}_${n}`, name: name.trim(), output, time_points: order,
-        media_style: media_style || null, ...(aspect_ratio ? { aspect_ratio } : {}), media: {} });
+        media_style: media_style || null, ...(aspect_ratio ? { aspect_ratio } : {}), ...(arrangement ? { arrangement } : {}), media: {} });
     } catch (e) { if (e.message !== 'CONFLICT') throw e; }
   }
   await adoptDefaultStyle(store, project_id, ws.media_style);
@@ -96,6 +136,10 @@ export async function updateWorkspace(store, { project_id, workspace_id, ...patc
   await getWorkspace(store, project_id, workspace_id);
   const problems = await checkFields(store, project_id, patch);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
+  if ('arrangement' in patch && patch.arrangement && !('time_points' in patch)) {
+    const fromArr = arrangementOrder(patch.arrangement);
+    if (fromArr.length) patch.time_points = fromArr;
+  }
   if ('time_points' in patch && !patch.time_points?.length) patch.time_points = await storyOrder(store, project_id);
   if (typeof patch.name === 'string') patch.name = patch.name.trim();
   if ('aspect_ratio' in patch && !patch.aspect_ratio) patch.aspect_ratio = null;   // '' or null = back to the 16:9 default
@@ -111,8 +155,15 @@ export async function selectWorkspace(store, { project_id, workspace_id }) {
 }
 
 // any subset of time points, in the workspace's own running order (never edits core order)
-export const reorderTimePoints = (store, { project_id, workspace_id, time_points }) =>
-  Array.isArray(time_points) && time_points.length ? updateWorkspace(store, { project_id, workspace_id, time_points }) : fail('TIME_POINTS_REQUIRED');
+export const reorderTimePoints = (store, { project_id, workspace_id, time_points, arrangement }) =>
+  Array.isArray(time_points) && time_points.length
+    ? updateWorkspace(store, { project_id, workspace_id, time_points, ...(arrangement !== undefined ? { arrangement } : {}) })
+    : arrangement?.picks?.length
+      ? updateWorkspace(store, { project_id, workspace_id, arrangement })
+      : fail('TIME_POINTS_REQUIRED');
+
+export const setWorkspaceArrangement = (store, { project_id, workspace_id, arrangement }) =>
+  arrangement?.picks?.length ? updateWorkspace(store, { project_id, workspace_id, arrangement }) : fail('ARRANGEMENT_REQUIRED');
 
 export const setWorkspaceAspect = (store, { project_id, workspace_id, aspect_ratio }) =>
   updateWorkspace(store, { project_id, workspace_id, aspect_ratio: aspect_ratio ?? null });

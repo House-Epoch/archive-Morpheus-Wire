@@ -182,18 +182,32 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16).
+ * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
-export function boardsOf(order, timePoints, locations) {
+export function boardsOf(order, timePoints, locations, arrangement = null) {
   const tp = new Map(timePoints.map(t => [t.id, t])), loc = new Map(locations.map(n => [n.id, n]));
+  const pickOfTp = new Map();
+  if (Array.isArray(arrangement?.picks)) {
+    for (const [idx, p] of arrangement.picks.entries()) {
+      const pid = p?.pick_id || `pick_${idx + 1}`;
+      for (const id of p?.time_points || []) if (!pickOfTp.has(id)) pickOfTp.set(id, pid);
+    }
+  }
   const boards = [];
-  let cur = [], curPlace = null;
+  let cur = [], curPlace = null, curPickId = null;
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
-    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace))) { boards.push(cur); cur = []; curPlace = null; }
+    const pickId = pickOfTp.get(id) || null;
+    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+      boards.push(cur);
+      cur = [];
+      curPlace = null;
+      curPickId = null;
+    }
     cur.push(id);
     curPlace = place || curPlace;
+    curPickId = pickId || curPickId;
   }
   if (cur.length) boards.push(cur);
   return boards;
@@ -302,7 +316,7 @@ export async function requiredMedia(store, project_id, workspace_id) {
     }
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));
-  const boards = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === 'locations'));
+  const boards = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === 'locations'), ws.arrangement ?? null);
   for (const board of boards) {
     const first = board[0];
     const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], workspace_id, id));

@@ -7,14 +7,49 @@ const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []
 const empty = v => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
 const targetOf = n => (Array.isArray(n?.fields?._semantic_relations) ? n.fields._semantic_relations : []).find(r => r?.relation === 'same_as' && typeof r.target === 'string')?.target ?? null;
 
+const TITLE_TOKENS = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'capt', 'captain', 'detective', 'officer', 'sgt', 'lt']);
+const NON_SURNAME_TOKENS = new Set([
+  'alias', 'young', 'younger', 'old', 'older', 'elder', 'child', 'kid', 'teen', 'teenager', 'adult',
+  'baby', 'infant', 'past', 'future', 'present', 'ghost', 'spirit', 'clone', 'double', 'copy', 'voice', 'narrator', 'vo', 'os',
+]);
+const charTokens = n => {
+  const raw = typeof n?.name === 'string' && n.name.trim()
+    ? n.name.trim()
+    : String(n?.id ?? '').replace(/^(?:character|person|cast)_/i, '');
+  const toks = raw.toLowerCase().replace(/[^a-z0-9\s_-]+/g, ' ').split(/[\s_-]+/).filter(Boolean);
+  while (toks.length > 1 && TITLE_TOKENS.has(toks[0])) toks.shift();
+  return toks;
+};
+
+const isVariantOrDerived = n => Boolean(
+  n?.fields?.identity_of ||
+  (Array.isArray(n?.fields?.born_from) && n.fields.born_from.length) ||
+  (typeof n?.fields?.born_from === 'string' && n.fields.born_from)
+);
+
+const implicitCharTarget = (n, charNodes) => {
+  if (n?.kind !== 'characters' || isVariantOrDerived(n) || targetOf(n)) return null;
+  const toks = charTokens(n);
+  if (toks.length !== 1) return null;
+  const first = toks[0];
+  const matches = charNodes.filter(m => m.id !== n.id && !isVariantOrDerived(m) && charTokens(m)[0] === first);
+  if (matches.length !== 1) return null;
+  const full = matches[0];
+  const fullToks = charTokens(full);
+  if (fullToks.length < 2 || fullToks.slice(1).some(t => NON_SURNAME_TOKENS.has(t))) return null;
+  return targetOf(full) !== n.id ? full.id : null;
+};
+
 /** id -> canonical id: follows same_as to a node of the same kind, up to a loop or a missing node. Ids with no group map to themselves. */
 export function sameAsCanon(nodes) {
   const byId = new Map(nodes.map(n => [n.id, n]));
+  const charNodes = nodes.filter(n => n?.kind === 'characters');
+  const nextOf = n => targetOf(n) ?? implicitCharTarget(n, charNodes);
   const canon = new Map();
   for (const n of nodes) {
     const path = [n.id];
-    let next = targetOf(n);
-    for (; next && !path.includes(next) && byId.get(next)?.kind === n.kind; next = targetOf(byId.get(next))) path.push(next);
+    let next = nextOf(n);
+    for (; next && !path.includes(next) && byId.get(next)?.kind === n.kind; next = nextOf(byId.get(next))) path.push(next);
     // a loop folds into its smallest id, whichever member the walk started from
     canon.set(n.id, next && path.includes(next) ? path.slice(path.indexOf(next)).sort()[0] : path.at(-1));
   }
@@ -38,7 +73,11 @@ export function foldSameAs(nodes, timePoints = []) {
     const row = { ...head, fields: { ...(head.fields || {}) } };
     for (const m of rest) {
       if (empty(row.description) && !empty(m.description)) row.description = m.description;
-      for (const [k, v] of Object.entries(m.fields || {})) if (k !== '_semantic_relations' && empty(row.fields[k]) && !empty(v)) row.fields[k] = v;
+      for (const [k, v] of Object.entries(m.fields || {})) {
+        if (k === '_semantic_relations') continue;
+        if (empty(row.fields[k]) && !empty(v)) row.fields[k] = v;
+        else if (k === 'sheet' && row.fields.sheet === 'skip' && !empty(v) && v !== 'skip') row.fields.sheet = v;
+      }
     }
     for (const k of ['parent', 'of_node', 'worn_by', 'identity_of']) if (row.fields[k] !== undefined) row.fields[k] = mapIds(row.fields[k]);
     if (row.fields.parent === id) delete row.fields.parent;
