@@ -6,7 +6,7 @@
 // code only moves the answer into Story Atom's forms and adds the structural links (node, born_from, worn_by, of_node).
 import { readFileSync } from 'node:fs';
 import { CONFIG, callModel, answerOf, pool } from '../../../pregraph/pregraph.mjs';
-import { tieredCall } from '../../../pregraph/skill/schema.mjs';
+import { tieredCall, efficiencyLine, ENRICH_ROOM } from '../../../pregraph/skill/schema.mjs';
 import { changeGraph } from '../../../service/sa/pass.mjs';
 import { readGraph } from '../../../service/sa/reads.mjs';
 import { compileStoryMap } from '../../../service/sa/story-map.mjs';
@@ -106,7 +106,7 @@ export const countsOf = graph => {
 
 // ---------------------------------------------------------------- model calls
 async function ask(config, settings, { callType, cacheType = callType, tier1, tier2 = '', body }) {
-  const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1, tier2, tier3: JSON.stringify(body), format: null,
+  const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1: tier1 + '\n\n' + efficiencyLine(ENRICH_ROOM), tier2, tier3: JSON.stringify(body), format: null,
     model: settings.model, effort: settings.effort, maxTokens: settings.maxTokens, config });
   return answerOf(out.text);
 }
