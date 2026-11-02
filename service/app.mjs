@@ -35,6 +35,7 @@ const MESSAGES = {
   WINDOW_FLOW_RETIRED: 'The window loop (story_atom_next / story_atom_submit) is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.',
   UNAUTHORIZED: 'Sign in to Story Atom first.', FORBIDDEN_SCOPE: 'This connection is not allowed to change projects.',
   MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached. Read the saved outcome before retrying any approval or provider operation.',
+  MORPHEUS_TIMEOUT: 'Morpheus Wire did not answer in time and may still be working. Read the saved outcome (the wave, job or approval) before retrying; a retry can plan the same work twice.',
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
   MORPHEUS_REJECTED: 'Morpheus Wire refused this handoff. Read saved approval/job state before deciding whether another action is safe.',
   PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',

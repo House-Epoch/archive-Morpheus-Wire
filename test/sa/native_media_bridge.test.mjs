@@ -266,9 +266,10 @@ test('connection diagnostics distinguish timeout and report bounded metadata wit
   const read=bridge.status().last_request;
   assert.equal(read.outcome,'ok');assert.equal(read.duration_ms,35);assert.ok(read.response_bytes>0);
   timeout=true;
-  await assert.rejects(bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id}),/MORPHEUS_UNAVAILABLE/);
+  // a timeout is named for what it is (Morpheus may still be working), never "unreachable"; planning gets minutes, not 20 s
+  await assert.rejects(bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id}),/MORPHEUS_TIMEOUT/);
   const failure=bridge.status().last_request;
-  assert.equal(failure.outcome,'timeout');assert.equal(failure.operation,'plan_boards');assert.equal(failure.timeout_ms,20000);
+  assert.equal(failure.outcome,'timeout');assert.equal(failure.operation,'plan_boards');assert.equal(failure.timeout_ms,300000);
   const wire=JSON.stringify(failure);
   for(const secret of [x.p.id,x.w.id,x.who.user_id,x.env.SERVICE_TOKEN,'private diagnostic'])assert.ok(!wire.includes(secret));
 });
@@ -371,4 +372,14 @@ test('image and link blocks from Morpheus Wire reach the client after the text b
   assert.equal(revOut.result._meta['morpheus/media_delivery'].items[0].url,'https://storage.example/marcus.png');
   assert.equal(revOut.result._meta['morpheus/media_delivery'].items[1].label,'bus_depot');
   assert.match(revOut.result.display.link_markdown,/\[Open marcus_cole\]\(https:\/\/storage\.example\/marcus\.png\)/);
+});
+
+test('planning calls get minutes, quick reads keep a short wait (generate_all timed out at 20 s on a feature script)', async () => {
+  const { mediaTimeoutMs } = await import('../../service/sdk/native-media.mjs');
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'generate_all' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'plan_boards' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'request_wave_approval' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'read_wave' }), 20000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'import_audio' }), 45000);
+  assert.equal(mediaTimeoutMs({ action: 'catalog' }), 5000);
 });

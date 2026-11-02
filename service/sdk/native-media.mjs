@@ -77,6 +77,12 @@ const cleanLabel=label=>String(label||'Media').replace(/[\[\]\r\n]/g,' ').trim()
 const DISPLAY_INSTRUCTION='Lead with a plain clickable link (display.link_markdown) on Claude and for all video clips; on ChatGPT include display.markdown for images. The MCP App view renders the contained image or video player inline. Never wrap URLs in <...>.';
 const MAX_RESPONSE_BYTES=16*1024*1024;   // inline image blocks are base64 in the same JSON body
 const fail=code=>{throw Object.assign(Error(code),{code});};
+// How long the bridge waits for Morpheus Wire. Planning, composing and approval-request calls do real work (generate_all plans a
+// whole production: every cast member, place and board, and its price), so they get minutes; quick reads keep a short wait.
+// A wait that runs out is MORPHEUS_TIMEOUT: Morpheus may still be working, so the caller reads the saved outcome before retrying.
+export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','compose_board_sheets','compose_director_board','compose_style_sheet',
+  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image']));
+export const mediaTimeoutMs=body=>body?.action==='catalog'?5000:body?.name==='import_audio'?45000:LONG_MEDIA_OPS.has(body?.name)?300000:20000;
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
 export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}){
@@ -91,14 +97,14 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
   let health={configured,status:configured?'undiscovered':'not_configured'},lastRequest=null;
   async function request(who,body){
     if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
-    const started=now(),timeout_ms=body.action==='catalog'?5000:body.name==='import_audio'?45000:20000;
+    const started=now(),timeout_ms=mediaTimeoutMs(body);
     const metric={operation:body.action==='catalog'?'catalog':body.name,timeout_ms,outcome:'error',response_bytes:0,http_status:null};
     try{
     let r;
     try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
       headers:{authorization:'Bearer '+mwToken,'x-user-id':who.user_id,'content-type':'application/json'},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
-    catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail('MORPHEUS_UNAVAILABLE');}
+    catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail(metric.outcome==='timeout'?'MORPHEUS_TIMEOUT':'MORPHEUS_UNAVAILABLE');}
     metric.http_status=r.status;
     let raw;
     try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
@@ -162,12 +168,12 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     catch(e){
       // A lost response says nothing about whether an approved job was accepted.
       // Read its durable receipt; never suggest repeating a submission.
-      if(['MORPHEUS_UNAVAILABLE','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code)&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
+      if(['MORPHEUS_UNAVAILABLE','MORPHEUS_TIMEOUT','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code)&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
         e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
           next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},
             reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
       }
-      if(!e.media_resume&&['MORPHEUS_UNAVAILABLE','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code))e.media_resume=assemblyResume(native,args);
+      if(!e.media_resume&&['MORPHEUS_UNAVAILABLE','MORPHEUS_TIMEOUT','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code))e.media_resume=assemblyResume(native,args);
       throw e;
     }
     if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object'){

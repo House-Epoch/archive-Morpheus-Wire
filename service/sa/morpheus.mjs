@@ -15,7 +15,7 @@ export const USER_HEADER = 'x-user-id';
 export const REBASE_CHOICES = Object.freeze(['rebase', 'edit_only', 'keep_old']);
 const fail = (code, status) => Object.assign(new Error(code), status ? { status } : {});
 
-export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken = process.env.SERVICE_TOKEN, fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
+export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken = process.env.SERVICE_TOKEN, fetchImpl = globalThis.fetch, timeoutMs = 60000 } = {}) {   // an approved production wave is real work on Morpheus' side
   const base = url ? String(url).replace(/\/+$/, '') : null;
   const enabled = Boolean(base && serviceToken);
   async function call(path, user, body, pressRequired=true) {
@@ -25,7 +25,7 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
     try {
       res = await fetchImpl(base + path, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, [USER_HEADER]: user }, body: JSON.stringify(body) });
-    } catch { throw fail('MORPHEUS_UNAVAILABLE', 503); }
+    } catch (error) { throw fail(['TimeoutError', 'AbortError'].includes(error?.name) ? 'MORPHEUS_TIMEOUT' : 'MORPHEUS_UNAVAILABLE', 503); }
     if (res.status >= 500) throw fail('MORPHEUS_UNAVAILABLE', 503);
     const data = await res.json().catch(() => null);
     if (!res.ok) {
