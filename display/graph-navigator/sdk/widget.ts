@@ -47,6 +47,29 @@ const picker=document.getElementById('project-picker')!,projectList=document.get
 const pickerSearch=document.getElementById('project-search') as HTMLInputElement,pickerStatus=document.getElementById('picker-status')!;
 const pickerSuggestion=document.getElementById('picker-suggestion')!,pickerPrompt=document.getElementById('picker-prompt') as HTMLTextAreaElement;
 const pickerRefresh=document.getElementById('picker-refresh') as HTMLButtonElement,projectSwitcher=document.getElementById('project-switcher') as HTMLButtonElement;
+function reportHostSize(el:HTMLElement,isCanvas=false){
+  if(el.hidden)return;
+  const hostMax=Number((window.openai as unknown as {maxHeight?:number}|undefined)?.maxHeight||(window as unknown as {__morpheusHostMaxHeight?:number}).__morpheusHostMaxHeight||0);
+  const vh=window.innerHeight>220?window.innerHeight:0;
+  const rect=el.getBoundingClientRect();
+  const h=isCanvas
+    ?Math.max(420,Math.ceil(hostMax||vh||rect.height||document.documentElement.clientHeight||560))
+    :Math.max(180,Math.ceil(el.scrollHeight||rect.height||document.body.scrollHeight||0));
+  if(isCanvas)el.style.height=h+'px';
+  const w=Math.ceil(rect.width||window.innerWidth||0);
+  (window as unknown as {__morpheusNotifySize?:(h:number,w?:number)=>void}).__morpheusNotifySize?.(h,w);
+  window.openai?.notifyIntrinsicHeight?.(h);
+}
+if(typeof ResizeObserver==='function'){
+  new ResizeObserver(()=>{
+    if(!picker.hidden)reportHostSize(picker,false);
+    else if(!root.hidden)reportHostSize(root,true);
+  }).observe(document.body);
+}
+window.addEventListener('resize',()=>{
+  if(!picker.hidden)reportHostSize(picker,false);
+  else if(!root.hidden)reportHostSize(root,true);
+});
 let pickerData:PickerData={project_id:null,selection_required:true,projects:[]},navigationRequest=0,pickerBusy=false;
 const consumedViews=new Set<string>();let lastLegacyHostSnapshot:string|undefined;
 const safeId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -80,7 +103,7 @@ function showPicker(data:PickerData){
   const matches=data.recommendations||[];
   pickerSuggestion.textContent=matches.length===1?'This source or title matches “'+matches[0].name+'”. Choose it below to open the saved project.':matches.length>1?'Several saved projects match this source or title. Choose the one you want.':'';
   pickerSuggestion.hidden=!matches.length;renderProjects();window.openai?.setWidgetState?.({project_id:null,selected_node:null});
-  (window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
+  reportHostSize(picker,false);
 }
 async function openProject(project_id:string){
   if(pickerBusy||!safeId(project_id)||!pickerData.projects.some(p=>p.project_id===project_id))return;
@@ -133,7 +156,7 @@ function queueRender(){
         // A host snapshot/patch may arrive while the renderer is initializing.
         if(current!==graph){graph=current;await nav.sync(graph);renderedGraph=graph;}
         if(displayingDialog||current?.project?.id!==project)return;
-        root.style.visibility='';(window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
+        root.style.visibility='';reportHostSize(root,true);
       }catch{
         if(!displayingDialog&&current?.project?.id===project){root.style.visibility='';notice('The graph could not be displayed. Reopen the workspace to retry.');}
       }finally{applyingGraph=false;saveView();}

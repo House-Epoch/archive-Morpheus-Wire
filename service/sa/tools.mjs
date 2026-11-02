@@ -223,7 +223,7 @@ async function sourceInput(a, { textOnly, readFile }) {
   if (a.source_path !== undefined) {
     const src = String(a.source_path || '').trim();
     if (!src) fail('MISSING_SOURCE');
-    const reserved = getReservedSource(src);
+    const reserved = await getReservedSource(src);
     if (reserved) {
       if (reserved.text) return { text: reserved.text, file_name: reserved.file_name };
       if (reserved.bytes) return { bytes: reserved.bytes, file_name: reserved.file_name, mime_type: reserved.mime_type };
@@ -352,7 +352,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_projects': {
       if(['delete_begin','delete_commit','delete_abort'].includes(a.action))return projectDeletionPhase(store,user,a.project_id,a.confirm_project_id,a.action);
       if (a.action === 'delete' || a.action === 'delete_preview') return deleteProject(store, user, a.project_id, a.confirm_project_id, a.action === 'delete_preview');
-      if (a.action === 'reserve_source_upload') return reserveSourceUpload({ store, user, file_name: a.name || 'script.md' });
+      if (a.action === 'reserve_source_upload') return await reserveSourceUpload({ store, user, file_name: a.name || 'script.md' });
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,

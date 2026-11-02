@@ -4,6 +4,15 @@ type Saved={project_id:string;workspace_id:string;project_name?:string;workspace
 type Preview=Binding&{ticket_expires_at?:string;canonical?:Saved};
 type Active={binding:Preview;ticket:string;key:string;saved?:Saved;busy:boolean;continued:boolean;notYet:boolean};
 const card=document.getElementById('approval')!;
+const reportApprovalSize=()=>{
+  if(card.hidden)return;
+  const rect=card.getBoundingClientRect();
+  const h=Math.max(180,Math.ceil(card.scrollHeight||rect.height||document.body.scrollHeight||0));
+  const w=Math.ceil(rect.width||window.innerWidth||0);
+  (window as unknown as {__morpheusNotifySize?:(h:number,w?:number)=>void}).__morpheusNotifySize?.(h,w);
+  window.openai?.notifyIntrinsicHeight?.(h);
+};
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>reportApprovalSize()).observe(card);
 const title=document.getElementById('approval-title')!,context=document.getElementById('approval-context')!,estimate=document.getElementById('approval-estimate')!,items=document.getElementById('approval-items')!,status=document.getElementById('approval-status')!;
 const approve=document.getElementById('approval-approve') as HTMLButtonElement,notYet=document.getElementById('approval-not-yet') as HTMLButtonElement;
 const refresh=document.getElementById('approval-refresh') as HTMLButtonElement,preview=document.getElementById('approval-preview') as HTMLButtonElement,next=document.getElementById('approval-continue') as HTMLButtonElement;
@@ -59,7 +68,7 @@ function paint(a:Active,message?:string){
   else if(a.saved&&!pending(a.saved))status.textContent='Saved state: '+a.saved.state.replaceAll('_',' ')+'. This preview cannot approve it.';
   else if(a.notYet)status.textContent='Not yet. Nothing was approved. Refresh status when ready to review it again.';
   else status.textContent=a.saved?'Review the saved items and estimate. Only the Approve button grants approval.':'Checking the saved approval…';
-  controls(a);
+  controls(a);reportApprovalSize();
 }
 async function read(a:Active):Promise<Saved>{
   if(!window.openai?.callTool)throw Error('HOST_UNAVAILABLE');
@@ -79,7 +88,7 @@ export function hydrateApproval(value:unknown):boolean{
   if(!b||!valid(b)||typeof ticket!=='string')return false;
   const key=keyOf(b);
   card.hidden=false;
-  (window as unknown as {__morpheusNotifySize?:(h:number)=>void}).__morpheusNotifySize?.(640);window.openai?.notifyIntrinsicHeight?.(640);
+  reportApprovalSize();
   clearTimeout(expiry);
   const remaining=Date.parse(b.ticket_expires_at||'')-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.key===key)paint(active);},remaining+1);

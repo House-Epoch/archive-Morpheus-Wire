@@ -157,11 +157,11 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
               }
             } catch { /* treat as raw bytes */ }
           }
-          try { return send(res, 200, putReservedSource(token, payload)); }
+          try { return send(res, 200, await putReservedSource(token, payload)); }
           catch (e) { return send(res, 404, { error: e.message || 'UPLOAD_FAILED' }); }
         }
         if (req.method === 'GET') {
-          const rec = getReservedSource(token);
+          const rec = await getReservedSource(token);
           if (!rec) return send(res, 404, { error: 'NO_SUCH_UPLOAD_RESERVATION' });
           const bodyBuf = rec.bytes ?? Buffer.from(rec.text || '', 'utf8');
           res.writeHead(200, { 'Content-Type': rec.mime_type || 'text/plain; charset=utf-8', ...cors });

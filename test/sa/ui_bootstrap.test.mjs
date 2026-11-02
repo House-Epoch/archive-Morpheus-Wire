@@ -35,6 +35,8 @@ test('MCP Apps initializes before receiving results, reports size-changed, and i
  assert.equal(window.__morpheusToolResult,result);
  assert.equal(events[0].detail,result);
  assert.doesNotMatch(MEDIA_HTML,/>Saved image</,'header row removed so frame wraps image cleanly');
+ assert.doesNotMatch(MEDIA_HTML,/min\(72vh,400px\)/,'media widget uses host height instead of fixed 400px cap');
+ assert.match(MEDIA_HTML,/--media-max-h/);
  assert.match(MEDIA_HTML,/overflow:hidden/);
  assert.match(MEDIA_HTML,/<video id="player"/);
  assert.match(MEDIA_HTML,/id="gallery"/);

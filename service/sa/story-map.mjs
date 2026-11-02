@@ -37,6 +37,73 @@ function safeSummary(text, maxChars = 240) {
   return (prevSpace > 0 ? s.slice(0, prevSpace) : s.slice(0, maxChars)).trim();
 }
 
+const FRONT_MATTER_RE = /\b(?:AN\s+ORIGINAL\s+(?:ANIMATED\s+)?SERIES|A\s+NEW\s+SERIES|(?:WRITTEN|CREATED|STORY|DIRECTED)\s+BY\s+[A-Z][A-Za-z'-]+(?:\s+[A-Z][A-Za-z'-]+){0,3}\.?|(?:[A-Z][A-Za-z/'’-]+\s+){0,3}EPISODE\s+(?:ONE|TWO|THREE|FOUR|FIVE|\d+)(?:\s*:\s*(?:The\s+|A\s+|An\s+)?[A-Z][A-Za-z'-]+(?:\s+[A-Z][A-Za-z'-]+){0,3})?\.?|PILOT\s+SCRIPT|ACT\s+(?:ONE|TWO|THREE|FOUR|[I1234]+)|COLD\s+OPEN|TEASER|FADE\s+IN:?|END\s+OF\s+ACT\s+\w+)\b[:\s—\-]*/gi;
+const ALL_CAPS_HEADER_RE = /\b(?:[A-Z0-9/'’:,-]+\s+){2,}[A-Z0-9/'’:,-]+\.?\s*/g;
+const SLUGLINE_INLINE_RE = /\b(?:INT\.|EXT\.|INT\/EXT\.|I\/E\.)\s+[A-Z0-9][^\n.!?]*?(?:\s+[-—–]\s+(?:DAY|NIGHT|DAWN|DUSK|MORNING|EVENING|LATER|CONTINUOUS|MOMENTS\s+LATER))?(?=\s+[A-Z]|\s*$)/g;
+
+function stripSpeakerPrefix(text) {
+  const s = clean(text);
+  if (!s) return null;
+  return s.replace(/^[A-Z][a-zA-Z0-9\s'’-]{0,24}:\s+(?=[A-Z“"])/, '').trim() || s;
+}
+
+function stripFrontMatterAndCues(text) {
+  const s = clean(text);
+  if (!s) return '';
+  return s
+    .replace(FRONT_MATTER_RE, ' ')
+    .replace(SLUGLINE_INLINE_RE, ' ')
+    .replace(ALL_CAPS_HEADER_RE, ' ')
+    .replace(/[“"][^”"]*[”"]/g, ' ')
+    .replace(/\b[A-Z][A-Z0-9\s'()-]{1,22}:\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanActionPreview(r, maxChars = 110) {
+  const preferClean = r.sentence_open_start || /^[a-z,;—\-…]/.test(String(r.resolved_action || '').trim());
+  const raw = preferClean
+    ? (r.clean_text || r.resolved_action || r.text || '')
+    : (r.resolved_action || r.clean_text || r.text || '');
+  let cleaned = stripFrontMatterAndCues(stripSpeakerPrefix(raw) || raw);
+  if (/^[a-z,;—\-…]/.test(cleaned)) {
+    const capMatch = cleaned.match(/[.!?]\s+([A-Z][\s\S]*)$/);
+    if (capMatch) cleaned = capMatch[1].trim();
+  }
+  return safeSummary(cleaned, maxChars) || null;
+}
+
+function buildSceneSummary(rows, locationName) {
+  for (const r of rows) {
+    const actionStartsClean = Boolean(r.resolved_action && /^[A-Z]/.test(r.resolved_action));
+    const candidates = [
+      actionStartsClean ? r.resolved_action : r.clean_text,
+      r.resolved_action,
+      r.clean_text,
+      r.text,
+    ].filter(Boolean);
+    for (const raw of candidates) {
+      const prose = stripFrontMatterAndCues(stripSpeakerPrefix(raw) || raw);
+      if (!prose) continue;
+      if (/^(?:full\s+episode\s+draft|based\s+on|a\s+novelized\s+teleplay|story\s+outline)\b/i.test(prose)) continue;
+      const sentences = prose.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+      for (const sent of sentences) {
+        if (!/^[A-Z]/.test(sent)) continue;
+        if (sent === sent.toUpperCase()) continue;
+        if (/\b(?:novelized\s+teleplay|episode\s+draft|based\s+on|story\s+outline)\b/i.test(sent)) continue;
+        const wordCount = sent.split(/\s+/).length;
+        if (wordCount >= 4 && /[.!?]$/.test(sent)) {
+          return safeSummary(sent, 200);
+        }
+      }
+      if (/^[A-Z]/.test(prose) && prose !== prose.toUpperCase() && prose.split(/\s+/).length >= 4 && !/\b(?:novelized\s+teleplay|episode\s+draft|based\s+on)\b/i.test(prose)) {
+        return safeSummary(/[.!?]$/.test(prose) ? prose : `${prose}.`, 200);
+      }
+    }
+  }
+  return locationName || 'Scene';
+}
+
 /**
  * Resolves born_from and identity_of character aliases to their canonical root character node id.
  */
@@ -559,21 +626,23 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const place = tpTopPlace ?? activeHeading?.location_id ?? prevPlace ?? null;
     const sublocation = rawLoc && rawLoc !== place && topLocation(rawLoc, byId) === place ? rawLoc : null;
 
-    // Filter out role-only/mention nodes ("the stylist", "DOOR-HOLDER", "DRIVER", "MALE OFFICER") from cast lists
-    const cast = [...new Set(
+    // Filter out role-only/mention nodes ("the stylist", "DOOR-HOLDER", "DRIVER", "MALE OFFICER") from scene/time-point cast lists,
+    // while tracking all canonical character IDs (`_all_cast`) so readiness and where_is retain extras with an `extra` tag.
+    const allCast = [...new Set(
       asIds(t.cast)
         .map(id => rootCastOf(id))
         .filter(id => {
           const node = byId.get(id);
-          return node?.kind === 'characters' && !node.fields?._retired && !isRoleOrMentionLabel(node);
+          return node?.kind === 'characters' && !node.fields?._retired;
         })
     )];
+    const cast = allCast.filter(id => !isRoleOrMentionLabel(byId.get(id)));
     const props = [...new Set(asIds(t.props).map(id => canonOf(id)).filter(id => byId.get(id)?.kind === 'props' && !byId.get(id)?.fields?._retired))];
-    const rawAction = clean(t.action);
+    const rawAction = stripSpeakerPrefix(t.action);
     const samePlace = place && prevPlace && place === prevPlace && !headingAtTp.has(t.id);
     const activeCast = cast[0] ?? (samePlace ? prevPrimaryCast : null);
     const activeCastName = activeCast ? (clean(byId.get(activeCast)?.name) ?? activeCast) : null;
-    let resolved_action = rawAction;
+    const resolved_action = rawAction;
     let subject_continuity = null;
     if (rawAction && activeCastName) {
       const namesInAction = cast.map(id => clean(byId.get(id)?.name)).filter(Boolean);
@@ -583,7 +652,6 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       });
       if (PRONOUN_START_RE.test(rawAction) || (!mentionsAnyCast && samePlace && prevPrimaryCast && !cast.length)) {
         subject_continuity = activeCast;
-        resolved_action = `${activeCastName}: ${rawAction}`;
       }
     }
 
@@ -607,6 +675,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       scene_heading: headingAtTp.get(t.id)?.heading ?? null,
       time_of_day: headingAtTp.get(t.id)?.time_of_day ?? todByTp.get(t.id) ?? clean(t.time_of_day) ?? activeHeading?.time_of_day ?? null,
       cast,
+      _all_cast: allCast,
       props,
       action: rawAction,
       resolved_action,
@@ -799,8 +868,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     sc.cast = [...new Set(rows.flatMap(r => r.cast))];
     sc.cast_names = sc.cast.map(id => clean(byId.get(id)?.name) ?? id);
     sc.props = [...new Set(rows.flatMap(r => r.props))];
-    const actions = rows.map(r => r.resolved_action || r.clean_text || r.text).filter(Boolean);
-    sc.summary = safeSummary(actions.slice(0, 2).join(' — '), 240) || sc.location_name;
+    sc.summary = buildSceneSummary(rows, sc.location_name);
 
     const sceneCandidates = [];
     const seenKeys = new Set();
@@ -882,7 +950,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const firstLine = r.dialogue[0] ?? null;
     const speaker = firstLine?.speaker ?? null;
     const line_preview = firstLine ? safeSummary(firstLine.line, 90) : null;
-    const action_preview = safeSummary(r.resolved_action || r.clean_text || r.text || '', 110);
+    const action_preview = cleanActionPreview(r, 110);
     let snapStart = r._dialogue_in?.startTp ?? r.id;
     let snapEnd = r._dialogue_out?.endTp ?? firstLine?.end_time_point ?? r.id;
     if (r.sentence_open_start && idx > 0 && snapStart === r.id) snapStart = resolvedTps[idx - 1].id;
@@ -934,13 +1002,14 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
 
   for (const r of resolvedTps) {
     if (r.place) recordWhere(r.place, clean(byId.get(r.place)?.name) ?? tpToScene.get(r.id)?.location_name ?? r.place, 'locations', r.id);
-    for (const cid of r.cast) recordWhere(cid, clean(byId.get(cid)?.name) ?? cid, 'characters', r.id);
+    for (const cid of r._all_cast || r.cast) recordWhere(cid, clean(byId.get(cid)?.name) ?? cid, 'characters', r.id);
     for (const pid of r.props) recordWhere(pid, clean(byId.get(pid)?.name) ?? pid, 'props', r.id);
+    delete r._all_cast;
   }
   for (const n of nodes) {
     if (n.fields?._retired || !['characters', 'locations', 'props'].includes(n.kind)) continue;
     const cid = n.kind === 'characters' ? rootCastOf(n.id) : (n.kind === 'locations' ? (topLocation(n.id, byId) ?? n.id) : canonOf(n.id));
-    if (cid === n.id && !isRoleOrMentionLabel(n)) {
+    if (cid === n.id) {
       for (const tpId of n.time_points || []) {
         if (tpToScene.has(tpId)) recordWhere(cid, clean(n.name) ?? cid, n.kind, tpId);
       }
@@ -957,12 +1026,13 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     if (n?.fields?._retired || !['characters', 'locations', 'props'].includes(n?.kind)) continue;
     const canonId = n.kind === 'characters' ? rootCastOf(canonOf(n.id)) : (n.kind === 'locations' ? (topLocation(canonOf(n.id), byId) ?? canonOf(n.id)) : canonOf(n.id));
     const canonNode = byId.get(canonId) ?? n;
-    if (n.kind === 'characters' && isRoleOrMentionLabel(canonNode)) continue;
     if (!name_table.entities[canonId]) {
+      const isExtra = n.kind === 'characters' ? Boolean(isRoleOrMentionLabel(canonNode)) : false;
       name_table.entities[canonId] = {
         canonical_id: canonId,
         canonical_name: clean(canonNode.name) ?? canonId,
         kind: canonNode.kind,
+        ...(n.kind === 'characters' ? { role: isExtra ? 'extra' : 'cast', is_extra: isExtra } : {}),
         scenes: where_is[canonId]?.scenes ?? [],
         time_points: where_is[canonId]?.time_points ?? [],
         aliases: [],
@@ -1074,11 +1144,18 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   }
 
   // Cast Roster & Location Roster & Readiness Report
-  const rootCastNodes = nodes.filter(n => n.kind === 'characters' && !n.fields?._retired && rootCastOf(n.id) === n.id && !isRoleOrMentionLabel(n));
-  rootCastNodes.sort((a, b) => ((where_is[b.id]?.count ?? (b.time_points || []).length) - (where_is[a.id]?.count ?? (a.time_points || []).length)) || a.id.localeCompare(b.id));
+  // Include all root character nodes (both named cast and extras, tagged with `role: 'cast' | 'extra'` and `is_extra`)
+  // so readiness lists extras for reference generation, while `readScenes` filters `cast_roster` to `!c.is_extra`.
+  const rootCastNodes = nodes.filter(n => n.kind === 'characters' && !n.fields?._retired && rootCastOf(n.id) === n.id);
+  rootCastNodes.sort((a, b) => {
+    const aExtra = isRoleOrMentionLabel(a) ? 1 : 0;
+    const bExtra = isRoleOrMentionLabel(b) ? 1 : 0;
+    return (aExtra - bExtra) || ((where_is[b.id]?.count ?? (b.time_points || []).length) - (where_is[a.id]?.count ?? (a.time_points || []).length)) || a.id.localeCompare(b.id);
+  });
 
   const cast_roster = rootCastNodes.map((n, idx) => {
     const f = n.fields || {};
+    const isExtra = Boolean(isRoleOrMentionLabel(n));
     const lookParts = [f.age ? `${f.age}` : null, f.build, f.face, f.hair, n.description].filter(Boolean);
     const look = safeSummary(lookParts.join('; '), 180) || null;
     const wardrobe = clean(f.wardrobe) ?? null;
@@ -1095,6 +1172,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       id: n.id,
       billing_rank: idx + 1,
       name: clean(n.name) ?? n.id,
+      role: isExtra ? 'extra' : 'cast',
+      is_extra: isExtra,
       age: clean(f.age) ?? null,
       description: clean(n.description) ?? null,
       look,
@@ -1139,6 +1218,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   const readiness_report = {
     summary: {
       characters_total: cast_roster.length,
+      lead_cast_total: cast_roster.filter(c => !c.is_extra).length,
+      extras_total: cast_roster.filter(c => c.is_extra).length,
       characters_with_look: cast_roster.filter(c => c.has_look).length,
       characters_with_reference: cast_roster.filter(c => c.has_reference).length,
       locations_total: location_roster.length,

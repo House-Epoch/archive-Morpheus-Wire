@@ -26,13 +26,13 @@ function fnv1a(str, h = 2166136261) {
 function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = []) {
   let h = 2166136261;
   for (const n of nodes) {
-    h = fnv1a(`${n.id}:${n.version || 0}:${n.name || ''}:${(n.description || '').length}:${(n.time_points || []).length}:${(n.media || []).length}:${n.fields?._retired ? 1 : 0}:${(n.fields?._semantic_relations || []).length}:${n.fields?.wardrobe || ''}:${n.fields?.differences || ''}|`, h);
+    h = fnv1a(`${n.id}:${n.version || 0}:${n.name || ''}:${n.description || ''}:${(n.time_points || []).join(',')}:${(n.media || []).map(m => `${m.media_id || ''}:${m.role || ''}:${m.stale ? 1 : 0}`).join(',')}:${n.fields?._retired ? 1 : 0}:${JSON.stringify(n.fields || {})}|`, h);
   }
   for (const e of edges) {
     h = fnv1a(`${e.child_id ?? e.from_id}->${e.parent_id ?? e.to_id}|`, h);
   }
   for (const t of tps) {
-    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).length}:${(t.props || []).length}:${(t.action || '').length}:${(t.dialogue || []).length}|`, h);
+    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).join(',')}:${(t.props || []).join(',')}:${t.action || ''}:${t.text || ''}:${JSON.stringify(t.dialogue || [])}|`, h);
   }
   return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${h.toString(36)}`;
 }
@@ -143,11 +143,12 @@ function scoreNodeMatch(n, q, wordRe) {
   const notesStr = cleanedNotes;
   const wardrobeStr = String(n.fields?.wardrobe || n.fields?.differences || '').toLowerCase();
 
+  const isProseNode = n.kind === 'action' || n.kind === 'dialogue' || n.kind === 'information';
   if (nameStr === q || idStr === q || idStr === `character_${q}` || idStr === `location_${q}` || idStr === `prop_${q}`) return 100;
   if (aliases.some(a => a === q || a === `character_${q}` || a === `location_${q}`)) return 85;
-  if (wordRe && (wordRe.test(nameStr) || aliases.some(a => wordRe.test(a)))) return 70;
-  if (nameStr.startsWith(q) || aliases.some(a => a.startsWith(q))) return 60;
-  if (wordRe && (wordRe.test(descStr) || wordRe.test(notesStr) || wordRe.test(wardrobeStr))) return 45;
+  if (!isProseNode && wordRe && (wordRe.test(nameStr) || aliases.some(a => wordRe.test(a)))) return 70;
+  if (!isProseNode && (nameStr.startsWith(q) || aliases.some(a => a.startsWith(q)))) return 60;
+  if (wordRe && (wordRe.test(nameStr) || wordRe.test(descStr) || wordRe.test(notesStr) || wordRe.test(wardrobeStr))) return 45;
   if ([idStr, nameStr, descStr, notesStr, wardrobeStr, ...aliases].some(s => s.includes(q))) return 20;
   return 0;
 }
@@ -175,6 +176,10 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
   const scored = [];
   for (const n of nodes) {
     if (kind && n.kind !== kind) continue;
+    // Exclude `information` nodes by default unless explicitly requested via `kind: "information"`,
+    // and exclude bare `time_point_NNNN notes` scratchpad nodes unless searching for `time_point`.
+    if (!kind && n.kind === 'information') continue;
+    if (!q.includes('time_point') && (/^(?:info_)?time_point_\d+[_\s]+notes$/i.test(String(n.name || '').trim()) || /^info_time_point_\d+_notes$/i.test(String(n.id || '').trim()))) continue;
     if (lvl != null && n.level !== lvl) continue;
     if (lo !== -Infinity || hi !== Infinity) {
       const inWin = (n.time_points || []).some(id => { const o = byId.get(id)?.order; return o >= lo && o <= hi; });
@@ -184,9 +189,10 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
     if (score > 0) scored.push({ n, score });
   }
 
-  // If we have strong whole-word/name matches (score >= 45) for a short query (<= 4 chars like "Ren", "Mei", "Lin"), drop weak substring noise (score === 20)
-  const hasNameMatch = (kind === 'characters' || kind === 'locations') && scored.some(x => x.score >= 70);
-  const hasStrongMatch = q.length > 0 && q.length <= 4 && scored.some(x => x.score >= 45);
+  // When we have strong entity name/alias matches (score >= 70), drop low-score description/notes noise (< 60);
+  // otherwise when we have whole-word matches (score >= 45), drop weak substring matches (score === 20).
+  const hasNameMatch = q.length > 0 && scored.some(x => x.score >= 70);
+  const hasStrongMatch = q.length > 0 && scored.some(x => x.score >= 45);
   const filtered = hasNameMatch
     ? scored.filter(x => x.score >= 60)
     : (hasStrongMatch ? scored.filter(x => x.score >= 45) : scored);
@@ -474,7 +480,7 @@ export async function readScenes(store, project_id, { scene_id = null, include_c
     total_time_points: map.total_time_points,
     seconds_per_time_point: map.seconds_per_time_point,
     scenes: include_details ? map.scenes : map.scenes.map(toSceneTocItem),
-    cast_roster: map.cast_roster,
+    cast_roster: map.cast_roster.filter(c => !c.is_extra),
     location_roster: map.location_roster,
     ...(include_cards ? { time_point_cards: map.time_point_cards } : {}),
   };
@@ -582,7 +588,7 @@ export async function overview(store, project_id) {
         cast_names: s.cast_names,
         summary: s.summary,
       })),
-      cast_roster: map.cast_roster.map(c => ({
+      cast_roster: map.cast_roster.filter(c => !c.is_extra).map(c => ({
         id: c.id,
         name: c.name,
         age: c.age,

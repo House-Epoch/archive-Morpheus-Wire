@@ -124,9 +124,9 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   assert.equal(tp1.dialogue[0].end_time_point, 'time_point_0002');
   assert.equal(tp2.dialogue.length, 0);
 
-  // 3. Pronoun-leading action in time_point_0002 inherits Evan Mercer from time_point_0001
+  // 3. Pronoun-leading action in time_point_0002 inherits Evan Mercer from time_point_0001 without leaking a speaker prefix onto narration
   assert.equal(tp2.subject_continuity, 'character_evan_mercer');
-  assert.match(tp2.resolved_action, /^Evan Mercer: He traces the rim of his glass\./);
+  assert.equal(tp2.resolved_action, 'He traces the rim of his glass.');
 
   // 4. Scenes group sub-location (location_bar_counter) under top-level location (location_milos_bar)
   assert.equal(map.scenes.length, 2);
@@ -270,7 +270,7 @@ test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, query
   // 7. Source Upload Reservation (`reserve_source_upload`)
   const resv = await callTool(ctx, user_id, 'story_atom_projects', { action: 'reserve_source_upload', name: 'cold_open.md' });
   assert.match(resv.upload_token, /^upload_[0-9a-f]{32}$/);
-  putReservedSource(resv.upload_token, { text: Array.from({ length: 50 }, (_, i) => `token${i}`).join(' '), file_name: 'cold_open.md' });
+  await putReservedSource(resv.upload_token, { text: Array.from({ length: 50 }, (_, i) => `token${i}`).join(' '), file_name: 'cold_open.md' });
   const started = await callTool(ctx, user_id, 'story_atom_start', { name: 'Uploaded Project', source_path: resv.upload_token });
   assert.ok(started.project_id);
   assert.ok(started.run);
@@ -358,4 +358,81 @@ test('20-Question Julie Benchmark: deterministic graph index answers 20/20 story
   const fullDumpBytes = JSON.stringify(fullGraph).length;
   const targetedLookupBytes = JSON.stringify({ openOverview, stateSc1, stateSc2 }).length;
   assert.ok(targetedLookupBytes < fullDumpBytes * 0.35, `Expected >65% token reduction (targeted=${targetedLookupBytes} chars vs full=${fullDumpBytes} chars)`);
+});
+
+import { reserveSourceUpload, getReservedSource } from '../../service/sa/sources.mjs';
+
+test('scene summaries skip front matter and mid-sentence fragments, extras appear in readiness with role tag, find excludes info notes, and cache notices cast swaps', async () => {
+  const store = createMemoryStore();
+  await store.insert('sa_projects', { id: 'project_audit_7', owner_id: 'user_audit', name: 'Audit 7' });
+  const nodes = [
+    { id: 'location_forest', kind: 'locations', level: 4, name: 'High Forest', fields: {}, time_points: ['time_point_0001', 'time_point_0002'] },
+    { id: 'character_lyra', kind: 'characters', level: 4, name: 'Lyra', description: 'Lead traveler', fields: { wardrobe: 'cloak' }, time_points: ['time_point_0001', 'time_point_0002'] },
+    { id: 'character_kirya', kind: 'characters', level: 4, name: 'Kirya', description: 'Forest guide', fields: { wardrobe: 'tunic' }, time_points: ['time_point_0001'] },
+    { id: 'character_bridge_worker', kind: 'characters', level: 4, name: 'BRIDGE WORKER', description: 'Rope bridge sentry', fields: {}, time_points: ['time_point_0002'] },
+    { id: 'info_time_point_0002_notes', kind: 'information', level: 5, name: 'time_point_0002 notes', description: 'The rope bridge sways over the gorge.', fields: {}, time_points: ['time_point_0002'] },
+  ];
+  const tps = [
+    {
+      id: 'time_point_0001',
+      order: 1,
+      location: 'location_forest',
+      cast: ['character_lyra'],
+      action: 'AN ORIGINAL ANIMATED SERIES WRITTEN BY NIK. Around them, the forest glowed with silver moss.',
+      text: 'AN ORIGINAL ANIMATED SERIES WRITTEN BY NIK. Around them, the forest glowed with silver moss.',
+    },
+    {
+      id: 'time_point_0002',
+      order: 2,
+      location: 'location_forest',
+      cast: ['character_lyra', 'character_bridge_worker'],
+      action: 'stays receives the same room. Lyra steps onto the rope bridge.',
+      text: 'stays receives the same room. Lyra steps onto the rope bridge.',
+    },
+  ];
+  for (const n of nodes) await store.insert('sa_nodes', { project_id: 'project_audit_7', ...n });
+  for (const t of tps) await store.insert('sa_time_points', { project_id: 'project_audit_7', ...t });
+
+  const scenesRes = await readScenes(store, 'project_audit_7');
+  assert.equal(scenesRes.scenes[0].summary, 'Around them, the forest glowed with silver moss.');
+  assert.ok(!scenesRes.scenes[0].summary.includes('Lyra:'));
+  assert.deepEqual(scenesRes.cast_roster.map(c => c.id), ['character_lyra', 'character_kirya'], 'extras filtered from scenes view');
+
+  const readiness = await readReadiness(store, 'project_audit_7');
+  assert.equal(readiness.characters.length, 3, 'extras included in readiness');
+  const extraEntry = readiness.characters.find(c => c.id === 'character_bridge_worker');
+  assert.ok(extraEntry);
+  assert.equal(extraEntry.role, 'extra');
+  assert.equal(extraEntry.is_extra, true);
+
+  // find excludes information notes by default
+  const bridgeHits = await find(store, 'project_audit_7', { query: 'bridge' });
+  assert.deepEqual(bridgeHits.nodes.map(n => n.node), ['character_bridge_worker']);
+
+  // Cache invalidates when swapping one cast member for another with the same count
+  await store.update('sa_time_points', { project_id: 'project_audit_7', id: 'time_point_0001' }, { cast: ['character_kirya'] });
+  const scenesAfterSwap = await readScenes(store, 'project_audit_7', { scene_id: 'scene_01' });
+  assert.ok(scenesAfterSwap.time_point_cards[0].cast.includes('character_kirya'));
+  assert.ok(!scenesAfterSwap.time_point_cards[0].cast.includes('character_lyra'));
+
+  // Supabase Storage upload reservation round-trip
+  const bucketObjects = new Map();
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    if (init.method === 'POST' && u.includes('/storage/v1/object/studio-attachments/')) {
+      bucketObjects.set(u, init.body);
+      return new Response(JSON.stringify({ Key: u }), { status: 200 });
+    }
+    if (init.method === 'GET' && u.includes('/storage/v1/object/studio-attachments/')) {
+      if (!bucketObjects.has(u)) return new Response('Not found', { status: 404 });
+      return new Response(bucketObjects.get(u), { status: 200 });
+    }
+    return new Response('Error', { status: 500 });
+  };
+  const mockEnv = { SUPABASE_URL: 'https://db.example', SUPABASE_SECRET_KEY: 'sb_secret_test', SA_PUBLIC_URL: 'https://sa.example' };
+  const reserved = await reserveSourceUpload({ user: 'user_audit', file_name: 'ep1.md', fetchImpl: mockFetch, env: mockEnv });
+  await putReservedSource(reserved.upload_token, { text: 'INT. BRIDGE - DAY\nLyra crosses.', file_name: 'ep1.md' }, { fetchImpl: mockFetch, env: mockEnv });
+  assert.equal(bucketObjects.size, 1);
+  const loaded = await getReservedSource(reserved.upload_token, { fetchImpl: mockFetch, env: mockEnv });
+  assert.equal(loaded.text, 'INT. BRIDGE - DAY\nLyra crosses.');
 });

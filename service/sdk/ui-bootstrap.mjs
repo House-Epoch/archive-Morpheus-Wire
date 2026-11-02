@@ -21,7 +21,13 @@ export const UI_BOOTSTRAP=`<script>
  window.addEventListener('message',event=>{
   if(event.source!==window.parent || event.data?.jsonrpc!=='2.0')return;
   const message=event.data;
-  if(message.id===initId && !message.error){ready=true;send('ui/notifications/initialized',{});if(pendingSize){send('ui/notifications/size-changed',pendingSize);pendingSize=null;}}
+  if(message.id===initId && !message.error){
+   ready=true;
+   const maxH=Number(message.result?.hostContext?.containerDimensions?.maxHeight||0);
+   if(maxH>0){window.__morpheusHostMaxHeight=maxH;window.dispatchEvent?.(new CustomEvent('morpheus:host-context',{detail:{maxHeight:maxH}}));}
+   send('ui/notifications/initialized',{});
+   if(pendingSize){send('ui/notifications/size-changed',pendingSize);pendingSize=null;}
+  }
   if(message.method==='ui/notifications/tool-result'){
    window.__morpheusToolResult=message.params;
    window.dispatchEvent(new CustomEvent('morpheus:tool-result',{detail:message.params}));

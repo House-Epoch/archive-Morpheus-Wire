@@ -151,7 +151,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     if(!permitted(tool,who))fail('FORBIDDEN_SCOPE');
     if(tool.inputSchema.properties?.project_id){
       if(typeof args.project_id!=='string')fail('PROJECT_ID_REQUIRED');
-      await ownedProject(store,who.user_id,args.project_id);
+      await ownedProject(store,who.user_id,args.project_id,{allowDeleting:name===PREFIX+'delete_project_media'});
       const ws=[args.workspace_id,args.association?.workspace_id].filter(Boolean);
       if(new Set(ws).size>1)fail('WORKSPACE_MISMATCH');
       for(const id of new Set(ws))await getWorkspace(store,args.project_id,id);
