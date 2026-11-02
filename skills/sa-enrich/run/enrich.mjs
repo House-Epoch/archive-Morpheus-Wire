@@ -106,7 +106,7 @@ export const countsOf = graph => {
 
 // ---------------------------------------------------------------- model calls
 async function ask(config, settings, { callType, cacheType = callType, tier1, tier2 = '', body }) {
-  const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1: tier1 + '\n\n' + efficiencyLine(ENRICH_ROOM), tier2, tier3: JSON.stringify(body), format: null,
+  const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1: tier1 + '\n\n' + efficiencyLine(ENRICH_ROOM), tier2, tier3: JSON.stringify(body), format: null, json: true,
     model: settings.model, effort: settings.effort, maxTokens: settings.maxTokens, config });
   return answerOf(out.text);
 }

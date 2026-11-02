@@ -36,8 +36,8 @@ async function build(texts = TPS) {
 // the fake model: one canned answer per call type prefix; every call is recorded
 function fake(answers) {
   const calls = [];
-  const callModel = async ({ callType, prompt }) => {
-    calls.push({ callType, prompt });
+  const callModel = async ({ callType, prompt, responseFormat }) => {
+    calls.push({ callType, prompt, responseFormat });
     const key = Object.keys(answers).find(k => callType.startsWith(k));
     const a = typeof answers[key] === 'function' ? answers[key]({ callType, prompt }) : answers[key];
     return { text: JSON.stringify(a), input: 1, output: 1 };
@@ -276,4 +276,15 @@ test('a cast member no window reported on is still consolidated, so the model ca
   assert.ok(calls.some(c => c.callType === 'enrich_consolidate_character_daniel'), calls.map(c => c.callType).join(', '));
   const graph = await callTool(ctx, user, 'story_atom_graph', { project_id });
   assert.equal(nodeOf(graph, 'character_daniel').fields.hair_color, 'red');
+});
+
+test('every enrichment call asks the API for JSON mode (Julie window 10 came back as broken JSON)', async () => {
+  const { ctx, user, project_id } = await build();
+  const { calls, config } = fake(answersFor());
+  ctx.deps.pregraphConfig = { ...config, enrichWindowTokens: 40, enrichParallel: 2 };
+  const { run } = await runEnrich(ctx, user, project_id);
+  assert.equal(run.status, 'done', JSON.stringify(run.error ?? null));
+  const enrichCalls = calls.filter(c => c.callType.startsWith('enrich_'));
+  assert.ok(enrichCalls.length > 0);
+  assert.ok(enrichCalls.every(c => c.responseFormat?.type === 'json_object'), JSON.stringify(enrichCalls.map(c => [c.callType, c.responseFormat])));
 });
