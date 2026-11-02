@@ -117,7 +117,7 @@ export function absorbedLookQuotes(notesText) {
   const quotes = [];
   for (const line of String(notesText).split('\n')) {
     const m = line.match(/^absorbs mention\s+"[^"]*"\s+(?:at\s+time_point_\d+\s*[:—]|—)\s*"(.*)"\s*$/);
-    if (m && /hair|mane|eyes|tall|short|coat|dress|uniform|robe|cloak|jacket|scar|beard|old|young|elderly|child|boy|girl|pale|dark|golden|silver|amber|leather|silk|linen|boots|hat|glasses/i.test(m[1])) {
+    if (m && /\b(?:hair|mane|eyes|tall|short|coat|dress|dressed|uniform|robe|cloak|jacket|scar|beard|old|young|elderly|child|boy|girl|pale|dark|golden|silver|amber|leather|silk|linen|boots|hat|glasses)\b/i.test(m[1])) {
       quotes.push(m[1].trim());
     }
   }
@@ -137,7 +137,6 @@ export function characterLookText(n) {
     f.face,
     f.hair,
     Array.isArray(f.marks) && f.marks.length ? f.marks.join(', ') : (typeof f.marks === 'string' ? f.marks : null),
-    ...absorbedLookQuotes(f.notes),
     n?.description,
   ].map(clean).filter(Boolean);
   return safeSummary([...new Set(parts)].join('; '), 220) || null;
@@ -169,7 +168,6 @@ export function locationLookText(n) {
     f.weather,
     f.setting,
     f.atmosphere,
-    ...absorbedLookQuotes(f.notes),
     n?.description,
   ]
     .map(clean)
@@ -1310,6 +1308,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       has_look: Boolean(look),
       has_reference,
       missing_fields,
+      ...(absorbedLookQuotes(n.fields?.notes).length ? { look_evidence: absorbedLookQuotes(n.fields?.notes) } : {}),
     };
   });
 
@@ -1334,6 +1333,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       has_look: Boolean(look),
       has_reference,
       missing_fields,
+      ...(absorbedLookQuotes(n.fields?.notes).length ? { look_evidence: absorbedLookQuotes(n.fields?.notes) } : {}),
     };
   });
 

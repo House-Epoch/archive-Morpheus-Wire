@@ -76,3 +76,18 @@ test('story_map board_ids are real board ids, never null', async () => {
   assert.ok(map.board_ids.length > 0, 'boards exist for a 9-point scene');
   assert.ok(map.board_ids.every(id => typeof id === 'string' && id.startsWith('board_')), JSON.stringify(map.board_ids));
 });
+
+test('absorbed quotes match look words whole, and are evidence only: they never make has_look true', () => {
+  const notes = [
+    'absorbs mention "He" at time_point_0134: "Welcome home, Commander. If you need anyone to show you what changed"',
+    'absorbs mention "you" at time_point_0011: "KIRYA: \u201cYou say that about anywhere with\u201d"',
+    'absorbs mention "His" at time_point_0111: "His golden mane was longer"',
+  ].join('\n');
+  assert.deepEqual(absorbedLookQuotes(notes), ['His golden mane was longer'], 'no "hat" inside "what"/"that"');
+  const tps = [{ project_id: 'p', id: 'time_point_0001', order: 1, text: 'Lyron stood.', cast: ['character_lyron'], dialogue: [], props: [] }];
+  const node = { id: 'character_lyron', kind: 'characters', level: 4, name: 'Lyron', fields: { notes }, time_points: ['time_point_0001'] };
+  const map = buildStoryMap({ project_id: 'p', nodes: [node], timePoints: tps, edges: [], sources: [] });
+  const r = map.cast_roster.find(c => c.id === 'character_lyron');
+  assert.equal(r.has_look, false, 'evidence alone is not a look');
+  assert.deepEqual(r.look_evidence, ['His golden mane was longer']);
+});
