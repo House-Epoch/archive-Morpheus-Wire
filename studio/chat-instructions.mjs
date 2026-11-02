@@ -64,7 +64,7 @@ const PHASES = [
   '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
   '3 LOOK: (Style First) checkpoint 1. Genre, theme, palette, vibe; sketch the look (fill_fields explore, node "the story look"); approved picture locks Style Reference (cover style_ref). Exit: style set.',
   '4 COVER: making the cover gathers the settings, cast bases and main places: lock main identities, then cover sketch -> set. Exit: cover approved.',
-  '5 GAPS: lock remaining cast & place identities (props are optional and do not need reference pictures unless the person chooses to image one; the person can also use "Generate the rest" to auto-generate remaining cast and place pictures). Exit: identities locked.',
+  '5 GAPS: lock remaining cast & place identities. Exit: identities locked.',
   '6 STORYBOARD: after 1-5: references, then frames; each reviewed with the person (keep/redo). Exit: storyboard approved.',
   '7 VIDEO + FINAL CUT: once frames are kept, wave "output" makes clips. Exit: final cut.',
   'You may swing back to an earlier phase for details.',
