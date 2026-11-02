@@ -169,8 +169,44 @@ async function workspaceSong(ctx, args) {
     idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
 }
 
+async function planTrailerWorkspace(ctx, args) {
+  const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
+  const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
+  if (!workspace_id) throw new Error('workspace_id_required: create or select the trailer workspace first.');
+  let time_points = Array.isArray(args.time_points) && args.time_points.length ? args.time_points : null;
+  let nodes = Array.isArray(args.nodes) ? args.nodes : [];
+  if (!time_points) {
+    const map = await sa(ctx, 'story_atom_projects', { action: 'story_map', project_id }).catch(() => null);
+    if (Array.isArray(map?.time_points) && map.time_points.length) {
+      time_points = map.time_points;
+    } else {
+      const g = await sa(ctx, 'story_atom_graph', { project_id }).catch(() => null);
+      time_points = g?.time_points ?? [];
+      if (!nodes.length && Array.isArray(g?.nodes)) nodes = g.nodes;
+    }
+  }
+  const target_seconds = Number(args.runtime_seconds ?? 60) || 60;
+  const plan = await mw(ctx, 'plan_trailer', clean({
+    project_id,
+    workspace_id,
+    target_seconds,
+    time_points,
+    nodes,
+  }));
+  if (plan?.arrangement) {
+    await sa(ctx, 'story_atom_workspace', {
+      action: 'arrangement',
+      project_id,
+      workspace_id,
+      arrangement: plan.arrangement,
+    }).catch(() => null);
+  }
+  return plan;
+}
+
 export async function conversationWorkspace(ctx, args) {
   if (args.action === 'song') return workspaceSong(ctx, args);
+  if (args.action === 'plan_trailer') return planTrailerWorkspace(ctx, args);
   if (!ctx.conversationId) {
     const project_id = needProject(ctx, args);
     // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
@@ -508,7 +544,7 @@ const BASE_TOOLS = [
   {
     name: 'workspace',
     description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
@@ -520,8 +556,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), or ground. Grounding media, e.g. from SpatialLang, if applicable.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'ground'] },
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, or ground. Grounding media, e.g. from SpatialLang, if applicable.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground'] },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
@@ -531,11 +567,23 @@ const BASE_TOOLS = [
       time_point: { type: 'string', maxLength: 60, description: 'For frame.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
+      from_workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       rebase: { type: 'boolean', description: 'base look replaced' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
       if (a.action === 'ground') return groundMedia(ctx, a);
+      if (a.action === 'import_workspace') {
+        const project_id = needProject(ctx, a);
+        const to_workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
+        if (!a.from_workspace_id || !to_workspace_id) throw new Error('workspace_ids_required');
+        return mw(ctx, 'import_workspace_media', clean({
+          project_id,
+          from_workspace_id: a.from_workspace_id,
+          to_workspace_id,
+          idempotency_key: ctx.idempotencyKey(),
+        }));
+      }
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
