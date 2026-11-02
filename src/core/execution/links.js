@@ -186,7 +186,12 @@ export async function generationInput(ctx, project_id, media_id, { node = null, 
   return media.media_id;
 }
 
-// A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
+// Roles that belong strictly to a workspace arrangement / overlay (never shared across workspaces unless unscoped).
+const WORKSPACE_ONLY_ROLES = new Set(['voiceover', 'audio_track', 'assembly', 'style_ref']);
+
+// A node's current links in one workspace: this workspace's first, then unscoped links, then shared-pool links from
+// other workspaces (for shared story-pool roles like reference, icon, sheet, state, frame, board, clip, comic_page).
+// Workspace-only roles (voiceover, audio_track, assembly, style_ref) stay isolated to their workspace.
 // When `also` carries same_as_members aliases, links on the canonical node win over fallback aliases within the same workspace tier.
 export async function currentSlots(ctx, project_id, node, workspace_id = null, also = []) {
   const nodes = [...new Set([node, ...(Array.isArray(also) ? also : []).filter(a => a && a !== node)])];
@@ -197,13 +202,18 @@ export async function currentSlots(ctx, project_id, node, workspace_id = null, a
     for (const r of rows) all.push(r.node ? r : { ...r, node: n });
   }
   const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
+  const wsTier = l => {
+    if (mine(l)) return 2;
+    if (!l.workspace_id || !workspace_id) return 1;
+    return 0;
+  };
   const rankNode = l => {
     const idx = nodes.indexOf(l.node ?? node);
     return idx === -1 ? nodes.length : idx;
   };
   const links = all
-    .filter(l => !l.workspace_id || !workspace_id || mine(l))
-    .sort((a, b) => (Number(mine(b)) - Number(mine(a))) || (rankNode(a) - rankNode(b)));
+    .filter(l => !l.workspace_id || !workspace_id || mine(l) || !WORKSPACE_ONLY_ROLES.has(l.role))
+    .sort((a, b) => (wsTier(b) - wsTier(a)) || (rankNode(a) - rankNode(b)));
   const by = new Map();
   for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
   return { slot: s => by.get(s)?.media_id, links };

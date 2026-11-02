@@ -163,9 +163,36 @@ export async function submitReview(ctx, { project_id, wave_id, decisions }) {
 
 // STORYBOARD APPROVAL: the person approves a board once every frame of it is kept. Records approval only; spends nothing.
 // The frames' decisions are the latest decisions of the workspace for items board:time_point.
+// Shared Media Pool: if a board's frames were already generated and linked cleanly in the shared pool (e.g. from a trailer
+// or film workspace), approveStoryboard verifies all board time_points have non-stale frame links with zero open problems
+// and records storyboard_approve for this workspace without requiring a redundant storyboard wave.
 export async function approveStoryboard(ctx, { project_id, workspace_id, board }) {
   const frames = [...(await decisionsOf(ctx, project_id, workspace_id)).values()].filter(d => d.item.startsWith(board + ':'));
-  if (!frames.length) throw coded('storyboard_not_found', 404, { board });
+  if (!frames.length) {
+    let boardTps = [board];
+    if (ctx.storyAtom?.boardInputs) {
+      try {
+        const bi = await ctx.storyAtom.boardInputs({ project_id, workspace_id, time_point: board });
+        if (Array.isArray(bi?.time_points) && bi.time_points.length) {
+          boardTps = bi.time_points.map(t => t.time_point ?? t.id).filter(Boolean);
+        }
+      } catch {
+        boardTps = [board];
+      }
+    }
+    const foundFrames = [];
+    for (const tp of boardTps) {
+      const f = await frameOf(ctx, project_id, tp, board);
+      if (f) foundFrames.push({ tp, frame: f });
+    }
+    if (foundFrames.length < boardTps.length) throw coded('storyboard_not_found', 404, { board });
+    const badFrames = foundFrames
+      .filter(({ frame }) => Array.isArray(frame?.association_meta?.problems) && frame.association_meta.problems.length > 0)
+      .map(({ tp }) => `${board}:${tp}`);
+    if (badFrames.length) throw coded('frames_not_approved', 409, { board, frames: badFrames });
+    await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id, board, approved: true });
+    return { project_id, workspace_id, board, approved: true, frames: boardTps.length, shared_pool: true };
+  }
   const open = frames.filter(d => d.decision !== 'keep').map(d => d.item).sort();
   if (open.length) throw coded('frames_not_approved', 409, { board, frames: open });
   await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id, board, approved: true });
