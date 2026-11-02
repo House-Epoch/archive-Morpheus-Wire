@@ -11,6 +11,11 @@ import { parseScriptStructure, inferDeliveryFromProseContext } from './script-st
 import { placeKey } from '../../pregraph/skill/merge-rules.mjs';
 
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const cleanDialogueLine = v => {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/^["“”]+|["“”]+([.,!?…]*)$/g, '$1').replace(/^["“”]+|["“”]+$/g, '').trim();
+  return s || null;
+};
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const normSpeaker = s => String(s ?? '')
   .replace(/\([^)]*\)/g, '')
@@ -141,13 +146,13 @@ export function buildCastRootMap(nodes = [], edges = [], canonOf = x => x) {
 function normalizeDialogueList(raw, rawNodes = [], edges = []) {
   return (Array.isArray(raw) ? raw : []).map(x => {
     if (typeof x === 'string') {
-      const line = x.trim();
+      const line = cleanDialogueLine(x);
       return line ? { line, delivery: 'on_camera' } : null;
     }
     const rawSpk = x?.speaker ? String(x.speaker).trim() : undefined;
     const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges).replace(/\s*\([^)]*\)\s*$/g, '').trim() : undefined;
     const delivery = deliveryOfSpeaker(rawSpk, x?.delivery);
-    const line = String(x?.line ?? x?.text ?? '').trim();
+    const line = cleanDialogueLine(String(x?.line ?? x?.text ?? ''));
     return line ? { ...(spk ? { speaker: spk } : {}), line, delivery, _explicit: Boolean(x?.delivery || x?.speaker) } : null;
   }).filter(Boolean);
 }
@@ -454,9 +459,13 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
     }
   }
 
-  // Strip internal `_user_edited` flag from output objects
+  // Strip internal `_user_edited` flag and normalize outer quotes on all dialogue output objects
   for (const list of dialogueByTp.values()) {
-    for (const item of list) delete item._user_edited;
+    for (const item of list) {
+      delete item._user_edited;
+      if (item.line) item.line = cleanDialogueLine(item.line) ?? item.line;
+      if (item.full_line) item.full_line = cleanDialogueLine(item.full_line) ?? item.full_line;
+    }
   }
 
   return dialogueByTp;
@@ -624,6 +633,9 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const rawLoc = t.location ? canonOf(t.location) : (nodeLocByTp.get(t.id) ?? null);
     const tpTopPlace = smoothedPlaces[idx];
     const place = tpTopPlace ?? activeHeading?.location_id ?? prevPlace ?? null;
+    if (place && activeHeading?.location_id && place !== activeHeading.location_id) {
+      activeHeading = null;
+    }
     const sublocation = rawLoc && rawLoc !== place && topLocation(rawLoc, byId) === place ? rawLoc : null;
 
     // Filter out role-only/mention nodes ("the stylist", "DOOR-HOLDER", "DRIVER", "MALE OFFICER") from scene/time-point cast lists,
@@ -665,6 +677,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const sentence_open_start = Boolean(sentMeta ? sentMeta.sentence_open_start : /^[a-z,;—\-…]/.test(String(t.text ?? '').trim())) || Boolean(spanContinuesIn);
     const sentence_open_end = Boolean(sentMeta ? sentMeta.sentence_open_end : (Boolean(clean(t.text)) && !/[.!?…"”')\]—\-]$/.test(String(t.text ?? '').trim()))) || Boolean(spanContinuesOut);
 
+    const statedTod = todByTp.get(t.id) ?? clean(t.time_of_day) ?? null;
     resolvedTps.push({
       id: t.id,
       order: t.order,
@@ -673,7 +686,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       place,
       sublocation,
       scene_heading: headingAtTp.get(t.id)?.heading ?? null,
-      time_of_day: headingAtTp.get(t.id)?.time_of_day ?? todByTp.get(t.id) ?? clean(t.time_of_day) ?? activeHeading?.time_of_day ?? null,
+      time_of_day: statedTod ?? headingAtTp.get(t.id)?.time_of_day ?? activeHeading?.time_of_day ?? null,
+      _stated_tod: statedTod,
       cast,
       _all_cast: allCast,
       props,
@@ -694,11 +708,18 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     else if (!samePlace) prevPrimaryCast = null;
   }
 
-  // 2. Group time points into Scenes by consecutive top-level place (with screenplay scene-heading place lock + A-B-A smoothing already applied)
+  // 2. Group time points into Scenes by consecutive top-level place and stated time-of-day transitions
   const scenes = [];
   for (const tp of resolvedTps) {
     const cur = scenes.at(-1);
-    const startsNewScene = !cur || (tp.place && cur.location && tp.place !== cur.location);
+    const locationChanged = Boolean(tp.place && cur?.location && tp.place !== cur.location);
+    const todChanged = Boolean(
+      tp._stated_tod &&
+      cur?._stated_tod &&
+      tp._stated_tod.toLowerCase() !== cur._stated_tod.toLowerCase() &&
+      !tp._dialogue_in
+    );
+    const startsNewScene = !cur || locationChanged || todChanged;
 
     if (startsNewScene) {
       const idx = scenes.length + 1;
@@ -712,6 +733,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
         location_name: clean(locNode?.name) ?? synLoc?.name ?? headingAtTp.get(tp.id)?.location_name ?? tp.place ?? 'Unplaced',
         sublocations: tp.sublocation ? [tp.sublocation] : [],
         time_of_day: tp.time_of_day ?? null,
+        _stated_tod: tp._stated_tod ?? null,
         time_points: [tp.id],
         _rows: [tp],
       });
@@ -726,6 +748,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       }
       if (tp.sublocation && !cur.sublocations.includes(tp.sublocation)) cur.sublocations.push(tp.sublocation);
       if (!cur.time_of_day && tp.time_of_day) cur.time_of_day = tp.time_of_day;
+      if (!cur._stated_tod && tp._stated_tod) cur._stated_tod = tp._stated_tod;
     }
   }
 
@@ -939,6 +962,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     }
 
     delete sc._rows;
+    delete sc._stated_tod;
   }
 
   // 4. Build deterministic Time-Point Cards + whole-unit snap windows before stripping internal span pointers
@@ -984,6 +1008,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   for (const r of resolvedTps) {
     delete r._dialogue_in;
     delete r._dialogue_out;
+    delete r._stated_tod;
   }
 
   // 5. Build Deterministic Cast Roster, Location Roster & Indexes (name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report)

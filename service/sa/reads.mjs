@@ -143,13 +143,14 @@ function scoreNodeMatch(n, q, wordRe) {
   const notesStr = cleanedNotes;
   const wardrobeStr = String(n.fields?.wardrobe || n.fields?.differences || '').toLowerCase();
 
-  const isProseNode = n.kind === 'action' || n.kind === 'dialogue' || n.kind === 'information';
-  if (nameStr === q || idStr === q || idStr === `character_${q}` || idStr === `location_${q}` || idStr === `prop_${q}`) return 100;
-  if (aliases.some(a => a === q || a === `character_${q}` || a === `location_${q}`)) return 85;
+  const isInfoNode = n.kind === 'information';
+  const isProseNode = n.kind === 'action' || n.kind === 'dialogue' || isInfoNode;
+  if (nameStr === q || idStr === q || idStr === `character_${q}` || idStr === `location_${q}` || idStr === `prop_${q}`) return isInfoNode ? 50 : 100;
+  if (aliases.some(a => a === q || a === `character_${q}` || a === `location_${q}`)) return isInfoNode ? 45 : 85;
   if (!isProseNode && wordRe && (wordRe.test(nameStr) || aliases.some(a => wordRe.test(a)))) return 70;
   if (!isProseNode && (nameStr.startsWith(q) || aliases.some(a => a.startsWith(q)))) return 60;
-  if (wordRe && (wordRe.test(nameStr) || wordRe.test(descStr) || wordRe.test(notesStr) || wordRe.test(wardrobeStr))) return 45;
-  if ([idStr, nameStr, descStr, notesStr, wardrobeStr, ...aliases].some(s => s.includes(q))) return 20;
+  if (wordRe && (wordRe.test(nameStr) || wordRe.test(descStr) || wordRe.test(notesStr) || wordRe.test(wardrobeStr))) return isInfoNode ? 35 : 45;
+  if ([idStr, nameStr, descStr, notesStr, wardrobeStr, ...aliases].some(s => s.includes(q))) return isInfoNode ? 15 : 20;
   return 0;
 }
 
@@ -176,10 +177,6 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
   const scored = [];
   for (const n of nodes) {
     if (kind && n.kind !== kind) continue;
-    // Exclude `information` nodes by default unless explicitly requested via `kind: "information"`,
-    // and exclude bare `time_point_NNNN notes` scratchpad nodes unless searching for `time_point`.
-    if (!kind && n.kind === 'information') continue;
-    if (!q.includes('time_point') && (/^(?:info_)?time_point_\d+[_\s]+notes$/i.test(String(n.name || '').trim()) || /^info_time_point_\d+_notes$/i.test(String(n.id || '').trim()))) continue;
     if (lvl != null && n.level !== lvl) continue;
     if (lo !== -Infinity || hi !== Infinity) {
       const inWin = (n.time_points || []).some(id => { const o = byId.get(id)?.order; return o >= lo && o <= hi; });
@@ -189,13 +186,15 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
     if (score > 0) scored.push({ n, score });
   }
 
-  // When we have strong entity name/alias matches (score >= 70), drop low-score description/notes noise (< 60);
-  // otherwise when we have whole-word matches (score >= 45), drop weak substring matches (score === 20).
-  const hasNameMatch = q.length > 0 && scored.some(x => x.score >= 70);
-  const hasStrongMatch = q.length > 0 && scored.some(x => x.score >= 45);
-  const filtered = hasNameMatch
-    ? scored.filter(x => x.score >= 60)
-    : (hasStrongMatch ? scored.filter(x => x.score >= 45) : scored);
+  // Rank information nodes last (score 35 whole-word, 15 substring) and cut lower tiers when stronger matches exist:
+  // - Tier 1 (score >= 60): Entity name/alias match -> cut description/prose/information matches (< 60)
+  // - Tier 2 (score >= 45): Non-information whole-word match -> cut information/substring matches (< 45)
+  // - Tier 3 (score >= 35): Information whole-word match -> cut substring matches (< 35)
+  const hasEntityMatch = q.length > 0 && scored.some(x => x.score >= 60);
+  const hasNonInfoWordMatch = q.length > 0 && scored.some(x => x.score >= 45);
+  const hasInfoWordMatch = q.length > 0 && scored.some(x => x.score >= 35);
+  const minScore = hasEntityMatch ? 60 : (hasNonInfoWordMatch ? 45 : (hasInfoWordMatch ? 35 : 0));
+  const filtered = minScore > 0 ? scored.filter(x => x.score >= minScore) : scored;
   filtered.sort((a, b) => (b.score - a.score) || ((b.n.time_points?.length || 0) - (a.n.time_points?.length || 0)) || cmpNodeId(a.n, b.n));
 
   const hits = filtered.map(x => x.n);

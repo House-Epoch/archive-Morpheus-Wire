@@ -256,7 +256,7 @@ function extractQuotedSpansFromWords(allWords, resolver) {
       qStart = i;
       if (closesQuote && w.length > 1 && /^["“].*["”][.,!?…;:)\]]*$/.test(w)) {
         // Single-word quote (e.g. “No.”, “What?”, “Why?”, “Today?”, “Yes.”)
-        const cleaned = w.replace(/^["“]+|["”][.,!?…;:)\]]*$/g, '').trim();
+        const cleaned = w.replace(/^["“”]+|["“”]+([.,!?…;:)\]]*)$/g, '$1').replace(/^["“”]+|["“”]+$/g, '').trim();
         if (cleaned && !/["“”]/.test(cleaned)) {
           const tp = resolver.byIdx(i)?.id;
           const ctxWords = allWords.slice(Math.max(0, i - 8), Math.min(allWords.length, i + 6)).map(x => x.word).join(' ');
@@ -278,7 +278,7 @@ function extractQuotedSpansFromWords(allWords, resolver) {
 
     if (qStart >= 0 && closesQuote) {
       const spanWords = allWords.slice(qStart, i + 1).map(x => x.word);
-      const rawJoined = spanWords.join(' ').replace(/^["“]+|["”][.,!?…;:)\]]*$/g, '').trim();
+      const rawJoined = spanWords.join(' ').replace(/^["“”]+|["“”]+([.,!?…;:)\]]*)$/g, '$1').replace(/^["“”]+|["“”]+$/g, '').trim();
       if (rawJoined && !/["“”]/.test(rawJoined) && !/\b[A-Z]{2,}:\s/.test(rawJoined)) {
         const startTp = resolver.byIdx(qStart)?.id;
         const endTp = resolver.byIdx(i)?.id ?? startTp;

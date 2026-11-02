@@ -405,9 +405,36 @@ test('scene summaries skip front matter and mid-sentence fragments, extras appea
   assert.equal(extraEntry.role, 'extra');
   assert.equal(extraEntry.is_extra, true);
 
-  // find excludes information notes by default
+  // find cuts information notes when stronger entity matches exist, but keeps them when they are the only match
   const bridgeHits = await find(store, 'project_audit_7', { query: 'bridge' });
   assert.deepEqual(bridgeHits.nodes.map(n => n.node), ['character_bridge_worker']);
+  const noteOnlyHits = await find(store, 'project_audit_7', { query: 'gorge' });
+  assert.deepEqual(noteOnlyHits.nodes.map(n => n.node), ['info_time_point_0002_notes']);
+
+  // Dialogue lines strip stray outer quotes and scenes split when stated time_of_day changes
+  await store.update('sa_time_points', { project_id: 'project_audit_7', id: 'time_point_0002' }, {
+    dialogue: [{ speaker: 'Lyra', line: '“…for the one who stays.”' }],
+    time_of_day: 'dusk',
+  });
+  await store.insert('sa_time_points', {
+    project_id: 'project_audit_7',
+    id: 'time_point_0003',
+    order: 3,
+    text: 'The cooks from High Forest gathered at dawn.',
+    location: 'location_forest',
+    cast: ['character_lyra'],
+    props: [],
+    action: 'The cooks from High Forest gathered at dawn.',
+    dialogue: [],
+    time_of_day: 'morning',
+  });
+  const splitScenes = await readScenes(store, 'project_audit_7');
+  assert.equal(splitScenes.total_scenes, 2, 'scene splits when stated time_of_day changes from dusk to morning');
+  assert.equal(splitScenes.scenes[0].time_of_day, 'dusk');
+  assert.equal(splitScenes.scenes[1].time_of_day, 'morning');
+  const duskDetail = await readScenes(store, 'project_audit_7', { scene_id: 'scene_01' });
+  assert.equal(duskDetail.time_point_cards[1].line_preview, '…for the one who stays.');
+  assert.ok(!duskDetail.time_point_cards[1].card.includes('””') && !duskDetail.time_point_cards[1].card.includes('""'));
 
   // Cache invalidates when swapping one cast member for another with the same count
   await store.update('sa_time_points', { project_id: 'project_audit_7', id: 'time_point_0001' }, { cast: ['character_kirya'] });
