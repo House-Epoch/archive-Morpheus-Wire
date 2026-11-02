@@ -100,8 +100,8 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, node: s('Node id.'), include_inbound: { type: 'boolean', description: 'Include the full inbound_relations.items list instead of only counts per relation and the 5 most recent.' } }, ['project_id', 'node']) },
   { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, 1-line card summaries, unified dialogue, actions, cast, props, and location. Pass snap: true to expand outward so split sentences and multi-TP dialogue stay whole.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
-  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (node_cards, time_point_cards, scenes, cast_roster, location_roster, indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "story_map" or mode "cards" for navigation).',
-    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'cards'], description: 'Use "cards" for compact node & time-point summary cards, scenes, rosters, and deterministic indexes.' } }, ['project_id']) },
+  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (scenes, cast_roster, location_roster, story_compass, entity node_cards without line-level noise or raw indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "scenes" or "story_map" for navigation).',
+    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'cards'], description: 'Use "cards" for compact entity & scene summary cards, rosters, and story_compass.' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards.' } }, ['project_id']) },
   { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
@@ -147,8 +147,8 @@ export const TOOLS = [
       scene_id: s('For scenes or state_at: scene id (e.g. scene_01).'),
       node: s('For state_at: character node id or name.'),
       time_point: s('For state_at: time point id.'),
-      include_cards: { type: 'boolean', description: 'For scenes: include time_point_cards.' },
-      include_details: { type: 'boolean', description: 'For scenes: include full time_points and props arrays on each scene item.' },
+      include_cards: { type: 'boolean', description: 'For scenes or story_map: include time_point_cards.' },
+      include_details: { type: 'boolean', description: 'For scenes or story_map: include full arrays (full time_points/props on scenes, or full board_candidates/time_points/indexes on story_map).' },
       confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
@@ -329,7 +329,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true });
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
-    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode });
+    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode, include_cards: a.include_cards === true });
     case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
@@ -361,7 +361,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
         story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
-      if (a.action === 'story_map') { await owned(); return readStoryMap(store, a.project_id); }
+      if (a.action === 'story_map') { await owned(); return readStoryMap(store, a.project_id, { include_details: a.include_details === true, include_cards: a.include_cards === true }); }
       if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true, include_details: a.include_details === true }); }
       if (a.action === 'state_at') { await owned(); return readStateAt(store, a.project_id, { node: a.node, scene_id: a.scene_id, time_point: a.time_point }); }
       if (a.action === 'readiness') { await owned(); return readReadiness(store, a.project_id); }

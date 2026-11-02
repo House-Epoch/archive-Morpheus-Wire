@@ -410,7 +410,7 @@ export async function readWindow(store, project_id, from, to, { snap = false } =
 }
 
 /** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts, story_map). */
-export async function readGraph(store, project_id, { mode } = {}) {
+export async function readGraph(store, project_id, { mode, include_cards = false } = {}) {
   const [graph, { tps }, sources] = await Promise.all([
     loadGraph(store, project_id),
     timePoints(store, project_id),
@@ -449,28 +449,20 @@ export async function readGraph(store, project_id, { mode } = {}) {
     for (const sc of map.scenes || []) {
       for (const tpId of sc.time_points || []) tpToScene.set(tpId, sc.scene_id);
     }
-    const cleanFields = f => {
-      if (!f || typeof f !== 'object') return {};
-      const outF = {};
-      for (const [k, v] of Object.entries(f)) {
-        if (!k.startsWith('_') && v !== null && v !== undefined && v !== '') outF[k] = v;
-      }
-      return outF;
-    };
+    const LINE_LEVEL_KINDS = new Set(['action', 'dialogue', 'time_of_day', 'information']);
     const cardsOut = {
       project_id,
       mode: 'cards',
       seconds_per_time_point: SECONDS_PER_TIME_POINT,
       counts,
       scenes: map.scenes.map(toSceneTocItem),
-      cast_roster: map.cast_roster,
+      cast_roster: map.cast_roster.filter(c => !c.is_extra),
       location_roster: map.location_roster,
-      time_point_cards: map.time_point_cards,
-      node_cards: nodes.filter(n => !n.fields?._retired).map(n => ({
-        ...brief(n, tpToScene),
-        fields: cleanFields(n.fields),
-      })),
-      indexes: map.indexes,
+      ...(map.story_compass ? { story_compass: map.story_compass } : {}),
+      node_cards: nodes
+        .filter(n => !n.fields?._retired && !LINE_LEVEL_KINDS.has(n.kind))
+        .map(n => brief(n, tpToScene)),
+      ...(include_cards ? { time_point_cards: map.time_point_cards } : {}),
     };
     Object.defineProperty(cardsOut, 'content_text', {
       value: `Graph cards ${project_id}: ${map.scenes.length} scenes, ${map.cast_roster.length} cast, ${tps.length} time points, ${nodes.length} nodes.`,
@@ -520,19 +512,53 @@ export async function readGraph(store, project_id, { mode } = {}) {
   return out;
 }
 
-/** story_map: the compiled Scene & 4-Cell Board Candidate index for the project. */
-export async function readStoryMap(store, project_id) {
+async function fullStoryMap(store, project_id) {
   const [nodes, timePoints, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
     store.list('sa_time_points', { project_id }, { order: 'order.asc' }),
     store.list('sa_edges', { project_id }),
     store.list('sa_sources', { project_id }).catch(() => []),
   ]);
-  const out = getCachedStoryMap({ project_id, nodes, timePoints, edges, sources });
-  Object.defineProperty(out, 'content_text', {
+  return getCachedStoryMap({ project_id, nodes, timePoints, edges, sources });
+}
+
+/** story_map: compact table of contents (scenes, rosters, spoiler_line, board_ids, story_compass, output_guides) by default; pass include_details: true for full board_candidates, time_points, time_point_cards, and indexes. */
+export async function readStoryMap(store, project_id, { include_details = false, include_cards = false } = {}) {
+  const out = await fullStoryMap(store, project_id);
+  if (include_details) {
+    Object.defineProperty(out, 'content_text', {
+      value: `Story map ${project_id}: ${out.scenes.length} scenes, ${out.board_candidates.length} board candidates (${out.total_time_points} time points).`,
+    });
+    return out;
+  }
+  const compactSpoiler = out.spoiler_line
+    ? {
+        cutoff_index: out.spoiler_line.cutoff_index,
+        before_time_point: out.spoiler_line.before_time_point,
+        safe_count: out.spoiler_line.safe_time_points?.length ?? 0,
+        restricted_count: out.spoiler_line.restricted_time_points?.length ?? 0,
+      }
+    : null;
+  const compactOut = {
+    project_id: out.project_id,
+    total_time_points: out.total_time_points,
+    seconds_per_time_point: out.seconds_per_time_point,
+    estimated_runtime_seconds: out.estimated_runtime_seconds,
+    spoiler_line: compactSpoiler,
+    scenes: out.scenes.map(toSceneTocItem),
+    cast_roster: out.cast_roster.filter(c => !c.is_extra),
+    location_roster: out.location_roster,
+    board_ids: out.board_candidates.map(b => b.candidate_id),
+    board_candidates_count: out.board_candidates.length,
+    complete_boards_count: out.board_candidates.filter(b => b.complete_beat).length,
+    ...(out.story_compass ? { story_compass: out.story_compass } : {}),
+    output_guides: out.output_guides,
+    ...(include_cards ? { time_point_cards: out.time_point_cards } : {}),
+  };
+  Object.defineProperty(compactOut, 'content_text', {
     value: `Story map ${project_id}: ${out.scenes.length} scenes, ${out.board_candidates.length} board candidates (${out.total_time_points} time points).`,
   });
-  return out;
+  return compactOut;
 }
 
 const toSceneTocItem = s => ({
@@ -557,7 +583,7 @@ const toSceneTocItem = s => ({
 
 /** scenes: first-class scene table of contents (or a single scene with its boards and time-point cards). */
 export async function readScenes(store, project_id, { scene_id = null, include_cards = false, include_details = false } = {}) {
-  const map = await readStoryMap(store, project_id);
+  const map = await fullStoryMap(store, project_id);
   if (scene_id) {
     const sc = map.scenes.find(s => s.scene_id === scene_id || String(s.index) === String(scene_id).replace(/^scene_0*/i, ''));
     if (!sc) fail('NO_SUCH_SCENE');
@@ -585,7 +611,7 @@ export async function readScenes(store, project_id, { scene_id = null, include_c
 /** state_at: point-in-time character look, wardrobe, active states, co-present cast, and dialogue in a scene or time point. */
 export async function readStateAt(store, project_id, { node, scene_id = null, time_point = null } = {}) {
   if (!node) fail('NODE_REQUIRED');
-  const map = await readStoryMap(store, project_id);
+  const map = await fullStoryMap(store, project_id);
   const res = queryStateAt(map, { node, scene_id, time_point });
   if (!res) fail('NO_SUCH_NODE');
   return { project_id, ...res };
@@ -593,7 +619,7 @@ export async function readStateAt(store, project_id, { node, scene_id = null, ti
 
 /** readiness: pre-generation readiness report across characters, locations, and states. */
 export async function readReadiness(store, project_id) {
-  const map = await readStoryMap(store, project_id);
+  const map = await fullStoryMap(store, project_id);
   return {
     project_id,
     ...map.indexes.readiness_report,
@@ -652,8 +678,13 @@ export async function overview(store, project_id) {
     recommended_tools = ['story_atom_projects', 'story_atom_workspace', 'morpheus_plan_boards'];
   }
 
+  const sourceWords = sources.reduce((sum, s) => sum + (Number(s?.word_count) || (typeof s?.text === 'string' ? s.text.trim().split(/\s+/).filter(Boolean).length : 0)), 0);
+  const words = sourceWords > 0
+    ? sourceWords
+    : tps.reduce((sum, t) => sum + (typeof t?.text === 'string' ? t.text.trim().split(/\s+/).filter(Boolean).length : 0), 0);
+
   return {
-    project_id, name: project.name, time_points: tps.length, seconds_per_time_point: SECONDS_PER_TIME_POINT, nodes: nodes.length, levels, open_flags: flags.length,
+    project_id, name: project.name, time_points: tps.length, words, seconds_per_time_point: SECONDS_PER_TIME_POINT, nodes: nodes.length, levels, open_flags: flags.length,
     workspaces: wss.map(w => ({ workspace_id: w.id, name: w.name, output: w.output, time_points: w.time_points.length })),
     current_workspace_id: project.current_workspace_id ?? null,
     living_stage_complete: Boolean(project.living_stage_completed_at),

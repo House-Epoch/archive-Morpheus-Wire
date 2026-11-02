@@ -218,7 +218,17 @@ test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, query
   for (const t of timePoints) await store.insert('sa_time_points', { project_id: 'project_julie_idx', ...t });
 
   const ctx = { store };
-  const map = await callTool(ctx, user_id, 'story_atom_projects', { action: 'story_map', project_id: 'project_julie_idx' });
+  const tocMap = await callTool(ctx, user_id, 'story_atom_projects', { action: 'story_map', project_id: 'project_julie_idx' });
+  assert.equal(tocMap.scenes.length, 2);
+  assert.ok(Array.isArray(tocMap.cast_roster) && tocMap.cast_roster.length > 0);
+  assert.ok(Array.isArray(tocMap.location_roster) && tocMap.location_roster.length > 0);
+  assert.ok(Array.isArray(tocMap.board_ids));
+  assert.equal(tocMap.board_candidates, undefined, 'default story_map omits full board_candidates');
+  assert.equal(tocMap.time_points, undefined, 'default story_map omits raw time_points copy');
+  assert.equal(tocMap.time_point_cards, undefined, 'default story_map omits time_point_cards unless requested');
+  assert.equal(tocMap.indexes, undefined, 'default story_map omits indexes');
+
+  const map = await callTool(ctx, user_id, 'story_atom_projects', { action: 'story_map', project_id: 'project_julie_idx', include_details: true });
 
   // 1. 8 seconds per time point everywhere
   assert.equal(SECONDS_PER_TIME_POINT, 8);
@@ -263,6 +273,9 @@ test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, query
   const cardsGraph = await callTool(ctx, user_id, 'story_atom_graph', { project_id: 'project_julie_idx', mode: 'cards' });
   assert.equal(cardsGraph.mode, 'cards');
   assert.equal(cardsGraph.scenes.length, 2);
+  assert.equal(cardsGraph.indexes, undefined, 'cards mode omits indexes');
+  assert.equal(cardsGraph.time_point_cards, undefined, 'cards mode omits time_point_cards unless include_cards: true');
+  assert.ok(cardsGraph.node_cards.every(n => !['action', 'dialogue', 'time_of_day', 'information'].includes(n.kind)), 'cards mode excludes line-level nodes');
   const openRes = await callTool(ctx, user_id, 'story_atom_projects', { action: 'open', project_id: 'project_julie_idx' });
   assert.ok(openRes.start_here);
   assert.equal(openRes.scenes.length, 2);

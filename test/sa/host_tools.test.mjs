@@ -107,7 +107,7 @@ test('host-facing docs teach the one-call graph build and never tell a host to c
     lines.forEach((l, i) => { if (/story_atom_(next|submit)/.test(l)) assert.match((lines[i - 1] ?? '') + ' ' + l, /never|not listed/i, rel + ': ' + l.slice(0, 80)); });
   }
   const skill = read('skill/SKILL.md');
-  for (const needle of ['story_atom_pregraph_retry', 'story_atom_pregraph_recover', 'RUN_INTERRUPTED', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'reserve_media_upload', 'finalize_media_upload', 'link_node_media', 'import_exploration_image', 'request_wave_approval', 'Runway is not supported yet', '25-word time points'])
+  for (const needle of ['story_atom_pregraph_retry', 'story_atom_pregraph_recover', 'RUN_INTERRUPTED', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'reserve_media_upload', 'finalize_media_upload', 'link_node_media', 'import_exploration_image', 'request_wave_approval', 'Runway is not supported yet', '25-token time points', 'reserve_source_upload'])
     assert.ok(skill.includes(needle), needle);
   assert.doesNotMatch(skill, /\b5 s(ec)?\b.*time point|time point.*= 5/i, 'no hard-coded seconds per time point');
 });
