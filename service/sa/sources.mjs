@@ -39,7 +39,7 @@ export async function addUpload(store, { project_id, file, bytes, file_name, mim
 
 // one segmentation at a time per project in this process: numbering is max(order)+1, so two at once would collide
 const locks = new Map();
-function withProjectLock(project_id, fn) {
+export function withProjectLock(project_id, fn) {
   const prev = locks.get(project_id) || Promise.resolve();
   const run = prev.catch(() => {}).then(fn);
   const tail = run.catch(() => {});

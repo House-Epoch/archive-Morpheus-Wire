@@ -26,8 +26,8 @@ const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' 
 export function enrichSettings(config = CONFIG, env = process.env) {
   return {
     model: config.enrichModel ?? (env.ENRICH_MODEL || config.repairModel),
-    effort: config.enrichEffort ?? (env.ENRICH_EFFORT || 'medium'),
-    parallel: Math.floor(num(config.enrichParallel ?? env.ENRICH_PARALLEL, 6)),
+    effort: config.enrichEffort ?? (env.ENRICH_EFFORT || 'low'),
+    parallel: Math.floor(num(config.enrichParallel ?? env.ENRICH_PARALLEL, 16)),
     windowTokens: num(config.enrichWindowTokens ?? env.ENRICH_WINDOW_TOKENS, 2000),
     maxTokens: config.repairMaxTokens,
   };
@@ -138,6 +138,124 @@ export async function consolidateTarget({ config, settings, target, observations
     wardrobe: arr(answer.wardrobe), conditions: arr(answer.conditions), motion: arr(answer.motion) };
 }
 
+/** Batch consolidation for minor extras (< 3 time points in large casts) so 25 background extras take 3 calls instead of 25. */
+export async function consolidateExtrasBatch({ config, settings, batch, alsoCalled }) {
+  const body = {
+    targets: batch.map(({ target, observations }) => ({
+      target: targetView(target, alsoCalled),
+      observations,
+    })),
+  };
+  const answer = await ask(config, settings, {
+    callType: 'enrich_consolidate_extras_batch',
+    cacheType: 'enrich_consolidate_extras',
+    tier1: prompt('enrich_consolidate') + '\n\nWhen `targets` is an array, return a JSON object keyed by each target `id`, mapping to `{ fields, wardrobe, conditions, motion }`.',
+    body,
+  });
+  const out = new Map();
+  for (const { target } of batch) {
+    const a = answer?.[target.id] ?? {};
+    out.set(target.id, {
+      fields: a.fields && typeof a.fields === 'object' && !Array.isArray(a.fields) ? a.fields : {},
+      wardrobe: arr(a.wardrobe),
+      conditions: arr(a.conditions),
+      motion: arr(a.motion),
+    });
+  }
+  return out;
+}
+
+/** 5-call parallel Macro Compass wave (L1 Roots, L2 Foundations, L3 World, L5 Character Arcs/Goals/Conflicts/Relationships, L5 Plot/Perspective/Motifs). */
+export async function runMacroCompassWave({ store, project_id, config, settings, story_map }) {
+  const sceneDigest = (story_map.scenes || []).map(s => ({
+    scene_id: s.scene_id,
+    location: s.location,
+    location_name: s.location_name,
+    time_of_day: s.time_of_day,
+    start_time_point: s.start_time_point,
+    end_time_point: s.end_time_point,
+    cast: s.cast,
+    cast_names: s.cast_names,
+    summary: s.summary,
+  }));
+  const leadCast = (story_map.cast_roster || []).filter(c => !c.is_extra).slice(0, 10).map(c => ({
+    id: c.id,
+    name: c.name,
+    look: c.look,
+    scenes: c.scenes,
+  }));
+  const topLocs = (story_map.location_roster || []).slice(0, 10).map(l => ({
+    id: l.id,
+    name: l.name,
+    look: l.look,
+    scenes: l.scenes,
+  }));
+  const firstTp = story_map.scenes?.[0]?.start_time_point ?? 'time_point_0001';
+  const tier2 = JSON.stringify({ scenes: sceneDigest, lead_cast: leadCast, locations: topLocs });
+
+  const specs = [
+    {
+      callType: 'enrich_macro_l1_roots',
+      instructions: 'Synthesize Level 1 Story Roots from the scene digest. Return JSON: { "time": [{"name": "...", "description": "..."}], "space": [{"name": "...", "description": "..."}], "genre": [{"name": "...", "description": "..."}], "theme": [{"name": "...", "description": "..."}] }.',
+      kinds: ['time', 'space', 'genre', 'theme'],
+    },
+    {
+      callType: 'enrich_macro_l2_foundations',
+      instructions: 'Synthesize Level 2 Story Foundations from the scene digest. Return JSON: { "setting": [{"name": "...", "description": "..."}], "era": [{"name": "...", "description": "..."}], "tone": [{"name": "...", "description": "..."}], "principles": [{"name": "...", "description": "..."}] }.',
+      kinds: ['setting', 'era', 'tone', 'principles'],
+    },
+    {
+      callType: 'enrich_macro_l3_world',
+      instructions: 'Synthesize Level 3 World & Culture from the scene digest. Return JSON: { "world": [{"name": "...", "description": "..."}], "culture": [{"name": "...", "description": "..."}], "events": [{"name": "...", "description": "..."}] }.',
+      kinds: ['world', 'culture', 'events'],
+    },
+    {
+      callType: 'enrich_macro_l5_character_arcs',
+      instructions: 'Synthesize Level 5 Character Goals, Conflicts, Arcs, and Relationships for the lead_cast. For each item include `born_from: [<character_id>]` from lead_cast. Return JSON: { "goals": [...], "conflicts": [...], "arcs": [...], "relationships": [...] }.',
+      kinds: ['goals', 'conflicts', 'arcs', 'relationships'],
+    },
+    {
+      callType: 'enrich_macro_l5_plot',
+      instructions: 'Synthesize Level 5 Plot Beats, Perspective, and Motifs across the scenes. Return JSON: { "plot": [{"name": "...", "description": "..."}], "perspective": [{"name": "...", "description": "..."}], "motifs": [{"name": "...", "description": "..."}] }.',
+      kinds: ['plot', 'perspective', 'motifs'],
+    },
+  ];
+
+  const results = await Promise.all(specs.map(async spec => {
+    try {
+      const ans = await ask(config, { ...settings, effort: 'low' }, {
+        callType: spec.callType,
+        cacheType: 'enrich_macro_compass',
+        tier1: 'You are Story Atom Macro Compass Synthesizer. Return strict JSON matching the requested keys.',
+        tier2,
+        body: { task: spec.instructions },
+      });
+      return { spec, ans };
+    } catch {
+      return { spec, ans: null };
+    }
+  }));
+
+  const forms = {};
+  for (const { spec, ans } of results) {
+    if (!ans || typeof ans !== 'object') continue;
+    for (const k of spec.kinds) {
+      const items = arr(ans[k]).filter(x => x && typeof x.name === 'string' && x.name.trim());
+      if (!items.length) continue;
+      forms[k] = items.map(x => ({
+        name: x.name.trim(),
+        description: String(x.description ?? '').trim(),
+        time_points: Array.isArray(x.time_points) && x.time_points.length ? x.time_points : [firstTp],
+        ...(Array.isArray(x.born_from) && x.born_from.length ? { born_from: x.born_from } : {}),
+      }));
+    }
+  }
+  if (Object.keys(forms).length) {
+    await changeGraph(store, { project_id, forms, written_by: ENRICH_WRITER });
+  }
+  return { calls: specs.length, kinds_written: Object.keys(forms) };
+}
+
 // ---------------------------------------------------------------- writes
 const withoutTarget = ({ target: _t, window: _w, list: _l, ...rest }) => rest;
 const isEvidence = item => item?.provenance === 'evidence';
@@ -196,32 +314,70 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   });
   if (windows.length && perWindow.every(w => w === null)) throw new Error('ENRICH_ALL_WINDOWS_FAILED');
 
-  // 2. consolidate: one call per parent target with observations, in parallel (bounded)
+  // 2. consolidate: lead targets individually, minor extras batched in chunks of 8 when targets.length > 8
   await progress(1, 'consolidate');
   const consolidated = new Map();
   const withObservations = targets.map(t => ({ target: t, observations: observationsFor(t, perWindow) })).filter(x => x.observations.length);
-  await pool(withObservations, settings.parallel, async ({ target, observations }) => {
-    calls++;
-    try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations, alsoCalled })); }
-    catch (e) { errors.push({ stage: 'consolidate', target: target.id, error: String(e?.message ?? e) }); }
-  });
+  const useExtrasBatching = targets.length > 8 && config.batchExtras !== false;
+  const leadWithObs = useExtrasBatching
+    ? withObservations.filter(x => x.target.kind === 'locations' || (x.target.time_points?.length ?? 0) >= 3)
+    : withObservations;
+  const extraWithObs = useExtrasBatching
+    ? withObservations.filter(x => x.target.kind === 'characters' && (x.target.time_points?.length ?? 0) < 3)
+    : [];
+  const extraBatches = [];
+  for (let i = 0; i < extraWithObs.length; i += 8) extraBatches.push(extraWithObs.slice(i, i + 8));
 
-  // 3. write: one change per target, one writer, in graph order
+  await Promise.all([
+    pool(leadWithObs, settings.parallel, async ({ target, observations }) => {
+      calls++;
+      try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations, alsoCalled })); }
+      catch (e) { errors.push({ stage: 'consolidate', target: target.id, error: String(e?.message ?? e) }); }
+    }),
+    pool(extraBatches, settings.parallel, async batch => {
+      calls++;
+      try {
+        const batchMap = await consolidateExtrasBatch({ config, settings, batch, alsoCalled });
+        for (const [k, v] of batchMap.entries()) consolidated.set(k, v);
+      } catch (e) {
+        errors.push({ stage: 'consolidate_extras', targets: batch.map(x => x.target.id), error: String(e?.message ?? e) });
+      }
+    }),
+  ]);
+
+  // 3. write: one batched changeGraph transaction across all consolidated targets
   await progress(2, 'write');
   const written = Object.fromEntries(ENRICH_KINDS.map(k => [k, 0]));
   const rejected = [];
+  const existing = await store.list('sa_nodes', { project_id });
+  const batchForms = {};
   for (const target of targets) {
     const answer = consolidated.get(target.id);
     if (!answer) continue;
-    const existing = await store.list('sa_nodes', { project_id });
     const forms = formsFor(target, answer, existing);
-    const result = await changeGraph(store, { project_id, forms, written_by: ENRICH_WRITER });
-    for (const [kind, entries] of Object.entries(forms)) written[kind] += entries.length;
+    for (const [kind, entries] of Object.entries(forms)) {
+      batchForms[kind] = [...(batchForms[kind] || []), ...entries];
+      written[kind] += entries.length;
+    }
+  }
+  if (Object.keys(batchForms).length) {
+    const result = await changeGraph(store, { project_id, forms: batchForms, written_by: ENRICH_WRITER });
     rejected.push(...result.rejected);
-    await confirmEvidenceStates(store, project_id, target, answer.conditions);
+  }
+  for (const target of targets) {
+    const answer = consolidated.get(target.id);
+    if (answer?.conditions?.length) {
+      await confirmEvidenceStates(store, project_id, target, answer.conditions);
+    }
   }
 
-  const story_map = await compileStoryMap(store, project_id);
+  let story_map = await compileStoryMap(store, project_id);
+  const shouldRunMacroCompass = config.macroCompass === true || (config.macroCompass !== false && graph.time_points.length >= 8);
+  if (shouldRunMacroCompass) {
+    const macroRes = await runMacroCompassWave({ store, project_id, config, settings, story_map });
+    calls += macroRes.calls;
+    story_map = await compileStoryMap(store, project_id);
+  }
   try {
     await store.update('sa_projects', { id: project_id }, {
       story_map: {

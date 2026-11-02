@@ -795,8 +795,22 @@ export function charNameMatch(a, b) {
 export function charSnippets(g, node, { moments = CHAR_W2_MOMENTS, words = CHAR_W2_SNIPPET_WORDS } = {}) {
   const name = String(node?.name ?? '').replace(/\s+/g, ' ').trim();
   const nameRe = name ? new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu') : null;
+  const rawIndices = node?.idx ?? [];
+  const scoredIndices = rawIndices.map(idx => {
+    const tp = g.tps[idx];
+    const text = String(tp?.text ?? '');
+    let score = 0;
+    if (idx === rawIndices[0]) score += 3;
+    if ((tp?.cast?.length ?? 0) > 1) score += 2;
+    if (/uniform|hair|mane|eyes|tall|worn|coat|dressed|father|mother|brother|sister|commander|captain|known as|called/i.test(text)) score += 4;
+    return { idx, score };
+  }).sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+    .slice(0, moments)
+    .sort((a, b) => a.idx - b.idx)
+    .map(x => x.idx);
+
   const out = [];
-  for (const idx of (node?.idx ?? []).slice(0, moments)) {
+  for (const idx of scoredIndices) {
     const lo = Math.max(0, idx - 1);
     const segs = windowTps(g, idx, 1, 1).map(t => String(t.text ?? '').replace(/\s+/g, ' ').trim());
     const flatWords = segs.flatMap(s => (s ? s.split(' ') : []));
@@ -967,10 +981,15 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
       const matched = others.filter(o => charNameMatch(r, o));
       others = matched.length >= 5 ? matched : rankCharCandidates(r, others, w1RolesById, CHAR_W2_MAX_CANDIDATES);
     }
+    const coLocsOf = node => [...new Set((node.idx ?? []).map(i => g.tps[i]?.location).filter(Boolean))].slice(0, 4);
+    const coCastOf = node => [...new Set((node.idx ?? []).flatMap(i => g.tps[i]?.cast ?? []).filter(id => id !== node.id))].slice(0, 6);
     const candidatePayload = others.map(o => ({
       id: o.id,
       name: o.name,
       role: w1RolesById.get(o.id) || '',
+      ...(o.fields?.appearance ? { appearance: o.fields.appearance } : {}),
+      shared_locations: coLocsOf(o),
+      shared_cast: coCastOf(o),
       moments: (o.time_points ?? []).slice(0, 3),
       snippets: charSnippets(g, o),
     }));
@@ -980,6 +999,9 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
       id: r.id,
       name: r.name,
       role: rRole,
+      ...(r.fields?.appearance ? { appearance: r.fields.appearance } : {}),
+      shared_locations: coLocsOf(r),
+      shared_cast: coCastOf(r),
       moments: (r.time_points ?? []).slice(0, 4),
       snippets: charSnippets(g, r),
     };
@@ -1126,8 +1148,22 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
     const lo = Math.max(0, centerIdx - 3), hi = Math.min(g.tps.length - 1, centerIdx + 2);
     const prose = g.tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
     const nameEvIds = new Set(nameEvidenceOf(g, n.id).map(e => e.id));
-    const nearby = activeNodes.filter(other => other.id !== n.id && (nameEvIds.has(other.id) || (other.idx ?? []).some(oi => oi >= centerIdx - 6 && oi <= centerIdx + 4)))
-      .map(other => ({ id: other.id, name: other.name, at: other.time_points?.[0] }));
+    let activeUpstreamContainer = null;
+    let bestUpstreamIdx = -1;
+    for (const other of activeNodes) {
+      if (other.id === n.id || isSubPlaceName(other.name) || isWorldLocation(other.name)) continue;
+      for (const oi of other.idx ?? []) {
+        if (oi <= centerIdx && oi >= bestUpstreamIdx) {
+          bestUpstreamIdx = oi;
+          activeUpstreamContainer = other.id;
+        }
+      }
+    }
+    const nearby = activeNodes.filter(other => other.id !== n.id && (
+      nameEvIds.has(other.id) ||
+      other.id === activeUpstreamContainer ||
+      (other.idx ?? []).some(oi => oi >= centerIdx - 6 && oi <= centerIdx + 4)
+    )).map(other => ({ id: other.id, name: other.name, at: other.time_points?.[0] }));
     const validNearby = new Set(nearby.map(x => x.id));
     const t0 = Date.now(), started = new Date();
     let parsed = null, out = null;

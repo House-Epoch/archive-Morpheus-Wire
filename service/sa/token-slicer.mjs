@@ -3,7 +3,7 @@
 // Preserves exact source text, token_count, sequence ordinal, and character/token spans.
 import crypto from 'node:crypto';
 import { timePointId } from './ids.mjs';
-import { placementAnchor, insertPlan } from './sources.mjs';
+import { placementAnchor, insertPlan, withProjectLock } from './sources.mjs';
 
 export const TIME_POINT_TOKENS = 25;
 
@@ -61,12 +61,25 @@ export function splitSourceInto25TokenSlices(
 
     if (snapToPunctuation && endIdx < tokens.length) {
       let bestBreak = -1;
+      let bestScore = -Infinity;
       const searchStart = Math.min(cursor + minTokens, tokens.length - 1);
       const searchEnd = Math.min(cursor + maxTokens, tokens.length);
       for (let i = searchStart; i < searchEnd; i++) {
-        if (/^[.!?;:—]$/.test(tokens[i].token)) {
-          bestBreak = i + 1;
-          if (i + 1 >= cursor + targetTokens) break;
+        const tok = tokens[i].token;
+        const dist = Math.abs((i + 1) - (cursor + targetTokens));
+        let score = -Infinity;
+        if (/^[.!?;:—]$/.test(tok)) {
+          score = 100 - dist;
+        } else if (/^[,)"”’'\]]$/.test(tok)) {
+          score = 40 - dist;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          let candidateEnd = i + 1;
+          if (candidateEnd < searchEnd && /^["”’')\]]$/.test(tokens[candidateEnd].token)) {
+            candidateEnd += 1;
+          }
+          bestBreak = candidateEnd;
         }
       }
       if (bestBreak !== -1) {
@@ -120,7 +133,7 @@ export function splitSourceInto25TokenSlices(
 /**
  * Segment an existing sa_sources row into 25-token sa_time_points rows in the store.
  */
-export async function segmentSourceIntoTokenSlices(
+export function segmentSourceIntoTokenSlices(
   store,
   project_id,
   source_id,
@@ -132,57 +145,66 @@ export async function segmentSourceIntoTokenSlices(
     after_time_point = null
   } = {}
 ) {
-  const src = await store.get('sa_sources', { project_id, id: source_id });
-  if (!src) throw new Error('NO_SUCH_SOURCE');
+  return withProjectLock(project_id, async () => {
+    const src = await store.get('sa_sources', { project_id, id: source_id });
+    if (!src) throw new Error('NO_SUCH_SOURCE');
 
-  const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
-  const mine = existing.filter(t => t.source_span?.source_id === source_id);
-  if (mine.length) return mine.map(t => t.id);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
+      const mine = existing.filter(t => t.source_span?.source_id === source_id);
+      if (mine.length) return mine.map(t => t.id);
 
-  const { slices } = splitSourceInto25TokenSlices(src.text, {
-    targetTokens,
-    minTokens,
-    maxTokens,
-    snapToPunctuation,
-    source_id
-  });
+      const { slices } = splitSourceInto25TokenSlices(src.text, {
+        targetTokens,
+        minTokens,
+        maxTokens,
+        snapToPunctuation,
+        source_id
+      });
 
-  const startOrder = Math.floor(existing.reduce((x, t) => Math.max(x, t.order), 0));
-  const plan =
-    after_time_point === null
-      ? slices.map((_, i) => ({ order: startOrder + i + 1, id: timePointId(startOrder + i + 1) }))
-      : insertPlan(existing, await placementAnchor(store, project_id, after_time_point), slices.length);
+      const startOrder = Math.floor(existing.reduce((x, t) => Math.max(x, t.order), 0));
+      const plan =
+        after_time_point === null
+          ? slices.map((_, i) => ({ order: startOrder + i + 1, id: timePointId(startOrder + i + 1) }))
+          : insertPlan(existing, await placementAnchor(store, project_id, after_time_point), slices.length);
 
-  const rows = slices.map((s, idx) => ({
-    project_id,
-    id: plan[idx].id,
-    order: plan[idx].order,
-    text: s.text,
-    token_count: s.token_count,
-    source_span: s.source_span,
-    location: null,
-    cast: [],
-    props: [],
-    action: null,
-    dialogue: [],
-    time_of_day: null,
-    media: []
-  }));
+      const rows = slices.map((s, idx) => ({
+        project_id,
+        id: plan[idx].id,
+        order: plan[idx].order,
+        text: s.text,
+        token_count: s.token_count,
+        source_span: { ...s.source_span, token_count: s.token_count },
+        location: null,
+        cast: [],
+        props: [],
+        action: null,
+        dialogue: [],
+        time_of_day: null,
+        media: []
+      }));
 
-  const ids = [];
-  if (typeof store.transaction === 'function' && store.commit) {
-    await store.transaction(project_id, async () => {
-      for (const r of rows) {
-        await store.insert('sa_time_points', r);
-        ids.push(r.id);
+      const ids = [];
+      try {
+        if (typeof store.transaction === 'function' && store.commit) {
+          await store.transaction(project_id, async () => {
+            for (const r of rows) {
+              await store.insert('sa_time_points', r);
+              ids.push(r.id);
+            }
+          });
+          return ids;
+        }
+        for (const r of rows) {
+          await store.insert('sa_time_points', r);
+          ids.push(r.id);
+        }
+        return ids;
+      } catch (e) {
+        for (const id of ids) await store.remove('sa_time_points', { project_id, id }).catch(() => {});
+        if (e.message !== 'CONFLICT') throw e;
       }
-    });
-    return ids;
-  }
-
-  for (const r of rows) {
-    await store.insert('sa_time_points', r);
-    ids.push(r.id);
-  }
-  return ids;
+    }
+    throw new Error('TIME_POINT_ID_EXHAUSTED');
+  });
 }

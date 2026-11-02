@@ -386,6 +386,29 @@ export function notesForMisfits(entry, fields) {
 const KINDS = ['characters', 'wardrobe', 'locations', 'props', 'action', 'dialogue', 'time_of_day'];
 const NAMED = ['characters', 'wardrobe', 'locations', 'props'];
 const text1 = v => typeof v === 'string' ? v.trim() : '';
+
+export function cleanPropName(raw) {
+  const s = text1(raw);
+  const stripped = s.replace(/^(?:a|an|another|the)\s+/i, '').trim();
+  return stripped.length >= 2 ? stripped : s;
+}
+
+export function isQuoteOnlyProp(propName, sliceText = '', dialogueLines = [], actionText = '') {
+  if (!sliceText) return false;
+  const target = cleanPropName(propName).toLowerCase();
+  if (!target) return false;
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRe = new RegExp(`\\b${escaped}\\b`, 'i');
+  if (actionText && wordRe.test(String(actionText))) return false;
+  const narrationOnly = String(sliceText)
+    .replace(/“[^”]*”|"[^"]*"/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (wordRe.test(narrationOnly)) return false;
+  const quoteSpans = [...String(sliceText).matchAll(/“([^”]*)”|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '');
+  const allQuoted = [...quoteSpans, ...listOf(dialogueLines).map(text1)].join(' ');
+  return wordRe.test(allQuoted);
+}
+
 // An item the model gave as a plain string or an object with a name: [name, rest-of-the-object-as-given].
 const itemOf = it => {
   if (typeof it === 'string') return [text1(it), {}];
@@ -402,7 +425,7 @@ const countsOf = a => Object.fromEntries(KINDS.map(k => [k, k === 'action' || k 
  * is not created again, it is only referenced by name. `offered` (optional array) limits the form kinds emitted. `fieldsOf` (optional,
  * {kind: the job form's fields}): a key or enum value the form does not take is sent as text in the entry's notes, never dropped.
  */
-export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = null) {
+export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = null, sliceText = '') {
   const a = answer && typeof answer === 'object' ? answer : {};
   const has = kind => !offered || offered.includes(kind);
   const knownKeys = kind => new Set((known[kind] || []).map(n => normName(n.name)));
@@ -416,12 +439,20 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
   for (const kind of NAMED) {
     const seen = new Set(), have = knownKeys(kind);
     for (const raw of listOf(a[kind])) {
-      const [name, rest] = itemOf(raw), key = normName(name);
+      const [rawName, rest] = itemOf(raw);
+      const name = kind === 'props' ? cleanPropName(rawName) : rawName;
+      const key = normName(name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       if (kind === 'characters' && castMention(name)) { mention(name); continue; }
       // a scene heading word alone (EXT., INT./EXT.) names no place: never a location node (the place written after it is)
       if (kind === 'locations' && headingOnly(name)) continue;
+      // Quote-only props ("golden peaches", "silk crane", "fireflies") that are not already known scene props
+      // become a prop_mention on the time point rather than a physical stage prop node.
+      if (kind === 'props' && !have.has(key) && isQuoteOnlyProp(name, sliceText, a.dialogue, a.action)) {
+        mention(`prop_mention: ${name}`);
+        continue;
+      }
       if (names[kind]) names[kind].push(name);
       if (!have.has(key)) create(kind, { name, ...rest, time_points: [tp] });
     }
@@ -596,7 +627,7 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
   rows.sort((a, b) => order.indexOf(a.time_point) - order.indexOf(b.time_point));
   const tpEntries = [], newLocs = new Map();
   for (const row of rows) {
-    const f = stage1Forms(row.answer, row.time_point, known, ['time_point', 'locations'], null);
+    const f = stage1Forms(row.answer, row.time_point, known, ['time_point', 'locations'], null, row.text ?? '');
     const hit = (f.time_point ?? []).find(e => e.location);
     if (!hit) continue;
     tpEntries.push({ time_point: row.time_point, location: hit.location });
@@ -820,10 +851,17 @@ async function pregraphBody({ client, project, report = () => {}, record = async
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
       for (const [k, v] of Object.entries(job.forms || {})) if (v?.fields && typeof v.fields === 'object') fieldsOf[k] = v.fields;
       const forms = {};
+      const knownPropKeys = new Set((known.props || []).map(n => normName(n.name)));
       for (const row of answered) {
         if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
-        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name) && !(kind === 'characters' && castMention(name))) presenceSeen.push({ time_point: row.time_point, kind, name }); }
-        const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf);
+        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) {
+          const [rawName] = itemOf(raw);
+          const name = kind === 'props' ? cleanPropName(rawName) : rawName;
+          if (!normName(name) || (kind === 'characters' && castMention(name))) continue;
+          if (kind === 'props' && !knownPropKeys.has(normName(name)) && isQuoteOnlyProp(name, row.text ?? '', row.answer?.dialogue, row.answer?.action)) continue;
+          presenceSeen.push({ time_point: row.time_point, kind, name });
+        }
+        const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf, row.text ?? '');
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
           else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];

@@ -171,24 +171,45 @@ export function widenedWindow(g, tp, widen = WIDEN_TOKENS) {
 const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;
 const quote = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
+const BARE_GENERIC_HEADS = new Set([
+  'man', 'woman', 'person', 'people', 'figure', 'figures', 'stranger', 'voice', 'shadow',
+  'someone', 'anyone', 'nobody', 'everyone', 'group', 'crowd', 'pair', 'couple', 'two', 'three',
+  'place', 'room', 'building', 'space', 'area', 'spot', 'somewhere', 'inside', 'outside', 'here', 'there'
+]);
+
+export function isTarget(g, kind, id) {
+  if (typeof id !== 'string') return false;
+  const n = g.nodes.get(id);
+  if (!n || n.kind !== kind) return false;
+  const cls = mentionClass(n.name);
+  if (!cls) return true;
+  if (cls === 'pronoun') return false;
+  const words = String(n.name ?? '').trim().toLowerCase()
+    .replace(/^(?:the|a|an|this|that|these|those|some|another|his|her|their|my|our)\s+/i, '')
+    .split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return true;
+  if (words.length === 1 && !BARE_GENERIC_HEADS.has(words[0])) return true;
+  return false;
+}
+
 /** Named (non-mention) nodes of the kind that appear in the window's time points: the evidence-backed candidates. */
 function presentIn(g, kind, tps, anchorTp = null) {
   const want = new Set(tps.map(t => t.id));
-  const hit = g.byKind(kind).filter(n => !mentionClass(n.name) && (n.time_points ?? []).some(t => want.has(t))).map(n => ({ id: n.id, name: n.name }));
+  const hit = g.byKind(kind).filter(n => isTarget(g, kind, n.id) && (n.time_points ?? []).some(t => want.has(t))).map(n => ({ id: n.id, name: n.name }));
   if (kind === 'locations' && anchorTp && g.tpIdx.has(anchorTp)) {
     const idx = g.tpIdx.get(anchorTp);
     const seen = new Set(hit.map(x => x.id));
     // Scene-Window Location Anchor: include the nearest upstream named scene location(s) established at or before this time point
     let bestJ = -1;
     for (const n of g.byKind('locations')) {
-      if (mentionClass(n.name)) continue;
+      if (!isTarget(g, 'locations', n.id)) continue;
       for (const j of n.idx ?? []) {
         if (j <= idx && j >= bestJ) bestJ = j;
       }
     }
     if (bestJ >= 0) {
       for (const n of g.byKind('locations')) {
-        if (!mentionClass(n.name) && !seen.has(n.id) && (n.idx ?? []).some(j => j >= bestJ - 2 && j <= idx)) {
+        if (isTarget(g, 'locations', n.id) && !seen.has(n.id) && (n.idx ?? []).some(j => j >= bestJ - 2 && j <= idx)) {
           seen.add(n.id);
           hit.push({ id: n.id, name: n.name });
         }
@@ -198,7 +219,6 @@ function presentIn(g, kind, tps, anchorTp = null) {
   return hit;
 }
 
-const isTarget = (g, kind, id) => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
 const keyOf = m => `${m.node}|${m.time_point}`;
 
 /** The first answer per asked mention key (the first-answer rule of writeMentions). */
@@ -348,7 +368,6 @@ export function mentionParentCands(row) {
 export async function writeMentions(ctx, kind, row) {
   const g = await readGraph(ctx), canon = canonicalMap(g);
   const asked = new Set(row.mentions.map(m => `${m.node}|${m.time_point}`));
-  const isTarget = id => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
   const resolved = new Map(), unresolvedNotes = new Map(), seen = new Set(), tpResolved = [];
   const tpAsked = new Map(row.mentions.filter(m => m.text).map(m => [`${m.node}|${m.time_point}`, m]));
   const noteOn = (map, id, line) => { if (!map.has(id)) map.set(id, []); map.get(id).push(line); };
@@ -360,7 +379,7 @@ export async function writeMentions(ctx, kind, row) {
       const key = `${m.node}|${m.time_point}`;
       if (!asked.has(key) || seen.has(key)) continue;   // an answer for a mention that was not asked (or twice): the first one stands
       seen.add(key);
-      const target = isTarget(m.refers_to) ? canon(m.refers_to) : null;
+      const target = isTarget(g, kind, m.refers_to) ? canon(m.refers_to) : null;
       const evidence = quote(m.evidence);
       if (target && tpAsked.has(key) && evidence && m.status !== 'unresolved') {
         tpResolved.push({ ...tpAsked.get(key), target, evidence });

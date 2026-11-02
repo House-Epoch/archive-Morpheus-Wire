@@ -109,6 +109,66 @@ function buildSceneSummary(rows, locationName) {
   return locationName || 'Scene';
 }
 
+export function absorbedLookQuotes(notesText) {
+  if (!notesText) return [];
+  const quotes = [];
+  for (const line of String(notesText).split('\n')) {
+    const m = line.match(/^absorbs mention .*? — "([^"]+)"$/);
+    if (m && /hair|mane|eyes|tall|short|coat|dress|uniform|robe|cloak|jacket|scar|beard|old|young|elderly|child|boy|girl|pale|dark|golden|silver|amber|leather|silk|linen|boots|hat|glasses/i.test(m[1])) {
+      quotes.push(m[1].trim());
+    }
+  }
+  return [...new Set(quotes)].slice(0, 3);
+}
+
+export function characterLookText(n) {
+  const f = n?.fields || {};
+  const parts = [
+    f.age ? `${f.age}` : null,
+    f.species && f.species !== 'human' ? f.species : null,
+    f.skin ? `${f.skin} skin` : null,
+    f.hair_color ? `${f.hair_color} hair` : null,
+    f.eyes ? `${f.eyes} eyes` : null,
+    f.appearance,
+    f.build,
+    f.face,
+    f.hair,
+    Array.isArray(f.marks) && f.marks.length ? f.marks.join(', ') : (typeof f.marks === 'string' ? f.marks : null),
+    ...absorbedLookQuotes(f.notes),
+    n?.description,
+  ].map(clean).filter(Boolean);
+  return safeSummary([...new Set(parts)].join('; '), 220) || null;
+}
+
+export function characterWardrobeText(cid, n, allNodes = [], rootCastOf = x => x) {
+  const f = n?.fields || {};
+  if (clean(f.wardrobe)) return clean(f.wardrobe);
+  const outfits = allNodes
+    .filter(w => w.kind === 'wardrobe' && !w.fields?._retired && (
+      (Array.isArray(w.fields?.worn_by) && w.fields.worn_by.some(id => rootCastOf(id) === cid || id === cid)) ||
+      w.fields?.worn_by === cid
+    ))
+    .map(w => clean(w.fields?.appearance) || clean(w.description) || clean(w.name))
+    .filter(Boolean);
+  return outfits.length ? safeSummary([...new Set(outfits)].join('; '), 180) : null;
+}
+
+export function locationLookText(n) {
+  const f = n?.fields || {};
+  const parts = [
+    f.interior_exterior,
+    f.appearance,
+    f.architecture,
+    f.era,
+    f.lighting,
+    f.weather,
+    f.setting,
+    f.atmosphere,
+    n?.description,
+  ].map(clean).filter(Boolean);
+  return safeSummary([...new Set(parts)].join('; '), 220) || null;
+}
+
 /**
  * Resolves born_from and identity_of character aliases to their canonical root character node id.
  */
@@ -512,11 +572,21 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   // Also map locations cited on `sa_nodes (kind === 'locations')` by their `time_points` so unstructured text where
   // `node.time_points` was populated (even if `tp.location` wasn't) still resolves its place
   const nodeLocByTp = new Map();
+  const nodeCastByTp = new Map();
   for (const n of nodes) {
-    if (n.kind !== 'locations' || n.fields?._retired) continue;
-    const topId = topLocation(n.id, byId) ?? n.id;
-    for (const tpId of n.time_points || []) {
-      if (!nodeLocByTp.has(tpId)) nodeLocByTp.set(tpId, topId);
+    if (n.fields?._retired) continue;
+    if (n.kind === 'locations') {
+      const topId = topLocation(n.id, byId) ?? n.id;
+      for (const tpId of n.time_points || []) {
+        if (!nodeLocByTp.has(tpId)) nodeLocByTp.set(tpId, topId);
+      }
+    } else if (n.kind === 'characters') {
+      const cid = rootCastOf(n.id);
+      for (const tpId of n.time_points || []) {
+        if (!nodeCastByTp.has(tpId)) nodeCastByTp.set(tpId, []);
+        const list = nodeCastByTp.get(tpId);
+        if (!list.includes(cid)) list.push(cid);
+      }
     }
   }
 
@@ -640,8 +710,9 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
 
     // Filter out role-only/mention nodes ("the stylist", "DOOR-HOLDER", "DRIVER", "MALE OFFICER") from scene/time-point cast lists,
     // while tracking all canonical character IDs (`_all_cast`) so readiness and where_is retain extras with an `extra` tag.
+    const rawCastIds = asIds(t.cast);
     const allCast = [...new Set(
-      asIds(t.cast)
+      (rawCastIds.length ? rawCastIds : (nodeCastByTp.get(t.id) ?? []))
         .map(id => rootCastOf(id))
         .filter(id => {
           const node = byId.get(id);
@@ -831,17 +902,17 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       location: sc.location,
       location_name: sc.location_name,
       time_of_day: timeOfDay,
-      continuity_key: `${sc.scene_id}:${sc.location || 'unplaced'}:${timeOfDay || 'unspecified'}`,
+      continuity_key: `${sc.start_time_point || sc.scene_id}:${sc.location || 'unplaced'}:${timeOfDay || 'unspecified'}`,
       cast: cast.map(cid => {
         const cn = byId.get(cid);
-        const f = cn?.fields || {};
-        const lookParts = [f.age ? `${f.age}` : null, f.build, f.face, f.hair, cn?.description].filter(Boolean);
+        const look = characterLookText(cn);
+        const wardrobe = characterWardrobeText(cid, cn, nodes, rootCastOf);
         const activeStates = nodes.filter(s => s.kind === 'state' && !s.fields?._retired && rootCastOf(s.fields?.of_node) === cid && (s.time_points || []).some(tp => inBoard.has(tp)));
         return {
           id: cid,
           name: clean(cn?.name) ?? cid,
-          look: safeSummary(lookParts.join('; '), 160) || null,
-          wardrobe: clean(f.wardrobe) ?? null,
+          look,
+          wardrobe,
           active_states: activeStates.map(s => ({ id: s.id, differences: s.fields?.differences ?? s.description ?? null, confirmed: s.fields?.confirmed === true })),
         };
       }),
@@ -886,6 +957,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const rows = sc._rows;
     sc.start_time_point = rows[0]?.id ?? null;
     sc.end_time_point = rows.at(-1)?.id ?? null;
+    sc.scene_key = `scene_${sc.start_time_point || sc.scene_id}`;
     sc.count = rows.length;
     sc.duration_seconds = rows.length * SECONDS_PER_TIME_POINT;
     sc.cast = [...new Set(rows.flatMap(r => r.cast))];
@@ -963,6 +1035,22 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
 
     delete sc._rows;
     delete sc._stated_tod;
+  }
+
+  for (let i = 1; i < scenes.length; i++) {
+    const prev = scenes[i - 1], cur = scenes[i];
+    const prevCast = new Set(prev.cast || []);
+    const curCast = new Set(cur.cast || []);
+    cur.transition_from_prev = {
+      location_relation: cur.location === prev.location
+        ? 'same_location'
+        : (topLocation(cur.location, byId) === topLocation(prev.location, byId) && topLocation(cur.location, byId) ? 'sibling_sublocation' : 'new_location'),
+      time_shift: cur.time_of_day !== prev.time_of_day
+        ? `${prev.time_of_day || 'unspecified'} -> ${cur.time_of_day || 'unspecified'}`
+        : 'continuous',
+      cast_entered: [...curCast].filter(id => !prevCast.has(id)),
+      cast_departed: [...prevCast].filter(id => !curCast.has(id)),
+    };
   }
 
   // 4. Build deterministic Time-Point Cards + whole-unit snap windows before stripping internal span pointers
@@ -1107,6 +1195,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
         if (!entry.shared_time_points.includes(r.id)) {
           entry.shared_time_points.push(r.id);
           entry.shared_count = entry.shared_time_points.length;
+          entry.first_shared_time_point = entry.shared_time_points[0] ?? null;
+          entry.last_shared_time_point = entry.shared_time_points.at(-1) ?? null;
         }
         if (r.scene_id && !entry.shared_scenes.includes(r.scene_id)) entry.shared_scenes.push(r.scene_id);
       }
@@ -1181,9 +1271,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   const cast_roster = rootCastNodes.map((n, idx) => {
     const f = n.fields || {};
     const isExtra = Boolean(isRoleOrMentionLabel(n));
-    const lookParts = [f.age ? `${f.age}` : null, f.build, f.face, f.hair, n.description].filter(Boolean);
-    const look = safeSummary(lookParts.join('; '), 180) || null;
-    const wardrobe = clean(f.wardrobe) ?? null;
+    const look = characterLookText(n);
+    const wardrobe = characterWardrobeText(n.id, n, nodes, rootCastOf);
     const mediaLinks = (Array.isArray(n.media) ? n.media : []).filter(l => !l.stale && l.is_current !== false);
     const has_reference = mediaLinks.some(l => l.role === 'sheet' || l.role === 'reference' || l.role === 'icon');
     const stList = state_timeline[n.id] ?? [];
@@ -1218,9 +1307,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   topLocNodes.sort((a, b) => ((where_is[b.id]?.count ?? (b.time_points || []).length) - (where_is[a.id]?.count ?? (a.time_points || []).length)) || a.id.localeCompare(b.id));
 
   const location_roster = topLocNodes.map(n => {
-    const f = n.fields || {};
-    const lookParts = [f.setting, f.lighting, f.atmosphere, n.description].filter(Boolean);
-    const look = safeSummary(lookParts.join('; '), 180) || null;
+    const look = locationLookText(n);
     const mediaLinks = (Array.isArray(n.media) ? n.media : []).filter(l => !l.stale && l.is_current !== false);
     const has_reference = mediaLinks.some(l => l.role === 'sheet' || l.role === 'reference' || l.role === 'icon');
     const scs = where_is[n.id]?.scenes ?? [];
@@ -1239,11 +1326,30 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     };
   });
 
+  const compassSummaryOf = kindList => nodes
+    .filter(n => kindList.includes(n.kind) && !n.fields?._retired)
+    .map(n => ({ id: n.id, kind: n.kind, name: clean(n.name) ?? n.id, description: clean(n.description) ?? null }));
+
+  const story_compass = {
+    roots_l1: compassSummaryOf(['time', 'space', 'genre', 'theme']),
+    foundations_l2: compassSummaryOf(['setting', 'era', 'principles', 'tone', 'story_time']),
+    world_l3: compassSummaryOf(['world', 'culture', 'existence', 'advancements', 'events']),
+    development_l5: compassSummaryOf(['goals', 'conflicts', 'arcs', 'plot', 'perspective', 'narrator', 'relationships', 'motifs', 'character_interior']),
+  };
+  const foundationsPopulated = (
+    story_compass.roots_l1.length +
+    story_compass.foundations_l2.length +
+    story_compass.world_l3.length +
+    story_compass.development_l5.length
+  ) > 0;
+
   const unconfirmed_states_count = Object.values(state_timeline).flat().filter(s => !s.confirmed).length;
+  const leadCast = cast_roster.filter(c => !c.is_extra);
+  const readinessPool = leadCast.length > 0 ? leadCast : cast_roster;
   const readiness_report = {
     summary: {
       characters_total: cast_roster.length,
-      lead_cast_total: cast_roster.filter(c => !c.is_extra).length,
+      lead_cast_total: leadCast.length,
       extras_total: cast_roster.filter(c => c.is_extra).length,
       characters_with_look: cast_roster.filter(c => c.has_look).length,
       characters_with_reference: cast_roster.filter(c => c.has_reference).length,
@@ -1251,8 +1357,9 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       locations_with_look: location_roster.filter(l => l.has_look).length,
       locations_with_reference: location_roster.filter(l => l.has_reference).length,
       unconfirmed_states_count,
-      ready_for_references: cast_roster.length > 0 && cast_roster.every(c => c.has_look),
-      ready_for_storyboards: cast_roster.length > 0 && cast_roster.every(c => c.has_reference) && unconfirmed_states_count === 0,
+      foundations_status: foundationsPopulated ? 'populated' : 'not_built_yet',
+      ready_for_references: readinessPool.length > 0 && readinessPool.every(c => c.has_look),
+      ready_for_storyboards: readinessPool.length > 0 && readinessPool.every(c => c.has_reference) && unconfirmed_states_count === 0,
     },
     characters: cast_roster,
     locations: location_roster,
@@ -1264,6 +1371,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     who_with_whom,
     dialogue_index,
     state_timeline,
+    story_compass,
     readiness_report,
   };
 
@@ -1324,6 +1432,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     time_point_cards,
     cast_roster,
     location_roster,
+    story_compass,
     indexes,
     output_guides,
   };
