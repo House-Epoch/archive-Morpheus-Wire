@@ -35,10 +35,32 @@ export async function cutAudio(run, bytes, window) {
 
 // A frame where nobody sings or speaks: the song plays, mouths stay closed (ChatWrite shot_prompt, music video rule).
 const SINGS_RE = /\b(sing|sings|singing|sang|lip[- ]?sync|vocals?|chorus|perform(?:s|ing|ance)?|raps?|rapping)\b/i;
+const VO_RE = /\b(v\.?o\.?|voice\s*over|narrat(?:or|ion)?)\b/i;
+const OS_RE = /\b(o\.?s\.?|off[- ]?screen)\b/i;
 export const NO_MOUTHING = 'No lyrics to mouth unless the action says a character sings: characters in frame keep lips closed and expressions natural while the song plays.';
-/** The lip-sync choice for a clip: true when an action says someone sings, false for spoken dialogue, else null. */
+
+/** Speaker delivery for a dialogue entry: 'voiceover' | 'off_screen' | 'on_camera'. */
+export function deliveryOf(d) {
+  if (d?.delivery === 'voiceover' || d?.delivery === 'off_screen' || d?.delivery === 'on_camera') return d.delivery;
+  const spk = String(d?.speaker ?? '');
+  if (VO_RE.test(spk)) return 'voiceover';
+  if (OS_RE.test(spk)) return 'off_screen';
+  return 'on_camera';
+}
+
+/**
+ * The lip-sync choice for a clip:
+ * - true when hasSong and an action says someone sings,
+ * - false (spoken acting lip-sync) when at least one dialogue line is on_camera,
+ * - 'voiceover' when dialogue lines exist and all of them are voiceover or off_screen,
+ * - null when there is no dialogue.
+ */
 export function lipsyncFor(timePoints = [], hasSong = false) {
   if (hasSong && timePoints.some(tp => SINGS_RE.test(String(tp.action ?? tp.source ?? '')))) return true;
-  if (timePoints.some(tp => (tp.dialogue ?? []).length)) return false;
+  const dlgs = timePoints
+    .flatMap(tp => tp.dialogue ?? [])
+    .filter(d => String(typeof d === 'string' ? d : d?.line ?? d?.text ?? '').trim());
+  if (dlgs.some(d => deliveryOf(d) === 'on_camera')) return false;
+  if (dlgs.length > 0) return 'voiceover';
   return null;
 }

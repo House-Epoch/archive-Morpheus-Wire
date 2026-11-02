@@ -5,7 +5,7 @@ import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { reuseFor } from '../compose/reference-sheets.js';
-import { NO_MOUTHING, audioWindow, cutAudio, lipsyncFor } from '../execution/audio-segment.js';
+import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
 import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
@@ -113,7 +113,7 @@ async function statesOf(kind, entity, slotsOf, base, omitted = []) {
   for (const [i, st] of out.entries()) if (served[i].source === null) omitted.push({ node: st.node, kind: 'state' });
   return out.filter((_, i) => served[i].source !== null);
 }
-// The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node) → { slot(name), links }).
+// The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node, also) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
   assertCastSheets(bi);
@@ -121,7 +121,7 @@ export async function storyboardPlan(bi, slotsOf) {
   for (const c of bi.cast ?? []) {
     // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
     if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
-    const { slot } = await slotsOf(c.node);
+    const { slot } = await slotsOf(c.node, c.same_as_members);
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
     const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
@@ -132,7 +132,7 @@ export async function storyboardPlan(bi, slotsOf) {
   }
   let location;
   if (bi.location) {
-    const { slot } = await slotsOf(bi.location.node);
+    const { slot } = await slotsOf(bi.location.node, bi.location.same_as_members);
     const subs = [];
     for (const s of bi.location.sublocations ?? []) {
       const icon = (await slotsOf(s.node)).slot('location_icon');
@@ -151,7 +151,7 @@ export async function storyboardPlan(bi, slotsOf) {
   }
   const props = [];
   for (const pr of bi.props ?? []) {
-    const { links, slot } = await slotsOf(pr.node);
+    const { links, slot } = await slotsOf(pr.node, pr.same_as_members);
     const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
     const states = await statesOf('prop', pr, slotsOf, undefined, omitted);
     if (cell) props.push({ node: pr.node, name: pr.name, connections: pr.connections ?? 0, cell, ...(states.length ? { states } : {}) });
@@ -188,7 +188,7 @@ async function prepareStoryboardItem(ctx, p, request) {
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
-  const { compose, dissect, omitted } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  const { compose, dissect, omitted } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
     const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
     if (gf?.style_ref && /^media_[0-9a-f]{32}$/i.test(gf.style_ref)) {
@@ -234,7 +234,7 @@ async function prepareClipItem(ctx, p, request) {
   // Nik 2026-10-31: the video prompt frozen on the approved item was written from one director board; a changed board refuses it.
   const frozen = request.video_prompt?.text ? request.video_prompt : null;
   if (frozen && frozen.director_board !== dirBoard) throw coded('board_changed', 409, { reason: 'director_board_changed', approved: frozen.director_board ?? null, now: dirBoard ?? null });
-  const { compose } = await storyboardPlan(bi, node => currentSlots(ctx, p.project_id, node, request.workspace_id));
+  const { compose } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
     await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
@@ -272,8 +272,10 @@ async function prepareClipItem(ctx, p, request) {
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';
-      const isVo = /v\.?o\.?|voiceover|narrat/i.test(spk);
-      return isVo ? `${spk} voiceover narration: "${String(d.line ?? '').trim()}"` : `${spk} speaks aloud on camera: "${String(d.line ?? '').trim()}"`;
+      const del = deliveryOf(d);
+      if (del === 'voiceover') return `${spk} voiceover narration: "${String(d.line ?? '').trim()}"`;
+      if (del === 'off_screen') return `${spk} off-screen dialogue: "${String(d.line ?? '').trim()}"`;
+      return `${spk} speaks aloud on camera: "${String(d.line ?? '').trim()}"`;
     }).join(' ');
     return `${t0}–${t1}s: ${act}${lines ? ' ' + lines : ''}`.trim();
   }).join(' ');

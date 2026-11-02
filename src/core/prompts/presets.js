@@ -254,7 +254,13 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
 // "block · seconds · per frame: action, shot, line+speaker"; dialogue format line 185 'EVAN: "Dialogue line for this beat."'.
 // INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 4 frames.
 // A frame's dialogue is a list of { speaker, line } (a storyboard's text bands), or the single speaker/line pair.
-export const BOARD_TAIL = 'Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
+export const BOARD_QUADRANTS = Object.freeze([
+  'Cell 1 (top-left)',
+  'Cell 2 (top-right)',
+  'Cell 3 (bottom-left)',
+  'Cell 4 (bottom-right)',
+]);
+export const BOARD_TAIL = 'Keep every subject, key prop, hand action, and floor/counter contact framed within the inner 90% safe margin of its cell, well above the bottom cut line so nothing is cropped. Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
 export function subtractDialogue(excerpt = '', dialogue = []) {
   let out = String(excerpt ?? '');
   const list = Array.isArray(dialogue) ? dialogue : (dialogue ? [dialogue] : []);
@@ -280,10 +286,15 @@ export function boardEditPrompt({ frames = [] }) {
     const act = clean(f.action);
     const vrb = subtractDialogue(f.verbatim, f.dialogue);
     const body = act && vrb && act !== vrb ? `${act.replace(/[\s.]+$/, '')} (${vrb.replace(/[\s.]+$/, '')})` : (act || vrb || clean(f.verbatim));
-    return `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
+    return `Scene ${i + 1} — ${BOARD_QUADRANTS[i]}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
   });
-  return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the cells of image 1 in ONE image, one scene per cell, in order.`,
+  const unused = BOARD_QUADRANTS.slice(frames.length);
+  const spare = unused.length
+    ? `Leave ${unused.join(', ')} of the 2×2 grid completely blank pure white; never stretch ${frames.length === 1 ? '1 scene' : `${frames.length} scenes`} across the full canvas or into a 1×2 layout.`
+    : '';
+  return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order.`,
     ...scenes,
+    spare,
     BOARD_TAIL);
 }
 
@@ -298,14 +309,21 @@ export function boardInputOrder({ template, cast = [], location, props = [], sty
 }
 
 // Video clip lip-sync & audio preservation presets (Nik 2026-10-27, D-20261027-039 & D-20261027-040):
-// Boolean lipsync selector: true = singing lip-sync pre-prompt, false = spoken acting lip-sync pre-prompt.
+// Boolean/mode lipsync selector: true = singing lip-sync pre-prompt, false = spoken acting lip-sync pre-prompt, 'voiceover' = voiceover narration pre-prompt.
 // Maintain sample audio skill string preserves reference vocal timing; style_line is always placed last.
 export const LIPSYNC_SINGING_PREPROMPT = 'Singing lip-sync performance: synchronize mouth movements, vowel shapes, breath phrasing, and rhythmic cadence precisely to the vocal melody and lyrics.';
 export const LIPSYNC_ACTING_PREPROMPT = 'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.';
+export const LIPSYNC_VOICEOVER_PREPROMPT = 'Voiceover narration only: characters in frame keep lips closed and natural facial expressions while narration plays.';
 export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain original audio from sample audio';
 
 export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, style_line = '' } = {}) {
-  const pre = lipsync === true ? LIPSYNC_SINGING_PREPROMPT : (lipsync === false ? LIPSYNC_ACTING_PREPROMPT : '');
+  const pre = lipsync === true
+    ? LIPSYNC_SINGING_PREPROMPT
+    : lipsync === false
+      ? LIPSYNC_ACTING_PREPROMPT
+      : lipsync === 'voiceover'
+        ? LIPSYNC_VOICEOVER_PREPROMPT
+        : '';
   const audioSkill = (maintain_sample_audio || lipsync === true) ? `${MAINTAIN_SAMPLE_AUDIO_SKILL}.` : '';
   return join(
     pre,
