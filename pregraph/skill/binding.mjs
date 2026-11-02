@@ -571,8 +571,8 @@ function listEvidence(kind, body) {
     + JSON.stringify(body.nodes);
 }
 /** EXP-008: read_slices rounds of a whole-list call: places 2 (their evidence is already in the body), characters 8. */
-const TOOL_ROUNDS = { locations: 2, characters: 8 };
-const toolRoundsOf = kind => TOOL_ROUNDS[kind] ?? 8;
+// No read-round cap (Nik 2026-11-02): the model reads until it can answer; the read_slices description says to read narrowly.
+const toolRoundsOf = () => Infinity;
 
 async function guard(ctx, label, fn, fallback) {
   try { return await fn(); } catch (error) {
@@ -910,7 +910,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
         cacheKey: cacheKey('binding_characters_wave1', CHAR_WAVE1_SYSTEM, ''),
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
     } catch (e) { if (e?.buildAbort) throw e; }
@@ -1013,7 +1013,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w2', target: mine, candidate_roots: candidatePayload }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
         cacheKey: cacheKey('binding_characters_wave2', CHAR_WAVE2_SYSTEM, ''),
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
     } catch (e) { if (e?.buildAbort) throw e; }
@@ -1173,7 +1173,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
         cacheKey: cacheKey('binding_locations_wave1', LOC_WAVE1_SYSTEM, ''),
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
     } catch (e) { if (e?.buildAbort) throw e; }
@@ -1225,7 +1225,7 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w2', target: mine, candidate_roots: others }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
         cacheKey: cacheKey('binding_locations_wave2', LOC_WAVE2_SYSTEM, ''),
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
     } catch (e) { if (e?.buildAbort) throw e; }

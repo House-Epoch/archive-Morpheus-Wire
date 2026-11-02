@@ -69,8 +69,8 @@ export function createLiveOpenAiInvoker({
   lensModel = process.env.PREGRAPH_REPAIR_MODEL || process.env.PREGRAPH_STAGE1_MODEL || 'gpt-6-luna',
   stageAEffort = process.env.PREGRAPH_STAGE1_EFFORT || 'low',
   lensEffort = 'low',
-  stageAMaxTokens = 2048,
-  lensMaxTokens = 32768,
+  stageAMaxTokens = null,
+  lensMaxTokens = null,
   maxRetries = 5,
   onCallMetric = null
 } = {}) {
@@ -103,7 +103,7 @@ export function createLiveOpenAiInvoker({
       model,
       messages: apiMessages,
       response_format: { type: 'json_object' },
-      max_completion_tokens,
+      ...(max_completion_tokens ? { max_completion_tokens } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
       ...(req.prompt_cache_key ? { prompt_cache_key: req.prompt_cache_key } : {})
     };
@@ -154,7 +154,7 @@ export function createLiveOpenAiInvoker({
 
       if ((!content || finishReason === 'length') && attempt <= 2) {
         // Bump token ceiling or disable reasoning effort if budget was exhausted
-        payload.max_completion_tokens = Math.min(32768, payload.max_completion_tokens * 2);
+        if (payload.max_completion_tokens) payload.max_completion_tokens *= 2;
         payload.reasoning_effort = 'none';
         continue;
       }

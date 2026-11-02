@@ -7,8 +7,8 @@ test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
   assert.equal(normName('Ｅvan'), 'evan');
   assert.equal(CONFIG.stage1Effort, process.env.PREGRAPH_STAGE1_EFFORT || 'low');
-  assert.equal(CONFIG.stage1MaxTokens, 700);
-  assert.equal(CONFIG.repairMaxTokens, 32768);
+  assert.equal(CONFIG.stage1MaxTokens, 0);   // no output cap by default (Nik 2026-11-02)
+  assert.equal(CONFIG.repairMaxTokens, 0);
   assert.ok(!('stage2Parallel' in CONFIG) && !('windowTokens' in CONFIG));
   assert.equal(providerReady({ provider: 'openai', openaiKey: '' }).missing_key_name, 'OPENAI_API_KEY');
   assert.equal(providerReady({ provider: 'replicate', replicateToken: 'x' }).ok, true);

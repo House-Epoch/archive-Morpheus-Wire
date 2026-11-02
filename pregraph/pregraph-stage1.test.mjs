@@ -84,7 +84,7 @@ test('stage1Call and stage1Windows (fake model): one call per point, tokens reco
   assert.equal(r.summary.calls, 3);
   assert.deepEqual(r.windows[1].answer, {});
   assert.deepEqual(r.windows[0].answer.characters, ['Ann']);
-  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && a.maxTokens === 700 && a.system === timeGraphTier1(defs) && a.responseFormat.type === 'json_schema'));
+  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && !a.maxTokens && a.system === timeGraphTier1(defs) && a.responseFormat.type === 'json_schema'));
   assert.equal(rows.filter(x => x.kind === 'model').length, 3);
   assert.equal(rows.find(x => x.time_point === 'time_point_0002').outcome, 'unparsed');
   assert.equal(rows.find(x => x.time_point === 'time_point_0001').items.characters, 1);
