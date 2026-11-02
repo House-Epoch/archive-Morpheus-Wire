@@ -91,3 +91,19 @@ test('absorbed quotes match look words whole, and are evidence only: they never 
   assert.equal(r.has_look, false, 'evidence alone is not a look');
   assert.deepEqual(r.look_evidence, ['His golden mane was longer']);
 });
+
+test('readiness counts leads and extras apart: an extra with a look never counts toward lead coverage', () => {
+  const tps = [1, 2, 3].map(i => ({ project_id: 'p', id: `time_point_000${i}`, order: i, text: 'Lyra crossed the bridge past the bridge worker.', cast: ['character_lyra', 'character_bridge_worker'], dialogue: [], props: [] }));
+  const lyra = { id: 'character_lyra', kind: 'characters', level: 4, name: 'Lyra', fields: {}, time_points: tps.map(x => x.id) };
+  const worker = { id: 'character_bridge_worker', kind: 'characters', level: 4, name: 'bridge worker', fields: { appearance: 'young, long-tailed' }, time_points: ['time_point_0002'] };
+  const map = buildStoryMap({ project_id: 'p', nodes: [lyra, worker], timePoints: tps, edges: [], sources: [] });
+  const r = map.indexes.readiness_report;
+  assert.equal(r.characters.find(c => c.id === 'character_bridge_worker').is_extra, true, 'precondition: the role label is an extra');
+  const sum = r.summary;
+  assert.equal(sum.lead_cast_total, 1);
+  assert.equal(sum.lead_cast_with_look, 0);
+  assert.deepEqual(sum.lead_cast_missing_look, ['Lyra']);
+  assert.equal(sum.extras_with_look, 1);
+  assert.equal(sum.characters_with_look, undefined, 'the mixed count is gone');
+  assert.equal(sum.ready_for_references, false);
+});
