@@ -15,6 +15,23 @@ export const NAME_TAG_ROLES = new Set(['reference', 'icon', 'state', 'sheet']);
 const tagRole = role => NAME_TAG_ROLES.has(role) || role === 'style_ref';
 const coded = (message, status = 409, details) => Object.assign(Error(message), { status, ...(details ? { details } : {}) });
 
+// Known same_as alias groups per (project_id, node), populated when currentSlots is called with same_as_members so downstream
+// tagLinkFor / generationInput / bytesOf calls on the canonical node also resolve links stored on folded short-name nodes.
+const NODE_ALIASES = new Map();
+function rememberAliases(project_id, nodes) {
+  if (!project_id || nodes.length < 2) return;
+  for (const n of nodes) {
+    const key = `${project_id}:${n}`;
+    const set = NODE_ALIASES.get(key) ?? new Set();
+    for (const other of nodes) if (other && other !== n) set.add(other);
+    NODE_ALIASES.set(key, set);
+  }
+}
+function rememberedAliases(project_id, node) {
+  if (!project_id || !node) return [];
+  return [...(NODE_ALIASES.get(`${project_id}:${node}`) ?? [])];
+}
+
 // The slot goes with every link: Story Atom decides what is done by it and fills a cast member's sheet field from the front piece
 // (loop 8: no slot was sent, so no character ever counted as done and every wave would bill a finished sheet again).
 const contract = (project_id, l) => ({ project_id, link_id: l.link_id, node: l.node, media_id: l.media_id, role: l.role,
@@ -82,11 +99,13 @@ export async function tagCopiesOf(ctx, project_id, links = []) {
 // The tag link of a clean media item under one node: { role, label }, or null. The label is the piece label the dissect gave
 // it (association_meta.label, e.g. "Julie · FRONT"); a link without one is named from its node at dispatch.
 // The named node is tried first, then each node in `also` (the caller's own equivalents: the workspace a style reference was linked
-// under before Story Atom re-homed it onto its media_style node, or an entity's base node for a picture its state reuses). The
-// answer names the node the link was found under. A tolerant read: rows stored before the write recorded the resolved node still resolve.
+// under before Story Atom re-homed it onto its media_style node, an entity's base node for a picture its state reuses, or a folded
+// same_as alias node). The answer names the node the link was found under. A tolerant read: rows stored before the write recorded
+// the resolved node still resolve.
 export async function tagLinkFor(ctx, project_id, node, media_id, { also = [] } = {}) {
   if (!node) return null;
-  for (const n of [node, ...also.filter(a => a && a !== node)]) {
+  const candidates = [...new Set([node, ...also.filter(a => a && a !== node), ...rememberedAliases(project_id, node)])];
+  for (const n of candidates) {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: n })).links ?? [];
     const link = links.find(l => l.media_id === media_id && tagRole(l.role));
     if (link) return { role: link.role, label: link.association_meta?.label ?? null, node: n };
@@ -168,10 +187,23 @@ export async function generationInput(ctx, project_id, media_id, { node = null, 
 }
 
 // A node's current links in one workspace: this workspace's first, then those of no workspace; another workspace's never.
-export async function currentSlots(ctx, project_id, node, workspace_id = null) {
-  const all = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+// When `also` carries same_as_members aliases, links on the canonical node win over fallback aliases within the same workspace tier.
+export async function currentSlots(ctx, project_id, node, workspace_id = null, also = []) {
+  const nodes = [...new Set([node, ...(Array.isArray(also) ? also : []).filter(a => a && a !== node)])];
+  rememberAliases(project_id, nodes);
+  const all = [];
+  for (const n of nodes) {
+    const rows = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: n })).links ?? [];
+    for (const r of rows) all.push(r.node ? r : { ...r, node: n });
+  }
   const mine = l => Boolean(workspace_id) && l.workspace_id === workspace_id;
-  const links = all.filter(l => !l.workspace_id || !workspace_id || mine(l)).sort((a, b) => Number(mine(b)) - Number(mine(a)));
+  const rankNode = l => {
+    const idx = nodes.indexOf(l.node ?? node);
+    return idx === -1 ? nodes.length : idx;
+  };
+  const links = all
+    .filter(l => !l.workspace_id || !workspace_id || mine(l))
+    .sort((a, b) => (Number(mine(b)) - Number(mine(a))) || (rankNode(a) - rankNode(b)));
   const by = new Map();
   for (const l of links) if (!l.is_stale && l.slot && !by.has(l.slot)) by.set(l.slot, l);
   return { slot: s => by.get(s)?.media_id, links };

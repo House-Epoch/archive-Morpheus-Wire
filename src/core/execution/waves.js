@@ -39,11 +39,11 @@ export const stageOf = name => {
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
-// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 30 s) plus its one automatic
-// dialogue extension, which its APPROVE covers (03).
+// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 30 s); its one automatic
+// dialogue extension is added only when clip_extend is ready/enabled.
 // An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
 export const routeName = entry => entry.route || entry.slot;
-export function priceSlot(workspace_id, entry) {
+export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const name = routeName(entry);
   const route = routeOf(name);
   if (!route) return null;
@@ -57,7 +57,7 @@ export function priceSlot(workspace_id, entry) {
   // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2). Its time
   // points are frozen on the item, so the prepare builds exactly the board that was approved.
   const frames = route.wave === 'storyboards' ? (entry.time_points?.length ?? null) : null;
-  const extend = name === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
+  const extend = name === 'clip' && extendEnabled ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
   return {
     key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: name, stage: stageOf(name),
@@ -84,10 +84,74 @@ export function assertCastSheets(bi) {
   if (missing.length) throw coded('CAST_SHEET_MISSING', 409, { cast: missing, board: bi.node ?? null });
 }
 
+export function inspectBoardManifest(bi) {
+  if (!bi || typeof bi !== 'object') return {};
+  const tps = Array.isArray(bi.time_points) ? bi.time_points : [];
+  const isTrailerOrPicked = bi.workspace_output === 'trailer' || Boolean(bi.pick);
+  if (
+    isTrailerOrPicked &&
+    tps.length > 0 &&
+    tps.length < 4 &&
+    (bi.scene_time_points_count ?? 0) >= 4 &&
+    bi.pick?.allow_underfilled !== true &&
+    bi.allow_underfilled !== true
+  ) {
+    throw coded('BOARD_UNDERFILLED', 409, {
+      board: bi.node ?? null,
+      cells_filled: tps.length,
+      expected_cells: 4,
+      time_points: tps.map(t => t.time_point),
+    });
+  }
+  const broken_beat = [];
+  if (Array.isArray(bi.skipped) && bi.skipped.length > 0) {
+    broken_beat.push(`Skipped in-scene time points inside board ${bi.node ?? ''}: ${bi.skipped.map(s => s.time_point).join(', ')}`);
+  }
+  for (const t of tps) {
+    for (const d of t.dialogue ?? []) {
+      if (d?.merged_into) {
+        broken_beat.push(`Split quote at ${t.time_point} continues across board boundary into ${d.merged_into}`);
+      }
+    }
+  }
+  const unexplained_jump = [];
+  if (Array.isArray(bi.non_adjacent_cells) && bi.non_adjacent_cells.length > 0) {
+    for (const gap of bi.non_adjacent_cells) {
+      unexplained_jump.push(`Non-adjacent cells inside board ${bi.node ?? ''}: ${gap.from} -> ${gap.to} (${gap.gap} time points skipped)`);
+    }
+  }
+  if (bi.cut_from && !bi.pick?.reason) {
+    unexplained_jump.push(`Jump from ${bi.cut_from.time_point} into board ${bi.node ?? ''} has no arrangement reason`);
+  }
+  const out = {};
+  if (tps.length > 0 && (bi.workspace_output || bi.pick)) {
+    out.arrangement_preview = {
+      board: bi.node ?? null,
+      role: bi.pick?.role ?? null,
+      reason: bi.pick?.reason ?? null,
+      cells_filled: `${tps.length}/4`,
+      cells: tps.map((t, i) => ({
+        cell: i + 1,
+        time_point: t.time_point,
+        preview: String(t.action || t.source || '').slice(0, 120),
+      })),
+    };
+  }
+  if (broken_beat.length > 0 || unexplained_jump.length > 0) {
+    out.board_warnings = {
+      ...(broken_beat.length > 0 ? { broken_beat_warning: broken_beat } : {}),
+      ...(unexplained_jump.length > 0 ? { unexplained_jump_warning: unexplained_jump } : {}),
+    };
+  }
+  return out;
+}
+
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [], include = [], exclude = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
+  const notReady = notReadyOf(ctx);
+  const extendEnabled = !notReady.has('clip_extend');
   const items = [], unrouted = [];
   let stale = [];
   if (wave === 'rebuild') {
@@ -99,13 +163,13 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       if (link?.role === 'frame' && link.slot === 'storyboard_frame') {
         const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
         const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
-        const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }) : null;
-        if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
+        const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
+        if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
         else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
         continue;
       }
-      const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }) : null;
-      if (item && notReadyOf(ctx).has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
+      const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
+      if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
       else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
   } else {
@@ -115,8 +179,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
-      if (route.wave === wave && notReadyOf(ctx).has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry(routeName(r)) }); continue; }
-      if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
+      if (route.wave === wave && notReady.has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry(routeName(r)) }); continue; }
+      if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r, { extendEnabled }), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }
   // fC: a state served by a twin's media is not an item (no job, no price).
@@ -127,8 +191,14 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // The caller's include / exclude is applied here, before the video prompts: a clip the person did not select costs no model call.
   const unique = selected([...new Map(scoped.map(i => [i.key, i])).values()], { include, exclude });
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
-  // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip.
-  if (wave === 'storyboards') for (const it of unique) assertCastSheets(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: it.time_point ?? it.node }));
+  // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip, and trailer boards are 4/4 cells.
+  if (wave === 'storyboards') {
+    for (let i = 0; i < unique.length; i++) {
+      const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: unique[i].time_point ?? unique[i].node });
+      assertCastSheets(bi);
+      unique[i] = { ...unique[i], ...inspectBoardManifest(bi) };
+    }
+  }
   return { items: await withVideoPrompts(ctx, project_id, workspace_id, unique), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
@@ -146,14 +216,22 @@ async function withVideoPrompts(ctx, project_id, workspace_id, items) {
   const out = [];
   for (const item of items) {
     if (item.route !== 'clip') { out.push(item); continue; }
+    let bi = null;
     try {
-      const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
-      const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
-      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
-      out.push(video_prompt ? { ...item, video_prompt } : item);
+      bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
     } catch (error) {
       ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
       out.push(item);
+      continue;
+    }
+    const manifestInfo = inspectBoardManifest(bi);
+    try {
+      const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
+      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
+      out.push({ ...item, ...manifestInfo, ...(video_prompt ? { video_prompt } : {}) });
+    } catch (error) {
+      ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
+      out.push({ ...item, ...manifestInfo });
     }
   }
   return out;

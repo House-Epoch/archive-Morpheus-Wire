@@ -201,7 +201,7 @@ test('item 4: the storyboard prompt is the style sentence, then the scene edit b
   assert.equal(h.spec().arguments.params.aspect_ratio, '16:9');
   assert.equal(h.spec().inputs, undefined, 'the inputs come from compose_board_sheets, not the prompt');
   assert.equal(boardEditPrompt({ frames: [{ action: 'Evan waits', speaker: 'EVAN', line: 'Hi.' }] }),
-    'Edit image, maintain guided cells, paint all 1 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1: Evan waits. ' + P_BOARD_TAIL);
+    'Edit image, maintain guided cells, paint all 1 scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order. Scene 1 — Cell 1 (top-left): Evan waits. Leave Cell 2 (top-right), Cell 3 (bottom-left), Cell 4 (bottom-right) of the 2×2 grid completely blank pure white; never stretch 1 scene across the full canvas or into a 1×2 layout. ' + P_BOARD_TAIL);
 });
 
 // ---------------------------------------------------------------- round 2: no drift analysis, no automatic top-down choice

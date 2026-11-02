@@ -145,17 +145,19 @@ test('cast turnaround: the photo line is added only with image 3, straight after
   assert.ok(!P.castTurnaroundPrompt(castFields).includes('image 3'));
 });
 
-test('board edit prompt numbers each scene as pure action with no dialogue or text allowed',()=>{
+test('board edit prompt pins each scene to its 2x2 quadrant with blank pure-white unused cells and 90% safe margin',()=>{
   assert.equal(P.boardEditPrompt({frames:[
     {shot:'wide', action:'Evan slides the glass down the bar top', speaker:'EVAN', line:'Sit down.'},
     {shot:'close', action:'Mara looks at the door', speaker:'', line:''},
   ]}),
-    'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. Scene 2 (close): Mara looks at the door. ' + P.BOARD_TAIL);
+    'Edit image, maintain guided cells, paint all 2 scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order. Scene 1 — Cell 1 (top-left) (wide): Evan slides the glass down the bar top. Scene 2 — Cell 2 (top-right) (close): Mara looks at the door. Leave Cell 3 (bottom-left), Cell 4 (bottom-right) of the 2×2 grid completely blank pure white; never stretch 2 scenes across the full canvas or into a 1×2 layout. ' + P.BOARD_TAIL);
 });
 
 test('board edit prompt accepts 1 to 4 frames and rejects 0 or 5',()=>{
   const f = {action:'a'};
   for (let n = 1; n <= 4; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
+  assert.ok(!P.boardEditPrompt({frames:Array(4).fill(f)}).includes('completely blank pure white'), '4 frames leave no unused cells');
+  assert.ok(P.BOARD_TAIL.includes('90% safe margin'));
   assert.throws(()=>P.boardEditPrompt({frames:[]}), /board_frames_out_of_range/);
   assert.throws(()=>P.boardEditPrompt({frames:Array(5).fill(f)}), /board_frames_out_of_range/);
 });

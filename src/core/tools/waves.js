@@ -16,6 +16,15 @@ const kinds = z.array(z.enum(KINDS)).max(KINDS.length).default([]);
 const shape = { ...scope, wave, kinds, include: keys, exclude: keys };
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const fmt = n => (Math.round(n * 100) / 100).toString();
+const promptIssuesOf = items => (items ?? [])
+  .filter(i => Array.isArray(i.video_prompt?.issues) && i.video_prompt.issues.length > 0)
+  .map(i => ({ item: i.key, node: i.node, issues: i.video_prompt.issues }));
+const arrangementPreviewOf = items => (items ?? [])
+  .filter(i => i.arrangement_preview)
+  .map(i => i.arrangement_preview);
+const boardWarningsOf = items => (items ?? [])
+  .filter(i => i.board_warnings)
+  .map(i => ({ item: i.key, node: i.node, ...i.board_warnings }));
 
 async function count(ctx, p) {
   const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
@@ -98,7 +107,10 @@ export const waveTools = [
       if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make' },
         summary: 'Nothing in this wave is missing; no approval is needed.' };
       const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
-      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w) },
+      const issues = promptIssuesOf(w.items ?? e.items);
+      const arrangement_preview = arrangementPreviewOf(w.items ?? e.items);
+      const board_warnings = boardWarningsOf(w.items ?? e.items);
+      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), approve: approve(w) },
         summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' };
     },
   },
@@ -123,7 +135,10 @@ export const waveTools = [
       const jobs = await withFinalPrompts(ctx, w.project_id ?? p.project_id, w.jobs ?? []);
       const prompts = new Map(jobs.filter(j => j.final_prompt !== null).map(j => [j.item_key, j.final_prompt]));
       const items = (w.items ?? []).map(i => (prompts.has(i.key) ? { ...i, final_prompt: prompts.get(i.key) } : i));
-      return { data: { ...w, jobs, items, ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
+      const issues = promptIssuesOf(items);
+      const arrangement_preview = arrangementPreviewOf(items);
+      const board_warnings = boardWarningsOf(items);
+      return { data: { ...w, jobs, items, ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
         summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + plural(w.jobs.length, 'job') + ' admitted.' };
     },
   },

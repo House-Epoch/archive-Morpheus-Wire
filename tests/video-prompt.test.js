@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { executionTools } from '../src/core/tools/execution.js';
 import { waveItems, waveItemRequest } from '../src/core/execution/waves.js';
-import { basisOf, boardSlices, boardVideoPrompt, loadVideoPromptPreset, openaiVideoPrompter, VIDEO_PROMPT_MODEL } from '../src/core/execution/video-prompt.js';
+import { auditBoardSlices, basisOf, boardSlices, boardVideoPrompt, loadVideoPromptPreset, openaiVideoPrompter, VIDEO_PROMPT_MODEL } from '../src/core/execution/video-prompt.js';
 import { beatWindow, clipSeconds } from '../src/core/execution/routes.js';
 import { stack } from './stack.js';
 import { users } from './helpers.js';
 import * as executionModule from '../src/core/tools/execution.js';
 
-// The clip's video prompt (Nik 2026-10-31): one OpenAI vision call per director board, written when the wave is frozen, used at prepare.
+// The clip's video prompt (Nik 2026-10-31): one OpenAI vision call per director board (plus Step 1 audit when context radius exists), written when the wave is frozen, used at prepare.
 // Fakes only: a fake fetch for the Responses API, a fake wave store, Story Atom and media store. Nothing is paid, nothing leaves the machine.
 const OWNER = 'user_julie_writer', PROJECT = 'project_julie', WS = 'workspace_trailer', WAVE = 'wave_' + '1'.repeat(32);
 const media = n => 'media_' + String(n).repeat(32).slice(0, 32);
@@ -25,17 +25,22 @@ const BI = {
 };
 const OK = text => ({ id: 'resp_1', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 10, output_tokens: 20 } });
 const fakeFetch = (reply = OK('0-8s: Mara Quill sprints.'), status = 200) => {
-  const f = async (url, init) => { f.calls.push({ url, init, body: JSON.parse(init.body) }); return { ok: status < 400, status, json: async () => reply }; };
+  const f = async (url, init) => {
+    const res = typeof reply === 'function' ? reply(f.calls.length, JSON.parse(init.body)) : reply;
+    f.calls.push({ url, init, body: JSON.parse(init.body) });
+    return { ok: status < 400, status, json: async () => res };
+  };
   f.calls = [];
   return f;
 };
 
 // ---------------------------------------------------------------- preset, prompter
-test('the preset loads: v1 is the latest and has its text; an unknown version is refused', () => {
+test('the preset loads: v2 is the latest and has its text; v1 still loads; an unknown version is refused', () => {
   const p = loadVideoPromptPreset();
-  assert.equal(p.version, 'v1');
+  assert.equal(p.version, 'v2');
   assert.ok(p.text.startsWith('You write the video prompt for ONE clip') && p.text.length > 1000);
-  assert.equal(loadVideoPromptPreset('v1').text, p.text);
+  assert.equal(loadVideoPromptPreset('v2').text, p.text);
+  assert.ok(loadVideoPromptPreset('v1').text.startsWith('You write the video prompt for ONE clip'));
   assert.throws(() => loadVideoPromptPreset('latest'), /video_prompt_preset_unknown/);
   assert.throws(() => loadVideoPromptPreset('v99'));
 });
@@ -93,13 +98,57 @@ test('boardSlices: four windows 0-8 / 8-16 / 16-24 / 24-30, verbatim words, name
   assert.equal(boardSlices({ node: 'b', time_points: [{ time_point: 'time_point_0001', cast: ['character_old_ned'] }] })[0].cast[0], 'Old Ned', 'an unnamed node is prettified');
 });
 
+test('boardSlices with radius: attaches context_before, skipped, context_after, allowed_dialogue, forbidden_context_dialogue, and runs 2-step audit+prompt', async () => {
+  const biWithRadius = {
+    ...BI,
+    time_points: [
+      tp(2, { dialogue: [{ speaker: 'Mara Quill (V.O.)', line: 'Who left the light on?', delivery: 'voiceover', full_line: 'Tell me now: Who left the light on?' }] }),
+      tp(4, { dialogue: [{ speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' }] }),
+    ],
+    context_before: [{ time_point: 'time_point_0001', source: 'Mara climbs up.', action: 'Mara climbs up.', dialogue: [{ speaker: 'Mara Quill (V.O.)', line: 'Tell me now:', merged_into: 'time_point_0002' }, { speaker: 'Guard', line: 'Halt!' }], cast: ['character_mara_quill'] }],
+    skipped: [{ time_point: 'time_point_0003', after_time_point: 'time_point_0002', source: 'Mara pauses on the landing.', action: 'Mara pauses on the landing.', dialogue: [{ speaker: 'Mara Quill', line: 'Skipped line.' }], cast: ['character_mara_quill'] }],
+    context_after: [{ time_point: 'time_point_0005', source: 'Mara opens the lantern room.', action: 'Mara opens the lantern room.', dialogue: [], cast: ['character_mara_quill'] }],
+    cut_from: { time_point: 'time_point_0000', location: 'location_dock', source: 'At the dock.' },
+  };
+  const slices = boardSlices(biWithRadius, 16);
+  assert.equal(slices.has_radius, true);
+  assert.equal(slices.context_before.length, 1);
+  assert.equal(slices.skipped.length, 1);
+  assert.equal(slices.context_after.length, 1);
+  assert.deepEqual(slices.allowed_dialogue, [
+    { window: '0-8s', speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' },
+    { window: '8-16s', speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' },
+  ]);
+  assert.deepEqual(slices.forbidden_context_dialogue, [
+    { time_point: 'time_point_0001', source_kind: 'context_before', speaker: 'Guard', line: 'Halt!' },
+    { time_point: 'time_point_0003', source_kind: 'skipped', speaker: 'Mara Quill', line: 'Skipped line.' },
+  ]);
+
+  // 2-step openaiVideoPrompter: Step 1 (audit JSON) -> Step 2 (final clip prompt)
+  const auditReply = JSON.stringify({
+    entry_state: 'Mara reaches the top of the stairs from the landing.',
+    exit_state: 'Mara turns toward the lantern room door.',
+    slices: [
+      { window: '0-8s', time_point: 'time_point_0002', action: 'Mara reaches the landing and looks up.', dialogue: [{ speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' }], bridge_to_next: 'She steps past the landing.' },
+      { window: '8-16s', time_point: 'time_point_0004', action: 'Mara pauses by the lantern room door.', dialogue: [{ speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' }] },
+    ],
+    issues: [{ kind: 'split_quote_repaired', time_point: 'time_point_0002', detail: 'Joined split V.O. across 0001 and 0002.' }],
+  });
+  const f = fakeFetch(callIdx => (callIdx === 0 ? OK(auditReply) : OK('0-8s: Mara reaches the landing. 8-16s: Mara pauses by the door.')));
+  const prompter = openaiVideoPrompter({ OPENAI_API_KEY: 'sk-test' }, f);
+  const res = await prompter({ instructions: loadVideoPromptPreset().text, slices, image: await png() });
+  assert.equal(f.calls.length, 2, 'Step 1 slice audit + Step 2 clip prompt');
+  assert.deepEqual(res.issues, [{ kind: 'split_quote_repaired', time_point: 'time_point_0002', detail: 'Joined split V.O. across 0001 and 0002.' }]);
+  assert.equal(res.text, '0-8s: Mara reaches the landing. 8-16s: Mara pauses by the door.');
+});
+
 test('basisOf is stable for the same preset, board and slices and changes with each', () => {
-  const s = boardSlices(BI, 30), base = basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s });
+  const s = boardSlices(BI, 30), base = basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s });
   assert.match(base, /^[0-9a-f]{64}$/);
-  assert.equal(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: boardSlices(BI, 30) }));
-  assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s }));
-  assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: OTHER_BOARD, slices: s }));
-  assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s.slice(1) }));
+  assert.equal(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: boardSlices(BI, 30) }));
+  assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s }));
+  assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: OTHER_BOARD, slices: s }));
+  assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s.slice(1) }));
 });
 
 // ---------------------------------------------------------------- the wave freezes it
@@ -140,7 +189,7 @@ test('an output wave puts video_prompt on the clip item with ONE call: preset as
   assert.equal(vp.calls[0].instructions, loadVideoPromptPreset().text);
   assert.deepEqual(vp.calls[0].slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
   assert.equal((await sharp(vp.calls[0].image).metadata()).width, 640);
-  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v1', 'gpt-6-luna', DIR_BOARD]);
+  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v2', 'gpt-6-luna', DIR_BOARD]);
   assert.match(clip.video_prompt.basis, /^[0-9a-f]{64}$/);
   assert.ok(!Number.isNaN(Date.parse(clip.video_prompt.made_at)));
   assert.ok(JSON.stringify(clip.video_prompt).length < 4096);
@@ -238,7 +287,7 @@ test('prepare: the prompt is the [ImageN] header then the generated text, not th
   assert.ok(!prompt.includes('Source line 1') && !prompt.includes('Action 1') && !prompt.includes('speaks aloud on camera'), 'the hand-composed beats are not used');
   assert.ok(prompt.includes('Graphic noir.'), 'the style line stays');
   assert.deepEqual(spec.inputs.map(i => i.media_id), [DIR_BOARD, STYLE]);
-  assert.deepEqual(spec.video_prompt, { preset: 'v1', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
+  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
   assert.equal(spec.arguments.params.duration, 30);
 });
 
@@ -298,7 +347,8 @@ test('second story (diner, 3 time points): windows 0-8 / 8-16 / 16-24, names, ve
   assert.deepEqual([slices[0].props, slices[0].location, slices[0].movement], [['Coffee Pot'], 'Corner Diner', [{ who: 'Rosa Vega', movement: 'pours coffee', intensity: 'low' }]]);
   assert.deepEqual(slices[1].dialogue, [{ speaker: 'Theo Park', line: 'Is this on the house?' }]);
   assert.deepEqual(slices[1].movement, [{ who: 'Theo Park', movement: 'taps the counter', intensity: 'medium' }]);
-  assert.deepEqual(slices[2].dialogue, [{ speaker: 'Narrator V.O.', line: "Nobody ever paid at Rosa's." }]);
+  assert.deepEqual(slices[2].dialogue, [{ speaker: 'Narrator V.O.', line: "Nobody ever paid at Rosa's.", delivery: 'voiceover' }]);
+  assert.equal(slices[2].dialogue[0].delivery, 'voiceover');
   assert.ok(!JSON.stringify(slices).includes('Mara') && !('dialogue' in slices[0]));
 });
 
@@ -313,5 +363,5 @@ test('second story: the wave freezes the diner board own text and prepare uses i
   assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.'), prompt);
   assert.ok(!prompt.includes('Rosa pours Theo') && !prompt.includes('Source line') && !prompt.includes('Mara'));
   assert.equal(spec.arguments.params.duration, 24);
-  assert.deepEqual(spec.video_prompt, { preset: 'v1', basis: h.item.video_prompt.basis });
+  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis });
 });

@@ -168,3 +168,27 @@ test('every storyboard cell guide is written on the shared 3 px grid: same size,
   assert.equal(px(b, 1, 300), '0,0,0');
   assert.equal(px(b, 3, 300), '255,255,255', 'the line is 3 px');
 });
+
+test('same_as_members fallback: currentSlots and storyboardPlan resolve cast crops linked on a folded short-name alias and remember the alias for tagLinkFor', async () => {
+  const { currentSlots, tagLinkFor } = await import('../src/core/execution/links.js');
+  const byNode = {
+    character_julie_miller: [],
+    character_julie: [
+      { slot: 'cast_turnaround_front', role: 'reference', media_id: m('1'), is_stale: false, association_meta: { label: 'Julie · FRONT' } },
+      { slot: 'cast_turnaround_back', role: 'reference', media_id: m('2'), is_stale: false },
+      { slot: 'cast_turnaround_icon', role: 'icon', media_id: m('3'), is_stale: false },
+    ],
+  };
+  const ctx = { owner: 'user_x', repo: { media: async (o, action, p) => (action === 'node_links' ? { links: byNode[p.node] ?? [] } : {}) } };
+  const biAlias = {
+    ...bi,
+    cast: [{ node: 'character_julie_miller', name: 'Julie Miller', billing: 1, sheet: m('1'), same_as_members: ['character_julie'] }],
+    props: [],
+    location: null,
+  };
+  const { compose } = await storyboardPlan(biAlias, (node, also) => currentSlots(ctx, 'project_alias', node, 'ws_1', also));
+  assert.deepEqual(compose.cast[0].images, { front: m('1'), back: m('2'), icon: m('3') });
+  // Downstream tagLinkFor on the canonical node finds the link stored on the folded alias without needing explicit `also`
+  const tag = await tagLinkFor(ctx, 'project_alias', 'character_julie_miller', m('1'));
+  assert.deepEqual(tag, { role: 'reference', label: 'Julie · FRONT', node: 'character_julie' });
+});

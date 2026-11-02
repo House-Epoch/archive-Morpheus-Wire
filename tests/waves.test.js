@@ -25,8 +25,8 @@ test('one time point is 8 s; a clip is at most 4 time points capped at the Seeda
   assert.deepEqual([clipSeconds(1), clipSeconds(2), clipSeconds(3), clipSeconds(4), clipSeconds(9), clipSeconds(0), clipSeconds(undefined)], [8, 16, 24, 30, 30, 30, 30]);
 });
 
-test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points plus its one extension', () => {
-  const price = (slot, extra = {}) => priceSlot(WS, { node: 'character_julie', slot, kind: 'cast', ...extra });
+test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points (extension added only when clip_extend is enabled)', () => {
+  const price = (slot, extra = {}, opts = {}) => priceSlot(WS, { node: 'character_julie', slot, kind: 'cast', ...extra }, opts);
   assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits, price('cast_turnaround').params.thinking_level], ['nano_banana_2_1', 2, 'high']);
   assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['nano_banana_2_1', 1.5]);
   assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 2, 'gpt_image_2_5']);
@@ -35,7 +35,11 @@ test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboard
   assert.deepEqual([price('storyboard').params.resolution, price('storyboard').params.thinking_level], ['2k', 'high']);
   assert.deepEqual([price('comic_page').model, price('comic_page').params.resolution, price('comic_page').params.aspect_ratio, price('comic_page').credits, price('comic_page').fallback], ['nano_banana_2_1', '1k', '2:3', 1.5, 'gpt_image_2_5']);
   const clip = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] });
-  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 24, 9, 81]);
+  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 24, undefined, 72]);
+  const clip16 = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002'] });
+  assert.deepEqual([clip16.seconds, clip16.extension_credits, clip16.credits], [16, undefined, 48]);
+  const clipWithExtend = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] }, { extendEnabled: true });
+  assert.deepEqual([clipWithExtend.seconds, clipWithExtend.extension_credits, clipWithExtend.credits], [24, 9, 81]);
   assert.equal(price('clip', { node: 'board_0001' }).seconds, 30, 'an unknown length prices the 30 s maximum');
   assert.equal(price('clip', { node: 'board_0001', time_points: ['time_point_0001'] }).seconds, 8, 'one time point is 8 s');
   assert.equal(price('clip', { node: 'board_0001', time_points: Array(9).fill('time_point_0001') }).seconds, 30);

@@ -1,0 +1,476 @@
+import { createHash } from 'node:crypto';
+import { BOARD_CELLS, SECONDS_PER_TIME_POINT } from './routes.js';
+import { linkMedia } from './links.js';
+
+export const TRAILER_MODEL = 'gpt-6-luna', TRAILER_EFFORT = 'high';
+export const TRAILER_ROLES = Object.freeze(['hook', 'world', 'inciting', 'setup', 'escalation', 'turn', 'button', 'premise']);
+export const DEFAULT_TRAILER_ARC = Object.freeze(['hook', 'setup', 'turn', 'escalation', 'button']);
+const fail = (message, status = 409, details) => Object.assign(Error(message), { status, ...(details ? { details } : {}) });
+
+const textOf = data => (data?.output ?? []).filter(o => o?.type === 'message').flatMap(o => o.content ?? []).filter(c => c?.type === 'output_text').map(c => c.text).join('\n');
+const parseJson = text => {
+  const s = String(text ?? '').trim();
+  const m = /```(?:json)?\s*([\s\S]*?)```/i.exec(s);
+  const raw = m ? m[1].trim() : s;
+  const start = raw.indexOf('{'), end = raw.lastIndexOf('}');
+  return JSON.parse(start >= 0 && end > start ? raw.slice(start, end + 1) : raw);
+};
+
+export function openaiTrailerPlanner(env, fetchImpl = globalThis.fetch) {
+  if (!env?.OPENAI_API_KEY) return null;
+  const model = env.OPENAI_TRAILER_MODEL || TRAILER_MODEL;
+  return async ({ instructions, payload }) => {
+    const r = await fetchImpl((env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + env.OPENAI_API_KEY, 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(120000),
+      body: JSON.stringify({
+        model,
+        reasoning: { effort: TRAILER_EFFORT },
+        instructions,
+        prompt_cache_key: 'morpheus-trailer-planner:' + createHash('sha256').update(String(instructions ?? '')).digest('hex').slice(0, 16),
+        input: [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify(payload) }] }],
+        max_output_tokens: 8000,
+      }),
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok) throw fail('trailer_planner_failed', 502, { status: r.status, code: data?.error?.code ?? null });
+    return { parsed: parseJson(textOf(data)), model, usage: data?.usage ?? null, response_id: data?.id ?? null };
+  };
+}
+
+export const TRAILER_PLANNER_INSTRUCTIONS = [
+  'You are a trailer editor selecting complete 4-cell board beats for a trailer workspace.',
+  'A board is 4 cells (4 consecutive time points in the same top-level location), and 1 clip comes from 1 full board.',
+  'Always pick in 4-time-point board units whenever the scene has at least 4 time points.',
+  'Structure picks in trailer arc order: hook -> setup/world/inciting -> turn -> escalation -> button, stopping before the spoiler_line.',
+  'Never cut a beat mid-sentence or split a spoken dialogue line across a pick boundary.',
+  'Never repeat any time point across picks.',
+  'When include_narration is true, write a narration_script ([{ span_index, after_pick_id, at_seconds, line, voice_direction }]) that bridges cuts in trailer tone, avoids spoilers past the turn, and never repeats words from on_screen_dialogue.',
+  'Return strict JSON: { "picks": [{ "pick_id", "role", "beat", "time_points", "reason", "narration_span"? }], "narration_script": [...] }.',
+].join(' ');
+
+function topLocOf(locId, locParents) {
+  let cur = locId || null;
+  const seen = new Set();
+  while (cur && locParents.get(cur) && !seen.has(cur)) {
+    seen.add(cur);
+    cur = locParents.get(cur);
+  }
+  return cur;
+}
+
+function normTimePoints(rawTps = [], nodes = []) {
+  const locParents = new Map();
+  const names = new Map();
+  for (const n of nodes) {
+    const id = n.id ?? n.node;
+    if (!id) continue;
+    if (n.name) names.set(id, n.name);
+    if (n.kind === 'locations' && n.fields?.parent) locParents.set(id, n.fields.parent);
+  }
+  return rawTps.map((t, idx) => {
+    const id = t.time_point ?? t.id ?? `time_point_${String(idx + 1).padStart(4, '0')}`;
+    const rawLoc = t.parent_location || t.location || null;
+    const location = topLocOf(rawLoc, locParents);
+    const verbatim = String(t.verbatim ?? t.source ?? t.text ?? t.action ?? '').trim();
+    const action = String(t.action ?? t.verbatim ?? t.source ?? t.text ?? '').trim();
+    const dialogue = Array.isArray(t.dialogue)
+      ? t.dialogue
+          .map(d => (typeof d === 'string' ? { line: d } : d))
+          .filter(d => d && typeof d.line === 'string' && d.line.trim())
+          .map(d => ({ ...(d.speaker ? { speaker: names.get(d.speaker) || d.speaker } : {}), line: d.line.trim() }))
+      : [];
+    const cast = Array.isArray(t.cast) ? t.cast.filter(Boolean) : [];
+    return { id, index: idx, location, raw_location: t.location || null, verbatim, action, dialogue, cast };
+  });
+}
+
+// Checks whether tpA -> tpB is mid-sentence or splits an open dialogue quote across adjacent time points in the same location.
+function splitsSentenceOrDialogue(tpA, tpB) {
+  if (!tpA || !tpB) return false;
+  if (tpA.location && tpB.location && tpA.location !== tpB.location) return false;
+  const aText = tpA.verbatim || tpA.action || '';
+  const bText = tpB.verbatim || tpB.action || '';
+  if (aText && !/[.!?…"”'’)\]]\s*$/.test(aText)) return true;
+  if (bText && /^[a-z,;:]/.test(bText)) return true;
+  const openQuotesA = (aText.match(/["“”]/g) || []).length % 2 === 1;
+  if (openQuotesA) return true;
+  const aLast = tpA.dialogue?.at(-1), bFirst = tpB.dialogue?.[0];
+  if (aLast && !/[.!?…"”'’]\s*$/.test(aLast.line)) return true;
+  if (bFirst && /^[a-z]/.test(bFirst.line) && (!aLast || aLast.speaker === bFirst.speaker)) return true;
+  return false;
+}
+
+/**
+ * Expands a seed index (or range) into a complete beat of up to maxLen (default 4) consecutive time points in the same location.
+ * First heals any split sentence/dialogue boundary; then, if fillFullBoard is true, expands within the same scene up to maxLen
+ * so a pick in a >= 4 time-point scene always fills all 4 cells of its board.
+ */
+export function expandCompleteBeat(tps, startIdx, endIdx = startIdx, maxLen = BOARD_CELLS, used = new Set(), fillFullBoard = true) {
+  let lo = startIdx, hi = Math.min(tps.length - 1, Math.max(startIdx, endIdx));
+  if (lo < 0 || lo >= tps.length) return [];
+  if ( (hi - lo + 1) > maxLen) hi = lo + maxLen - 1;
+  const loc = tps[lo]?.location || null;
+  const sameLoc = idx => {
+    const l = tps[idx]?.location || null;
+    return !loc || !l || l === loc;
+  };
+  // Ensure initial range stays in the same location
+  for (let i = lo + 1; i <= hi; i++) {
+    if (!sameLoc(i) || used.has(tps[i].id)) {
+      hi = i - 1;
+      break;
+    }
+  }
+  // 1. Expand backward if lo starts mid-sentence from lo - 1
+  while (lo > 0 && (hi - lo + 1) < maxLen && !used.has(tps[lo - 1].id) && sameLoc(lo - 1) && splitsSentenceOrDialogue(tps[lo - 1], tps[lo])) {
+    lo--;
+  }
+  // 2. Expand forward if hi ends mid-sentence into hi + 1
+  while (hi + 1 < tps.length && (hi - lo + 1) < maxLen && !used.has(tps[hi + 1].id) && sameLoc(hi + 1) && splitsSentenceOrDialogue(tps[hi], tps[hi + 1])) {
+    hi++;
+  }
+  // 3. Fill to a 4-cell board when the same scene has contiguous unused time points available
+  if (fillFullBoard && (hi - lo + 1) < maxLen) {
+    while (hi + 1 < tps.length && (hi - lo + 1) < maxLen && !used.has(tps[hi + 1].id) && sameLoc(hi + 1)) {
+      hi++;
+    }
+    while (lo > 0 && (hi - lo + 1) < maxLen && !used.has(tps[lo - 1].id) && sameLoc(lo - 1)) {
+      lo--;
+    }
+  }
+  return tps.slice(lo, hi + 1);
+}
+
+const STOP_WORDS = new Set(['the', 'and', 'for', 'that', 'this', 'with', 'from', 'into', 'over', 'under', 'through', 'before', 'after', 'every', 'when', 'where', 'what', 'while', 'their', 'there', 'here', 'have', 'will', 'your', 'they', 'them', 'were', 'been', 'only', 'just', 'like', 'some', 'more', 'than', 'then', 'very', 'into', 'upon', 'about']);
+const contentWords = text => (String(text ?? '').toLowerCase().match(/[a-z]{3,}/g) || []).filter(w => !STOP_WORDS.has(w));
+
+function sanitizeNarrationLine(line, forbiddenWords, role, index) {
+  const words = String(line ?? '').trim().split(/\s+/).filter(Boolean);
+  const filtered = words.filter(w => {
+    const clean = w.toLowerCase().replace(/[^a-z]/g, '');
+    return clean.length < 3 || !forbiddenWords.has(clean);
+  });
+  let out = filtered.join(' ').replace(/\s+([,.;!?])/g, '$1').trim();
+  const hasForbidden = contentWords(out).some(w => forbiddenWords.has(w));
+  if (!out || out.split(/\s+/).length < 4 || hasForbidden) {
+    const fallbacks = [
+      'One quiet choice changes everything.',
+      'Beneath the surface, the pressure rises.',
+      'Every secret demands a reckoning.',
+      'No turning back once the line is crossed.',
+      'Before dawn, the truth comes due.',
+    ];
+    for (const cand of fallbacks) {
+      if (!contentWords(cand).some(w => forbiddenWords.has(w))) return cand;
+    }
+    return `Moment ${index + 1} shifts the balance.`;
+  }
+  return out;
+}
+
+function computeSpoilerCutoff(tps) {
+  const n = tps.length;
+  if (n < 8) return { cutoffIndex: n, beforeTimePoint: null };
+  const idx = Math.floor(n * 0.75);
+  return { cutoffIndex: idx, beforeTimePoint: tps[idx]?.id ?? null };
+}
+
+function deterministicTrailerPlan(tps, targetCount, includeNarration) {
+  const used = new Set();
+  const picks = [];
+  const { cutoffIndex } = computeSpoilerCutoff(tps);
+  const eligible = tps.slice(0, cutoffIndex);
+  const n = eligible.length;
+  const boardBudget = Math.max(1, Math.ceil(targetCount / BOARD_CELLS));
+  const desiredPicks = Math.min(DEFAULT_TRAILER_ARC.length, Math.max(2, boardBudget), n);
+  const anchors = [];
+  for (let i = 0; i < desiredPicks; i++) {
+    const frac = desiredPicks === 1 ? 0 : i / (desiredPicks - 1);
+    anchors.push(Math.min(n - 1, Math.round(frac * (n - 1))));
+  }
+
+  let totalTps = 0;
+  for (let i = 0; i < anchors.length && totalTps < targetCount; i++) {
+    let seed = anchors[i];
+    while (seed < n && used.has(eligible[seed].id)) seed++;
+    if (seed >= n) {
+      seed = eligible.findIndex(t => !used.has(t.id));
+      if (seed < 0) break;
+    }
+    const remainingBudget = Math.max(1, targetCount - totalTps);
+    const maxForPick = Math.min(BOARD_CELLS, remainingBudget);
+    const beat = expandCompleteBeat(eligible, seed, seed, maxForPick, used, true);
+    if (!beat.length) continue;
+    for (const b of beat) used.add(b.id);
+    totalTps += beat.length;
+    const role = DEFAULT_TRAILER_ARC[Math.min(i, DEFAULT_TRAILER_ARC.length - 1)];
+    const pick_id = `pick_${i + 1}_${role}`;
+    picks.push({
+      pick_id,
+      role,
+      beat: beat[0].action || beat[0].verbatim || `${role} beat`,
+      time_points: beat.map(b => b.id),
+      reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${beat.length * SECONDS_PER_TIME_POINT}s).`,
+    });
+  }
+
+  return { picks, narration_script: includeNarration ? [] : [] };
+}
+
+function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarration = []) {
+  const byId = new Map(tps.map(t => [t.id, t]));
+  const used = new Set();
+  const picks = [];
+
+  for (const rp of rawPicks || []) {
+    const reqIds = (Array.isArray(rp?.time_points) ? rp.time_points : []).filter(id => byId.has(id) && !used.has(id));
+    if (!reqIds.length) continue;
+    const firstIdx = byId.get(reqIds[0]).index;
+    const lastIdx = byId.get(reqIds.at(-1)).index;
+    const remainingBudget = Math.max(1, targetCount - used.size);
+    const maxForPick = Math.min(BOARD_CELLS, Math.max(reqIds.length, remainingBudget));
+    const beat = expandCompleteBeat(tps, firstIdx, lastIdx, maxForPick, used, true);
+    const finalBeat = beat.filter(b => !used.has(b.id)).slice(0, BOARD_CELLS);
+    if (!finalBeat.length) continue;
+    for (const b of finalBeat) used.add(b.id);
+    const role = TRAILER_ROLES.includes(rp.role) ? rp.role : DEFAULT_TRAILER_ARC[Math.min(picks.length, DEFAULT_TRAILER_ARC.length - 1)];
+    const board_index = picks.length + 1;
+    const pick_id = typeof rp.pick_id === 'string' && /^[a-z0-9_]+$/i.test(rp.pick_id) ? rp.pick_id : `pick_${board_index}_${role}`;
+    const on_screen_dialogue = finalBeat.flatMap(b => b.dialogue || []);
+    const location = finalBeat.find(b => b.location)?.location ?? null;
+    const cast = [...new Set(finalBeat.flatMap(b => b.cast || []))];
+    const beatSummary = typeof rp.beat === 'string' && rp.beat.trim()
+      ? rp.beat.trim()
+      : (finalBeat[0].action || finalBeat[0].verbatim || `${role} beat`).slice(0, 140);
+    const cells = finalBeat.map((b, cIdx) => ({
+      cell: cIdx + 1,
+      time_point: b.id,
+      preview: (b.action || b.verbatim || '').slice(0, 140),
+    }));
+    picks.push({
+      pick_id,
+      board_index,
+      role,
+      beat: beatSummary,
+      time_points: finalBeat.map(b => b.id),
+      cell_count: finalBeat.length,
+      cells_filled: `${finalBeat.length}/${BOARD_CELLS}`,
+      full_board: finalBeat.length === BOARD_CELLS,
+      cells,
+      location,
+      cast,
+      on_screen_dialogue,
+      reason: typeof rp.reason === 'string' && rp.reason.trim()
+        ? rp.reason.trim()
+        : `Complete ${role} beat (${finalBeat.length}/${BOARD_CELLS} cells, ${finalBeat.length * SECONDS_PER_TIME_POINT}s).`,
+    });
+    if (used.size >= targetCount) break;
+  }
+
+  const allDialogueWords = new Set(
+    picks.flatMap(p => p.on_screen_dialogue.flatMap(d => contentWords(d.line)))
+  );
+
+  const narration_script = [];
+  if (includeNarration && picks.length > 0) {
+    let elapsed = 0;
+    const pickStartSec = new Map();
+    for (const p of picks) {
+      pickStartSec.set(p.pick_id, elapsed);
+      elapsed += p.time_points.length * SECONDS_PER_TIME_POINT;
+    }
+    const turnIdx = Math.max(0, picks.findIndex(p => p.role === 'turn'));
+    const rawSpans = Array.isArray(rawNarration) && rawNarration.length ? rawNarration : picks.slice(0, Math.min(3, picks.length)).map((p, i) => ({
+      span_index: i + 1,
+      after_pick_id: p.pick_id,
+      at_seconds: pickStartSec.get(p.pick_id) ?? 0,
+      line: '',
+      voice_direction: i === 0 ? 'low, intriguing trailer narrator' : 'tense, measured trailer cadence',
+    }));
+
+    for (const [i, s] of rawSpans.entries()) {
+      const targetPick = picks.find(p => p.pick_id === s.after_pick_id) || picks[Math.min(i, turnIdx >= 0 ? turnIdx : picks.length - 1)];
+      const at_seconds = typeof s.at_seconds === 'number' && s.at_seconds >= 0 ? s.at_seconds : (pickStartSec.get(targetPick.pick_id) ?? 0);
+      const line = sanitizeNarrationLine(s.line, allDialogueWords, targetPick.role, i);
+      const voice_direction = typeof s.voice_direction === 'string' && s.voice_direction.trim() ? s.voice_direction.trim() : 'measured cinematic trailer narrator';
+      const entry = {
+        span_index: i + 1,
+        after_pick_id: targetPick.pick_id,
+        at_seconds,
+        line,
+        voice_direction,
+      };
+      narration_script.push(entry);
+      if (!targetPick.narration_span) {
+        targetPick.narration_span = { span_index: entry.span_index, at_seconds: entry.at_seconds, line: entry.line, voice_direction: entry.voice_direction };
+      }
+    }
+  }
+
+  return { picks, narration_script };
+}
+
+async function findReuseCandidates(ctx, project_id, workspace_id, picks) {
+  if (!ctx?.repo?.media) return [];
+  const reuse_candidates = [];
+  for (const p of picks) {
+    for (const tp of p.time_points) {
+      const res = await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: tp }).catch(() => ({ links: [] }));
+      const links = Array.isArray(res?.links) ? res.links : [];
+      for (const l of links) {
+        if (!l || l.is_stale || l.variant !== 'clean' || !l.is_current) continue;
+        if (!['frame', 'clip'].includes(l.role)) continue;
+        if (l.workspace_id && l.workspace_id === workspace_id) continue;
+        reuse_candidates.push({
+          pick_id: p.pick_id,
+          time_point: tp,
+          role: l.role,
+          slot: l.slot || (l.role === 'frame' ? 'storyboard_frame' : 'clip'),
+          media_id: l.media_id,
+          source_workspace_id: l.workspace_id || null,
+        });
+      }
+    }
+  }
+  return reuse_candidates;
+}
+
+export async function pickTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, include_narration = true, time_points = [], nodes = [] }) {
+  const targetCount = Math.max(1, Math.min(28, Math.round(Number(target_seconds || 60) / SECONDS_PER_TIME_POINT)));
+  let rawTps = Array.isArray(time_points) ? time_points : [];
+  let rawNodes = Array.isArray(nodes) ? nodes : [];
+  if (!rawTps.length && ctx?.storyAtom?.requiredMedia) {
+    const req = await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id).catch(() => []);
+    const seen = new Set();
+    for (const item of req) {
+      for (const tp of item.time_points || (item.time_point ? [item.time_point] : [])) {
+        if (tp && !seen.has(tp)) {
+          seen.add(tp);
+          rawTps.push({ time_point: tp });
+        }
+      }
+    }
+  }
+  const tps = normTimePoints(rawTps, rawNodes);
+  if (!tps.length) throw fail('trailer_time_points_required', 400);
+
+  const { cutoffIndex, beforeTimePoint } = computeSpoilerCutoff(tps);
+  const eligibleTps = tps.slice(0, cutoffIndex);
+
+  const planner = ctx?.trailerPlanner || openaiTrailerPlanner(ctx?.config?.env || process.env);
+  let rawPlan = null, model = 'deterministic-arc-v1';
+  if (planner) {
+    try {
+      const res = await planner({
+        instructions: TRAILER_PLANNER_INSTRUCTIONS,
+        payload: {
+          target_seconds,
+          target_time_points: targetCount,
+          board_budget: Math.max(1, Math.ceil(targetCount / BOARD_CELLS)),
+          spoiler_line: beforeTimePoint,
+          include_narration,
+          time_points: eligibleTps,
+        },
+      });
+      rawPlan = res.parsed;
+      model = res.model || TRAILER_MODEL;
+    } catch (error) {
+      ctx?.log?.({ level: 'warn', event: 'trailer_planner_fallback', error: error.message });
+    }
+  }
+  if (!rawPlan || !Array.isArray(rawPlan.picks) || !rawPlan.picks.length) {
+    rawPlan = deterministicTrailerPlan(tps, targetCount, include_narration);
+  }
+
+  const { picks, narration_script } = finalizePicks(rawPlan.picks, eligibleTps.length ? eligibleTps : tps, targetCount, include_narration, rawPlan.narration_script);
+  const orderedTimePoints = picks.flatMap(p => p.time_points);
+  const main_cast = [...new Set(picks.flatMap(p => p.cast))];
+  const locations = [...new Set(picks.map(p => p.location).filter(Boolean))];
+  const brief = {
+    logline: picks.map(p => p.beat).filter(Boolean).slice(0, 3).join(' -> '),
+    main_cast,
+    locations,
+    spoiler_line: beforeTimePoint,
+    target_seconds: Number(target_seconds || 60),
+    board_budget: picks.length,
+  };
+  const approval_table = picks.map((p, idx) => ({
+    board: idx + 1,
+    pick_id: p.pick_id,
+    role: p.role,
+    time_points: p.time_points,
+    cells_filled: `${p.time_points.length}/${BOARD_CELLS}`,
+    beat: p.beat,
+    reason: p.reason,
+    on_screen_dialogue: p.on_screen_dialogue.map(d => (d.speaker ? `${d.speaker}: "${d.line}"` : `"${d.line}"`)),
+    narration: p.narration_span?.line ?? null,
+  }));
+  const arrangement = {
+    target_seconds: Number(target_seconds || 60),
+    spoiler_line: beforeTimePoint,
+    picks,
+    narration_script,
+  };
+  const reuse_candidates = await findReuseCandidates(ctx, project_id, workspace_id, picks);
+
+  return {
+    project_id,
+    workspace_id,
+    model,
+    target_seconds: arrangement.target_seconds,
+    estimated_seconds: orderedTimePoints.length * SECONDS_PER_TIME_POINT,
+    brief,
+    approval_table,
+    time_points: orderedTimePoints,
+    arrangement,
+    picks,
+    narration_script,
+    reuse_candidates,
+    next_action: {
+      kind: 'save_arrangement',
+      tool: 'story_atom_workspace',
+      arguments: {
+        project_id,
+        workspace_id,
+        action: 'arrangement',
+        arrangement,
+      },
+    },
+  };
+}
+
+export async function importWorkspaceMedia(ctx, { project_id, workspace_id, source_workspace_id, media_id, node, role, slot = null, time_point = null, idempotency_key }) {
+  if (workspace_id === source_workspace_id) throw fail('same_workspace_import_invalid', 400);
+  const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
+  if (media.status !== 'ready' || media.variant !== 'clean') throw fail('media_not_ready', 409);
+  const resolvedSlot = slot || (role === 'frame' ? 'storyboard_frame' : role === 'clip' ? 'clip' : undefined);
+  const targetTp = time_point ?? (String(node).startsWith('time_point_') ? node : undefined);
+  const linked = await linkMedia(ctx, project_id, {
+    node,
+    media_id,
+    role,
+    ...(resolvedSlot ? { slot: resolvedSlot } : {}),
+    workspace_id,
+    ...(targetTp ? { time_point: targetTp } : {}),
+    rebase: false,
+    association_meta: {
+      imported_from_workspace: source_workspace_id,
+      independent_copy: true,
+    },
+  }, { idempotency_key });
+
+  return {
+    project_id,
+    workspace_id,
+    source_workspace_id,
+    node,
+    media_id,
+    role,
+    slot: resolvedSlot || null,
+    time_point: targetTp || null,
+    links: linked.links,
+    held: linked.held,
+  };
+}

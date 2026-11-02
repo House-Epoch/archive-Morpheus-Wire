@@ -204,11 +204,12 @@ test('style transfer: each core reference edited with the workspace style ref as
 });
 
 test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent; stored and linked to the workspace', async t => {
-  const plan = assemblyPlan({ clips: [{ path: 'c0.mp4' }, { path: 'c1.mp4', muted: true }], a1: { path: 'song.mp3' }, voiceovers: [{ path: 'vo.mp3', at_seconds: 2.5 }], output: 'out.mp4' });
+  const plan = assemblyPlan({ clips: [{ path: 'c0.mp4' }, { path: 'c1.mp4', muted: true }], a1: { path: 'song.mp3' }, voiceovers: [{ path: 'vo.mp3', at_seconds: 2.5, duration_s: 3.5 }], output: 'out.mp4' });
   const fc = plan.args[plan.args.indexOf('-filter_complex') + 1];
   assert.deepEqual(plan.args.filter((_, i, a) => a[i - 1] === '-i'), ['c0.mp4', 'c1.mp4', 'song.mp3', 'vo.mp3']);
   assert.match(fc, /\[0:a\]anull/); assert.match(fc, /\[1:a\]volume=0,/);
-  assert.match(fc, /\[v0\]\[a0\]\[v1\]\[a1\]concat=n=2:v=1:a=1\[vcut\]\[acut\]/);
+  assert.match(fc, /\[v0\]\[a0\]\[v1\]\[a1\]concat=n=2:v=1:a=1\[vcut\]\[acut_raw\]/);
+  assert.match(fc, /\[acut_raw\]volume='if\(gt\(between\(t,2\.5,6\),0\),0\.25,1\)':eval=frame\[acut\]/);
   assert.match(fc, /\[2:a\]volume=0\.5/); assert.match(fc, /\[3:a\]adelay=2500\|2500/);
   assert.match(fc, /\[acut\]\[music\]\[vo0\]amix=inputs=3:duration=first/);
   assert.equal(plan.args.at(-1), 'out.mp4');

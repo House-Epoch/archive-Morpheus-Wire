@@ -375,11 +375,13 @@ export async function prepareProviderJob(ctx, p) {
     summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
 }
 
+const CLAIMED_JOB_STATES = new Set(['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed']);
+
 export async function executeProviderJob(ctx, p) {
   enabled(ctx);
   const existing = await execute(ctx, 'read', p);
   // Never re-submit a previously claimed request, including an unknown outcome.
-  if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed'].includes(existing.state)) return jobResult(existing);
+  if (CLAIMED_JOB_STATES.has(existing.state)) return jobResult(existing);
   if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for approval through Story Atom story_atom_approval; a plain chat yes is not approval' } });
   // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
   if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
@@ -397,7 +399,17 @@ export async function executeProviderJob(ctx, p) {
     // The Replicate input is checked here too (ratio, resolution, input count), so a refused shape never reaches the claim.
     if (replicate) nanoBananaInput(args.params, inputUrls(args.params));
     // Credentials, tool discovery, input binding and argument checks all happen BEFORE claiming.
-    const claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
+    // If the background queue runner claimed the job while this call was bridging inputs, return the current job state.
+    let claimed;
+    try {
+      claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
+    } catch (error) {
+      if (error.message === 'APPROVAL_REQUIRED' || error.message === 'REVISION_CONFLICT') {
+        const latest = await execute(ctx, 'read', p).catch(() => null);
+        if (latest && CLAIMED_JOB_STATES.has(latest.state)) return jobResult(latest);
+      }
+      throw error;
+    }
     try {
       const response = replicate ? await ctx.replicate.submit(args.params) : await session.call(claimed.spec.tool, args);
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response: usageAtSubmit(ctx, claimed, response) }));

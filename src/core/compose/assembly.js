@@ -6,11 +6,11 @@ import { join } from 'node:path';
 // ASSEMBLY (03 §9, 12 EDITOR SCOPE LIMIT): a Morpheus code job, deterministic stitch + render only (no editing, no motion
 // graphics): the clips in cut order, A1 (the master song) under them, voiceover over them. A muted clip (set_clip_audio)
 // plays silent. One FFmpeg command; the plan is pure so the exact command is testable without FFmpeg.
-export const A1_VOLUME = 0.5, VO_VOLUME = 1.0;
+export const A1_VOLUME = 0.5, VO_VOLUME = 1.0, CLIP_DUCK_VOLUME = 0.25, DEFAULT_VO_DURATION_S = 4;
 export const DEFAULT_SIZE = Object.freeze({ width: 854, height: 480 });
 
-// What an MP4 holds, read from its boxes (no FFmpeg needed): whether a track's handler is 'soun' (an audio track) and the
-// movie duration from mvhd. A silent clip gets generated silence of its length so the cut still concatenates.
+// What an MP4 (or WAV) holds, read from its header boxes (no FFmpeg needed): whether a track's handler is 'soun' (an audio track) and the
+// movie duration from mvhd (or WAV RIFF data/byteRate). A silent clip gets generated silence of its length so the cut still concatenates.
 export function mp4Info(bytes) {
   const b = Buffer.from(bytes);
   let has_audio = false, duration_s = null;
@@ -21,11 +21,19 @@ export function mp4Info(bytes) {
     const scale = v1 ? b.readUInt32BE(m + 24) : b.readUInt32BE(m + 16);
     const dur = v1 ? Number(b.readBigUInt64BE(m + 28)) : b.readUInt32BE(m + 20);
     if (scale > 0 && dur > 0) duration_s = dur / scale;
+  } else if (b.length >= 44 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') {
+    has_audio = true;
+    const byteRate = b.readUInt32LE(28);
+    const dataIdx = b.indexOf('data', 12);
+    if (byteRate > 0 && dataIdx >= 0 && dataIdx + 8 <= b.length) {
+      const dataSize = b.readUInt32LE(dataIdx + 4);
+      if (dataSize > 0) duration_s = +(dataSize / byteRate).toFixed(3);
+    }
   }
   return { has_audio, duration_s };
 }
 
-// clips: [{ path, muted, has_audio = true, seconds }] in cut order · a1: { path } | null · voiceovers: [{ path, at_seconds }].
+// clips: [{ path, muted, has_audio = true, seconds }] in cut order · a1: { path } | null · voiceovers: [{ path, at_seconds, duration_s, seconds }].
 export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size = DEFAULT_SIZE }) {
   if (!Array.isArray(clips) || !clips.length) throw Object.assign(Error('no_clips'), { status: 400 });
   const { width, height } = size;
@@ -41,7 +49,18 @@ export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size =
     f.push('[' + v + ':v]scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease,pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v' + i + ']');
     f.push('[' + a + ':a]' + (c.muted ? 'volume=0' : 'anull') + ',aresample=48000[a' + i + ']');
   });
-  f.push(clips.map((_, i) => '[v' + i + '][a' + i + ']').join('') + 'concat=n=' + clips.length + ':v=1:a=1[vcut][acut]');
+  const hasVo = Array.isArray(voiceovers) && voiceovers.length > 0;
+  const acutRaw = hasVo ? '[acut_raw]' : '[acut]';
+  f.push(clips.map((_, i) => '[v' + i + '][a' + i + ']').join('') + 'concat=n=' + clips.length + ':v=1:a=1[vcut]' + acutRaw);
+  if (hasVo) {
+    const spans = voiceovers.map(v => {
+      const t0 = Math.max(0, +(Number(v.at_seconds) || 0).toFixed(3));
+      const dur = Number(v.duration_s ?? v.seconds) > 0 ? +Number(v.duration_s ?? v.seconds).toFixed(3) : DEFAULT_VO_DURATION_S;
+      const t1 = +(t0 + dur).toFixed(3);
+      return `between(t,${t0},${t1})`;
+    });
+    f.push(`${acutRaw}volume='if(gt(${spans.join('+')},0),${CLIP_DUCK_VOLUME},1)':eval=frame[acut]`);
+  }
   const mix = ['[acut]'];
   if (a1) { f.push('[' + add('-i', a1.path) + ':a]volume=' + A1_VOLUME + ',aresample=48000[music]'); mix.push('[music]'); }
   voiceovers.forEach((v, k) => {
@@ -73,7 +92,11 @@ export async function renderAssembly(run, { clips, a1, voiceovers, size, signal 
     const plan = assemblyPlan({
       clips: await Promise.all(clips.map(async (c, i) => ({ path: await put('clip_' + i + '.mp4', c.bytes), muted: c.muted, has_audio: c.has_audio, seconds: c.seconds }))),
       a1: a1 ? { path: await put('a1.audio', a1.bytes) } : null,
-      voiceovers: await Promise.all(voiceovers.map(async (v, k) => ({ path: await put('vo_' + k + '.audio', v.bytes), at_seconds: v.at_seconds }))),
+      voiceovers: await Promise.all((voiceovers || []).map(async (v, k) => {
+        const info = v.bytes ? mp4Info(v.bytes) : { duration_s: null };
+        const duration_s = v.duration_s ?? v.seconds ?? info.duration_s ?? DEFAULT_VO_DURATION_S;
+        return { path: await put('vo_' + k + '.audio', v.bytes), at_seconds: v.at_seconds, duration_s };
+      })),
       output: join(dir, 'assembly.mp4'), size,
     });
     signal?.throwIfAborted();

@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import sharp from 'sharp';
 import { safeError } from '../src/core/app.js';
-import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
+import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, executeProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
 import { fetchProviderOutput } from '../src/core/execution/provider-output.js';
 import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { toolContractHash } from '../src/core/execution/provider-session.js';
@@ -282,4 +282,21 @@ test('ratio: a 16:9 job whose provider image is 16:9 is stored, with no retry', 
 test('safeError: the four job and upload codes reach the person as their coded message; other failures stay generic', () => {
   for (const code of ['upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check']) assert.equal(safeError(new Error(code)), code);
   assert.equal(safeError(new Error('some_internal_detail')), 'Operation failed; retry or reconnect.');
+});
+
+test('executeProviderJob: if the background queue runner claims the job while bridging inputs, returns the current job state instead of throwing', async () => {
+  const job = jobFor('cast_turnaround', { state: 'approved' });
+  const h = harness({ jobs: [job] });
+  const origExec = h.ctx.repo.execution;
+  h.ctx.repo.execution = async (owner, action, p) => {
+    if (action === 'claim') {
+      // Simulate the background queue runner having already claimed and moved the job to response_received
+      h.store.set(job.job_id, { ...job, state: 'response_received', version: 4 });
+      throw Object.assign(new Error('APPROVAL_REQUIRED'), { status: 403 });
+    }
+    return origExec(owner, action, p);
+  };
+  const res = await executeProviderJob(h.ctx, { project_id: PROJECT, job_id: job.job_id, expected_version: job.version });
+  assert.equal(res.data.state, 'response_received');
+  assert.equal(h.submitted.length, 0, 'never double-submits to the provider');
 });
