@@ -8,7 +8,8 @@ import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } 
 import { graphReadback } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
 import { createHash } from 'node:crypto';
-import { addSource, segmentSource } from './sources.mjs';
+import { addSource } from './sources.mjs';
+import { segmentSourceIntoTokenSlices } from './token-slicer.mjs';
 import { createMemoryStore } from './store/memory.mjs';
 import { createUser, createProject } from './projects.mjs';
 import { readGraph } from './reads.mjs';
@@ -136,8 +137,8 @@ async function preflightPregraphRecovery(store, project_id, { config, source_run
     if (sources.length && (!matching || sources.length !== 1)) throw new Error('GRAPH_RECOVERY_SOURCE_CONFLICT');
     if (!sources.length) {
       const source = await addSource(shadow, { project_id: shadowProject.id, text: source_text, file_name: source_name, created_by: shadowUser.id });
-      await segmentSource(shadow, shadowProject.id, source.id);
-    } else if (!timePoints.length) await segmentSource(shadow, shadowProject.id, matching.id);
+      await segmentSourceIntoTokenSlices(shadow, shadowProject.id, source.id);
+    } else if (!timePoints.length) await segmentSourceIntoTokenSlices(shadow, shadowProject.id, matching.id);
   }
   if (!(await shadow.list('sa_sources', { project_id: shadowProject.id })).length
     || !(await shadow.list('sa_time_points', { project_id: shadowProject.id })).length) throw new Error('GRAPH_RECOVERY_SOURCE_MISSING');
@@ -185,7 +186,7 @@ export async function startPregraphRecoveryRun(store, user, project_id, { config
     const sources = await store.list('sa_sources', { project_id });
     let source = sources[0];
     if (!source) source = await addSource(store, { project_id, text: source_text, file_name: source_name, created_by: user });
-    await segmentSource(store, project_id, source.id);
+    await segmentSourceIntoTokenSlices(store, project_id, source.id);
     readback = await graphReadback(store, user, project_id, { waitMs: 0 });
     counts = readback.counts ?? {};
   }

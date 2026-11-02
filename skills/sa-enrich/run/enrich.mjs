@@ -34,7 +34,7 @@ export function enrichSettings(config = CONFIG, env = process.env) {
 }
 
 // ---------------------------------------------------------------- windows
-/** Approximate tokens of a source slice: 4/3 per word (a 25-word time point is ~33 tokens, so ~60 time points fill 2,000). */
+/** Approximate tokens of a source slice: 4/3 per word (a ~25-token time point is ~19 words, so ~80 time points fill 2,000). */
 export const tokensOf = text => Math.ceil(String(text ?? '').trim().split(/\s+/).filter(Boolean).length * 4 / 3);
 
 /** The time points cut into consecutive windows of about `tokens` tokens (at least one time point each), in story order. */

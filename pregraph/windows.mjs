@@ -1,4 +1,5 @@
-// Pure helpers for the pregraph (no network). The unit of Stage 1 is Story Atom's own time point: 25 words, cut exactly
+// Pure helpers for the pregraph (no network). timePointsOf is the OFFLINE measurement cut (legacy 25 words); live
+// time points come from Story Atom's token slicer. The unit of Stage 1 is Story Atom's own time point, cut exactly
 // as Story Atom's segmentSource cuts them (LF-normalised, trimmed, split on whitespace, 25 words joined by single
 // spaces). Directive 9 asked for 25-token windows; that conflicts with Story Atom's segmentation, so Story Atom's time
 // point wins (a 25-word point is about 30-40 o200k tokens). Nothing here judges model output.

@@ -1,9 +1,9 @@
-// SCRIPT & TEXT STRUCTURE - universal deterministic text layer beneath 25-word time points.
+// SCRIPT & TEXT STRUCTURE - universal deterministic text layer beneath ~25-token time points.
 // Designed for UNSTRUCTURED TEXT first (prose, treatments, notes, outlines), with opportunistic local recognition of
 // screenplay cues (INT./EXT. headings, NAME (V.O.) cues) ONLY at the exact positions where they clearly appear.
 // Extracts:
-//   1. Sentence spans across the 25-word time-point stream (`spill_in_words`, `spill_out_words`, `clean_text`) for ALL text
-//   2. Quoted dialogue spans ("..." / “...”) and prose voiceover/off-screen attributions across 25-word boundaries
+//   1. Sentence spans across the time-point stream (`spill_in_words`, `spill_out_words`, `clean_text`) for ALL text
+//   2. Quoted dialogue spans ("..." / “...”) and prose voiceover/off-screen attributions across time-point boundaries
 //   3. Opportunistic local scene headings (INT. / EXT. / INT./EXT. / I/E.) and speaker cues (NAME (V.O.)) when clearly present
 // Pure functions, zero LLM calls, deterministic.
 
@@ -172,7 +172,7 @@ function buildWordToTpResolver(orderedTps, totalWords) {
 }
 
 /**
- * Universal sentence boundary analyzer across any 25-word time-point stream.
+ * Universal sentence boundary analyzer across any time-point stream.
  */
 function computeSentenceBounds(allWords, excludedWordIndices, orderedTps, resolver) {
   const sentences = [];

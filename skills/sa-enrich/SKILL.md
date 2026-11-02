@@ -29,7 +29,7 @@ The run never blocks `story_atom_next`.
 ## What the run does
 
 1. **Targets**: parent nodes only. The base cast (no `identity_of`, not the child of a characters -> characters `born_from`) and top-level locations (no `parent`). Age variants, aliases and nested places are never targets.
-2. **Windows**: the source time points cut into windows of about 2,000 tokens (~60 time points of 25 words), run in parallel. One model call per window (`run/prompts/enrich_window.md`) returns observations for the five fills, each with `provenance` and `time_points`.
+2. **Windows**: the source time points cut into windows of about 2,000 tokens (~80 time points of ~25 tokens), run in parallel. One model call per window (`run/prompts/enrich_window.md`) returns observations for the five fills, each with `provenance` and `time_points`.
 3. **Consolidation**: one model call per parent target across windows (`run/prompts/enrich_consolidate.md`). Evidence wins over inference; whatever the source does not support is still written, tagged `inferred`.
 4. **Writes**: one `changeGraph` per target, `written_by: 'enrichment'`.
 

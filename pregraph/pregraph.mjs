@@ -1,5 +1,5 @@
 // The Studio's pregraph: builds a project's graph in Story Atom from its source. The chat (studio/skills/pre-graph)
-// launches it. Story Atom owns segmentation (25-word time points), job order, ids, graph writes, validator and cursor.
+// launches it. Story Atom owns segmentation (~25-token time points), job order, ids, graph writes, validator and cursor.
 //   Stage 1 (Time Graph): every time point is answered by a small model call (stage1Batch points per call, all in one
 //   parallel wave); the answers are saved to Story Atom in story order as batches (batch_time_points), or per extract
 //   job on an older Story Atom. Values go through exactly as the model wrote them (Nik 20:56, 21:00). Owners and

@@ -1,6 +1,6 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
-// 25-word time points (rule 17: 25 words = 1 time point = 8 s), numbered after any existing ones.
+// Legacy 25-word cut kept for old fixtures. Live ingest and recovery use token-slicer.mjs (~25 tokens = 1 time point = 8 s).
 import { createHash, randomUUID } from 'node:crypto';
 
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
@@ -81,7 +81,7 @@ export function insertPlan(existing, anchor, m) {
 }
 
 /**
- * Cut a source into 25-word time points (rule 17). Default: numbered after the project's last time point.
+ * LEGACY word cut (old fixtures only; live paths use segmentSourceIntoTokenSlices). Numbered after the project's last time point.
  * after_time_point (a time point id): the new time points sit strictly between that time point and the next existing
  * one; existing rows are never touched. Unknown id -> NO_SUCH_TIME_POINT.
  * Idempotent: a source that already has time points returns those ids and adds nothing (each source word maps to

@@ -1,4 +1,4 @@
-// READS - story_atom_find / node / window / source over the store. Every read returns the verbatim 25-word source
+// READS - story_atom_find / node / window / source over the store. Every read returns the verbatim time-point source
 // slices of the time points it touches (capped), so the agent always works from the source words.
 import { levelOf } from './level_dag.mjs';
 import { isTimePoint } from './ids.mjs';
@@ -68,7 +68,7 @@ function cleanPublicFields(f) {
     const absorbedQuotes = [];
     let absorbedCount = 0;
     for (const line of lines) {
-      const m = line.match(/^absorbs mention .*? — "([^"]+)"$/);
+      const m = line.match(/^absorbs mention\s+"[^"]*"\s+(?:at\s+time_point_\d+\s*[:—]|—)\s*"(.*)"\s*$/);
       if (m) {
         absorbedCount++;
         if (m[1].length >= 12) absorbedQuotes.push(m[1].trim());
@@ -101,7 +101,7 @@ const brief = (n, tpToScene = null) => {
   const traits = [
     f.age ? `age: ${f.age}` : null,
     f.species && f.species !== 'human' ? `species: ${f.species}` : null,
-    f.appearance || f.build || f.face || f.hair || f.hair_color || f.eyes || f.skin
+    n.kind !== 'locations' && (f.appearance || f.build || f.face || f.hair || f.hair_color || f.eyes || f.skin)
       ? [
           f.appearance,
           f.build,
@@ -109,14 +109,14 @@ const brief = (n, tpToScene = null) => {
           f.hair || (f.hair_color ? `${f.hair_color} hair` : null),
           f.eyes ? `${f.eyes} eyes` : null,
           f.skin ? `${f.skin} skin` : null,
-        ].filter(Boolean).join(', ')
+        ].filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).join(', ')
       : null,
     f.wardrobe ? `wardrobe: ${f.wardrobe}` : null,
     f.differences ? `state: ${f.differences}` : null,
-    f.setting || f.architecture || f.appearance || f.lighting || f.weather
+    n.kind === 'locations' && (f.setting || f.architecture || f.appearance || f.lighting || f.weather)
       ? [f.appearance, f.architecture, f.setting, f.lighting, f.weather].filter(Boolean).join(', ')
       : null,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).join(' · ');
   const semRels = Array.isArray(f._semantic_relations) ? f._semantic_relations : [];
   const ownerRel = semRels.find(r => ['spoken_by', 'done_by', 'held_by', 'worn_by'].includes(r?.relation) && r?.target);
   const owner = ownerRel?.target ?? (Array.isArray(f.worn_by) && f.worn_by.length ? f.worn_by[0] : (typeof f.worn_by === 'string' ? f.worn_by : null));
@@ -548,7 +548,7 @@ export async function readStoryMap(store, project_id, { include_details = false,
     scenes: out.scenes.map(toSceneTocItem),
     cast_roster: out.cast_roster.filter(c => !c.is_extra),
     location_roster: out.location_roster,
-    board_ids: out.board_candidates.map(b => b.candidate_id),
+    board_ids: out.board_candidates.map(b => b.board_id ?? b.candidate_id),
     board_candidates_count: out.board_candidates.length,
     complete_boards_count: out.board_candidates.filter(b => b.complete_beat).length,
     ...(out.story_compass ? { story_compass: out.story_compass } : {}),
@@ -626,7 +626,7 @@ export async function readReadiness(store, project_id) {
   };
 }
 
-/** source: the verbatim 25-word slices for the given time point ids, in story order. */
+/** source: the verbatim time-point slices for the given time point ids, in story order. */
 export async function readSource(store, project_id, ids) {
   if (!Array.isArray(ids) || !ids.length) fail('TIME_POINTS_REQUIRED');
   if (ids.length > MAX_SLICES * 4) fail('WINDOW_TOO_LARGE');

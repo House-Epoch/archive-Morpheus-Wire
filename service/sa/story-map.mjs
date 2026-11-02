@@ -1,4 +1,4 @@
-// STORY MAP - the structural Scene & 4-Cell Board Beat layer above raw 25-word time points.
+// STORY MAP - the structural Scene & 4-Cell Board Beat layer above raw ~25-token time points.
 // Groups time points into scenes (anchored to screenplay scene headings when present, or top-level locations with A-B-A
 // mention smoothing), evaluates scored 4-cell sliding windows inside each scene, folds same_as and born_from character
 // aliases, unifies dialogue ownership across screenplay structure + dialogue nodes + time_point.dialogue, and enforces
@@ -116,7 +116,7 @@ export function absorbedLookQuotes(notesText) {
   if (!notesText) return [];
   const quotes = [];
   for (const line of String(notesText).split('\n')) {
-    const m = line.match(/^absorbs mention .*? — "([^"]+)"$/);
+    const m = line.match(/^absorbs mention\s+"[^"]*"\s+(?:at\s+time_point_\d+\s*[:—]|—)\s*"(.*)"\s*$/);
     if (m && /hair|mane|eyes|tall|short|coat|dress|uniform|robe|cloak|jacket|scar|beard|old|young|elderly|child|boy|girl|pale|dark|golden|silver|amber|leather|silk|linen|boots|hat|glasses/i.test(m[1])) {
       quotes.push(m[1].trim());
     }
@@ -447,8 +447,10 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
             merged.splice(coveredIndices[k], 1);
           }
         }
-      } else if (b.source_type === 'local_cue' || (!hasAnyDialogueNodesInProject && merged.length === 0)) {
-        // When no extracted dialogue nodes exist yet (or an explicit local cue was found), surface the block
+      } else if (b.source_type === 'local_cue' || scriptSpk || !hasAnyDialogueNodesInProject) {
+        // Surface any uncovered block that is an explicit local cue, carries its own speaker (SPEAKER: "line"),
+        // or sits in a project with no extracted dialogue nodes yet. Several speakers can share one time point;
+        // each attributed line is kept (a second cue in the same slice was previously dropped).
         merged.push({
           ...(scriptSpk ? { speaker: scriptSpk } : {}),
           line: b.line,
@@ -551,7 +553,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   const orderedTps = [...foldedTps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const todByTp = new Map(resolveTimeOfDay(orderedTps).map(r => [r.time_point, r.time_of_day]));
 
-  // Parse universal text structure beneath the 25-word time points
+  // Parse universal text structure beneath the time points
   const scriptStructure = parseScriptStructure({ sources, timePoints: orderedTps });
   const dialogueByTp = resolveUnifiedDialogue({ orderedTps, rawNodes, edges, scriptStructure });
 
