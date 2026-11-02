@@ -413,5 +413,69 @@ async function submitBatch(store, { project_id, cur, job, forms, written_by, bat
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */
 export async function changeGraph(store, { project_id, forms, written_by = 'system' }) {
-  return summarize(await applyForms(store, { project_id, stage: 'change', forms, written_by }));
+  const applied = await applyForms(store, { project_id, stage: 'change', forms, written_by });
+  const sum = summarize(applied);
+
+  // Collect touched time points and written entries (including `notes_added` so any silent note fallback is visible)
+  const touchedTpSet = new Set();
+  const written_entries = [];
+  if (forms && typeof forms === 'object' && !Array.isArray(forms)) {
+    for (const [kind, entries] of Object.entries(forms)) {
+      for (const e of asList(entries)) {
+        if (e && typeof e === 'object') {
+          if (typeof e.time_point === 'string') touchedTpSet.add(e.time_point);
+          for (const tp of asList(e.time_points)) if (typeof tp === 'string') touchedTpSet.add(tp);
+        }
+      }
+    }
+  }
+  for (const [kind, r] of Object.entries(applied.results || {})) {
+    for (const w of r.written || []) {
+      if (w.time_point) touchedTpSet.add(w.time_point);
+      written_entries.push({ kind, ...w });
+    }
+  }
+
+  let story_map_preview = null;
+  try {
+    const { compileStoryMap } = await import('./story-map.mjs');
+    const map = await compileStoryMap(store, project_id);
+    const proj = await store.get('sa_projects', { id: project_id }).catch(() => null);
+    if (proj && proj.story_map !== undefined) {
+      await store.update('sa_projects', { id: project_id }, { story_map: map }).catch(() => {});
+    }
+    const touchedIds = [...touchedTpSet];
+    const previewTps = touchedIds.length
+      ? map.time_points.filter(t => touchedTpSet.has(t.id))
+      : map.time_points.slice(0, 4);
+    const previewBoards = touchedIds.length
+      ? map.board_candidates.filter(b => b.time_points.some(id => touchedTpSet.has(id)))
+      : map.board_candidates.slice(0, 2);
+    story_map_preview = {
+      scenes_count: map.scenes.length,
+      board_candidates_count: map.board_candidates.length,
+      time_points: previewTps.map(t => ({
+        id: t.id,
+        place: t.place,
+        cast: t.cast,
+        action: t.resolved_action,
+        dialogue: t.dialogue,
+      })),
+      boards: previewBoards.map(b => ({
+        board_id: b.board_id,
+        scene_id: b.scene_id,
+        location_name: b.location_name,
+        time_points: b.time_points,
+        complete_beat: b.complete_beat,
+        on_screen_dialogue: b.on_screen_dialogue,
+        voiceover_dialogue: b.voiceover_dialogue,
+      })),
+    };
+  } catch { /* preview never blocks changeGraph */ }
+
+  return {
+    ...sum,
+    written_entries,
+    ...(story_map_preview ? { story_map_preview } : {}),
+  };
 }

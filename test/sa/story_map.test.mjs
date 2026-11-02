@@ -116,12 +116,13 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   const tp3 = map.time_points.find(t => t.id === 'time_point_0003');
   assert.deepEqual(tp3.cast, ['character_julie_miller']);
 
-  // 2. Split quote across time_point_0001 and time_point_0002 is joined and tagged voiceover
+  // 2. Split quote across time_point_0001 and time_point_0002 is joined and owned ONCE by time_point_0001 (0 duplicates) and tagged voiceover
   const tp1 = map.time_points.find(t => t.id === 'time_point_0001');
   const tp2 = map.time_points.find(t => t.id === 'time_point_0002');
   assert.equal(tp1.dialogue[0].delivery, 'voiceover');
-  assert.equal(tp1.dialogue[0].full_line, 'Every town has a place you stay too late, waiting for the door to open.');
-  assert.equal(tp2.dialogue[0].continued_from, 'time_point_0001');
+  assert.equal(tp1.dialogue[0].line, 'Every town has a place you stay too late, waiting for the door to open.');
+  assert.equal(tp1.dialogue[0].end_time_point, 'time_point_0002');
+  assert.equal(tp2.dialogue.length, 0);
 
   // 3. Pronoun-leading action in time_point_0002 inherits Evan Mercer from time_point_0001
   assert.equal(tp2.subject_continuity, 'character_evan_mercer');
@@ -135,23 +136,24 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   assert.equal(map.scenes[1].location, 'location_parking_lot');
   assert.equal(map.scenes[1].count, 2);
 
-  // 5. Board candidates: Scene 1 produces two full 4-cell boards (0001..0004 and 0005..0008)
-  assert.equal(map.board_candidates.length, 3);
-  assert.deepEqual(map.board_candidates[0].time_points, ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004']);
-  assert.equal(map.board_candidates[0].full_board, true);
-  assert.equal(map.board_candidates[0].complete_beat, true);
-  assert.equal(map.board_candidates[0].voiceover_dialogue.length, 2);
-  assert.equal(map.board_candidates[0].on_screen_dialogue.length, 1);
+  // 5. Board candidates: Scene 1 includes full 4-cell boards 0001..0004 and 0005..0008 (plus sliding complete-beat windows)
+  const b1 = map.board_candidates.find(b => b.time_points.join(',') === 'time_point_0001,time_point_0002,time_point_0003,time_point_0004');
+  assert.ok(b1);
+  assert.equal(b1.full_board, true);
+  assert.equal(b1.complete_beat, true);
+  assert.equal(b1.voiceover_dialogue.length, 1);
+  assert.equal(b1.on_screen_dialogue.length, 1);
 
-  assert.deepEqual(map.board_candidates[1].time_points, ['time_point_0005', 'time_point_0006', 'time_point_0007', 'time_point_0008']);
-  assert.equal(map.board_candidates[1].full_board, true);
-  assert.equal(map.board_candidates[1].complete_beat, true);
+  const b2 = map.board_candidates.find(b => b.time_points.join(',') === 'time_point_0005,time_point_0006,time_point_0007,time_point_0008');
+  assert.ok(b2);
+  assert.equal(b2.full_board, true);
+  assert.equal(b2.complete_beat, true);
 
   // 6. Spoiler line: 10 time points -> cutoff at index 7 (time_point_0008)
   assert.ok(map.spoiler_line);
   assert.equal(map.spoiler_line.before_time_point, 'time_point_0008');
-  assert.equal(map.board_candidates[0].past_spoiler_line, false);
-  assert.equal(map.board_candidates[2].past_spoiler_line, true);
+  assert.equal(b1.past_spoiler_line, false);
+  assert.equal(map.board_candidates.at(-1).past_spoiler_line, true);
 
   // 7. compileStoryMap works over store
   const store = createMemoryStore();
@@ -160,7 +162,7 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   for (const t of timePoints) await store.insert('sa_time_points', { project_id: 'project_julie', ...t });
   const compiled = await compileStoryMap(store, 'project_julie');
   assert.equal(compiled.scenes.length, 2);
-  assert.equal(compiled.board_candidates.length, 3);
+  assert.ok(compiled.board_candidates.length >= 3);
 
   // 8. Rule 1: Children collapse to parent on every read (find & readWindow)
   const foundChars = await find(store, 'project_julie', { kind: 'characters', query: 'Julie' });

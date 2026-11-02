@@ -7,16 +7,42 @@ const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []
 const empty = v => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
 const targetOf = n => (Array.isArray(n?.fields?._semantic_relations) ? n.fields._semantic_relations : []).find(r => r?.relation === 'same_as' && typeof r.target === 'string')?.target ?? null;
 
-const TITLE_TOKENS = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'capt', 'captain', 'detective', 'officer', 'sgt', 'lt']);
+const TITLE_TOKENS = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'doctor', 'prof', 'professor', 'capt', 'captain', 'detective', 'officer', 'ofc', 'sgt', 'sergeant', 'lt', 'lieutenant']);
 const NON_SURNAME_TOKENS = new Set([
   'alias', 'young', 'younger', 'old', 'older', 'elder', 'child', 'kid', 'teen', 'teenager', 'adult',
   'baby', 'infant', 'past', 'future', 'present', 'ghost', 'spirit', 'clone', 'double', 'copy', 'voice', 'narrator', 'vo', 'os',
 ]);
-const charTokens = n => {
+const ARTICLES = new Set(['the', 'a', 'an']);
+const ROLE_WORDS = new Set([
+  'stylist', 'barber', 'hairdresser', 'driver', 'door', 'holder', 'door-holder', 'officer', 'cop', 'guard', 'waiter',
+  'waitress', 'bartender', 'server', 'clerk', 'cashier', 'doctor', 'nurse', 'patron', 'customer', 'stranger', 'man', 'woman',
+  'boy', 'girl', 'guy', 'lady', 'gentleman', 'bouncer', 'host', 'hostess', 'courier', 'messenger', 'neighbor', 'neighbour',
+]);
+
+const rawNameTokens = n => {
   const raw = typeof n?.name === 'string' && n.name.trim()
     ? n.name.trim()
     : String(n?.id ?? '').replace(/^(?:character|person|cast)_/i, '');
-  const toks = raw.toLowerCase().replace(/[^a-z0-9\s_-]+/g, ' ').split(/[\s_-]+/).filter(Boolean);
+  return raw.toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9\s_-]+/g, ' ').split(/[\s_-]+/).filter(Boolean);
+};
+
+export function isRoleOrMentionLabel(nameOrNode) {
+  const raw = typeof nameOrNode === 'string' ? nameOrNode : (nameOrNode?.name ?? '');
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return false;
+  const words = trimmed.toLowerCase().replace(/[^a-z0-9\s-]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return false;
+  if (ARTICLES.has(words[0])) return true;
+  if (words.every(w => ROLE_WORDS.has(w) || ['male', 'female', 'young', 'old', 'tall', 'short', 'first', 'second', 'third', '1', '2', '3'].includes(w))) {
+    return true;
+  }
+  if (/^(?:door[- ]holder|driver|male officer|female officer|the stylist)$/i.test(trimmed)) return true;
+  return false;
+}
+
+const charTokens = n => {
+  const toks = rawNameTokens(n);
+  if (toks.length > 1 && ARTICLES.has(toks[0])) return toks;
   while (toks.length > 1 && TITLE_TOKENS.has(toks[0])) toks.shift();
   return toks;
 };
@@ -27,17 +53,100 @@ const isVariantOrDerived = n => Boolean(
   (typeof n?.fields?.born_from === 'string' && n.fields.born_from)
 );
 
-const implicitCharTarget = (n, charNodes) => {
-  if (n?.kind !== 'characters' || isVariantOrDerived(n) || targetOf(n)) return null;
+const isMixedCaseName = name => {
+  const s = String(name ?? '').trim();
+  return /[A-Z]/.test(s) && /[a-z]/.test(s);
+};
+
+const refersToTarget = (n, byId) => {
+  const rels = Array.isArray(n?.fields?._semantic_relations) ? n.fields._semantic_relations : [];
+  const targets = [...new Set(rels.filter(r => r?.relation === 'refers_to' && typeof r.target === 'string' && byId.get(r.target)?.kind === n?.kind).map(r => r.target))];
+  return targets.length === 1 && targets[0] !== n.id ? targets[0] : null;
+};
+
+const implicitCharTarget = (n, charNodes, byId) => {
+  if (n?.kind !== 'characters' || n?.fields?.identity_of || targetOf(n)) return null;
+  const refTarget = refersToTarget(n, byId);
+  if (refTarget) return refTarget;
+
+  const rawToks = rawNameTokens(n);
+  if (!rawToks.length) return null;
+
+  // 1. Exact case-folded token match ("ROSA VEGA" -> "Rosa Vega"): prefer Mixed-Case node, else earlier id
+  if (!ARTICLES.has(rawToks[0])) {
+    const rawKey = rawToks.join(' ');
+    const exactSame = charNodes.filter(m => m.id !== n.id && !m.fields?.identity_of && rawNameTokens(m).join(' ') === rawKey);
+    if (exactSame.length > 0) {
+      const pool = [n, ...exactSame].sort((a, b) => {
+        const aMixed = isMixedCaseName(a.name) ? 0 : 1;
+        const bMixed = isMixedCaseName(b.name) ? 0 : 1;
+        if (aMixed !== bMixed) return aMixed - bMixed;
+        const aTp = (a.time_points || []).length, bTp = (b.time_points || []).length;
+        if (bTp !== aTp) return bTp - aTp;
+        return String(a.id).localeCompare(String(b.id));
+      });
+      if (pool[0].id !== n.id) return pool[0].id;
+    }
+  }
+
+  // 2. Role/mention fallback ("the stylist" -> "Julie Hart" when unambiguous or cited at same time points; "MALE OFFICER" -> "Officer Reed")
+  if (rawToks.length >= 2 && ARTICLES.has(rawToks[0])) {
+    const roleNoun = rawToks.slice(1).join(' ');
+    // Check if any character description/notes/appearance mentions this role noun or shares time_points
+    const nTps = new Set(n.time_points || []);
+    const byDesc = charNodes.filter(m => m.id !== n.id && !isRoleOrMentionLabel(m) && (
+      String(m.description ?? '').toLowerCase().includes(roleNoun) ||
+      String(m.fields?.notes ?? '').toLowerCase().includes(roleNoun) ||
+      String(m.fields?.appearance ?? '').toLowerCase().includes(roleNoun)
+    ));
+    if (byDesc.length === 1) return byDesc[0].id;
+    const byTp = charNodes.filter(m => m.id !== n.id && !isRoleOrMentionLabel(m) && (m.time_points || []).some(t => nTps.has(t)));
+    if (byTp.length === 1) return byTp[0].id;
+    return null;
+  }
+
+  if (rawToks.join(' ') === 'male officer' || rawToks.join(' ') === 'female officer') {
+    const officers = charNodes.filter(m => m.id !== n.id && rawNameTokens(m)[0] === 'officer' && rawNameTokens(m).length >= 2);
+    if (officers.length === 1) return officers[0].id;
+  }
+
+  if (isVariantOrDerived(n)) return null;
   const toks = charTokens(n);
   if (toks.length !== 1) return null;
-  const first = toks[0];
-  const matches = charNodes.filter(m => m.id !== n.id && !isVariantOrDerived(m) && charTokens(m)[0] === first);
-  if (matches.length !== 1) return null;
-  const full = matches[0];
-  const fullToks = charTokens(full);
-  if (fullToks.length < 2 || fullToks.slice(1).some(t => NON_SURNAME_TOKENS.has(t))) return null;
-  return targetOf(full) !== n.id ? full.id : null;
+  const single = toks[0];
+  const hasTitle = rawToks.length > 1 && TITLE_TOKENS.has(rawToks[0]);
+
+  // 3. Match against multi-token proper names (first name, or surname when titled)
+  const fullCandidates = charNodes.filter(m => {
+    if (m.id === n.id || isVariantOrDerived(m) || isRoleOrMentionLabel(m)) return false;
+    const mToks = charTokens(m);
+    if (mToks.length < 2 || mToks.slice(1).some(t => NON_SURNAME_TOKENS.has(t))) return false;
+    if (hasTitle) return mToks.at(-1) === single;
+    return mToks[0] === single;
+  });
+
+  // Deduplicate by case-folded full name so "ROSA VEGA" + "Rosa Vega" count as 1 person
+  const distinctFullKeys = new Set(fullCandidates.map(m => charTokens(m).join(' ')));
+  if (distinctFullKeys.size === 1 && fullCandidates.length >= 1) {
+    const sorted = [...fullCandidates].sort((a, b) => (isMixedCaseName(b.name) ? 1 : 0) - (isMixedCaseName(a.name) ? 1 : 0));
+    const full = sorted[0];
+    if (targetOf(full) !== n.id) return full.id;
+  }
+
+  // 4. Bare surname matching a single titled character ("Reed" -> "Officer Reed")
+  if (!hasTitle && distinctFullKeys.size === 0) {
+    const titled = charNodes.filter(m => {
+      if (m.id === n.id || isVariantOrDerived(m)) return false;
+      const mRaw = rawNameTokens(m);
+      return mRaw.length === 2 && TITLE_TOKENS.has(mRaw[0]) && mRaw[1] === single;
+    });
+    const distinctTitled = new Set(titled.map(m => rawNameTokens(m).join(' ')));
+    if (distinctTitled.size === 1 && titled.length >= 1) {
+      return titled[0].id;
+    }
+  }
+
+  return null;
 };
 
 /** id -> canonical id: follows same_as to a node of the same kind, up to a loop or a missing node. Ids with no group map to themselves. */
@@ -60,16 +169,53 @@ export function sameAsCanon(nodes, edges = []) {
     const bf = asIds(n.fields?.born_from)[0];
     return bf && byId.get(bf)?.kind === 'characters' ? bf : null;
   };
-  const nextOf = n => targetOf(n) ?? bornParent.get(n?.id) ?? fieldBornParent(n) ?? implicitCharTarget(n, charNodes);
+  const nextOf = n => targetOf(n) ?? bornParent.get(n?.id) ?? fieldBornParent(n) ?? implicitCharTarget(n, charNodes, byId);
   const canon = new Map();
   for (const n of nodes) {
     const path = [n.id];
     let next = nextOf(n);
     for (; next && !path.includes(next) && byId.get(next)?.kind === n.kind; next = nextOf(byId.get(next))) path.push(next);
-    // a loop folds into its smallest id, whichever member the walk started from
-    canon.set(n.id, next && path.includes(next) ? path.slice(path.indexOf(next)).sort()[0] : path.at(-1));
+    // a loop folds into its preferred canonical (Mixed-Case name first, else smallest id), whichever member the walk started from
+    if (next && path.includes(next)) {
+      const cycleIds = path.slice(path.indexOf(next));
+      cycleIds.sort((a, b) => {
+        const na = byId.get(a), nb = byId.get(b);
+        const am = isMixedCaseName(na?.name) ? 0 : 1;
+        const bm = isMixedCaseName(nb?.name) ? 0 : 1;
+        return am - bm || String(a).localeCompare(String(b));
+      });
+      canon.set(n.id, cycleIds[0]);
+    } else {
+      canon.set(n.id, path.at(-1));
+    }
   }
   return id => (id && canon.get(id)) || id;
+}
+
+/**
+ * Returns synthetic `born_from` / `same_as` parent edges for all folded aliases that didn't already have an explicit `sa_edges` row,
+ * so parent-link counts on `readGraph` and `graphReadback` reflect every folded alias (`parent-link count > 0` per folded alias).
+ */
+export function foldedParentEdges(nodes = [], edges = []) {
+  const canonOf = sameAsCanon(nodes, edges);
+  const existing = new Set((edges || []).map(e => `${e.child_id ?? e.from_id}|${e.parent_id ?? e.to_id}`));
+  const extra = [];
+  for (const n of nodes) {
+    if (!n?.id) continue;
+    const target = canonOf(n.id);
+    if (target && target !== n.id && !existing.has(`${n.id}|${target}`)) {
+      existing.add(`${n.id}|${target}`);
+      extra.push({
+        child_id: n.id,
+        parent_id: target,
+        parent_kind: n.kind,
+        edge_type: 'born_from',
+        relation: n.kind === 'characters' ? 'born_from' : 'same_as',
+        status: 'confirmed',
+      });
+    }
+  }
+  return extra;
 }
 
 /**
@@ -84,9 +230,14 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
   const mapIds = v => (Array.isArray(v) ? [...new Set(v.map(x => (typeof x === 'string' ? canonOf(x) : x)))] : typeof v === 'string' ? canonOf(v) : v);
   const folded = [];
   for (const [id, members] of groups) {
-    const head = members.find(n => n.id === id);
+    const head = members.find(n => n.id === id) ?? members[0];
     const rest = members.filter(n => n !== head);
     const row = { ...head, fields: { ...(head.fields || {}) } };
+    // Prefer Mixed-Case canonical name when head had ALL-CAPS name and a member has Mixed-Case
+    if (!isMixedCaseName(row.name)) {
+      const mixedMember = rest.find(m => isMixedCaseName(m.name) && rawNameTokens(m).join(' ') === rawNameTokens(row).join(' '));
+      if (mixedMember) row.name = mixedMember.name.trim();
+    }
     for (const m of rest) {
       if (empty(row.description) && !empty(m.description)) row.description = m.description;
       for (const [k, v] of Object.entries(m.fields || {})) {
@@ -154,9 +305,20 @@ export function buildParentAliasMap(nodes = [], edges = []) {
       list.push({ alias: tok, parentName });
       tokenCounts.set(key, list);
     }
+    // Also register common title+surname forms ("Ms. Vega", "Mr. Russo", "Mrs. Bell", "Dr. Shah", "Officer Reed")
+    if (last.length >= 2) {
+      for (const title of ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Officer']) {
+        const titledAlias = `${title} ${last}`;
+        const key = titledAlias.toLowerCase();
+        const list = tokenCounts.get(key) || [];
+        list.push({ alias: titledAlias, parentName });
+        tokenCounts.set(key, list);
+      }
+    }
   }
   for (const [key, list] of tokenCounts.entries()) {
-    if (list.length === 1 && !aliasToParent.has(key)) {
+    const distinctParents = new Set(list.map(x => x.parentName.toLowerCase()));
+    if (distinctParents.size === 1 && !aliasToParent.has(key)) {
       aliasToParent.set(key, list[0]);
     }
   }

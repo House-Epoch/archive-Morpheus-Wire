@@ -6,7 +6,7 @@ import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 import { buildStoryMap, compileStoryMap } from './story-map.mjs';
-import { foldSameAs } from './same-as.mjs';
+import { foldSameAs, foldedParentEdges } from './same-as.mjs';
 
 export const MAX_NODES = 60;
 export const MAX_SLICES = 24;
@@ -115,7 +115,11 @@ export async function readWindow(store, project_id, from, to) {
 
 /** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts, story_map). */
 export async function readGraph(store, project_id) {
-  const [graph, { tps }] = await Promise.all([loadGraph(store, project_id), timePoints(store, project_id)]);
+  const [graph, { tps }, sources] = await Promise.all([
+    loadGraph(store, project_id),
+    timePoints(store, project_id),
+    store.list('sa_sources', { project_id }).catch(() => []),
+  ]);
   const nodes = [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   const parents = {}, semantic = [], by_kind = {}, edges = [];
   let born_from = 0;
@@ -130,7 +134,18 @@ export async function readGraph(store, project_id) {
     for (const r of Array.isArray(n.fields?._semantic_relations) ? n.fields._semantic_relations : [])
       semantic.push({ node: n.id, relation: r.relation, target: r.target, time_points: r.time_points || [], ...(r.position !== undefined ? { position: r.position } : {}) });
   }
-  const map = buildStoryMap({ project_id, nodes, timePoints: tps, edges });
+  // Surface folded alias parent links in `folded_parents` and `counts.folded_parent_links` without mutating explicit `parents`/`born_from`
+  const folded_parents = {};
+  let folded_parent_links = 0;
+  for (const fe of foldedParentEdges(nodes, edges)) {
+    const cur = folded_parents[fe.child_id] || [];
+    if (!cur.includes(fe.parent_id)) {
+      folded_parents[fe.child_id] = [...cur, fe.parent_id];
+      folded_parent_links += 1;
+      edges.push(fe);
+    }
+  }
+  const map = buildStoryMap({ project_id, nodes, timePoints: tps, edges, sources });
   const out = {
     project_id,
     time_points: tps.map(t => ({
@@ -146,8 +161,8 @@ export async function readGraph(store, project_id) {
     })),
     nodes: nodes.map(n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, description: n.description, fields: n.fields,
       time_points: n.time_points || [], ...(n.fields?._retired ? { retired: true } : {}) })),
-    parents, semantic,
-    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length },
+    parents, folded_parents, semantic,
+    counts: { nodes: nodes.length, by_kind, born_from, folded_parent_links, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length },
   };
   Object.defineProperty(out, 'story_map', {
     value: {
@@ -186,17 +201,18 @@ export async function readSource(store, project_id, ids) {
 
 // project overview (navigator / first contact): counts per level, time points, open flags, workspaces, and story_map_summary
 export async function overview(store, project_id) {
-  const [nodes, tps, flags, wss, project, edges] = await Promise.all([
+  const [nodes, tps, flags, wss, project, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }),
     store.list('sa_time_points', { project_id }),
     store.list('sa_flags', { project_id, status: 'open' }),
     store.list('sa_workspaces', { project_id }),
     store.get('sa_projects', { id: project_id }),
     store.list('sa_edges', { project_id }),
+    store.list('sa_sources', { project_id }).catch(() => []),
   ]);
   const levels = {};
   for (const n of nodes) { const l = `l${n.level ?? levelOf(n.kind)}`; levels[l] = (levels[l] || 0) + 1; }
-  const map = tps.length ? buildStoryMap({ project_id, nodes, timePoints: tps, edges }) : null;
+  const map = tps.length ? buildStoryMap({ project_id, nodes, timePoints: tps, edges, sources }) : null;
   return {
     project_id, name: project.name, time_points: tps.length, nodes: nodes.length, levels, open_flags: flags.length,
     workspaces: wss.map(w => ({ workspace_id: w.id, name: w.name, output: w.output, time_points: w.time_points.length })),

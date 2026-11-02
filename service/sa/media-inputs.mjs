@@ -284,16 +284,27 @@ const normSpeaker = s => String(s ?? '')
  */
 export async function boardInputs(store, { project_id, workspace_id, time_point }) {
   const { boardsOf, topLocation } = await import('./media.mjs');
+  const { parseScriptStructure } = await import('./script-structure.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
-  const [rawNodes, rawTps, edges] = await Promise.all([
+  const [rawNodes, rawTps, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
     store.list('sa_time_points', { project_id }),
     store.list('sa_edges', { project_id }),
+    store.list('sa_sources', { project_id }).catch(() => []),
   ]);
   const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
+  const scriptStructure = parseScriptStructure({ sources, timePoints: orderedTps });
+  const scriptBlocksByTp = new Map();
+  if (scriptStructure.format === 'screenplay') {
+    for (const b of scriptStructure.dialogue_blocks || []) {
+      if (!scriptBlocksByTp.has(b.start_time_point)) scriptBlocksByTp.set(b.start_time_point, []);
+      scriptBlocksByTp.get(b.start_time_point).push(b);
+    }
+  }
+  const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
   const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
   const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement).find(b => b.includes(time_point));
@@ -303,28 +314,42 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
   const rows = board.map(id => tpById.get(id)).filter(Boolean);
   const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
-  const rawLines = d => (Array.isArray(d) ? d : []).map(x => {
-    if (typeof x === 'string') {
-      const line = x.trim();
-      const entry = { line };
-      Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
+  const rawLines = (d, tpId) => {
+    const tpNodes = activeDialogueNodes.filter(n => (n.time_points || []).includes(tpId));
+    const sBlocks = scriptBlocksByTp.get(tpId) || [];
+    return (Array.isArray(d) ? d : []).map(x => {
+      if (typeof x === 'string') {
+        const line = x.trim();
+        const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === line);
+        const matchBlock = sBlocks.find(b => b.line === line || b.line.includes(line) || line.includes(b.line));
+        const nodeDel = matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : null);
+        const entry = { line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
+        if (nodeDel && nodeDel !== 'on_camera') {
+          entry.delivery = nodeDel;
+        } else {
+          Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
+        }
+        return entry;
+      }
+      const rawSpk = x?.speaker ? String(x.speaker) : undefined;
+      const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
+      const lineText = String(x?.line ?? x?.text ?? '').trim();
+      const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === lineText);
+      const matchBlock = sBlocks.find(b => b.line === lineText || b.line.includes(lineText) || lineText.includes(b.line));
+      const delivery = deliveryOfSpeaker(rawSpk, x?.delivery ?? matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : null));
+      const entry = {
+        ...(spk ? { speaker: spk } : {}),
+        line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : lineText,
+        ...(delivery !== 'on_camera' || x?.delivery || matchNode?.fields?.delivery ? { delivery } : {}),
+      };
+      if (delivery === 'on_camera' && !x?.delivery && !matchNode?.fields?.delivery) {
+        Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
+      }
       return entry;
-    }
-    const rawSpk = x?.speaker ? String(x.speaker) : undefined;
-    const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
-    const delivery = deliveryOfSpeaker(rawSpk, x?.delivery);
-    const entry = {
-      ...(spk ? { speaker: spk } : {}),
-      line: String(x?.line ?? x?.text ?? '').trim(),
-      ...(delivery !== 'on_camera' || x?.delivery ? { delivery } : {}),
-    };
-    if (delivery === 'on_camera' && !x?.delivery) {
-      Object.defineProperty(entry, 'delivery', { value: 'on_camera', enumerable: false, configurable: true, writable: true });
-    }
-    return entry;
-  }).filter(x => x.line);
+    }).filter(x => x.line);
+  };
 
-  const linesByTp = new Map(orderedTps.map(t => [t.id, rawLines(t.dialogue)]));
+  const linesByTp = new Map(orderedTps.map(t => [t.id, rawLines(t.dialogue, t.id)]));
   // Join split dialogue across adjacent story time points in the same top-level location when a speaker's quote continues.
   for (let i = 0; i < orderedTps.length - 1; i++) {
     const tA = orderedTps[i], tB = orderedTps[i + 1];
