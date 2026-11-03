@@ -85,14 +85,15 @@ export function receiptOut(receipt) {
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: 'Story details and corrections for a built graph. note: their words, unchanged; path direct (small, simple) or inbox (larger, complex). receipt, status, start. Not for new scenes.',
+    description: 'Story details and corrections once built. note: their words; path direct or inbox. receipt, status, start.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
-      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: their words.' },
-      kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
-      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
-      path: { type: 'string', enum: PATHS, description: 'For note: your choice.' },
-      run: { type: 'string', maxLength: 120, description: 'For receipt: an inbox note\'s run.' },
+      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'Their words.' },
+      kind: { type: 'string', enum: KINDS, description: 'correction if wrong.' },
+      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'note_id.' },
+      path: { type: 'string', enum: PATHS, description: 'direct or inbox.' },
+      forms: { type: 'object' },
+      run: { type: 'string', maxLength: 120, description: 'inbox run.' },
       project_id: PID_NOTE,
     }, []),
     async handler(ctx, a) {
@@ -122,9 +123,17 @@ export const TOOLS = [
       const text = typeof a.text === 'string' ? a.text : '';
       if (!text.trim()) throw new Error('text_required');
       if (text.length > NOTE_MAX) throw new Error('text_too_long');
-      if (a.path !== undefined) {
-        if (!PATHS.includes(a.path)) throw new Error('invalid_path');
-        const out = await noteInStoryAtom(ctx, project, a.path, { text, kind });
+      if (a.path !== undefined || (a.forms && typeof a.forms === 'object')) {
+        const chosenPath = a.path ?? 'direct';
+        if (!PATHS.includes(chosenPath)) throw new Error('invalid_path');
+        const notePayload = {
+          text,
+          kind,
+          ...(a.forms && typeof a.forms === 'object' ? { forms: a.forms } : {}),
+          ...(typeof a.about === 'string' && a.about.trim() ? { about: a.about.trim() } : {}),
+          ...(Array.isArray(a.time_points) && a.time_points.length ? { time_points: a.time_points } : {}),
+        };
+        const out = await noteInStoryAtom(ctx, project, chosenPath, notePayload);
         if (out) return out;
       }
       // A note waits for a running loop; if none is running, start it first (start is idempotent).

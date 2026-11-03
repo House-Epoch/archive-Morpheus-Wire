@@ -12,6 +12,20 @@
 import { randomUUID } from 'node:crypto';
 import { wrapOutput } from './chat.mjs';
 import { allIdentitiesNeeds } from './chat-tools/create-cover.mjs';
+import { normName } from './chat-tools/fill-fields.mjs';
+
+const EXPLORE_ID = /^ex_[0-9a-f]{12}$/;
+function latestExploreIdFor(entries, name) {
+  const want = normName(name);
+  for (let i = (entries || []).length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.role !== 'tool' || !Array.isArray(e.structured?.explore) || !e.structured.explore.length) continue;
+    if (normName(e.structured.node_name ?? '') !== want) continue;
+    const id = e.structured.explore[0]?.id;
+    if (EXPLORE_ID.test(String(id ?? ''))) return id;
+  }
+  return null;
+}
 
 async function record(store, user, project, name, args, out, content) {
   const data = out?.data && typeof out.data === 'object' ? out.data : { value: out?.data ?? null };
@@ -27,8 +41,9 @@ async function record(store, user, project, name, args, out, content) {
 export async function fillRest({ ctx, store, user, project, runTool }) {
   const check = await allIdentitiesNeeds(ctx, project);
   const todo = [...check.cast, ...check.locations].filter(n => !n.pictured);
-  // Every picture at once (Nik 2026-11-02: "everything can be parallel"). Only the style lock is shared: the first picture to find
-  // the style unlocked starts it, and the others wait for that same lock.
+  const entries = typeof store?.readChat === 'function' ? await store.readChat(user, project).catch(() => []) : [];
+  // Every picture at once with bounded concurrency (4 at a time + 1 retry on failure so burst uploads do not 502).
+  // Only the style lock is shared: the first picture to find the style unlocked starts it, and the others wait for that same lock.
   let lockingStyle = null;
   const lockStyle = async () => {
     const locked = await runTool({ ...ctx, personApproved: true }, 'cover', JSON.stringify({ action: 'style_ref', project_id: project }));
@@ -38,27 +53,38 @@ export async function fillRest({ ctx, store, user, project, runTool }) {
       if (stylePick) await runTool({ ...ctx, personApproved: true }, 'cover', JSON.stringify({ action: 'style_ref', explore_id: stylePick, explore_ids: [stylePick], project_id: project }));
     }
   };
-  const made = await Promise.all(todo.map(async n => {
-    // fill_fields takes the project from the context and refuses a project_id (live 2026-10-30 21:59 UTC: invalid_arguments).
-    // fresh: always a new free first picture. Without it a node that already has an unsaved preview card is read as an edit of
-    // that card, which is paid and refused without the person's press (live 2026-10-30 23:05 UTC: "Not edited: ... 1.5 credits").
-    const args = { action: 'explore', node: n.id, fresh: true };
-    let out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
-    if (out?.data?.ready === false) {
-      lockingStyle ??= lockStyle();
-      await lockingStyle;
-      out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+  const makeOne = async n => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Reuse an existing unlinked preview card in chat if one is already waiting (Break 5).
+      let pick = attempt === 0 ? latestExploreIdFor(entries, n.name) : null;
+      if (!pick) {
+        const args = { action: 'explore', node: n.id, fresh: true };
+        let out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+        if (out?.data?.ready === false) {
+          lockingStyle ??= lockStyle();
+          await lockingStyle;
+          out = await runTool(ctx, 'fill_fields', JSON.stringify(args));
+        }
+        pick = Boolean(out?.ok) && Array.isArray(out.data?.explore) ? out.data.explore[0]?.id : null;
+      }
+      if (pick) {
+        const link = { action: 'link', name: n.name, explore_id: pick, role: 'icon', project_id: project };
+        const linked = await runTool({ ...ctx, personApproved: true }, 'media', JSON.stringify(link));
+        if (Boolean(linked?.ok) && linked?.data?.linked !== false) return { name: n.name, ok: true };
+      }
+      if (attempt === 0) await new Promise(r => setTimeout(r, 300));
     }
-    const pick = Boolean(out?.ok) && Array.isArray(out.data?.explore) ? out.data.explore[0]?.id : null;
-    let saved = false;
-    if (pick) {
-      // The same write an Approve press makes (card-decision.mjs), approved by this press.
-      const link = { action: 'link', name: n.name, explore_id: pick, role: 'icon', project_id: project };
-      const linked = await runTool({ ...ctx, personApproved: true }, 'media', JSON.stringify(link));
-      saved = Boolean(linked?.ok);
+    return { name: n.name, ok: false };
+  };
+  const made = new Array(todo.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, todo.length) }, async () => {
+    while (cursor < todo.length) {
+      const idx = cursor++;
+      made[idx] = await makeOne(todo[idx]);
     }
-    return { name: n.name, ok: saved };
-  }));
+  });
+  await Promise.all(workers);
   const remaining = Math.max(0, todo.length - made.length);
   if (made.length) {
     const done = made.filter(m => m.ok).map(m => m.name), missed = made.filter(m => !m.ok).map(m => m.name);

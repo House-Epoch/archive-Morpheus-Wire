@@ -1084,8 +1084,21 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.map(t => { const card = buildCardOf(t);
-                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={n => queueNotice(n, conversationId)} /> : null; })}
+              {(() => {
+                const seenBuildRuns = new Set<string>();
+                for (let prevIdx = 0; prevIdx < i; prevIdx++) {
+                  for (const pt of messages[prevIdx]?.tools ?? []) {
+                    const pc = buildCardOf(pt);
+                    if (pc?.run) seenBuildRuns.add(pc.run);
+                  }
+                }
+                return m.tools.map(t => {
+                  const card = buildCardOf(t);
+                  if (!card || seenBuildRuns.has(card.run)) return null;
+                  seenBuildRuns.add(card.run);
+                  return <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={n => queueNotice(n, conversationId)} />;
+                });
+              })()}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}

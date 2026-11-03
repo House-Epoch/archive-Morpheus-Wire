@@ -56,7 +56,7 @@ export const SAVE_ROOM_MS = 10000;
 export function isQuickSave(name, args) {
   const a = argsObj(args);
   if (name === 'media') return a.action === 'link';
-  if (name === 'workspace') return ['create', 'aspect', 'style', 'select', 'song'].includes(a.action);
+  if (name === 'workspace') return ['create', 'aspect', 'style', 'select', 'song', 'reorder', 'arrangement', 'plan_trailer', 'override'].includes(a.action);
   if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
   if (name === 'fill_fields') return a.action === 'write';
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
@@ -630,8 +630,12 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
     if (!calls.length) { if (e.interrupted && !e.content) continue; out.push({ role: 'assistant', content: String(e.content ?? '') }); continue; }
     out.push({ role: 'assistant', content: e.content || null, tool_calls: calls });
     const results = new Map();
+    const callIds = new Set(calls.map(c => c.id));
     let j = i + 1;
     for (; j < list.length && list[j].role === 'tool'; j++) results.set(list[j].tool_call_id, toolMessage(list[j], j));
+    for (let k = j; k < list.length; k++) {
+      if (list[k].role === 'tool' && callIds.has(list[k].tool_call_id)) results.set(list[k].tool_call_id, toolMessage(list[k], k));
+    }
     // A call with no result never ran (the round cap, the tool budget or the turn ended first): it is "not run", not a failure (N41).
     for (const c of calls) out.push(results.get(c.id) || { role: 'tool', tool_call_id: c.id, content: wrapOutput('Not run: the turn ended before this call ran.') });
     i = j - 1;
@@ -2303,7 +2307,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
           const terminal = /^(complete|completed|done|succeeded|success|ok|ready|approved|applied|saved|created|available|materialized|settled)$/.test(status);
           const pending = data?.pending === true || data?.completed === false || data?.needs_input === true || Boolean(data?.receipt_id || data?.job_id || data?.run_id) && !terminal || Boolean(status) && !terminal;
           const outcome = !landedRow(row) ? 'skill-failure' : pending ? 'skill-pending' : 'skill-success';
-          if (!signal?.aborted && typeof ctx?.onLateToolResult === 'function') await ctx.onLateToolResult({
+          if (!signal?.aborted && !notice && typeof ctx?.onLateToolResult === 'function') await ctx.onLateToolResult({
             tool_call_id: c.id, origin_turn_id: turnId, started_at: toolStartedAt, completed_at: row.at, outcome,
             requires_input: data?.needs_input === true || status === 'input_required' || status === 'needs_input',
             tool_result: { ok: row.ok, content: row.content },
@@ -2404,8 +2408,11 @@ export function transcript(entries, { runStatus } = {}) {
       }
       continue;
     }
-    if (e?.role === 'tool' && current) {
-      const t = current.tools.find(x => x.id === e.tool_call_id);
+    if (e?.role === 'tool') {
+      const owner = current?.tools.some(x => x.id === e.tool_call_id)
+        ? current
+        : [...out].reverse().find(m => m.role === 'assistant' && m.tools.some(x => x.id === e.tool_call_id));
+      const t = owner?.tools.find(x => x.id === e.tool_call_id);
       if (!t) continue;
       // A result that did not land is failed (N51b); a call the turn skipped (round cap, budget, deadline) is skipped (N41).
       t.state = e.skipped ? 'skipped' : landedRow(e) ? 'ok' : 'failed';

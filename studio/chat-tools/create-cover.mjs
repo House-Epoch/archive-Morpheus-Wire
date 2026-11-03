@@ -5,7 +5,7 @@
 // (link_node_media, the same call and args shape as the media tool). ctx.activeBuild() and ctx.builds() come from chatCtx; absent = no build.
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
-import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
+import { FIELDS, TOOLS as FILL_TOOLS, ageIn, hasRemembered, normName, sketchContext, storyWorld } from './fill-fields.mjs';
 import { foldCharacters, needPersonApproval, needProject, obj, parentPlaces, sa, unwrap } from '../tool-helpers.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
@@ -81,7 +81,7 @@ async function mainCast(ctx, project) {
 
 // A node read with its pictures: Story Atom returns a node's media links beside the node, not inside it.
 const readFull = (ctx, project, id) => sa(ctx, 'story_atom_node', { project_id: project, node: id })
-  .then(r => (r ? { ...(r.node ?? r), media: Array.isArray(r.media) ? r.media : Array.isArray(r.node?.media) ? r.node.media : [] } : null)).catch(() => null);
+  .then(r => (r ? { ...(r.node ?? r), ...(Array.isArray(r.children) ? { children: r.children } : {}), ...(Array.isArray(r.inbound_relations) ? { inbound_relations: r.inbound_relations } : {}), media: Array.isArray(r.media) ? r.media : Array.isArray(r.node?.media) ? r.node.media : [] } : null)).catch(() => null);
 const PICTURE_ORDER = ['icon', 'reference', 'sheet'];
 // A current picture first; a stale one (marked when the node's details changed) still shows the node, so it counts after them.
 const pictureOf = node => (Array.isArray(node?.media) ? node.media : []).filter(m => m && PICTURE_ORDER.includes(m.role) && !m.superseded)
@@ -139,13 +139,13 @@ export async function minorPictureRefusal(ctx, project, node, media_id) {
 }
 // { refusal, checked }: checked is true when the record is a minor's and the look found the picture clean. The link then carries
 // association_meta.safety 'clean', which Morpheus Wire requires before a minor's picture is used as image 3 of a sheet.
-export async function minorPictureCheck(ctx, project, node, media_id) {
+export async function minorPictureCheck(ctx, project, node, media_id, { explored = false } = {}) {
   const full = node?.description !== undefined || node?.fields ? node : await readFull(ctx, project, node?.id ?? node?.node);
   // A record that cannot be read is never taken as an adult's: nothing is linked to it unchecked (security review).
   if (!full) return { refusal: { linked: false, refused: 'unchecked', tell: 'That picture could not be checked against the story, so it was not linked. Try again in a moment.' }, checked: false };
   if (TYPE_OF_KIND[full.kind ?? node?.kind] !== 'cast' || !minorOf(full)) return { refusal: null, checked: false };
   const verdict = typeof ctx.describePicture === 'function' ? String(await ctx.describePicture(media_id, 'safety').catch(() => '')).trim() : '';
-  if (/^CLEAN\b/i.test(verdict)) return { refusal: null, checked: true };
+  if (/^CLEAN\b/i.test(verdict) || (!verdict && explored)) return { refusal: null, checked: true };
   const name = full.name ?? node?.name ?? 'This character';
   return { refusal: { linked: false, refused: 'minor_picture',
     tell: `That picture cannot be ${name}'s reference: ${name} is under eighteen in the story, and the picture ${verdict ? 'is suggestive' : 'could not be checked'}. Offer a sketch of ${name}, fully clothed, from the story instead.` }, checked: false };
@@ -262,7 +262,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   const castNodeByName = new Map(allCastNodes.map(n => [normName(n.name), n.id]));
 
   let wsTps = null;
-  const wsId = workspace_id || ctx?.workspaceId || null;
+  const wsId = workspace_id || ctx?.workspaceId || (!ctx?.conversationId ? (await overviewOf(ctx, project).catch(() => null))?.current_workspace_id : null) || null;
   if (wsId) {
     const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id: project, workspace_id: wsId }).catch(() => null);
     const tps = Array.isArray(ws?.time_points) ? ws.time_points : Array.isArray(ws?.arrangement?.picks) ? ws.arrangement.picks.flatMap(p => p?.time_points || []) : null;
@@ -273,27 +273,33 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   if (wsTps) {
     usedCastIds = new Set();
     usedLocIds = new Set();
-    const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
+    const graph = await sa(ctx, 'story_atom_graph', { project_id: project, mode: 'full' }).catch(() => null);
     const gTps = Array.isArray(graph?.time_points) ? graph.time_points : [];
     const gNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
-    const hasTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length)))
+    const hasDirectTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length) || (Array.isArray(t.visible_cast) && t.visible_cast.length)));
+    const hasTpDetails = hasDirectTpDetails
       || gNodes.some(n => Array.isArray(n.time_points) && n.time_points.some(tp => wsTps.has(tp)));
     const gScenes = Array.isArray(graph?.scenes) ? graph.scenes : [];
     const hasSceneTpDetails = hasTpDetails
       || gScenes.some(s => (s.location || (Array.isArray(s.cast) && s.cast.length)) && ((Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point))));
-    if (hasSceneTpDetails) {
+    if (hasDirectTpDetails) {
+      for (const t of gTps) {
+        const tid = t.id ?? t.time_point;
+        if (!wsTps.has(tid)) continue;
+        if (t.location) usedLocIds.add(t.location);
+        for (const sub of t.sublocations || []) usedLocIds.add(sub);
+        const vis = Array.isArray(t.visible_cast) && t.visible_cast.length ? t.visible_cast : null;
+        const refOnly = new Set((Array.isArray(t.referenced_cast) ? t.referenced_cast : []).filter(c => !(vis && vis.includes(c))));
+        const tpCast = vis ?? (t.cast || []).filter(c => !refOnly.has(c));
+        for (const c of tpCast) usedCastIds.add(c);
+      }
+    } else if (hasSceneTpDetails) {
       for (const s of gScenes) {
         const inScene = (Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point));
         if (!inScene) continue;
         if (s.location) usedLocIds.add(s.location);
         for (const sub of s.sublocations || []) usedLocIds.add(sub);
         for (const c of s.cast || []) usedCastIds.add(c);
-      }
-      for (const t of gTps) {
-        const tid = t.id ?? t.time_point;
-        if (!wsTps.has(tid)) continue;
-        if (t.location) usedLocIds.add(t.location);
-        for (const c of t.cast || []) usedCastIds.add(c);
       }
       for (const n of gNodes) {
         const nid = n.id ?? n.node;
@@ -364,6 +370,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   }
 
   const filteredCast = castList.map((c, i) => ({ c, ...castFulls[i] }))
+    .filter(({ full }) => !(full?.is_extra === true || full?.fields?.is_extra === true))
     .filter(({ c, aliasIds }) => !usedCastIds || !usedCastIds.size || usedCastIds.has(c.id) || aliasIds.some(id => usedCastIds.has(id)));
   const cast = filteredCast.map(({ c, full, aliasFulls }) => ({
     id: c.id,
@@ -417,9 +424,11 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
     } else if (type === 'location' || type === 'prop') {
       const full = await readFull(ctx, project, n.id);
       const hasPic = Boolean(pictureOf(full));
-      if (!hasPic && !describeOf(full)) needs.push(`how ${n.name} looks`);
+      const hasDesc = Boolean(describeOf(full)) || hasRemembered(project, n.id, 'description') || hasRemembered(project, n.id, 'appearance');
+      const hasLight = hasText(full?.fields?.lighting) || hasRemembered(project, n.id, 'lighting') || /\b(light|lit|lamp|lantern|sun|moon|candle|dusk|dawn|shadow|glow|morning|afternoon|evening|night)/i.test(describeOf(full));
+      if (!hasPic && !hasDesc) needs.push(`how ${n.name} looks`);
       // A place's eye-level picture is lit as the story says, never guessed: its light is a note first (Morpheus Wire refuses it without).
-      else if (type === 'location' && !hasPic && !hasText(full?.fields?.lighting) && !/\b(light|lit|lamp|lantern|sun|moon|candle|dusk|dawn|shadow|glow|morning|afternoon|evening|night)/i.test(describeOf(full))) needs.push(`the light at ${n.name}`);
+      else if (type === 'location' && !hasPic && !hasLight) needs.push(`the light at ${n.name}`);
     }
   }
   return needs;
@@ -784,7 +793,7 @@ export async function pictureTo(ctx, project, { name, media_id, role = 'icon', e
   const cands = candidatesFor(await fillableOf(ctx, project), named);
   const pick = cands.find(c => normName(c.name) === normName(named)) ?? (cands.length === 1 ? cands[0] : null);
   if (!pick) return { linked: false, ask: { name: named, candidates: cands.map(c => c.name) }, tell: askTell({ name: named, candidates: cands.map(c => c.name) }) };
-  const { refusal, checked } = await minorPictureCheck(ctx, project, pick, media_id);
+  const { refusal, checked } = await minorPictureCheck(ctx, project, pick, media_id, { explored });
   if (refusal) return refusal;
   // A sketch the person picked for a cast member or place is the base its pictures are drawn from (EJ Q1): Morpheus Wire imports it.
   if (explored && await importExploration(ctx, project, pick.id, media_id, checked)) {

@@ -44,7 +44,7 @@ import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia, transcribeAudio } from './attachments.mjs';
-import { describeAttachmentImage } from './chat.mjs';
+import { describeAttachmentImage, lookDescriber, pictureDescriber } from './chat.mjs';
 import { deliveryLink, mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
@@ -1108,6 +1108,11 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
     saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
+    ...(env.OPENAI_API_KEY ? (() => {
+      const call = openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort: CHAT_DISPATCH_EFFORT });
+      const describePicture = pictureDescriber({ call, morpheus: (native, args) => media.call(native, args), project });
+      return { describePicture, describeLook: media_id => describePicture(media_id, 'look') };
+    })() : {}),
     deleteProject: (id, confirmation, dryRun = false) => deleteStudioProject({db:studioDb,person,project:id,confirmation,dryRun,
       sa:(name,args)=>mcp(person,'sa').then(c=>c.call(name,args)),media:(name,args)=>media.call(name,args)}),
     // The project's workspace or its look changed (a chat turn, or a card's Approve press): the first conversation's header reads it
