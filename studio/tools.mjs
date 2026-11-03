@@ -18,11 +18,11 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 export const waveReadArgs = ({ wave: _wave, ...args }) => args;
 
 /** One image regenerated: the original image plus what to change. The price card comes back on the result. */
-export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key, media = {} }) {
+export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key, media = {}, time_points = [] }) {
   if (!String(a.change ?? '').trim()) throw new Error('change_required');
   // A media id alone: the workspace's media map (node:slot[:time point]) says where the image lives.
   const [node, slot, at] = !a.time_point && !a.node && a.media_id ? (Object.entries(media).find(([, id]) => id === a.media_id)?.[0] ?? '').split(':') : [];
-  const place = slot === 'storyboard_frame' ? { time_point: at } : { node: a.node ?? (node || undefined), time_point: a.time_point };
+  const place = slot === 'storyboard_frame' ? { time_point: at } : { node: a.node ?? (node || undefined), time_point: a.time_point ?? time_points[a.frame - 1] };
   return clean({ project_id, workspace_id, ...place, media_id: a.media_id, change: a.change.trim(), aspect_ratio, idempotency_key });
 }
 
@@ -611,7 +611,7 @@ const BASE_TOOLS = [
   {
     name: 'media',
     description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 },
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 }, frame: { type: 'integer', minimum: 1, description: 'edit_image: frame number.' },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
@@ -629,7 +629,7 @@ const BASE_TOOLS = [
       if (a.action === 'edit_image') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
         const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);
-        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, idempotency_key: ctx.idempotencyKey() }));
+        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, time_points: ws?.time_points, idempotency_key: ctx.idempotencyKey() }));
       }
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {

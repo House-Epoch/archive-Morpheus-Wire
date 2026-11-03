@@ -42,3 +42,10 @@ test('edit_image: a media id alone finds its place through the workspace', () =>
   assert.equal(editImageArgs({ media_id: 'media_c', change: 'x y z' }, base).node, 'character_ada');
   assert.equal('media' in editImageArgs({ media_id: 'media_c', change: 'x y z' }, base), false);
 });
+
+test('edit_image: frame 3 means the third moment of the workspace', () => {
+  const base = { project_id: 'p', workspace_id: 'w', time_points: ['t1', 't2', 't3', 't4'] };
+  assert.equal(editImageArgs({ frame: 3, change: 'x y z' }, base).time_point, 't3');
+  assert.equal('frame' in editImageArgs({ frame: 3, change: 'x y z' }, base), false);
+  assert.ok(TOOLS.find(t => t.name === 'media').params.properties.frame);
+});

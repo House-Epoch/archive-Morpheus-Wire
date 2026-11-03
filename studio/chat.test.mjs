@@ -490,7 +490,7 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   // The production call passes every skill name (a longer catalog line than the two-name list used elsewhere in this file).
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.ok(JSON.stringify(modelTools()).length <= 12750, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review
+  assert.ok(JSON.stringify(modelTools()).length <= 12800, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review
   assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
