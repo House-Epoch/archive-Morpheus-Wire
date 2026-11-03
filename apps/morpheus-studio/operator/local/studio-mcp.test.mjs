@@ -145,3 +145,45 @@ test('launchGate: health is open, other /studio-api routes need X-Studio-Launch,
   assert.equal(await run('k', '/studio-api/projects', 'k'), 200);
   assert.equal(await run('', '/studio-api/projects'), 200);
 });
+
+
+test('handleDirect (POST /studio-mcp): exposes modelTools, instructions, and executeDirect for external CLI agents on loopback', async () => {
+  const executed = [];
+  const mcp = createStudioMcp({
+    port: 0,
+    log: () => {},
+    instructions: () => 'STUDIO INSTRUCTIONS v1',
+    directTools: () => DEFS,
+    executeDirect: async body => {
+      executed.push(body);
+      return { ok: true, data: { items: ['julie'] } };
+    },
+  });
+  const app = express();
+  app.use(express.json());
+  app.post('/studio-mcp', mcp.handleDirect);
+  const server = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const port = server.address().port;
+  try {
+    const post = (path, body, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
+
+    const init = await post('/studio-mcp', rpc(1, 'initialize', { protocolVersion: '2025-06-18' }));
+    assert.equal(init.status, 200);
+    assert.equal(init.body.result.instructions, 'STUDIO INSTRUCTIONS v1');
+
+    const list = await post('/studio-mcp', rpc(2, 'tools/list', {}));
+    assert.equal(list.body.result.tools.length, 1);
+    assert.equal(list.body.result.tools[0].name, 'graph_find');
+
+    const called = await post('/studio-mcp?project=project_123', rpc(3, 'tools/call', { name: 'graph_find', arguments: { kind: 'characters' } }));
+    assert.equal(called.body.result.isError, false);
+    assert.deepEqual(called.body.result.structuredContent, { items: ['julie'] });
+    assert.deepEqual(executed, [{ name: 'graph_find', arguments: { kind: 'characters' }, project_id: 'project_123', conversation_id: undefined }]);
+  } finally {
+    server.close();
+  }
+});

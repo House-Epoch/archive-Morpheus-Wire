@@ -157,3 +157,32 @@ test('through the guard: link_node_media is stored locally, a reserve with no by
     assert.equal((await db.select('node_media_links', { node: 'character_julie' })).length, 1);
   });
 });
+
+
+test('asMcpClient + readMedia: list_media, get_media_delivery, list_node_media, and get_workspace_audio answer 100% from local SQLite with zero cloud network calls', async () => {
+  await withDb(async (_env, db) => {
+    const mwLocal = createMwLocalMedia({ db, log: quiet });
+    const guarded = guardCloudClient({ service: 'mw', client: mwLocal.asMcpClient({ port: 3116 }), local: mwLocal, log: quiet });
+
+    const saved = await mwLocal.saveMedia({ project_id: P, kind: 'cast', filename: 'julie.png', bytes: pngBytes(128, 64), mime_type: 'image/png' });
+    await guarded.call('link_node_media', { project_id: P, media_id: saved.media_id, node: 'character_julie', role: 'reference' });
+
+    const listed = await guarded.call('list_media', { project_id: P, limit: 10, offset: 0 });
+    assert.equal(listed.isError, undefined);
+    assert.equal(listed.structuredContent.media.length, 1);
+    assert.equal(listed.structuredContent.media[0].media_id, saved.media_id);
+
+    const delivery = await guarded.call('get_media_delivery', { project_id: P, media_id: saved.media_id });
+    assert.equal(delivery.isError, undefined);
+    assert.equal(delivery.structuredContent.url, `http://127.0.0.1:3116/dev-storage/local/${P}/${saved.media_id}`);
+
+    const links = await guarded.call('list_node_media', { project_id: P, node: 'character_julie' });
+    assert.equal(links.isError, undefined);
+    assert.equal(links.structuredContent.links.length, 1);
+    assert.equal(links.structuredContent.links[0].media_id, saved.media_id);
+
+    const audio = await guarded.call('get_workspace_audio', { project_id: P, workspace_id: 'workspace_main' });
+    assert.equal(audio.isError, undefined);
+    assert.equal(audio.structuredContent.a1, null);
+  });
+});

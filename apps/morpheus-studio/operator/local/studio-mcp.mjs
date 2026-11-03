@@ -1,8 +1,8 @@
 // Local Studio MCP bridge: the user's CLI (claude, codex, ...) runs the tool loop itself and calls the Studio chat tools here.
-//   POST /studio-mcp/:turn   streamable-HTTP MCP, JSON-RPC 2.0 (initialize, notifications/initialized, tools/list, tools/call), plain JSON answers.
-// Auth: a per-launch random secret in header X-Studio-Secret (timingSafeEqual) plus an unguessable per-turn token (:turn) that maps to the
-// live turn. Loopback socket and a loopback Host header only. The tools are the turn's own registry, executed by the turn itself
-// (runChatTurn's executor), so gates, SSE tool / tool_result events, stored rows and cost records are the ones the cloud loop produces.
+//   POST /studio-mcp/:turn   per-turn streamable-HTTP MCP for cli-route turns, JSON-RPC 2.0 (initialize, notifications/initialized, tools/list, tools/call).
+//   POST /studio-mcp         persistent loopback MCP server for external CLI agents (shares modelTools, studioInstructionDocument, and executeExternalTool).
+// Auth: per-turn routes require header X-Studio-Secret (timingSafeEqual) plus an unguessable per-turn token (:turn) that maps to the
+// live turn. Both endpoints require a loopback socket and a loopback Host header.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const PROTOCOL = '2025-06-18';
@@ -27,11 +27,15 @@ const same = (a, b) => {
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
 /**
- * createStudioMcp({ port, log, ttlMs }) -> { secret, open(turnApi) -> { mcp, close }, handle(req, res) }
+ * createStudioMcp({ port, log, ttlMs, secret, onToolResult, instructions, directTools, executeDirect })
+ *   -> { secret, open(turnApi) -> { mcp, close }, handle(req, res), handleDirect(req, res), size() }
  * onToolResult({ project, tool, args, structured, text }) runs after a successful call, fire and forget (local/media-mirror.mjs); its failure never reaches the turn.
- * turnApi = { project?, tools: () => [{ type:'function', function:{ name, description, parameters } }], execute: async (name, argsJson) => { ok, text, structured } }
+ * turnApi = { project?, instructions?, tools: () => [{ type:'function', function:{ name, description, parameters } }], execute: async (name, argsJson) => { ok, text, structured } }
  */
-export function createStudioMcp({ port, log = line => console.log(line), ttlMs = 2 * 3600 * 1000, secret = randomBytes(32).toString('hex'), onToolResult = null } = {}) {
+export function createStudioMcp({
+  port, log = line => console.log(line), ttlMs = 2 * 3600 * 1000, secret = randomBytes(32).toString('hex'),
+  onToolResult = null, instructions = null, directTools = null, executeDirect = null,
+} = {}) {
   const turns = new Map();
   const open = turnApi => {
     const token = randomBytes(16).toString('hex');
@@ -42,10 +46,12 @@ export function createStudioMcp({ port, log = line => console.log(line), ttlMs =
     };
   };
 
-  const toolList = turn => (turn.tools() || []).map(t => {
+  const formatTools = raw => (raw || []).map(t => {
     const f = t.function ?? t;
     return { name: f.name, description: f.description ?? '', inputSchema: f.parameters ?? f.params ?? { type: 'object', properties: {} } };
   });
+
+  const toolList = turn => formatTools(turn.tools());
 
   async function call(turn, params) {
     const name = params?.name;
@@ -69,7 +75,10 @@ export function createStudioMcp({ port, log = line => console.log(line), ttlMs =
     if (!m || typeof m !== 'object' || Array.isArray(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return res.status(400).json(rpcError(m?.id, -32600, 'invalid_request'));
     if (m.id === undefined) return res.status(202).end(); // a notification (notifications/initialized)
     const answer = result => res.json({ jsonrpc: '2.0', id: m.id, result });
-    if (m.method === 'initialize') return answer({ protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'morpheuswire-studio', version: '0.1.0' } });
+    if (m.method === 'initialize') {
+      const inst = turn.instructions ?? (typeof instructions === 'function' ? instructions() : instructions);
+      return answer({ protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'morpheuswire-studio', version: '0.1.0' }, ...(inst ? { instructions: inst } : {}) });
+    }
     if (m.method === 'ping') return answer({});
     if (m.method === 'tools/list') return answer({ tools: toolList(turn) });
     if (m.method === 'tools/call') {
@@ -79,7 +88,48 @@ export function createStudioMcp({ port, log = line => console.log(line), ttlMs =
     return res.json(rpcError(m.id, -32601, 'method_not_found'));
   }
 
-  return { secret, open, handle, size: () => turns.size };
+  /**
+   * Direct loopback MCP endpoint (POST /studio-mcp) so external CLI agents and in-app chat share the exact same
+   * MCP tool definitions (modelTools), instructions (studioInstructionDocument), and tool execution pipeline (executeExternalTool).
+   */
+  async function handleDirect(req, res) {
+    if (!fromThisMachine(req)) return res.status(403).json({ error: 'forbidden' });
+    if (typeof directTools !== 'function' || typeof executeDirect !== 'function') return res.status(404).json({ error: 'direct_mcp_unavailable' });
+    const m = req.body;
+    if (!m || typeof m !== 'object' || Array.isArray(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return res.status(400).json(rpcError(m?.id, -32600, 'invalid_request'));
+    if (m.id === undefined) return res.status(202).end();
+    const answer = result => res.json({ jsonrpc: '2.0', id: m.id, result });
+    const tools = formatTools(directTools());
+    if (m.method === 'initialize') {
+      const inst = typeof instructions === 'function' ? instructions() : instructions;
+      return answer({ protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'morpheuswire-studio', version: '0.1.0' }, ...(inst ? { instructions: inst } : {}) });
+    }
+    if (m.method === 'ping') return answer({});
+    if (m.method === 'tools/list') return answer({ tools });
+    if (m.method === 'tools/call') {
+      const name = m.params?.name;
+      if (typeof name !== 'string' || !tools.some(t => t.name === name)) return res.json(rpcError(m.id, -32602, 'unknown_tool'));
+      const args = m.params?.arguments && typeof m.params.arguments === 'object' ? m.params.arguments : {};
+      const project = (typeof req.query?.project === 'string' && req.query.project) || (typeof args.project_id === 'string' && args.project_id) || (typeof args.project === 'string' && args.project) || null;
+      const conversation_id = (typeof req.query?.conversation_id === 'string' && req.query.conversation_id) || (typeof args.conversation_id === 'string' && args.conversation_id) || undefined;
+      const started = Date.now();
+      let out;
+      try {
+        out = await executeDirect({ name, arguments: args, project_id: project, conversation_id });
+      } catch (error) {
+        out = { ok: false, data: { error: String(error?.message ?? 'tool_error').slice(0, 500) } };
+      }
+      const ok = Boolean(out?.ok);
+      const text = typeof out?.text === 'string' ? out.text : JSON.stringify(out?.data ?? out ?? null);
+      const structured = out?.data && typeof out.data === 'object' ? out.data : null;
+      log(JSON.stringify({ studio_mcp: 'direct_call', tool: name, ms: Date.now() - started, ok }));
+      if (ok && onToolResult) { try { Promise.resolve(onToolResult({ project, tool: name, args, structured, text })).catch(() => {}); } catch {} }
+      return answer({ content: [{ type: 'text', text }], ...(structured ? { structuredContent: structured } : {}), isError: !ok });
+    }
+    return res.json(rpcError(m.id, -32601, 'method_not_found'));
+  }
+
+  return { secret, open, handle, handleDirect, size: () => turns.size };
 }
 
 /** The launch proof for GET /studio-api/health?nonce=<n>: HMAC-SHA256(secret, nonce) hex; omitted without a secret or for a nonce that is not 16-128 hex chars. */

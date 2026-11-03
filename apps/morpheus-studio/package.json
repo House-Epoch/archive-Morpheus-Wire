@@ -26,7 +26,10 @@
     "test": "vitest run src --configLoader runner",
     "preview": "vite preview --configLoader runner",
     "build:runtime": "python scripts/prepare_runtime.py",
-    "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public"
+    "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public",
+    "studio:status": "node scripts/studio-sync.mjs status",
+    "studio:pull": "node scripts/studio-sync.mjs pull",
+    "studio:export-patch": "node scripts/studio-sync.mjs export-patch"
   },
   "dependencies": {
     "archiver": "^8.0.0",

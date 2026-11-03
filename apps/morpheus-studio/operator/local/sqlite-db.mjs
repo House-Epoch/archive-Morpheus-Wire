@@ -6,6 +6,10 @@
 // column does in Postgres. Dates come back as ISO strings, like Supabase returns them. Objects are real files under the media root
 // (media-store.mjs, %USERPROFILE%\Morpheus Studio\<project>\<kind>\<name>); studio_objects keeps their metadata and rel_path.
 // Rows written before that (bytes in studio_objects, rel_path NULL) still download.
+//
+// createSqliteClient(db) wraps the same local SQLite db in the supabase-js builder shape (.from(table), .rpc(fn, args), .storage.from(bucket))
+// so createRest({ client }), createSupabaseMoney, createSupabaseRunJournal, createSupabaseStateStore, createSupabaseLogSink and
+// cachedMediaFile all persist 100% into ~/.morpheuswire/studio.sqlite3 with zero loose .jsonl/.json files.
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -89,7 +93,10 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
     }
   };
   const table = name => { if (typeof name !== 'string' || !name) throw dbError('bad_table', 400); return name; };
-  const fromRow = r => ({ ...JSON.parse(r.data), seq: Number(r.seq) });
+  const fromRow = r => {
+    const parsed = JSON.parse(r.data);
+    return { ...parsed, seq: parsed.wallet_seq ?? Number(r.seq) };
+  };
   const toData = row => { const { seq, ...rest } = row; return JSON.stringify(rest); };
 
   // Rows of one table that may match `where`: scalar string/number filters are pushed down to json_extract, the rest is exact in JS.
@@ -136,6 +143,16 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
   const FINAL = ['name_conflict', 'unknown', 'readback_verified', 'invalid_target', 'already_present', 'version_or_kind_mismatch'];
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  // ---- the wallet functions (migration 20261024170100_studio_money.sql): atomic per-person ledger in studio_rows ------------
+  const walletRow = user => {
+    const [found] = candidates('studio_wallets', { user_id: user });
+    if (found) return found;
+    const row = { user_id: user, balance_c: 0, held_c: 0 };
+    const seq = insertRow('studio_wallets', row);
+    return { ...row, seq };
+  };
+  const nextWalletSeq = user => 1 + Math.max(0, ...candidates('studio_wallet_entries', { user_id: user }).map(r => Number(r.wallet_seq ?? r.seq) || 0));
+
   const rpcs = {
     studio_claim_operation_receipt: a => tx(() => {
       const { receipt, convId, conversation } = receiptScope(a, true);
@@ -167,6 +184,45 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
       const next = { ...row, entry: { ...row.entry, receipt: normalise(receipt), status: to } };
       writeRow(row.seq, next);
       return [{ receipt: next.entry.receipt }];
+    }),
+    studio_wallet_seed: ({ p_user, p_amount_c, p_ref }) => tx(() => {
+      const w = walletRow(p_user);
+      writeRow(w.seq, { ...w, balance_c: Number(w.balance_c) + p_amount_c });
+      const at = new Date().toISOString(), wallet_seq = nextWalletSeq(p_user);
+      insertRow('studio_wallet_entries', normalise({ user_id: p_user, wallet_seq, type: 'seed', amount_c: p_amount_c, ref: p_ref ?? null, at }));
+      return { seq: wallet_seq, at, amount_c: p_amount_c, ref: p_ref ?? null };
+    }),
+    studio_wallet_hold: ({ p_user, p_hold_id, p_amount_c, p_ref }) => tx(() => {
+      const w = walletRow(p_user);
+      if (!(Number(w.balance_c) - Number(w.held_c) >= p_amount_c)) return null;
+      writeRow(w.seq, { ...w, held_c: Number(w.held_c) + p_amount_c });
+      insertRow('studio_wallet_holds', normalise({ hold_id: p_hold_id, user_id: p_user, amount_c: p_amount_c, status: 'open', ref: p_ref ?? null }));
+      const wallet_seq = nextWalletSeq(p_user);
+      insertRow('studio_wallet_entries', normalise({ user_id: p_user, wallet_seq, type: 'hold', amount_c: p_amount_c, hold_id: p_hold_id, ref: p_ref ?? null, at: new Date().toISOString() }));
+      return { hold_id: p_hold_id, amount_c: p_amount_c, seq: wallet_seq };
+    }),
+    studio_wallet_settle: ({ p_user, p_hold_id, p_actual_c }) => tx(() => {
+      const [h] = candidates('studio_wallet_holds', { hold_id: p_hold_id, user_id: p_user, status: 'open' });
+      if (!h) return null;
+      if (p_actual_c < 0 || p_actual_c > Number(h.amount_c)) throw Object.assign(dbError('P0001', 400, 'invalid_amount'), { detail: 'invalid_amount' });
+      const w = walletRow(p_user);
+      writeRow(h.seq, { ...h, status: 'closed' });
+      const back = Number(h.amount_c) - p_actual_c;
+      writeRow(w.seq, { ...w, balance_c: Number(w.balance_c) - p_actual_c, held_c: Number(w.held_c) - Number(h.amount_c) });
+      let wallet_seq = nextWalletSeq(p_user);
+      if (p_actual_c > 0) insertRow('studio_wallet_entries', normalise({ user_id: p_user, wallet_seq: wallet_seq++, type: 'debit', amount_c: p_actual_c, hold_id: p_hold_id, at: new Date().toISOString() }));
+      if (back > 0) insertRow('studio_wallet_entries', normalise({ user_id: p_user, wallet_seq: wallet_seq++, type: 'release', amount_c: back, hold_id: p_hold_id, at: new Date().toISOString() }));
+      return { debited_c: p_actual_c, returned_c: back };
+    }),
+    studio_wallet_release: ({ p_user, p_hold_id }) => tx(() => {
+      const [h] = candidates('studio_wallet_holds', { hold_id: p_hold_id, user_id: p_user, status: 'open' });
+      if (!h) return null;
+      writeRow(h.seq, { ...h, status: 'closed' });
+      const w = walletRow(p_user);
+      writeRow(w.seq, { ...w, held_c: Number(w.held_c) - Number(h.amount_c) });
+      const wallet_seq = nextWalletSeq(p_user);
+      insertRow('studio_wallet_entries', normalise({ user_id: p_user, wallet_seq, type: 'release', amount_c: Number(h.amount_c), hold_id: p_hold_id, at: new Date().toISOString() }));
+      return { returned_c: Number(h.amount_c) };
     }),
   };
 
@@ -266,5 +322,136 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
       return out;
     },
     close() { sql.close(); },
+  };
+}
+
+// Tables whose 'at' column defaults to now() in the cloud schema (20261024170100_studio_money.sql).
+const AT_DEFAULT = new Set(['studio_wallet_entries', 'studio_wallet_requests', 'studio_costs', 'studio_answers', 'studio_explore_usage']);
+
+/**
+ * Supabase-js compatible client adapter over createSqliteDb (`db`).
+ * Satisfies both `createRest({ client })` in `db/client.mjs` (money, wallet, prefs, costs, answers, explore, images) and
+ * `state-supabase.mjs` (`createSupabaseRunJournal`, `createSupabaseStateStore`, `createSupabaseLogSink`, `cachedMediaFile`)
+ * so that 100% of Local Studio state lives in `~/.morpheuswire/studio.sqlite3`.
+ */
+export function createSqliteClient(db) {
+  if (!db) throw dbError('bad_db', 500, 'studio_store_bad_db');
+  const projectCols = (row, columns) => {
+    if (!columns || columns === '*') return { ...row };
+    const cols = String(columns).split(',').map(s => s.trim()).filter(Boolean);
+    return Object.fromEntries(cols.filter(c => c in row).map(c => [c, row[c]]));
+  };
+  return {
+    from(tbl) {
+      return {
+        select(columns = '*', opts = {}) {
+          const eqFilter = {};
+          const gteFilter = {};
+          const orders = [];
+          let limitVal;
+          const runSelect = async () => {
+            try {
+              let rows = await db.select(tbl, eqFilter, { order: orders });
+              if (Object.keys(gteFilter).length) {
+                rows = rows.filter(r => Object.entries(gteFilter).every(([k, v]) => r[k] !== undefined && String(r[k]) >= String(v)));
+              }
+              const total = rows.length;
+              if (opts?.count === 'exact' && opts?.head === true) return { data: null, count: total, error: null };
+              if (limitVal !== undefined) rows = rows.slice(0, limitVal);
+              return { data: rows.map(r => projectCols(r, columns)), count: total, error: null };
+            } catch (error) {
+              return { data: null, count: null, error: { message: error.detail || error.message || 'select_failed', code: error.code } };
+            }
+          };
+          const q = {
+            eq(col, val) { eqFilter[col] = val; return q; },
+            gte(col, val) { gteFilter[col] = val; return q; },
+            order(col, { ascending = true } = {}) { orders.push([col, ascending !== false]); return q; },
+            limit(n) { limitVal = n; return q; },
+            async maybeSingle() {
+              const r = await runSelect();
+              return { data: r.data?.[0] ?? null, error: r.error };
+            },
+            then(resolve, reject) { return runSelect().then(resolve, reject); },
+          };
+          return q;
+        },
+        async insert(input) {
+          try {
+            const list = (Array.isArray(input) ? input : [input]).map(r => (
+              AT_DEFAULT.has(tbl) && r.at === undefined ? { ...r, at: new Date().toISOString() } : { ...r }
+            ));
+            await db.insert(tbl, list);
+            return { data: list, error: null };
+          } catch (error) {
+            return { data: null, error: { message: error.detail || error.message || 'insert_failed', code: error.code } };
+          }
+        },
+        async upsert(input, { onConflict } = {}) {
+          try {
+            const list = (Array.isArray(input) ? input : [input]).map(r => (
+              AT_DEFAULT.has(tbl) && r.at === undefined ? { ...r, at: new Date().toISOString() } : { ...r }
+            ));
+            const keys = String(onConflict || '').split(',').map(s => s.trim()).filter(Boolean);
+            for (const row of list) {
+              if (keys.length) await db.upsert(tbl, row, keys);
+              else await db.insert(tbl, [row]);
+            }
+            return { data: list, error: null };
+          } catch (error) {
+            return { data: null, error: { message: error.detail || error.message || 'upsert_failed', code: error.code } };
+          }
+        },
+        update(patch) {
+          const eqFilter = {};
+          const runUpdate = async () => {
+            try {
+              await db.update(tbl, eqFilter, patch);
+              const rows = await db.select(tbl, eqFilter);
+              return { data: rows, error: null };
+            } catch (error) {
+              return { data: null, error: { message: error.detail || error.message || 'update_failed', code: error.code } };
+            }
+          };
+          const q = {
+            eq(col, val) { eqFilter[col] = val; return q; },
+            select() { return q; },
+            then(resolve, reject) { return runUpdate().then(resolve, reject); },
+          };
+          return q;
+        },
+      };
+    },
+    async rpc(fn, args = {}) {
+      try {
+        const data = await db.rpc(fn, args);
+        return { data: data ?? null, error: null };
+      } catch (error) {
+        return { data: null, error: { message: error.detail || error.message || 'rpc_failed', code: error.code } };
+      }
+    },
+    storage: {
+      from(bucket) {
+        return {
+          async upload(p, body, opts = {}) {
+            try {
+              await db.storage.upload(`${bucket}/${p}`, body, opts?.contentType);
+              return { data: { path: p }, error: null };
+            } catch (error) {
+              return { data: null, error: { message: error.message || 'upload_failed', code: error.code } };
+            }
+          },
+          async download(p) {
+            try {
+              const bytes = await db.storage.download(`${bucket}/${p}`);
+              if (!bytes) return { data: null, error: { message: 'not_found' } };
+              return { data: new Blob([bytes]), error: null };
+            } catch (error) {
+              return { data: null, error: { message: error.message || 'download_failed', code: error.code } };
+            }
+          },
+        };
+      },
+    },
   };
 }

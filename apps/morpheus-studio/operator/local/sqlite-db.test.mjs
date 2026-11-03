@@ -326,3 +326,75 @@ test('posix: db dir is 0700 and db, -wal, -shm files are 0600', { skip: process.
     db.close();
   });
 });
+
+
+test('createSqliteClient: 100% SQLite persistence for money (wallet, prefs, costs, answers, explore, images), run journal, skill state, investigator log, and comic cache with zero loose files', async () => {
+  const { createSqliteClient } = await import('./sqlite-db.mjs');
+  const { createRest } = await import('../db/client.mjs');
+  const { createMoney } = await import('../money.mjs');
+  const { createSupabaseRunJournal, createSupabaseStateStore, createSupabaseLogSink, cachedMediaFile } = await import('../state-supabase.mjs');
+
+  await tmp(async (file, media) => {
+    const emptyDataDir = path.join(path.dirname(file), 'unused-file-dir');
+    const db = createSqliteDb(file, { mediaRoot: media });
+    const client = createSqliteClient(db);
+    const rest = createRest({ client });
+    const money = createMoney({ backend: 'supabase', dir: emptyDataDir, rest });
+
+    // 1. Wallet (seed, hold, settle, release, requestCredits)
+    await money.wallet.seed('local', 50, 'init-seed');
+    assert.equal(await money.wallet.hasSeed('local', 'init-seed'), true);
+    const hold = await money.wallet.hold('local', 10, 'img-1');
+    assert.equal((await money.wallet.summary('local')).available, 40);
+    const settled = await money.wallet.settle('local', hold.hold_id, 3.5);
+    assert.deepEqual(settled, { debited: 3.5, returned: 6.5 });
+    const summary = await money.wallet.summary('local');
+    assert.equal(summary.balance, 46.5);
+    assert.equal(summary.held, 0);
+    assert.deepEqual(summary.entries.map(e => e.seq), [4, 3, 2, 1]);
+    const reqAt = await money.wallet.requestCredits('local');
+    assert.equal(await money.wallet.lastRequest('local'), reqAt.at);
+
+    // 2. Prefs, Costs, Answers, Explore, Images
+    await money.prefs.set('local', { use_subscription: true, payer: 'higgsfield' });
+    assert.equal((await money.prefs.get('local')).payer, 'higgsfield');
+    await money.costs.record({ user: 'local', kind: 'tool', project: P, usd: 0.02 });
+    await money.answers.record({ user: 'local', stage: 'chat', model: 'gpt-6-luna', text: 'ok' });
+    const exId = 'ex_0123456789ab';
+    await money.explore.save({ person: 'local', project: P, id: exId, png: Buffer.from('PNG_DATA'), outputTokens: 100, usd: 0.01 });
+    assert.equal(await money.explore.usedToday('local'), 1);
+    assert.equal((await money.explore.read({ person: 'local', id: exId })).bytes.toString(), 'PNG_DATA');
+    const imgId = 'img_' + 'a'.repeat(32);
+    await money.images.saveRecord({ id: imgId, user: 'local', project_id: P, status: 'done' });
+    await money.images.saveFile('local', imgId, '.png', Buffer.from('IMG_BYTES'), 'image/png');
+    assert.equal((await money.images.loadRecord('local', imgId)).status, 'done');
+    assert.equal((await money.images.fileOf('local', { id: imgId })).bytes.toString(), 'IMG_BYTES');
+
+    // 3. Run Journal, Skill State, Investigator Log, Comic Media Cache
+    const journal = createSupabaseRunJournal({ client });
+    const runId = 'pg_0123abcd-0123-4567-89ab-0123456789ab';
+    await journal.save({ id: runId, user: 'local', project: P, status: 'done', events: [], seen: {} });
+    assert.equal((await journal.get(runId)).status, 'done');
+    assert.equal(await journal.triedBuild('local', P), true);
+
+    const stateStore = createSupabaseStateStore({ client, user: 'local', project: P, name: 'graph-note.mesh' });
+    await stateStore.save({ runs: 3, active: false });
+    assert.deepEqual(await stateStore.load(), { runs: 3, active: false });
+
+    const sink = createSupabaseLogSink({ client, user: 'local', project: P });
+    await sink({ type: 'flag_in', id: 'n1' });
+    assert.equal(sink.errors, 0);
+    assert.equal((await db.select('studio_investigator_log', { user_id: 'local', project_id: P })).length, 1);
+
+    const scratchDir = path.join(path.dirname(file), 'scratch-comic');
+    const cached = await cachedMediaFile({
+      client, user: 'local', project: P, media_id: 'media_page1', mime_type: 'image/png', dir: scratchDir,
+      download: async () => ({ bytes: Buffer.from('COMIC_PNG'), mime_type: 'image/png' }),
+    });
+    assert.equal(fs.readFileSync(cached, 'utf8'), 'COMIC_PNG');
+
+    // 4. Verify zero loose files were created in emptyDataDir
+    assert.equal(fs.existsSync(emptyDataDir), false, 'no file-backend directory created when using SQLite client');
+    db.close();
+  });
+});

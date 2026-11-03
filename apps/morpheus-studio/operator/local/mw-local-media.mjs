@@ -1,6 +1,7 @@
-// Local handlers for the cloud-write guard's REDIRECT table (cloud-write-guard.mjs, D12): media and node links are written to the
-// person's own machine, never to the cloud database.
-//   createMwLocalMedia({ db, log }) -> { saveMedia(args), linkNodeMedia(args) }
+// Local handlers for the cloud-write guard's REDIRECT table (cloud-write-guard.mjs, D12) and local read surface:
+// media and node links are written to and read from the person's own machine (studio.sqlite3 + project media folder),
+// never the cloud database or morpheus-cloud-mcp.
+//   createMwLocalMedia({ db, log }) -> { saveMedia(args), linkNodeMedia(args), readMedia(name, args, opts), asMcpClient(opts) }
 //   db: the sqlite db adapter (sqlite-db.mjs). Bytes go through db.storage: a file in the D9 folder (%USERPROFILE%\Morpheus Studio\
 //   <project>\<kind>\, or MORPHEUS_STUDIO_MEDIA) and a studio_objects row with rel_path, under the key local/<project>/<media_id>
 //   (the key media-mirror.mjs uses). Metadata and node links are rows in studio_rows (tables local_media, node_media_links).
@@ -18,6 +19,7 @@
 // Every refusal is thrown with a code only (no paths, no argument content); the guard turns a throw into local_write_failed.
 import { randomBytes } from 'node:crypto';
 import { imageSize } from '../media.mjs';
+import { MW_READ_TOOLS, MW_WRITE_TOOLS } from './cloud-write-guard.mjs';
 
 const MEDIA_ID = /^media_[0-9a-f]{32}$/;
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,160}$/;
@@ -28,6 +30,17 @@ const fail = (code, status = 400) => Object.assign(new Error(code), { code, stat
 const text = (v, max = 200) => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null);
 const keyOf = (project, media_id) => 'local/' + project + '/' + media_id;
 const ready = (row) => ({ media_id: row.media_id, width: row.width ?? null, height: row.height ?? null, status: 'ready' });
+const mcpReply = (payload, meta = null) => ({
+  content: [{ type: 'text', text: JSON.stringify(payload) }],
+  structuredContent: payload,
+  ...(meta ? { _meta: meta } : {}),
+});
+
+const ALL_MW_TOOLS = Object.freeze([...new Set([...MW_WRITE_TOOLS, ...MW_READ_TOOLS])].map(name => Object.freeze({
+  name,
+  description: `Local Morpheus media tool (${name})`,
+  inputSchema: { type: 'object', properties: {} },
+})));
 
 export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, log = defaultLog } = {}) {
   if (!db || !storage) throw fail('local_media_db_missing', 500);
@@ -119,5 +132,56 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, l
     });
   }
 
-  return { saveMedia, linkNodeMedia };
+  /** Local read handlers for LOCAL_READ_TOOLS so Local Studio never calls morpheus-cloud-mcp over the network. */
+  async function readMedia(name, args = {}, { port = 3106 } = {}) {
+    if (name === 'get_media_delivery') {
+      const project = projectOf(args);
+      if (!MEDIA_ID.test(args.media_id)) throw fail('bad_media');
+      const found = await storedMedia(project, args.media_id);
+      if (!found) return { isError: true, content: [{ type: 'text', text: 'media_unknown' }] };
+      const url = `http://127.0.0.1:${port}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(args.media_id)}`;
+      const payload = { media_id: args.media_id, status: 'ready', url, delivery_url: url, mime_type: found.mime_type || 'image/png', width: found.width ?? null, height: found.height ?? null, expires_in: 604800 };
+      return mcpReply(payload, { url, delivery_url: url });
+    }
+    if (name === 'list_media') {
+      const project = projectOf(args);
+      const rows = await db.select('local_media', { project_id: project });
+      const offset = Math.max(0, Number(args.offset) || 0);
+      const limit = Math.max(1, Math.min(500, Number(args.limit) || 100));
+      const media = rows.slice(offset, offset + limit).map(r => ({
+        media_id: r.media_id, project_id: r.project_id, status: 'ready', variant: 'clean',
+        mime_type: r.mime_type || 'image/png', width: r.width ?? null, height: r.height ?? null,
+        size: r.size ?? null, name: r.name ?? null, kind: r.kind ?? 'sources', created_at: r.created_at ?? null,
+      }));
+      return mcpReply({ media });
+    }
+    if (name === 'list_node_media') {
+      const project = projectOf(args);
+      const node = text(args.node ?? args.node_id, 200);
+      const rows = await db.select('node_media_links', { project_id: project, ...(node ? { node } : {}) });
+      const links = rows.map(l => ({ ...l, is_current: true, stale: false, is_stale: false, variant: 'clean' }));
+      return mcpReply({ links });
+    }
+    if (name === 'get_workspace_audio') {
+      projectOf(args);
+      return mcpReply({ a1: null });
+    }
+    if (name === 'get_skill' || name === 'get_agent_policy') {
+      return mcpReply({ ok: true, local: true, skill: '' });
+    }
+    return { isError: true, content: [{ type: 'text', text: 'local_mode_unavailable' }] };
+  }
+
+  /** In-process MCP client for the 'mw' service in Local Studio, backed 100% by local SQLite. */
+  function asMcpClient({ port = 3106 } = {}) {
+    return {
+      token: 'local-sqlite',
+      sessionId: 'local-mw',
+      instructions: '',
+      tools: ALL_MW_TOOLS,
+      call: (name, args) => readMedia(name, args, { port }),
+    };
+  }
+
+  return { saveMedia, linkNodeMedia, readMedia, asMcpClient };
 }

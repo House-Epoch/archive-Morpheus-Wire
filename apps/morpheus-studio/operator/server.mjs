@@ -30,7 +30,7 @@ import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 import { TOOLS, SKILLS, modelTools, createLocalProject, findMergedProject, listMerged, notConnected, runTool, unwrap } from './tools.mjs';
-import { mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { mountStudioInstructionRoutes, studioInstructionDocument } from './chat-instructions.mjs';
 import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent, executeExternalTool } from './external-agent.mjs';
 import { SKILL_NAMES as STUDIO_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { approveOnCard, rejectStamp } from './card-decision.mjs';
@@ -48,6 +48,7 @@ import { describeAttachmentImage } from './chat.mjs';
 import { deliveryLink, mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
+import { createEditorStore } from './editor/store.mjs';
 import { createMoney } from './money.mjs';
 import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
@@ -123,11 +124,11 @@ const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 if (!LOCAL && (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = LOCAL ? null : createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-// The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
-const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
-// Local mode: the one sqlite file (chat, projects, conversations, connector grants) and the connector to the cloud services.
+// Local mode: the one sqlite file (chat, projects, conversations, connector grants, money, run journal, skill state) and the connector to the cloud services.
 const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
+// The Studio's one data client (db/client.mjs): Supabase service-role client in cloud, local SQLite client in LOCAL mode, null for FILE_DIR files.
+const studioDb = LOCAL ? local.createSqliteClient(localDb) : studioClient(env);
 // mw writes the guard redirects (node-media links, finalize/import) land in local SQLite + the project media folder, and mirror into local Story Atom.
 const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb, onLink: args => saHost?.linkMedia?.(args) }) : null;
 if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, never fatal
@@ -168,15 +169,21 @@ const localHostHeaders = service => {
 };
 const originOf = url => { try { return new URL(url).origin; } catch { return ''; } };
 // One CLI-routed model caller replaces every direct OpenAI caller in local mode (chat, dispatch, image description).
-// The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn.
+// The MCP bridge (local/studio-mcp.mjs): the CLI calls the chat tools of the live turn over loopback; one bridge handle per turn, plus a direct loopback MCP endpoint for external CLI agents.
 const mediaMirror = LOCAL ? local.createMediaMirror({ db: localDb, callTool: (name, args) => mediaTools(LOCAL_PERSON, mcp).call(name, args) }) : null;
-const studioMcp = LOCAL ? local.createStudioMcp({ port: PORT, onToolResult: mediaMirror.onToolResult }) : null;
+const studioMcp = LOCAL ? local.createStudioMcp({
+  port: PORT,
+  onToolResult: mediaMirror.onToolResult,
+  instructions: () => studioInstructionDocument({ tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES }).content,
+  directTools: modelTools,
+  executeDirect: body => executeToolForPerson(LOCAL_PERSON, body),
+}) : null;
 const turnBridge = project => { let handle = null; return { open: api => (handle = studioMcp.open({ ...api, project })), close: () => handle?.close() }; };
 const modelCaller = effort => LOCAL ? local.cliRouteCaller({ repoRoot: REPO_ROOT }) : openaiCaller({ url: OPENAI_URL, key: env.OPENAI_API_KEY, model: CHAT_MODEL, effort });
 
 // Studio money and records (wallet, prefs, cost and answer logs, explore and image records): Supabase when
-// SUPABASE_URL and SUPABASE_SECRET_KEY are set, the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
-const STORE = studioBackend(env);
+// SUPABASE_URL and SUPABASE_SECRET_KEY are set, local SQLite in LOCAL mode, or the files under FILE_DIR otherwise (STUDIO_STORE=file forces files).
+const STORE = LOCAL ? 'supabase' : studioBackend(env);
 const money = createMoney({
   backend: STORE, dir: path.dirname(COSTS),
   rest: STORE === 'supabase' ? createRest({ client: studioDb }) : null,
@@ -292,6 +299,11 @@ async function adoptLocalProject(person, projectId) {
   adoptedLocalProjects.add(projectId);
 }
 async function mcp(person, service, retried = false, refusedToken = null) {
+  // Local mode: the Morpheus Wire client is 100% local SQLite (mwLocal.asMcpClient) wrapped in the cloud-write guard (local/cloud-write-guard.mjs).
+  // No network call is ever made to morpheus-cloud-mcp; the cloud is only used for OAuth sign-in and /studio-api/serve/<provider>/* key operations.
+  if (LOCAL && service === 'mw') {
+    return local.guardCloudClient({ service, client: mwLocal.asMcpClient({ port: PORT }), local: mwLocal });
+  }
   // A retry after a 401 (local mode) forces a refresh of the bearer that was refused.
   const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person, service, refusedToken ? { forceRefresh: true, rejected: refusedToken } : undefined);
   const key = person.id + ':' + service;
@@ -313,27 +325,7 @@ async function mcp(person, service, retried = false, refusedToken = null) {
       return (await mcp(person, service, true, token)).call(name, args);
     }
   };
-  const client = { ...s, call };
-  // Local mode: the Morpheus Wire client answers through the cloud-write guard (local/cloud-write-guard.mjs, D12).
-  // Local media items saved in localDb are served directly for get_media_delivery before falling back to the cloud.
-  if (LOCAL && service === 'mw') {
-    const localAwareClient = {
-      ...client,
-      async call(name, args) {
-        if (name === 'get_media_delivery' && typeof args?.project_id === 'string' && typeof args?.media_id === 'string') {
-          const localBytes = await localDb.storage.download(`local/${args.project_id}/${args.media_id}`).catch(() => null);
-          if (localBytes?.length) {
-            const url = `http://127.0.0.1:${PORT}/dev-storage/local/${encodeURIComponent(args.project_id)}/${encodeURIComponent(args.media_id)}`;
-            const payload = { media_id: args.media_id, status: 'ready', url, delivery_url: url, mime_type: 'image/png' };
-            return { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, _meta: { url, delivery_url: url } };
-          }
-        }
-        return client.call(name, args);
-      },
-    };
-    return local.guardCloudClient({ service, client: localAwareClient, local: mwLocal });
-  }
-  return client;
+  return { ...s, call };
 }
 
 const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
@@ -352,29 +344,30 @@ const externalIdentity = createExternalIdentity({
     if (r.result?.isError) throw fail(401, 'invalid_token');
     return r.result?.structuredContent;
   },
-  connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
-  userFor: studioDb ? async id => { const { data, error } = await studioDb.auth.admin.getUserById(id); if (error) throw fail(401, 'invalid_account'); return data?.user; } : null,
+  connectionFor: !LOCAL && studioDb ? supabaseConnectionFor(studioDb) : null,
+  userFor: !LOCAL && studioDb ? async id => { const { data, error } = await studioDb.auth.admin.getUserById(id); if (error) throw fail(401, 'invalid_account'); return data?.user; } : null,
   audiences: new Set([...Object.values(SERVICES).map(url => url.replace(/\/+$/, '') + '/mcp'), ...(env.STUDIO_EXTERNAL_AUDIENCES || '').split(',').map(s => s.trim()).filter(Boolean)]),
 });
+const executeToolForPerson = async (person, body) => {
+  const isDelete = body.name === 'projects' && String(body.arguments?.action).startsWith('delete');
+  const resolvedProject = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
+  const project = isDelete ? null : resolvedProject;
+  if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && body.name !== 'build_graph' && !project) throw fail(400, 'project_required');
+  const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
+  const runtime = conversation ? runtimeFor(person, project, conversation) : null;
+  const args = isDelete && resolvedProject && body.arguments && typeof body.arguments === 'object'
+    ? {
+        ...body.arguments,
+        project_id: body.arguments.project_id || resolvedProject,
+        confirm_project_id: body.arguments.confirm_project_id || resolvedProject,
+      }
+    : body.arguments;
+  return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args, message: body.message, runTool, formatResult: studioToolResult });
+};
 mountExternalAgent(app, {
   json: express.json({ limit: '36mb' }), serviceToken: env.SERVICE_TOKEN, verifyPerson: externalIdentity,
   modelTools, publicOrigin: HOMEPAGE, loopbackOrigin: 'http://127.0.0.1:' + PORT, sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
-  executeTool: async (person, body) => {
-    const isDelete = body.name === 'projects' && String(body.arguments?.action).startsWith('delete');
-    const resolvedProject = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
-    const project = isDelete ? null : resolvedProject;
-    if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && body.name !== 'build_graph' && !project) throw fail(400, 'project_required');
-    const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
-    const runtime = conversation ? runtimeFor(person, project, conversation) : null;
-    const args = isDelete && resolvedProject && body.arguments && typeof body.arguments === 'object'
-      ? {
-          ...body.arguments,
-          project_id: body.arguments.project_id || resolvedProject,
-          confirm_project_id: body.arguments.confirm_project_id || resolvedProject,
-        }
-      : body.arguments;
-    return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args, message: body.message, runTool, formatResult: studioToolResult });
-  },
+  executeTool: executeToolForPerson,
 });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
 app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
@@ -415,8 +408,10 @@ if (LOCAL) {
     res.set({ 'Content-Type': mime, 'Cache-Control': 'private, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
     res.send(b);
   }));
-  // The MCP bridge for the CLI's tool calls: its own secret and per-turn token (local/studio-mcp.mjs), not the launch secret.
+  // The MCP bridge for the CLI's tool calls: per-turn (/studio-mcp/:turn) and direct external-agent loopback (/studio-mcp).
   mediaMirror.registerRoutes(app, local.fromThisMachine);
+  app.post('/studio-mcp', route(studioMcp.handleDirect));
+  app.all('/studio-mcp', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
   app.post('/studio-mcp/:turn', route(studioMcp.handle));
   app.all('/studio-mcp/:turn', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
 }
@@ -425,7 +420,7 @@ mountLocalServe(app, {
   verify: createBearerVerifier({
     internalUrl: (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, ''), serviceToken: env.SERVICE_TOKEN || '',
     audience: new Set((env.LOCAL_SERVE_AUDIENCE || SERVICES.sa.replace(/\/+$/, '') + '/mcp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)),
-    connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
+    connectionFor: !LOCAL && studioDb ? supabaseConnectionFor(studioDb) : null,
   }),
   keys: { openai: env.OPENAI_API_KEY || '', replicate: env.REPLICATE_API_TOKEN || '', higgsfield: env.HIGGSFIELD_API_KEY || '' },
   env,
@@ -1649,8 +1644,8 @@ app.get('/studio-api/projects/:id/style-reference', route(async (req, res) => {
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
-// Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
-registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
+// Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). In LOCAL mode, stored in localDb (studio.sqlite3).
+registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS), ...(LOCAL ? { deps: { store: createEditorStore(path.dirname(COSTS), { env, db: localDb }) } } : {}) });
 
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
@@ -1669,12 +1664,13 @@ app.post('/studio-api/wallet/request', route(async (req, res) => {
 
 // Higgsfield connection: Morpheus Wire owns the person's OAuth connection (/providers/*); the Studio only reads its
 // status and starts its sign-in, as the person (their cloud token), from the homepage origin Morpheus allows.
-// Local mode: a /providers call that writes to the cloud is refused before any request (guard audit #16, #17).
+// Local mode: a /providers call that writes to the cloud is refused before any request (guard audit #16, #17), and status reads stay local (zero calls to morpheus-cloud-mcp).
 function refuseLocalCloudWrite(method, pathname) {
   if (LOCAL && local.isCloudWritePath(method, '/providers' + pathname, line => console.log(JSON.stringify(line))).blocked) throw fail(403, 'local_mode_unavailable');
 }
 async function providersCall(person, method, pathname) {
   refuseLocalCloudWrite(method, pathname);
+  if (LOCAL) return { configured: false, providers: [] };
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(20000),
     headers: { Authorization: 'Bearer ' + await cloudToken(person, 'mw'), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
@@ -1690,6 +1686,7 @@ async function providersCall(person, method, pathname) {
 // retryable for 5xx, 408 and 429 so an image submit can retry with its idempotency key.
 async function higgsfieldAccountCall(person, method, pathname, { body = null, idempotencyKey = null } = {}) {
   refuseLocalCloudWrite(method, pathname);
+  if (LOCAL) throw Object.assign(fail(409, 'payer_not_connected'), { code: 'payer_not_connected' });
   const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
     method, signal: AbortSignal.timeout(60000),
     headers: {

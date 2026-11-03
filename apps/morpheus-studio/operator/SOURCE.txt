@@ -16,8 +16,14 @@ Mapped paths:
   src/styles.css                   -> apps/morpheus-studio/src/cloud-studio/styles.css
   src/studio-room.css              -> apps/morpheus-studio/src/cloud-studio/studio-room.css
 
-Method:
-  Three-way merge per file (git merge-file ours base theirs) from base commit
-  2d2b053 to upstream main a8edf76, preserving the local layer under
-  apps/morpheus-studio/operator/local/ and local wiring in server.mjs, chat.mjs,
-  tools.mjs, story-atom-build.mjs, sa-root.mjs, and StudioRoom.tsx.
+Two-way vendor sync & MCP architecture:
+  - npm run studio:status          Compare operator/ + src/cloud-studio/ against _source/morpheuswire-homepage
+  - npm run studio:pull            3-way merge upstream morpheuswire-homepage changes into Local Studio
+  - npm run studio:export-patch    Export unified git diff mapped back to morpheuswire-homepage paths (studio/, src/...)
+  - Unified MCP surface:           In-app chat (cli-route -> POST /studio-mcp/:turn) and external CLI agents
+                                   (POST /studio-mcp and /studio-api/external/*) share modelTools(),
+                                   studioInstructionDocument(), and executeExternalTool().
+  - 100% local SQLite storage:     ~/.morpheuswire/studio.sqlite3 (createSqliteDb + createSqliteClient) and
+                                   ~/.morpheuswire/story-atom.sqlite3 (sa-sqlite-store).
+  - Cloud boundary:                Only OAuth sign-in (/oauth/*) and provider key proxy (/studio-api/serve/<provider>/*)
+                                   reach morpheuswire.io; all graph, chat, wallet, journal, and media operations stay local.
