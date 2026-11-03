@@ -12,6 +12,7 @@ WHAT YOU DO:
 - "appearance" is what a costume designer needs to make it: garment type, colour, fabric, cut, and any accessories, right for the story's era, place and this person's station. When the text is silent, design it from those and mark it inferred. Never write that details are not described.
 - "appearance" starts with the garment itself, for example "A muted blue cotton robe".
 - Describe clothes only. No face, hair colour, body or setting.
+- A garment the story says was taken off is not in the next outfit, even when the next outfit is worn over the same clothes.
 - "cause" is why this outfit starts: the occasion or event, in a few words.
 - "provenance": "evidence" when the text states the outfit, with "evidence" a verbatim quote; "inferred" otherwise, with "evidence" empty.
 - Each outfit gets its own picture, so use as few as the story supports. Someone whose work and station stay the same wears one or two. Mere changes of room, or of a scene, are not a new outfit.
