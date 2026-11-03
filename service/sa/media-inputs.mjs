@@ -22,6 +22,26 @@ const PROP = 'props';
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** One moment's staging as the words a picture prompt carries; each visible person is named with what they wear and whether they are lip-syncing. */
+export function stagingLine(m, nameOf = id => id, outfitOf = () => null) {
+  if (!m || typeof m !== 'object') return null;
+  const seen = (Array.isArray(m.visible_cast) ? m.visible_cast : []).map(v => {
+    const outfit = outfitOf(v?.id);
+    const bits = [v?.role, v?.screen_position, v?.posture, v?.facing && `facing ${v.facing}`, v?.eyes && `looking ${v.eyes}`, v?.performance, outfit && `wearing ${outfit}`, v?.lip_sync === true ? 'is lip-syncing' : 'is not lip-syncing'];
+    return `${nameOf(v?.id)}: ${bits.filter(Boolean).join(', ')}`;
+  });
+  const gone = (Array.isArray(m.referenced_cast) ? m.referenced_cast : []).map(nameOf);
+  return [m.shot, ...seen, gone.length && `Not in the picture: ${gone.join(', ')}`, m.held_pose && `Pose: ${m.held_pose}`, m.background && `Background: ${m.background}`, m.lighting && `Light: ${m.lighting}`]
+    .filter(Boolean).join('. ') || null;
+}
+
+/** The outfit a sheet shows: the one worn at the most time points (the first of equals). */
+export const mainOutfit = list => [...list].sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0))[0] ?? null;
+/** What a person wears on this board: each outfit worn_by them with the board's time points it covers (a person, then a wardrobe, is the order a picture uses). */
+export const outfitsOnBoard = (nodes, ids, inBoard) => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => ids.includes(id)))
+  .map(w => ({ node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)) }))
+  .filter(o => o.time_points.length);
+
 // A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
 const sceneLooks = (n, text = v => v) => (Array.isArray(n.fields?.scene_looks) ? n.fields.scene_looks : []).filter(l => l && typeof l === 'object')
   .map(l => ({ time_points: asIds(l.time_points), lighting: text(l.lighting), weather: text(l.weather), look: text(l.look) }));
@@ -206,8 +226,7 @@ export async function identityFields(store, project_id, nodeId) {
   // then the wardrobe field, then the clothing the appearance or description names.
   const childIds = new Set((await Promise.all([...owners].map(id => store.list('sa_edges', { project_id, parent_id: id })))).flat().map(e => e.child_id));
   const wardrobeLine = w => [clean(w.name), clean(w.fields?.appearance) ?? clean(w.description)].filter(Boolean).join(': ');
-  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && (asIds(w.fields?.worn_by).some(id => owners.has(id)) || childIds.has(w.id)))
-    .map(wardrobeLine).filter(Boolean).join('; ') || null;
+  const wornNodes = wardrobeLine(mainOutfit(nodes.filter(w => w.kind === 'wardrobe' && (asIds(w.fields?.worn_by).some(id => owners.has(id)) || childIds.has(w.id)))) ?? {}) || null;
   const wardrobeFields = [n, base].filter(Boolean).flatMap(c => Object.entries(c.fields ?? {}).filter(([k]) => /^wardrobe_/.test(k))
     .map(([k, v]) => { const t = clean(typeof v === 'string' ? v : null); return t ? `${k.slice('wardrobe_'.length).replace(/_/g, ' ')}: ${t}` : null; }).filter(Boolean)).join('; ') || null;
   const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? wardrobeFields
@@ -406,8 +425,11 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     resolvedActionByTp.set(t.id, resolved);
   }
 
+  const stagingAt = new Map(nodes.filter(n => n.fields?.staging).flatMap(n => Object.entries(n.fields.staging)));
+  const lineAt = t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
+    id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null);
   const time_points = rows.map(t => ({
-    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null,
+    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
     action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],
@@ -487,7 +509,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
   const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
-  const cast = billed.map((id, i) => withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]));
+  const withOutfits = (e, id) => { const o = outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], inBoard); return o.length ? { ...e, outfits: o } : e; };
+  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]), id));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),

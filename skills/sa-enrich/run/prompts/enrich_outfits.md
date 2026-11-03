@@ -9,6 +9,7 @@ WHAT YOU DO:
 - An outfit worn again later is the same outfit: one item, with all its time points.
 - A memory or flashback where the person is younger or elsewhere gets its own outfit.
 - "appearance" is what a costume designer needs to make it: garment type, colour, fabric, cut, and any accessories, right for the story's era, place and this person's station. When the text is silent, design it from those and mark it inferred. Never write that details are not described.
+- "appearance" starts with the garment itself, for example "A muted blue cotton robe".
 - Describe clothes only. No face, hair colour, body or setting.
 - "cause" is why this outfit starts: the occasion or event, in a few words.
 - "provenance": "evidence" when the text states the outfit, with "evidence" a verbatim quote; "inferred" otherwise, with "evidence" empty.

@@ -5,8 +5,8 @@ import { settled } from '../../service/sa/runs.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
-import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow, timePointsOfPerson, outfitTimeline, propForms, storyProps, overlayFields, sameAsEntries, castWhole } from '../../skills/sa-enrich/run/enrich.mjs';
-import { boardInputs, graphFields, locationSlice } from '../../service/sa/media-inputs.mjs';
+import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow, timePointsOfPerson, outfitTimeline, propForms, storyProps, overlayFields, sameAsEntries, castWhole, stagingWrites, sceneBody, scenesOf } from '../../skills/sa-enrich/run/enrich.mjs';
+import { boardInputs, graphFields, locationSlice, mainOutfit, outfitsOnBoard, stagingLine } from '../../service/sa/media-inputs.mjs';
 
 const TPS = [
   'Ren, a tall courier with grey eyes, runs through the rain into the Old Mill.',
@@ -73,7 +73,7 @@ const CONSOLIDATE = {
 const answersFor = () => ({ enrich_window: WINDOW_ANSWER,
   enrich_consolidate: ({ callType }) => CONSOLIDATE[callType.replace('enrich_consolidate_', '')] ?? { fields: {} },
   enrich_outfits: ({ callType }) => ({ outfits: CONSOLIDATE[callType.replace('enrich_outfits_', '')]?.wardrobe ?? [] }),
-  enrich_props: { props: [] }, enrich_casting: { cast: [] }, enrich_places: { places: [] } });
+  enrich_props: { props: [] }, enrich_casting: { cast: [] }, enrich_places: { places: [] }, enrich_scene: { moments: [] } });
 const nodeOf = (graph, id) => graph.nodes.find(n => n.id === id);
 const runEnrich = async (ctx, user, project_id, args = {}) => {
   const started = await callTool(ctx, user, 'story_atom_enrich_start', { project_id, ...args });
@@ -112,7 +112,7 @@ test('enrichment runs end to end: real fields, wardrobe, motion, confirmed and s
   assert.equal(run.completion_scope, 'enrichment');
   const e = run.result.enrichment;
   assert.equal(e.windows, 2);
-  assert.equal(e.calls, 7, 'two windows, two parent targets, one outfit timeline, casting and places; no props, so no prop call');
+  assert.equal(e.calls, 8, 'two windows, two parent targets, one outfit timeline, casting, places and one scene; no props, so no prop call');
   assert.equal(e.counts_before.wardrobe, 0);
   assert.equal(e.counts_after.wardrobe, 2);
   assert.equal(e.counts_after.state, 2);
@@ -335,4 +335,54 @@ test('places found to be one place become same_as links; a self link or an unkno
   const nodes = new Map([['p1', { id: 'p1', version: 3 }], ['p2', { id: 'p2', version: 1 }]]);
   assert.deepEqual(sameAsEntries([{ id: 'p1', same_place_as: 'p2' }, { id: 'p2', same_place_as: 'p2' }, { id: 'p2', same_place_as: 'gone' }, { id: 'p2', same_place_as: null }], nodes),
     [{ node: 'p1', expected_version: 3, operation: 'add', relation: 'same_as', target: 'p2' }]);
+});
+
+test('a place the pass puts inside another gets it as a parent, which can be changed later', () => {
+  assert.deepEqual(overlayFields({ era: 'x' }, { id: 'hall', inside: 'pavilion', same_place_as: null, era: 'late imperial China' }), { era: 'late imperial China', parent: 'pavilion' });
+  assert.deepEqual(overlayFields({}, { id: 'pavilion', inside: null }), {});
+});
+
+test('a sheet shows the outfit worn most, not every outfit at once', () => {
+  const robe = { id: 'w1', name: 'red robe', time_points: ['t9'] }, day = { id: 'w2', name: 'day robe', time_points: ['t1', 't2', 't3'] };
+  assert.equal(mainOutfit([robe, day]), day);
+  assert.equal(mainOutfit([]), null);
+});
+
+test('a board says what each person wears at its own time points, under any of their names', () => {
+  const nodes = [{ id: 'w1', kind: 'wardrobe', name: 'red robe', fields: { worn_by: ['c_mei'], appearance: 'red silk' }, time_points: ['t9'] },
+    { id: 'w2', kind: 'wardrobe', name: 'day robe', fields: { worn_by: ['c_alias'], appearance: 'blue cotton' }, time_points: ['t1', 't2'] },
+    { id: 'w3', kind: 'wardrobe', name: 'his robe', fields: { worn_by: ['c_other'] }, time_points: ['t1'] }];
+  assert.deepEqual(outfitsOnBoard(nodes, ['c_mei', 'c_alias'], new Set(['t2', 't3'])), [{ node: 'w2', name: 'day robe', appearance: 'blue cotton', time_points: ['t2'] }]);
+});
+
+test('the staging call gets the scene, its people in the outfit worn here, and the story props, assembled by code', () => {
+  const graph = { parents: { c_alias: ['c_mei'] }, nodes: [
+    { id: 'c_mei', kind: 'characters', name: 'Mei', fields: { age: '16', appearance: 'slight' }, time_points: ['t2'] }, { id: 'c_alias', kind: 'characters', name: 'Little Mei', time_points: ['t2'] },
+    { id: 'c_far', kind: 'characters', name: 'Far', time_points: ['t9'] },
+    { id: 'w_day', kind: 'wardrobe', name: 'day', fields: { worn_by: ['c_mei'], appearance: 'blue cotton robe' }, time_points: ['t2'] }, { id: 'w_red', kind: 'wardrobe', name: 'red', fields: { worn_by: ['c_mei'], appearance: 'red silk' }, time_points: ['t9'] },
+    { id: 'l_hall', kind: 'locations', name: 'Hall', fields: { era: 'old', architecture: 'timber', appearance: 'crowded' } },
+    { id: 'p_board', kind: 'props', name: 'board', fields: { appearance: 'wood' }, time_points: ['t2'] }, { id: 'p_cup', kind: 'props', name: 'cup', time_points: ['t2'] },
+    { id: 's1', kind: 'state', fields: { of_node: 'p_board', differences: 'empty' }, time_points: ['t2'] } ],
+    time_points: [{ id: 't1', text: 'one' }, { id: 't2', text: 'two' }, { id: 't3', text: 'three' }] };
+  const [part] = scenesOf({ scenes: [{ start_time_point: 't2', end_time_point: 't2', location: 'l_hall' }] }, graph);
+  const body = sceneBody(part, graph);
+  assert.deepEqual(body.people, [{ id: 'c_mei', name: 'Mei', age: '16', look: 'slight', outfit: ['blue cotton robe'] }]);
+  assert.equal(body.scene.architecture, 'timber');
+  assert.deepEqual(body.story_props.map(p => [p.name, p.states[0].looks]), [['board', 'empty']]);
+  assert.equal(body.before, 'one');
+  assert.deepEqual(body.time_points, [{ id: 't2', text: 'two' }]);
+});
+
+test('staging keeps each moment and sets the cast to who the camera sees; someone only mentioned is left out', () => {
+  const { staging, time_point } = stagingWrites([{ time_point: 't1', visible_cast: [{ id: 'mei' }, { id: 'min_ju' }], referenced_cast: ['zhao'], shot: 'wide' }]);
+  assert.deepEqual(time_point, [{ time_point: 't1', cast: ['mei', 'min_ju'] }]);
+  assert.equal(staging.t1.shot, 'wide');
+});
+
+test('the prompt line says who is lip-syncing, what they wear, and who is not in the picture', () => {
+  const line = stagingLine({ shot: 'Wide two-shot', visible_cast: [{ id: 'mei', role: 'subject', screen_position: 'left', lip_sync: true }, { id: 'lin', role: 'background', lip_sync: false }], referenced_cast: ['zhao'], background: 'A crowded hall' },
+    id => id.toUpperCase(), id => (id === 'mei' ? 'a red robe' : null));
+  assert.match(line, /^Wide two-shot\. MEI: subject, left, wearing a red robe, is lip-syncing\. LIN: background, is not lip-syncing\. Not in the picture: ZHAO\./);
+  assert.match(line, /Background: A crowded hall/);
+  assert.equal(stagingLine(null), null);
 });

@@ -12,6 +12,7 @@ import { readGraph } from '../../../service/sa/reads.mjs';
 import { compileStoryMap } from '../../../service/sa/story-map.mjs';
 import { startBackgroundRun, isLive } from '../../../service/sa/runs.mjs';
 import { setChoice } from '../../../service/sa/states.mjs';
+import { createNode } from '../../../service/sa/nodes.mjs';
 
 export const OUTFIT_MIN_TIME_POINTS = 3;
 export const ENRICH_KIND = 'enrichment';
@@ -185,7 +186,6 @@ export async function outfitTimeline({ config, settings, target, graph, alsoCall
 
 const MOMENTS_PER_NODE = 12;
 const openingOf = graph => graph.time_points.slice(0, 12).map(t => t.text).join(' ');
-const momentsOf = (graph, ids) => { const on = new Set(ids); return graph.time_points.filter(t => on.has(t.id)).slice(0, MOMENTS_PER_NODE).map(t => t.text); };
 
 /** The casting pass: everyone at once, so looks differ; each person's look fields out (as the model gave them). */
 export async function castWhole({ config, settings, graph, people, alsoCalled }) {
@@ -201,19 +201,58 @@ export async function castWhole({ config, settings, graph, people, alsoCalled })
 export async function placesWhole({ config, settings, graph, places }) {
   const body = { story_opening: openingOf(graph), places: places.map(p => {
     const kids = graph.nodes.filter(n => n.kind === 'locations' && n.fields?.parent === p.id).map(n => n.id);
-    const own = [...arr(p.time_points), ...graph.nodes.filter(n => kids.includes(n.id)).flatMap(n => arr(n.time_points)), ...graph.time_points.filter(t => t.location === p.id || kids.includes(t.location)).map(t => t.id)];
-    return { id: p.id, name: p.name, known: targetView(p).known, moments: momentsOf(graph, own) };
+    const own = new Set([...arr(p.time_points), ...graph.nodes.filter(n => kids.includes(n.id)).flatMap(n => arr(n.time_points)), ...graph.time_points.filter(t => t.location === p.id || kids.includes(t.location)).map(t => t.id)]);
+    return { id: p.id, name: p.name, known: targetView(p).known, moments: graph.time_points.filter(t => own.has(t.id)).map(t => t.text) };
   }) };
   const answer = await ask(config, settings, { callType: 'enrich_places', cacheType: 'enrich_places', tier1: prompt('enrich_places'), body });
   return arr(answer.places);
 }
 
 /** A person's or place's whole-story answer laid over its consolidated fields: the keys it sends win, the id and link keys are not fields. */
-export const overlayFields = (fields, { id: _id, same_place_as: _same, ...rest }) => ({ ...fields, ...rest });
+export const overlayFields = (fields, { id: _id, same_place_as: _same, inside, ...rest }) => ({ ...fields, ...rest, ...(inside ? { parent: inside } : {}) });
 
 /** Places the pass found to be one physical place, as same_as links. */
 export const sameAsEntries = (answers, nodes) => answers.filter(p => p.same_place_as && p.same_place_as !== p.id && nodes.has(p.id) && nodes.has(p.same_place_as))
   .map(p => ({ node: p.id, expected_version: nodes.get(p.id).version, operation: 'add', relation: 'same_as', target: p.same_place_as }));
+
+/** Each scene of the story map with its time points, in story order. */
+export function scenesOf(storyMap, graph) {
+  const at = new Map(graph.time_points.map((t, i) => [t.id, i]));
+  return arr(storyMap?.scenes).filter(s => at.has(s.start_time_point) && at.has(s.end_time_point))
+    .map(s => ({ scene: s, from: at.get(s.start_time_point), to: at.get(s.end_time_point) }));
+}
+
+/**
+ * What one scene's staging call sees, assembled by code with no model call: the place and its looks, the people on these time points or
+ * just before them, each in the outfit worn here, the story props' looks here, and the moments on either side.
+ */
+export function sceneBody({ scene, from, to }, graph) {
+  const tps = graph.time_points.slice(from, to + 1), ids = new Set(tps.map(t => t.id));
+  const touches = n => arr(n.time_points).some(t => ids.has(t));
+  const nearby = new Set(graph.time_points.slice(Math.max(0, from - 2), to + 1).flatMap(t => arr(t.cast)));
+  const canon = n => (graph.parents?.[n.id] ?? []).find(p => graph.nodes.find(x => x.id === p)?.kind === 'characters') ?? n.id;
+  const chars = graph.nodes.filter(n => n.kind === 'characters' && !n.retired && (touches(n) || nearby.has(n.id)));
+  const people = [...new Set(chars.map(canon))].map(id => graph.nodes.find(n => n.id === id)).filter(Boolean).map(p => ({ id: p.id, name: p.name, age: p.fields?.age ?? '', look: p.fields?.appearance ?? '',
+    outfit: graph.nodes.filter(w => w.kind === 'wardrobe' && arr(w.fields?.worn_by).includes(p.id) && touches(w)).map(w => w.fields?.appearance ?? w.name) }));
+  const place = graph.nodes.find(n => n.id === scene.location);
+  const story_props = graph.nodes.filter(n => n.kind === 'props' && n.fields?.appearance && touches(n)).map(p => ({ id: p.id, name: p.name, look: p.fields.appearance,
+    states: graph.nodes.filter(s => s.kind === 'state' && s.fields?.of_node === p.id && touches(s)).map(s => ({ looks: s.fields.differences, time_points: arr(s.time_points).filter(t => ids.has(t)) })) }));
+  return { scene: { place: place?.name ?? scene.location_name ?? '', era: place?.fields?.era ?? '', architecture: place?.fields?.architecture ?? '', look: place?.fields?.appearance ?? '', time_of_day: scene.time_of_day ?? '' },
+    people, story_props, before: graph.time_points[from - 1]?.text ?? '', after: graph.time_points[to + 1]?.text ?? '', time_points: tps.map(t => ({ id: t.id, text: t.text })) };
+}
+
+/** One scene's staging: its moments out, as the model gave them. */
+export async function stageScene({ config, settings, part, graph, index }) {
+  const answer = await ask(config, settings, { callType: `enrich_scene_${index + 1}`, cacheType: 'enrich_scene', tier1: prompt('enrich_scene'), body: sceneBody(part, graph) });
+  return arr(answer.moments);
+}
+
+/** A scene's moments as what gets stored: staging by time point on one node, and the cast the camera sees on each time point. */
+export function stagingWrites(moments) {
+  const staging = Object.fromEntries(moments.filter(m => m?.time_point).map(({ time_point, ...rest }) => [time_point, rest]));
+  const time_point = moments.filter(m => m?.time_point && Array.isArray(m.visible_cast)).map(m => ({ time_point: m.time_point, cast: [...new Set(m.visible_cast.map(v => v?.id).filter(Boolean))] }));
+  return { staging, time_point };
+}
 
 /** The story props: every prop and the story in, the few props worth a picture out (as the model gave them). All props are optional (Nik 2026-11-03). */
 export async function storyProps({ config, settings, graph }) {
@@ -475,7 +514,27 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     }
   } catch (e) { errors.push({ stage: 'props', error: String(e?.message ?? e) }); }
 
+  // 3c. scene staging: one short call per scene, all in parallel, with the people, outfits, place and props already written
   let story_map = await compileStoryMap(store, project_id);
+  let staged = 0;
+  if (config.sceneStaging !== false) {
+    const now = await readGraph(store, project_id);
+    await progress(2, 'stage');
+    await pool(scenesOf(story_map, now).map((part, index) => ({ part, index })), settings.parallel, async ({ part, index }) => {
+      calls++;
+      try {
+        const { staging, time_point } = stagingWrites(await stageScene({ config, settings, part, graph: now, index }));
+        if (!Object.keys(staging).length) return;
+        const id = `information_scene_staging_${part.scene.start_time_point}`, fields = { staging };
+        const had = await store.get('sa_nodes', { project_id, id });
+        if (had) await store.update('sa_nodes', { project_id, id }, { fields });
+        else await createNode(store, { project_id, id, kind: 'information', name: `scene staging ${part.scene.start_time_point}`, fields, time_points: Object.keys(staging) });
+        rejected.push(...(await changeGraph(store, { project_id, forms: { time_point }, written_by: ENRICH_WRITER })).rejected);
+        staged += Object.keys(staging).length;
+      } catch (e) { errors.push({ stage: 'scene', scene: part.scene.scene_id, error: String(e?.message ?? e) }); }
+    });
+    story_map = await compileStoryMap(store, project_id);
+  }
   const shouldRunMacroCompass = config.macroCompass === true || (config.macroCompass !== false && graph.time_points.length >= 8);
   if (shouldRunMacroCompass) {
     const macroRes = await runMacroCompassWave({ store, project_id, config, settings, story_map });
@@ -494,7 +553,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   } catch { /* live DB without story_map column still completes enrichment */ }
 
   const counts_after = countsOf(await readGraph(store, project_id));
-  return { enrichment: { windows: windows.length, calls, targets: targets.length, props_chosen, counts_before, counts_after, written,
+  return { enrichment: { windows: windows.length, calls, targets: targets.length, props_chosen, staged_time_points: staged, counts_before, counts_after, written,
     story_map_scenes: story_map.scenes.length, story_map_boards: story_map.board_candidates.length,
     ...(rejected.length ? { rejected } : {}), ...(errors.length ? { errors } : {}) } };
 }

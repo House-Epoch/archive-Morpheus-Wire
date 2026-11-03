@@ -4,10 +4,12 @@ YOUR INPUT (one JSON object):
 - "places": each place: id, name, what the graph holds ("known") and "moments" (verbatim text of moments set there).
 WHAT YOU DO:
 - Every place belongs to the story's world. A word like "house" or "room" means the kind of house or room this story's era and place would have, and the moments show which one. Set "era", "architecture" and "appearance" from that, never from the bare word.
-- "same_place_as": the id of another place in the list when the moments show both names are one physical place: a short name, a title, or what characters call it. Use the name a viewer would know best as the one the others point to. Two different buildings, or a room and its building, are not the same place. Null otherwise.
-- "appearance" describes the place itself, with no people in it.
+- "inside": the id of the place in the list that this one sits inside: a hall, room, stage or terrace inside its building, a shop on its street. When the moments do not name the building, read it from what happens there. Null when it stands alone.
+- "same_place_as": only when two names are one and the same physical place, such as a short name and a full name. Point at the proper name: "Hogwarts Castle", never "the room", "the house" or "hall". A room and its building are never the same place: use "inside". A bare word like "the room" that means different rooms in different moments is left alone. Null otherwise.
+- A word that is an object or a feeling of a place rather than a place (a mirror, a bed, the water) sits "inside" the place where it is.
+- "appearance" and "architecture" describe the physical place itself, with no people and no events in it.
 - "provenance": "evidence" when the text states the core of it, else "inferred".
 RULES:
 - Ids copied exactly. Plain words, no ids in text fields. Do not write the word "inferred" inside a description.
 Reply with one JSON object only:
-{"places":[{"id":"","era":"","architecture":"","appearance":"","same_place_as":null,"provenance":"inferred"}]}
+{"places":[{"id":"","era":"","architecture":"","appearance":"","inside":null,"same_place_as":null,"provenance":"inferred"}]}
