@@ -141,15 +141,15 @@ test('turn budget: past 18 s of the turn, no new round starts; the reply comes w
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
+test('turn budget: the budget is a boundary, not a cut: a call past it still runs, is not awaited, says it is still going, and its result lands late', async () => {
   const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 9000, perRound: 3 });
+  await new Promise(res => setTimeout(res, 20));
   const entries = await store.readChat('u1', P);
-  const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
-  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 18 s budget)');
+  assert.equal(entries.filter(e => e.role === 'tool' && String(e.content).includes('ran out of time')).length, 0, 'no call the model made goes unrun');
+  assert.equal(entries.filter(e => e.role === 'tool' && e.skipped && String(e.content).includes('Still running')).length, 1, 'the third call (22 s, past the 18 s budget) is not awaited');
   assert.equal(finals.length, 1);
   assert.equal(r.turns, 2, 'one round with tools, then the no-tools reply');
-  const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
-  assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
+  assert.equal(entries.filter(e => e.role === 'tool' && e.ok === true).length, 3, 'all three ran: two in time, one landing late');
 });
 
 test('turn budget: a sketch (fill_fields explore) past the 18 s budget still runs (Nik 2026-10-25: exploration is never restricted)', async () => {

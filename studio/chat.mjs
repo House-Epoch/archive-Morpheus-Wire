@@ -41,10 +41,6 @@ export const TOOL_WAIT_MS = 30000;
 export const FINAL_RESERVE_MS = 12000;
 /** The result of a call the turn ran out of time for: it is persisted and shown, so the reply can say it is not saved. */
 export const NOT_RUN = 'Not run: this turn ran out of time. Say plainly that it is not saved yet.';
-// A look-up the turn had no time for (a receipt, a check, a plan) saves nothing, so it is never news (loop 7: a skipped receipt for a note
-// that was accepted made the reply say "noted, but it is.").
-export const NOT_CHECKED = 'Not checked: this turn ran out of time. Say nothing about it; answer from the other results.';
-const CHECK_ACTIONS = new Set(['receipt', 'check', 'plan', 'held', 'progress']);
 /** The least wait a sketch call (fill_fields explore) gets, even past the tool budget: low-quality images take seconds, and the card shows them. */
 export const SKETCH_WAIT_MS = 20000;
 const argsObj = a => { if (a && typeof a === 'object') return a; try { return JSON.parse(String(a ?? '{}')); } catch { return {}; } };
@@ -2283,18 +2279,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       const sketch = isSketchCall(c.name, c.args);
       // A quick save the person asked for runs past the tool budget while the reply still has its room (SAVE_ROOM_MS).
       const quick = isQuickSave(c.name, c.args) && DEADLINE_MS - elapsed() >= SAVE_ROOM_MS;
-      if ((timeUp && !quick) || (outOfTime() && !sketch && !quick)) {
-        let action = null;
-        try { action = JSON.parse(c.args || '{}')?.action ?? null; } catch { action = null; }
-        const check = readOnlyCall(c.name, c.args) || CHECK_ACTIONS.has(action);
-        // A skipped look-up shows the person nothing (no failure chip): nothing of theirs was lost.
-        if (!check) {
-          send('tool', { id: c.id, name: c.name, args: c.args });
-          send('tool_result', { id: c.id, ok: false, skipped: true, text: NOT_RUN, structured: null });
-        }
-        await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: false, skipped: true, content: wrapOutput(check ? NOT_CHECKED : NOT_RUN), structured: null, at: new Date().toISOString() });
-        continue;
-      }
+      // The budget is a boundary, not a cut (Nik 2026-11-03): a call past it still runs. It is not awaited, and its result lands late.
+      const pastBudget = (timeUp && !quick) || (outOfTime() && !sketch && !quick);
       send('tool', { id: c.id, name: c.name, args: c.args });
       const toolStarted = Date.now();
       // The tool ctx carries this turn's person message (from_message reads a pasted script from it); a notice turn has none.
@@ -2303,7 +2289,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         ? interviewHost.runToolForTurn({ ctx: toolCtx, prepared: interviewPrepared, phase: state.phase, name: c.name, args: c.args })
         : runTool(toolCtx, c.name, c.args);
       // A sketch is awaited longer than other tools, never past the final reply's reserve; one still running is stored when it lands.
-      const res = await within(work, Math.min(sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed(), DEADLINE_MS - FINAL_RESERVE_MS - elapsed()));
+      const res = pastBudget ? STILL : await within(work, Math.min(sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed(), DEADLINE_MS - FINAL_RESERVE_MS - elapsed()));
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
         timeUp = true;
