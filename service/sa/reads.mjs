@@ -198,7 +198,7 @@ function scoreNodeMatch(n, q, wordRe) {
 }
 
 /** find: query matches id / name / description / notes; filter by kind, level, with_nodes, or a time point range (from/to). */
-export async function find(store, project_id, { query, kind, level, from, to, with_nodes = null, with_source = false } = {}) {
+export async function find(store, project_id, { query, q: qArg, kind, level, from, to, with_nodes = null, with_source = false } = {}) {
   const [{ tps, byId }, rawNodes, edges, sources] = await Promise.all([
     timePoints(store, project_id),
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
@@ -212,7 +212,8 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
     for (const tpId of sc.time_points || []) tpToScene.set(tpId, sc.scene_id);
   }
   const { lo, hi } = range(byId, from, to);
-  const q = typeof query === 'string' ? query.toLowerCase().trim() : '';
+  const rawQuery = query ?? qArg;
+  const q = typeof rawQuery === 'string' ? rawQuery.toLowerCase().trim() : '';
   const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const wordRe = q ? new RegExp(`\\b${escapedQ}\\b`, 'i') : null;
   const lvl = level == null ? null : Number(String(level).replace(/^l/i, ''));
@@ -257,11 +258,49 @@ export async function find(store, project_id, { query, kind, level, from, to, wi
   const hits = filtered.map(x => x.n);
   const shown = hits.slice(0, MAX_NODES);
   const sliceLimit = with_source ? MAX_SLICES : MAX_FIND_SLICES;
+
+  const directTpIds = [];
+  if (q) {
+    const normQuote = s => String(s ?? '').toLowerCase().replace(/[“”"‘’']/g, '').replace(/[^a-z0-9\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const nq = normQuote(q);
+    const STOP = new Set(['the', 'and', 'for', 'from', 'with', 'that', 'this', 'does', 'not', 'she', 'her', 'his', 'him', 'you', 'are', 'was', 'were', 'has', 'have', 'had', 'into', 'onto', 'over', 'under', 'then', 'when', 'where', 'what', 'who']);
+    const qWords = nq.split(' ').filter(w => w.length >= 3 && !STOP.has(w));
+    const qPhrases = [];
+    const allWords = nq.split(' ').filter(Boolean);
+    for (let i = 0; i + 2 < allWords.length; i++) {
+      qPhrases.push(`${allWords[i]} ${allWords[i + 1]} ${allWords[i + 2]}`);
+    }
+    const tpScored = [];
+    for (const t of tps) {
+      if (t.order < lo || t.order > hi) continue;
+      if (requiredTps && !requiredTps.has(t.id)) continue;
+      const dlgText = Array.isArray(t.dialogue)
+        ? t.dialogue.map(d => (typeof d === 'string' ? d : `${d?.speaker || ''} ${d?.line || d?.text || ''}`)).join(' ')
+        : '';
+      const rawText = [t.text, t.action, dlgText].filter(Boolean).join(' ');
+      const nt = normQuote(rawText);
+      if (!nt) continue;
+      let s = 0;
+      if (nq && nt.includes(nq)) s = 100;
+      else {
+        const phraseHits = qPhrases.filter(p => nt.includes(p)).length;
+        const wordHits = qWords.filter(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(nt)).length;
+        if (phraseHits > 0) s = 60 + phraseHits * 10 + wordHits * 2;
+        else if (qWords.length >= 2 && wordHits >= Math.max(2, Math.ceil(qWords.length * 0.5))) s = 30 + wordHits * 5;
+        else if (qWords.length === 1 && wordRe && wordRe.test(rawText)) s = 25;
+      }
+      if (s > 0) tpScored.push({ id: t.id, score: s, order: t.order });
+    }
+    tpScored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+    for (const x of tpScored.slice(0, sliceLimit)) directTpIds.push(x.id);
+  }
+
+  const combinedTpIds = [...new Set([...directTpIds, ...shown.flatMap(n => n.time_points || [])])];
   return {
     project_id,
     total: hits.length,
     nodes: shown.map(n => brief(n, tpToScene)),
-    source: slicesOf(shown.flatMap(n => n.time_points || []), byId, sliceLimit),
+    source: slicesOf(combinedTpIds, byId, sliceLimit),
   };
 }
 
@@ -286,17 +325,25 @@ export async function readNode(store, project_id, id, { include_inbound = false 
     for (const tpId of sc.time_points || []) tpToScene.set(tpId, sc.scene_id);
   }
 
+  const targetMemberIds = new Set([id, canonId, ...(folded?.same_as_members || [])]);
   const up = allEdges.filter(e => e.child_id === id);
-  const down = allEdges.filter(e => e.parent_id === id);
+  const down = allEdges.filter(e => targetMemberIds.has(e.parent_id));
   const activeIdSet = new Set(activeNodes.map(x => x.id));
-  const children = [...new Set(down.map(e => e.child_id))].filter(cid => activeIdSet.has(cid)).sort();
+  const wardrobeChildren = n.kind === 'characters'
+    ? activeNodes
+        .filter(w => w.kind === 'wardrobe' && (
+          (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : [w.fields?.worn_by]).some(x => targetMemberIds.has(x)) ||
+          (Array.isArray(w.fields?._semantic_relations) && w.fields._semantic_relations.some(r => r?.relation === 'worn_by' && targetMemberIds.has(r.target)))
+        ))
+        .map(w => w.id)
+    : [];
+  const children = [...new Set([...down.map(e => e.child_id), ...wardrobeChildren])].filter(cid => activeIdSet.has(cid)).sort();
   const billing = n.kind === 'characters' ? (await castBilling(store, project_id)).find(b => b.node === id) : null;
   const identities = n.kind === 'characters' && !n.fields?.identity_of ? castIdentities(n, activeNodes) : null;
   const mergedTpIds = folded && folded.id === n.id && Array.isArray(folded.time_points) && folded.time_points.length >= (n.time_points || []).length
     ? folded.time_points
     : (n.time_points || []);
   const scenes = [...new Set(mergedTpIds.map(tp => tpToScene.get(tp)).filter(Boolean))];
-  const targetMemberIds = new Set([id, canonId, ...(folded?.same_as_members || [])]);
   const allInbound = [];
   const inboundCounts = {};
   for (const other of activeNodes) {
@@ -555,6 +602,7 @@ export async function readStoryMap(store, project_id, { include_details = false,
     board_candidates_count: out.board_candidates.length,
     complete_boards_count: out.board_candidates.filter(b => b.complete_beat).length,
     ...(out.story_compass ? { story_compass: out.story_compass } : {}),
+    ...(out.graph_notes?.length ? { graph_notes: out.graph_notes } : {}),
     output_guides: out.output_guides,
     ...(include_cards ? { time_point_cards: out.time_point_cards } : {}),
   };

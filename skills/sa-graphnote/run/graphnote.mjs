@@ -33,8 +33,9 @@ export async function writeNote(store, user, { project_id, note, forms = {}, ori
   const line = noteLineOf(note, origin);
   const all = { ...(forms && typeof forms === 'object' && !Array.isArray(forms) ? forms : {}) };
   const about = arr(note.about);
-  for (const node of about) (all[kindFromId(node) ?? 'graph_note'] ??= []).push({ node, notes: line });
-  if (!about.length && !Object.keys(all).length) all.graph_note = [{ name: note.text.slice(0, 60), notes: line }];
+  const tps = arr(note.time_points);
+  for (const node of about) (all[kindFromId(node) ?? 'graph_note'] ??= []).push({ node, notes: line, ...(tps.length ? { time_points: tps } : {}) });
+  if (!about.length && !Object.keys(all).length) all.graph_note = [{ name: note.text.slice(0, 60), notes: line, ...(tps.length ? { time_points: tps } : {}) }];
   const result = await changeGraph(store, { project_id, forms: all, written_by: user });
   return { path: 'direct', schema_version: GRAPH_NOTE_SCHEMA_VERSION, project_id, request_id: origin.request_id ?? null, ...result, changed: result.written > 0 };
 }

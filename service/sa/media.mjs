@@ -282,8 +282,31 @@ export async function requiredMedia(store, project_id, workspace_id) {
     if (cur === undefined) return path[path.length - 1];
     return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
   };
+  const tpById = new Map(tps.map(t => [t.id, t]));
+  const stagedVisible = new Set();
+  const stagedReferenced = new Set();
+  for (const n of nodes) {
+    if (n.kind !== 'information' || !n.id.startsWith('information_scene_staging_') || !n.fields?.staging) continue;
+    for (const [tpId, st] of Object.entries(n.fields.staging)) {
+      if (!inWs.has(tpId) || !st || typeof st !== 'object') continue;
+      for (const v of (Array.isArray(st.visible_cast) ? st.visible_cast : [])) {
+        if (v?.id) stagedVisible.add(v.id);
+      }
+      for (const r of (Array.isArray(st.referenced_cast) ? st.referenced_cast : [])) {
+        if (typeof r === 'string' && r) stagedReferenced.add(r);
+      }
+    }
+  }
+  const onCamera = new Set([
+    ...tps.filter(x => inWs.has(x.id)).flatMap(t => t.cast || []),
+    ...stagedVisible,
+  ]);
   const present = new Set();
-  for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
+  for (const n of nodes) {
+    if (!(n.time_points || []).some(t => inWs.has(t))) continue;
+    if (n.kind === 'characters' && stagedReferenced.has(n.id) && !onCamera.has(n.id)) continue;
+    present.add(n.id);
+  }
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
   // A room gets no item of its own and reuses its top-level place's pictures, so a room on the workspace brings that place.
   for (const id of placesOfRooms(present, byId)) present.add(id);
@@ -333,9 +356,29 @@ export async function requiredMedia(store, project_id, workspace_id) {
       if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
     }
     else if (n.kind === 'props') propItems(n);
-    // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
+    else if (n.kind === 'wardrobe') {
+      const hasLook = Boolean((typeof n.fields?.appearance === 'string' && n.fields.appearance.trim()) || (typeof n.description === 'string' && n.description.trim()));
+      const wornBy = Array.isArray(n.fields?.worn_by) ? n.fields.worn_by : (typeof n.fields?.worn_by === 'string' ? [n.fields.worn_by] : []);
+      const wearer = wornBy.find(id => isCast(id));
+      const wearerRoot = wearer ? rootOf(isCast(byId.get(wearer)?.fields?.identity_of) ? byId.get(wearer).fields.identity_of : wearer) : null;
+      if (hasLook && wearerRoot && present.has(wearerRoot)) {
+        const allOutfits = nodes.filter(w => w.kind === 'wardrobe'
+          && Boolean((typeof w.fields?.appearance === 'string' && w.fields.appearance.trim()) || (typeof w.description === 'string' && w.description.trim()))
+          && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : []).some(id => rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id) === wearerRoot))
+          .sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0));
+        const mainId = allOutfits[0]?.id ?? null;
+        if (n.id !== mainId || n.fields?.confirmed === true) {
+          need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
+        }
+      }
+    }
     else if (n.kind === 'locations' && n.fields?.parent) {
-      // Nik 2026-10-30: places are the top-level 3 steps only; rooms reuse their parent's pictures. A sub-location gets no item
+      if (n.fields?.room_matters === true) {
+        const parentPlace = topLocation(n.id, byId);
+        if (parentPlace && parentPlace !== n.id && !currentLinks(n.media).some(l => (l.slot === 'location_icon' || l.role === 'icon') && inStylePool(l))) {
+          items.push({ node: n.id, slot: 'sublocation', route: 'sublocation', kind: 'reference', parent: parentPlace });
+        }
+      }
     }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down

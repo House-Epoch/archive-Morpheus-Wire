@@ -19,6 +19,7 @@ FOR EVERY TIME POINT, one item:
 HOW TO THINK:
 - Narration and written diary lines are not actions. Show what the narrator's words are about, or the narrator writing, and keep the voice in dialogue_setting: voiceover.
 - A pronoun in the text is a person: read "he", "her" and "their" and put those people in frame when they are physically there. People sharing an activity are all there, even if the sentence names one.
+- In a private two-person exchange, duel or game, keep third parties who were only mentioned or seen in an earlier scene in `referenced_cast`, not `visible_cast`, unless the text says they are physically watching in the room.
 - Keep the same room, furniture, and people's sides of the frame from moment to moment unless the text moves them; a cut may change the angle but not the set.
 - Vary the shots across the scene, as a director would: not the same framing every moment.
 RULES:

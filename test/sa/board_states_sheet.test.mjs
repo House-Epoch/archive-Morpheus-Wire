@@ -126,3 +126,27 @@ test('Nik 2026-10-30: one sheet per person; Chou born_from Madame Chou gives one
   await store.insert('sa_edges', { project_id: P, child_id: 'character_madame_chou', parent_id: 'character_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
   assert.deepEqual(await cast(), ['character_ivo'], 'character_chou is listed first and already has its sheet');
 });
+
+test('wardrobe beyond main outfit, sublocation when room_matters is true, and referenced_cast exclusion', async () => {
+  const { graphFields } = await import('../../service/sa/media-inputs.mjs');
+  const store = await seed([
+    { id: 'wardrobe_main', kind: 'wardrobe', name: 'work coat', fields: { worn_by: ['character_ivo'], appearance: 'brown canvas coat' }, time_points: [tp(1), tp(2)] },
+    { id: 'wardrobe_gala', kind: 'wardrobe', name: 'gala suit', fields: { worn_by: ['character_ivo'], appearance: 'black velvet suit' }, time_points: [tp(2)] },
+    { id: 'location_inner_room', kind: 'locations', name: 'inner study', fields: { parent: 'location_yard', room_matters: true, appearance: 'candlelit study' }, time_points: [tp(1)] },
+    { id: 'character_offscreen', kind: 'characters', name: 'Offscreen Boss', fields: {}, time_points: [tp(1)] },
+    { id: 'information_scene_staging_time_point_0001', kind: 'information', name: 'scene staging', fields: {
+      staging: { [tp(1)]: { visible_cast: [{ id: 'character_ivo' }], referenced_cast: ['character_offscreen'] } },
+    }, time_points: [tp(1)] },
+  ]);
+  const req = await requiredMedia(store, P, W);
+  assert.ok(!req.some(i => i.node === 'character_offscreen'), 'referenced_cast off-camera character is excluded from required media');
+  assert.ok(!req.some(i => i.node === 'wardrobe_main'), 'main outfit worn on the turnaround sheet needs no separate wardrobe item');
+  assert.ok(req.some(i => i.node === 'wardrobe_gala' && i.slot === 'wardrobe' && i.route === 'wardrobe'), 'secondary outfit with appearance gets a wardrobe route item');
+  assert.ok(req.some(i => i.node === 'location_inner_room' && i.slot === 'sublocation' && i.route === 'sublocation'), 'room with room_matters: true gets a sublocation route item');
+
+  const wf = await graphFields(store, { project_id: P, node: 'wardrobe_gala' });
+  assert.equal(wf.wardrobe_slice.name, 'gala suit');
+  assert.equal(wf.wardrobe_slice.appearance, 'black velvet suit');
+  assert.equal(wf.identity.character_name, 'Ivo');
+  assert.equal(wf.identity.wardrobe, 'gala suit: black velvet suit');
+});

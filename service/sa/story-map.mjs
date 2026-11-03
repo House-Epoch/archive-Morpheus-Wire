@@ -1439,6 +1439,22 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     },
   };
 
+  const graph_notes = [];
+  for (const n of nodes) {
+    if (n.fields?._retired) continue;
+    const notesStr = String(n.fields?.notes ?? '');
+    if (!notesStr) continue;
+    for (const line of notesStr.split('\n')) {
+      const m = line.match(/^graph_note\s*\(([^)]*)\):\s*(.+)$/);
+      if (m) {
+        graph_notes.push({ node: n.id, name: n.name, meta: m[1].trim(), text: m[2].trim(), time_points: n.time_points || [] });
+      }
+    }
+    if (n.kind === 'information' && /^form:\s*graph_note\b/m.test(notesStr) && !graph_notes.some(g => g.node === n.id)) {
+      graph_notes.push({ node: n.id, name: n.name, text: notesStr.replace(/^form:\s*graph_note\s*\n?/m, '').trim(), time_points: n.time_points || [] });
+    }
+  }
+
   return {
     project_id,
     format: scriptStructure.format,
@@ -1453,6 +1469,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     cast_roster,
     location_roster,
     story_compass,
+    ...(graph_notes.length ? { graph_notes } : {}),
     indexes,
     output_guides,
   };

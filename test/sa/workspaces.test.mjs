@@ -279,3 +279,38 @@ test('boards: a picked board stays whole when its time points are stored under d
   assert.deepEqual(boardsOf(ids, tps, locs, { picks: [{ pick_id: 'pick_1', time_points: ids }] }), [ids]);
   assert.deepEqual(boardsOf(ids, tps, locs), [[tp(1), tp(2)], [tp(3), tp(4)]]);
 });
+
+test('reorder and arrangement resolve moments by quote/prose, strip invalid placeholders, and return readback', async () => {
+  const { callTool } = await import('../../service/sa/tools.mjs');
+  const { store, user, project_id } = await julie(8);
+  await store.update('sa_time_points', { project_id, id: tp(5) }, { text: 'The courier places a silver coin on the counter and names the wager.' });
+  await store.update('sa_time_points', { project_id, id: tp(6) }, { text: 'The innkeeper slides the wooden box across the table.' });
+  await store.update('sa_time_points', { project_id, id: tp(7) }, { text: 'Inside the box rests a brass compass.' });
+  await store.update('sa_time_points', { project_id, id: tp(8) }, { text: 'They shake hands to seal the deal.' });
+  const ws = await createWorkspace(store, { project_id, name: 'Wager Cut', output: 'trailer' });
+  const ctx = { store, deps: {} };
+
+  const found = await callTool(ctx, user.id, 'story_atom_find', { project_id, query: 'places a silver coin on the counter and names the wager', kind: 'action' });
+  assert.ok(found.source.some(s => s.time_point === tp(5)), 'story_atom_find matches time point text even when kind has no matching node');
+
+  const reordered = await callTool(ctx, user.id, 'story_atom_workspace', {
+    project_id,
+    action: 'reorder',
+    workspace_id: ws.id,
+    time_points: ['time_point_0000'],
+    query: 'silver coin on the counter and names the wager',
+  });
+  assert.deepEqual(reordered.time_points, [tp(5), tp(6), tp(7), tp(8)]);
+  assert.equal(reordered.readback.stored_count, 4);
+  assert.match(reordered.readback.first_moments[0].text, /silver coin/);
+
+  const arranged = await callTool(ctx, user.id, 'story_atom_workspace', {
+    project_id,
+    action: 'arrangement',
+    workspace_id: ws.id,
+    arrangement: 'silver coin on the counter and names the wager',
+  });
+  assert.deepEqual(arranged.time_points, [tp(5), tp(6), tp(7), tp(8)]);
+  assert.equal(arranged.arrangement.picks.length, 1);
+  assert.deepEqual(arranged.arrangement.picks[0].time_points, [tp(5), tp(6), tp(7), tp(8)]);
+});

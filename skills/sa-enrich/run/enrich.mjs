@@ -110,6 +110,19 @@ export const countsOf = graph => {
 async function ask(config, settings, { callType, cacheType = callType, tier1, tier2 = '', body }) {
   const { out } = await tieredCall(config.callModel ?? callModel, { callType, cacheType, tier1: tier1 + '\n\n' + efficiencyLine(ENRICH_ROOM), tier2, tier3: JSON.stringify(body), format: null, json: true,
     model: settings.model, effort: settings.effort, maxTokens: settings.maxTokens, config });
+  if (settings?.usage && out) {
+    const input = Number(out.input) || 0;
+    const output = Number(out.output) || 0;
+    const cached = Number(out.cached) || 0;
+    settings.usage.input_tokens += input;
+    settings.usage.output_tokens += output;
+    settings.usage.cached_tokens += cached;
+    const bucket = (settings.usage.by_stage[cacheType] ??= { calls: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0 });
+    bucket.calls += 1;
+    bucket.input_tokens += input;
+    bucket.output_tokens += output;
+    bucket.cached_tokens += cached;
+  }
   return answerOf(out.text);
 }
 
@@ -178,9 +191,11 @@ export function timePointsOfPerson(graph, target, alsoCalled = new Map()) {
 /** One person's outfit timeline: all their time points in, every outfit with its time points out (as the model gave them). */
 export async function outfitTimeline({ config, settings, target, graph, alsoCalled }) {
   const known = graph.nodes.filter(n => n.kind === 'wardrobe' && arr(n.fields?.worn_by).includes(target.id)).map(n => n.name);
-  const body = { world: worldSlice(graph), person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
+  const world = worldSlice(graph);
+  const tier2 = JSON.stringify({ world });
+  const body = { world, person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
     known_outfits: known, time_points: timePointsOfPerson(graph, target, alsoCalled).map(t => ({ id: t.id, text: t.text })) };
-  const answer = await ask(config, settings, { callType: `enrich_outfits_${target.id}`.slice(0, 64), cacheType: 'enrich_outfits', tier1: prompt('enrich_outfits'), body });
+  const answer = await ask(config, settings, { callType: `enrich_outfits_${target.id}`.slice(0, 64), cacheType: 'enrich_outfits', tier1: prompt('enrich_outfits'), tier2, body });
   return arr(answer.outfits);
 }
 
@@ -243,7 +258,9 @@ export function sceneBody({ scene, from, to }, graph) {
 
 /** One scene's staging: its moments out, as the model gave them. */
 export async function stageScene({ config, settings, part, graph, index }) {
-  const answer = await ask(config, settings, { callType: `enrich_scene_${index + 1}`, cacheType: 'enrich_scene', tier1: prompt('enrich_scene'), body: sceneBody(part, graph) });
+  const body = sceneBody(part, graph);
+  const tier2 = JSON.stringify({ world: body.world });
+  const answer = await ask(config, settings, { callType: `enrich_scene_${index + 1}`, cacheType: 'enrich_scene', tier1: prompt('enrich_scene'), tier2, body });
   return arr(answer.moments);
 }
 
@@ -304,27 +321,27 @@ export async function runMacroCompassWave({ store, project_id, config, settings,
   const specs = [
     {
       callType: 'enrich_macro_l1_roots',
-      instructions: 'Synthesize Level 1 Story Roots from the scene digest. Return JSON: { "time": [{"name": "...", "description": "..."}], "space": [{"name": "...", "description": "..."}], "genre": [{"name": "...", "description": "..."}], "theme": [{"name": "...", "description": "..."}] }.',
+      instructions: 'Synthesize Level 1 Story Roots from the scene digest. For each item include `scenes: [<scene_id>, ...]` and/or `time_points: [<start_time_point>, ...]` where it manifests. Return JSON: { "time": [{"name": "...", "description": "...", "scenes": [], "time_points": []}], "space": [...], "genre": [...], "theme": [...] }.',
       kinds: ['time', 'space', 'genre', 'theme'],
     },
     {
       callType: 'enrich_macro_l2_foundations',
-      instructions: 'Synthesize Level 2 Story Foundations from the scene digest. Return JSON: { "setting": [{"name": "...", "description": "..."}], "era": [{"name": "...", "description": "..."}], "tone": [{"name": "...", "description": "..."}], "principles": [{"name": "...", "description": "..."}] }.',
+      instructions: 'Synthesize Level 2 Story Foundations from the scene digest. For each item include `scenes: [<scene_id>, ...]` and/or `time_points: [<start_time_point>, ...]` where it manifests. Return JSON: { "setting": [{"name": "...", "description": "...", "scenes": [], "time_points": []}], "era": [...], "tone": [...], "principles": [...] }.',
       kinds: ['setting', 'era', 'tone', 'principles'],
     },
     {
       callType: 'enrich_macro_l3_world',
-      instructions: 'Synthesize Level 3 World & Culture from the scene digest. Return JSON: { "world": [{"name": "...", "description": "..."}], "culture": [{"name": "...", "description": "..."}], "events": [{"name": "...", "description": "..."}] }.',
+      instructions: 'Synthesize Level 3 World & Culture from the scene digest. For each item include `scenes: [<scene_id>, ...]` and/or `time_points: [<start_time_point>, ...]` where it manifests. Return JSON: { "world": [{"name": "...", "description": "...", "scenes": [], "time_points": []}], "culture": [...], "events": [...] }.',
       kinds: ['world', 'culture', 'events'],
     },
     {
       callType: 'enrich_macro_l5_character_arcs',
-      instructions: 'Synthesize Level 5 Character Goals, Conflicts, Arcs, and Relationships for the lead_cast. For each item include `born_from: [<character_id>]` from lead_cast. Return JSON: { "goals": [...], "conflicts": [...], "arcs": [...], "relationships": [...] }.',
+      instructions: 'Synthesize Level 5 Character Goals, Conflicts, Arcs, and Relationships for the lead_cast. For each item include `born_from: [<character_id>]` from lead_cast and `scenes: [<scene_id>, ...]` / `time_points: [<start_time_point>, ...]` where it plays out. Return JSON: { "goals": [...], "conflicts": [...], "arcs": [...], "relationships": [...] }.',
       kinds: ['goals', 'conflicts', 'arcs', 'relationships'],
     },
     {
       callType: 'enrich_macro_l5_plot',
-      instructions: 'Synthesize Level 5 Plot Beats, Perspective, and Motifs across the scenes. Return JSON: { "plot": [{"name": "...", "description": "..."}], "perspective": [{"name": "...", "description": "..."}], "motifs": [{"name": "...", "description": "..."}] }.',
+      instructions: 'Synthesize Level 5 Plot Beats, Perspective, and Motifs across the scenes. For each item include `scenes: [<scene_id>, ...]` and `time_points: [<start_time_point>, ...]` for every moment where that beat or motif appears. Return JSON: { "plot": [{"name": "...", "description": "...", "scenes": [], "time_points": []}], "perspective": [...], "motifs": [...] }.',
       kinds: ['plot', 'perspective', 'motifs'],
     },
   ];
@@ -344,6 +361,29 @@ export async function runMacroCompassWave({ store, project_id, config, settings,
     }
   }));
 
+  const sceneById = new Map(sceneDigest.map(s => [s.scene_id, s]));
+  const resolveMacroTimePoints = x => {
+    const out = new Set();
+    for (const tp of arr(x?.time_points)) {
+      if (typeof tp === 'string' && tp.trim()) out.add(tp.trim());
+    }
+    for (const scId of arr(x?.scenes)) {
+      const sc = sceneById.get(scId);
+      if (sc?.start_time_point) out.add(sc.start_time_point);
+      if (sc?.end_time_point) out.add(sc.end_time_point);
+    }
+    if (!out.size && Array.isArray(x?.born_from)) {
+      for (const cid of x.born_from) {
+        const c = leadCast.find(lc => lc.id === cid);
+        for (const scId of arr(c?.scenes)) {
+          const sc = sceneById.get(scId);
+          if (sc?.start_time_point) out.add(sc.start_time_point);
+        }
+      }
+    }
+    return out.size ? [...out] : [firstTp];
+  };
+
   const forms = {};
   for (const { spec, ans } of results) {
     if (!ans || typeof ans !== 'object') continue;
@@ -353,7 +393,7 @@ export async function runMacroCompassWave({ store, project_id, config, settings,
       forms[k] = items.map(x => ({
         name: x.name.trim(),
         description: String(x.description ?? '').trim(),
-        time_points: Array.isArray(x.time_points) && x.time_points.length ? x.time_points : [firstTp],
+        time_points: resolveMacroTimePoints(x),
         ...(Array.isArray(x.born_from) && x.born_from.length ? { born_from: x.born_from } : {}),
       }));
     }
@@ -403,7 +443,8 @@ async function confirmEvidenceStates(store, project_id, target, conditions) {
 // ---------------------------------------------------------------- the run
 /** The whole enrichment of one project. Returns the run result: {enrichment: {windows, calls, counts_before, counts_after, written, ...}}. */
 export async function enrichProject({ store, project_id, config = CONFIG, progress = async () => {} }) {
-  const settings = enrichSettings(config);
+  const usage = { input_tokens: 0, output_tokens: 0, cached_tokens: 0, by_stage: {} };
+  const settings = { ...enrichSettings(config), usage };
   const graph = await readGraph(store, project_id);
   const counts_before = countsOf(graph);
   const targets = targetsOf(graph);
@@ -549,7 +590,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
 
   const counts_after = countsOf(await readGraph(store, project_id));
   return { enrichment: { windows: windows.length, calls, targets: targets.length, props_chosen, staged_time_points: staged, counts_before, counts_after, written,
-    story_map_scenes: story_map.scenes.length, story_map_boards: story_map.board_candidates.length,
+    story_map_scenes: story_map.scenes.length, story_map_boards: story_map.board_candidates.length, usage,
     ...(rejected.length ? { rejected } : {}), ...(errors.length ? { errors } : {}) } };
 }
 

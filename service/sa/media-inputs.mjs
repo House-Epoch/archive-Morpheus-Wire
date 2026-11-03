@@ -39,7 +39,10 @@ export function stagingLine(m, nameOf = id => id, outfitOf = () => null) {
 export const mainOutfit = list => [...list].sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0))[0] ?? null;
 /** What a person wears on this board: each outfit worn_by them with the board's time points it covers (a person, then a wardrobe, is the order a picture uses). */
 export const outfitsOnBoard = (nodes, ids, inBoard) => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => ids.includes(id)))
-  .map(w => ({ node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)) }))
+  .map(w => {
+    const media_id = currentLinks(w.media || []).find(l => !l.stale && ['reference', 'icon', 'state', 'sheet'].includes(l.role))?.media_id ?? null;
+    return { node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)), ...(media_id ? { media_id } : {}) };
+  })
   .filter(o => o.time_points.length);
 
 // A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
@@ -80,11 +83,44 @@ export function stripPeople(text, names = []) {
  * the project default. The style image is that node's current style_ref link (this workspace's link first, then the newest).
  * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
  */
+export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
+  const ov = ws?.overrides || ws?.arrangement?.overrides;
+  if (!ov || typeof ov !== 'object') return { rawNodes, rawTps };
+  const nodeOv = ov.nodes && typeof ov.nodes === 'object' ? ov.nodes : {};
+  const tpOv = ov.time_points && typeof ov.time_points === 'object' ? ov.time_points : {};
+  const nextNodes = Object.keys(nodeOv).length
+    ? rawNodes.map(n => {
+        const patch = nodeOv[n.id];
+        if (!patch || typeof patch !== 'object') return n;
+        const { name, description, time_points, fields, ...rest } = patch;
+        return {
+          ...n,
+          ...(name !== undefined ? { name } : {}),
+          ...(description !== undefined ? { description } : {}),
+          ...(Array.isArray(time_points) ? { time_points } : {}),
+          fields: { ...(n.fields || {}), ...(fields && typeof fields === 'object' ? fields : {}), ...rest },
+        };
+      })
+    : rawNodes;
+  const nextTps = Object.keys(tpOv).length
+    ? rawTps.map(t => {
+        const patch = tpOv[t.id];
+        if (!patch || typeof patch !== 'object') return t;
+        return { ...t, ...patch };
+      })
+    : rawTps;
+  return { rawNodes: nextNodes, rawTps: nextTps };
+}
+
 export async function styleReference(store, project_id, workspace_id = null) {
   const ws = workspace_id ? await getWorkspace(store, project_id, workspace_id) : null;
   const project = await getProject(store, project_id);
   const id = ws?.media_style || project.default_media_style || null;
-  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  let row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (!row) {
+    const styleNodes = (await store.list('sa_nodes', { project_id, kind: 'media_style' })).filter(n => !n.fields?._retired);
+    row = styleNodes.find(n => currentLinks(n.media || []).some(l => l.role === 'style_ref' && !l.stale) || clean(n.fields?.style_line)) ?? null;
+  }
   const styleNode = row?.kind === 'media_style' ? row : null;
   const current = currentLinks(styleNode?.media || []).filter(l => l.role === 'style_ref' && !l.stale)
     .sort((a, b) => Number(b.workspace_id === ws?.id) - Number(a.workspace_id === ws?.id) || String(b.at || '').localeCompare(String(a.at || '')));
@@ -257,6 +293,28 @@ export async function propSlice(store, project_id, nodeId) {
 }
 
 /**
+ * A wardrobe node's slice and the wearer's identity fields with wardrobe set to this outfit's appearance.
+ */
+export async function wardrobeSlice(store, project_id, nodeId) {
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const w = nodes.find(n => n.id === canonOf(nodeId) && n.kind === 'wardrobe');
+  if (!w) return null;
+  const wearerId = asIds(w.fields?.worn_by).find(id => nodes.some(n => n.id === canonOf(id) && n.kind === CAST)) ?? null;
+  const who = wearerId ? await identityFields(store, project_id, wearerId) : null;
+  const outfitLook = [clean(w.name), clean(w.fields?.appearance) ?? clean(w.description)].filter(Boolean).join(': ') || clean(w.name);
+  return {
+    wardrobe_slice: {
+      node: w.id,
+      name: clean(w.name),
+      appearance: clean(w.fields?.appearance) ?? clean(w.description),
+      worn_by: who?.node ?? wearerId,
+      time_points: Array.isArray(w.time_points) ? w.time_points : [],
+    },
+    identity: who ? { ...who, wardrobe: outfitLook ?? who.wardrobe } : { node: w.id, character_name: clean(w.name), wardrobe: outfitLook },
+  };
+}
+
+/**
  * A state node's confirmation, read from its fields the way states.mjs stateStatus does: confirmed and dropped are the two
  * flags the person sets in the conversation (never a form field). Returns null when node is not a state.
  */
@@ -268,7 +326,7 @@ export async function stateFields(store, project_id, nodeId) {
 
 /**
  * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
- * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, or a state's
+ * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, a wardrobe's slice, or a state's
  * confirmation. A node that is none of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
  */
 export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
@@ -278,11 +336,13 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   const loc = await locationSlice(store, project_id, node);
   const who = loc ? null : await identityFields(store, project_id, node);
   const prop = loc || who ? null : await propSlice(store, project_id, node);
-  const state = loc || who || prop ? null : await stateFields(store, project_id, node);
-  if (!loc && !who && !prop && !state) throw new Error('NO_SUCH_NODE');
+  const ward = loc || who || prop ? null : await wardrobeSlice(store, project_id, node);
+  const state = loc || who || prop || ward ? null : await stateFields(store, project_id, node);
+  if (!loc && !who && !prop && !ward && !state) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
   if (who) out.identity = who;
   if (prop) out.prop_slice = prop;
+  if (ward) Object.assign(out, { wardrobe_slice: ward.wardrobe_slice, identity: ward.identity });
   if (state) out.state = state;
   return out;
 }
@@ -305,12 +365,13 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const { boardsOf, topLocation } = await import('./media.mjs');
   const { parseScriptStructure, inferDeliveryFromProseContext } = await import('./script-structure.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
-  const [rawNodes, rawTps, edges, sources] = await Promise.all([
+  const [baseNodes, baseTps, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
     store.list('sa_time_points', { project_id }),
     store.list('sa_edges', { project_id }),
     store.list('sa_sources', { project_id }).catch(() => []),
   ]);
+  const { rawNodes, rawTps } = applyWorkspaceOverrides(ws, baseNodes, baseTps);
   const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
