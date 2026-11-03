@@ -1,3 +1,4 @@
+import { subtractDialogue } from '../prompts/presets.js';
 import sharp from 'sharp';
 import { fitText, svgText } from './text.js';
 
@@ -69,7 +70,8 @@ export function castSidebarLayout(n) {
 export function bandParagraphs(tp) {
   const act = tp.action ? String(tp.action).trim() : '';
   const dlg = (tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"');
-  const rawSrc = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
+  const fullSrc = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
+  const rawSrc = (tp.dialogue || []).length ? subtractDialogue(fullSrc, tp.dialogue) : fullSrc;
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const said = new Set(norm(act).split(' '));
   const srcWords = norm(rawSrc).split(' ').filter(Boolean);
