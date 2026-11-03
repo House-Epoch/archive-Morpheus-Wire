@@ -58,7 +58,7 @@ const dissect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
   z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
     time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
-      action: z.string().max(4000).optional(), shot: z.string().max(2000).optional(),
+      action: z.string().max(4000).optional(), shot: z.string().max(2000).optional(), time_of_day: z.string().max(200).optional(), where: z.string().max(200).optional(),
       dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(BOARD_CELLS),
     cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
     location_topdown: crop }).strict() }).strict(),
@@ -227,7 +227,7 @@ export async function storyboardPlan(bi, slotsOf) {
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
 // graph is refused (board_changed) rather than prepared from a board the person did not approve.
 // One cell of a storyboard's plan: its source, action and dialogue, and Story Atom's staging line as the shot.
-export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), dialogue: t.dialogue ?? [] });
+export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.sublocation_name ? { where: t.sublocation_name } : {}), dialogue: t.dialogue ?? [] });
 
 export async function composePreStoryboardInputs(bi, auditor = null) {
   const audited = await auditBoardSlices(bi, { bi, prompter: auditor ?? null });

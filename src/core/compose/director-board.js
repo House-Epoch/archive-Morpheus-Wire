@@ -71,7 +71,9 @@ export function bandParagraphs(tp) {
   const dlg = (tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"');
   const rawSrc = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const src = rawSrc && act && norm(rawSrc) === norm(act) ? '' : rawSrc;
+  const said = new Set(norm(act).split(' '));
+  const srcWords = norm(rawSrc).split(' ').filter(Boolean);
+  const src = rawSrc && act && srcWords.filter(w => said.has(w)).length >= srcWords.length * 0.8 ? '' : rawSrc;
   return [
     act,
     ...dlg,
