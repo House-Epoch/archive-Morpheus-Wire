@@ -1104,6 +1104,8 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
 }
 
 const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const FLOW_SYSTEM = loadPrompt('binding_flow') + '\n\n' + efficiencyLine(MICRO_ROOM);
+export const FLOW_REACH = 4;
 const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
 const LOC_WAVE3_SYSTEM = loadPrompt('binding_locations_wave3') + '\n\n' + efficiencyLine(MICRO_ROOM);
 
@@ -1112,6 +1114,35 @@ const LOC_WAVE3_SYSTEM = loadPrompt('binding_locations_wave3') + '\n\n' + effici
  * prose around it and places each among the bound locations (no merged member, no planet). What the model leaves null stays without one.
  * Returns the { time_point, location } entries to write, in story order.
  */
+/** What one time point sees of the source: the moments on either side of it. */
+export function flowContext(tps, i, reach = FLOW_REACH) {
+  return { before: tps.slice(Math.max(0, i - reach), i).map(t => t.text), this: { id: tps[i].id, text: tps[i].text }, after: tps.slice(i + 1, i + 1 + reach).map(t => t.text) };
+}
+
+/** Every time point at once, each in its own call, judges where it falls in the ongoing scene or event. */
+export async function runFlowWave(ctx, g) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const format = { name: 'binding_flow', schema: S.obj({ flow: S.enum(['enter', 'ongoing', 'end'], 'where this moment falls in its scene or event'), beat: S.str('what is happening at this moment, in a few plain words') }) };
+  const tps = scopedTps(ctx, g);
+  const answers = await Promise.all(tps.map(async (tp, i) => {
+    const t0 = Date.now(), started = new Date();
+    let out = null, parsed = null;
+    try {
+      out = await ask({ callType: 'binding_flow', model: config?.repairModel, system: FLOW_SYSTEM, prompt: JSON.stringify(flowContext(tps, i)),
+        responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+        cacheKey: cacheKey('binding_flow', FLOW_SYSTEM, ''), effort, signal, config });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({ kind: 'model', stage: 'binding_1_flow', step: 'time_point_flow', mode: 'binding', round: 1, job: 'flow_' + tp.id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed, started_at: started.toISOString(), ended_at: new Date().toISOString() });
+    return parsed ? { time_point: tp.id, scene_flow: parsed.flow, beat: parsed.beat } : null;
+  }));
+  return { entries: answers.filter(Boolean), calls: tps.length };
+}
+
 export async function runLocationlessWave(ctx, g, groups = []) {
   const { config, ask, record, project, signal } = ctx;
   const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
@@ -2213,6 +2244,16 @@ async function runRound1(ctx, pass) {
     if (wroteW3 !== SKIPPED) await recordWrite(ctx, 1, 'locationless', t, { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0 });
     out.locationless = { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0, written: t.written, rejected: t.rejected };
   }
+
+  // Time points look at their neighbours: where scenes enter and end, and the beats, for every stage after this one.
+  t = newTally('binding_1_flow');
+  let flowed = null;
+  const wroteFlow = !ctx.config?.timePointFlow || pass !== 1 ? SKIPPED : await step(ctx, w('flow'), 'time point flow', async () => {
+    flowed = await runFlowWave(ctx, g);
+    for (const part of chunkOf(flowed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  });
+  if (wroteFlow !== SKIPPED) await recordWrite(ctx, 1, 'flow', t, { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0 });
+  out.flow = { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0, written: t.written, rejected: t.rejected };
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));

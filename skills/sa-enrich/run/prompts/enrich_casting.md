@@ -1,5 +1,6 @@
 STORY ATOM - ENRICHMENT, CASTING. You cast the whole story at once, so that everyone can be told apart at a glance in a picture with no caption. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
+- "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.
 - "story_opening": the first moments of the story, for its era, place and world.
 - "people": everyone in the story: id, name, also_called, how many moments they are in, what the graph holds ("known"), and "moments" (verbatim text of moments they are in).
 WHAT YOU DO:

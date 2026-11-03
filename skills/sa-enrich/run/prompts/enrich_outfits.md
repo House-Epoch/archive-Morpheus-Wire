@@ -1,5 +1,6 @@
 STORY ATOM - ENRICHMENT, OUTFIT TIMELINE. One person, every moment they are in. You decide what they wear at every one of those moments, so a picture of each outfit can be made and applied to them when they wear it. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
+- "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.
 - "person": id, name, "also_called" (other names of the same person).
 - "time_points": every moment this person is in, in story order: id and verbatim text. A gap in the numbering means they are absent; time may have passed.
 - "known_outfits": clothing the graph already names for them. Pieces of one garment (a hem, a sleeve) belong to one outfit.

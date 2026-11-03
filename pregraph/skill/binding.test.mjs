@@ -1,3 +1,4 @@
+import { flowContext } from './binding.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1628,4 +1629,11 @@ test('runLocationlessWave: one micro call per stretch with no location; the mode
   assert.deepEqual(seen[0].body.candidates.map(c => c.id).sort(), ['location_house', 'location_quay'], 'canonical places only, no merged member and no planet');
   assert.deepEqual(out.entries, [{ time_point: tp(2), location: 'location_house' }, { time_point: tp(3), location: 'location_house' }]);
   assert.equal((await runLocationlessWave({ ...ctx, ask: async () => { throw new Error('no call'); } }, indexGraph({ time_points: [{ id: tp(1), order: 1, text: 'x', location: 'location_house' }], nodes: [{ id: 'location_house', kind: 'locations', name: 'the house', time_points: [] }] }), [])).entries.length, 0, 'no stretch, no call');
+});
+
+test('one time point sees the source on either side of it, up to its reach, and stops at the edges', () => {
+  const tps = ['a', 'b', 'c', 'd'].map(id => ({ id, text: id.toUpperCase() }));
+  assert.deepEqual(flowContext(tps, 1, 2), { before: ['A'], this: { id: 'b', text: 'B' }, after: ['C', 'D'] });
+  assert.deepEqual(flowContext(tps, 0, 1), { before: [], this: { id: 'a', text: 'A' }, after: ['B'] });
+  assert.deepEqual(flowContext(tps, 3, 1), { before: ['C'], this: { id: 'd', text: 'D' }, after: [] });
 });

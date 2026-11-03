@@ -790,6 +790,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   }
 
   // 2. Group time points into Scenes by consecutive top-level place and stated time-of-day transitions
+  const flowAt = flowOf([...byId.values()]);
   const scenes = [];
   for (const tp of resolvedTps) {
     const cur = scenes.at(-1);
@@ -800,7 +801,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       tp._stated_tod.toLowerCase() !== cur._stated_tod.toLowerCase() &&
       !tp._dialogue_in
     );
-    const startsNewScene = !cur || locationChanged || todChanged;
+    const flowHere = flowAt.get(tp.id)?.flow, prevEnded = cur && flowAt.get(cur.time_points.at(-1))?.flow === 'end';
+    const startsNewScene = !cur || locationChanged || todChanged || flowHere === 'enter' || prevEnded;
 
     if (startsNewScene) {
       const idx = scenes.length + 1;
@@ -1592,6 +1594,19 @@ export function queryStateAt(map, { node, scene_id = null, time_point = null } =
 /**
  * Loads the project graph (including `sa_sources` for deterministic screenplay structure) and compiles its Story Map.
  */
+/** What the neighbour pass said about each time point, read from its notes node: time point id -> {flow, beat}. */
+export function flowOf(nodes) {
+  const out = new Map();
+  for (const n of nodes) {
+    const m = /^(time_point_\d+) notes$/.exec(String(n?.name ?? ''));
+    if (!m) continue;
+    const text = String(n.fields?.notes ?? n.notes ?? '');
+    const flow = /^scene_flow: (.+)$/m.exec(text)?.[1]?.trim(), beat = /^beat: (.+)$/m.exec(text)?.[1]?.trim();
+    if (flow || beat) out.set(m[1], { flow, beat });
+  }
+  return out;
+}
+
 export async function compileStoryMap(store, project_id) {
   const [nodes, timePoints, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),

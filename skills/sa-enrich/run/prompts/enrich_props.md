@@ -1,6 +1,7 @@
 STORY ATOM - ENRICHMENT, STORY PROPS. You choose the few props worth a picture. All props are optional: most are set dressing and stay text only. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
-- "props": every prop the graph holds: id, name, and the time points that list it. Several names can be one object (orchid, orchids, four orchids).
+- "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.
+- "props": every prop the graph holds: id, name, and the time points that list it. Several names can be one object (rose, roses, the red rose).
 - "time_points": the story moments, in order: id and verbatim text.
 WHICH PROPS: only a prop that changes or advances over the story, or that the story turns on. Bottles, cabinets, cups, tables and doors that merely sit in a scene are not chosen. Few is right; none is allowed. A short story usually has one to four.
 FOR EACH CHOSEN PROP:

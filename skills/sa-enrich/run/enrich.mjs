@@ -9,7 +9,7 @@ import { CONFIG, callModel, answerOf, pool } from '../../../pregraph/pregraph.mj
 import { tieredCall, efficiencyLine, ENRICH_ROOM } from '../../../pregraph/skill/schema.mjs';
 import { changeGraph } from '../../../service/sa/pass.mjs';
 import { readGraph } from '../../../service/sa/reads.mjs';
-import { compileStoryMap } from '../../../service/sa/story-map.mjs';
+import { compileStoryMap, flowOf } from '../../../service/sa/story-map.mjs';
 import { startBackgroundRun, isLive } from '../../../service/sa/runs.mjs';
 import { setChoice } from '../../../service/sa/states.mjs';
 import { createNode } from '../../../service/sa/nodes.mjs';
@@ -178,18 +178,21 @@ export function timePointsOfPerson(graph, target, alsoCalled = new Map()) {
 /** One person's outfit timeline: all their time points in, every outfit with its time points out (as the model gave them). */
 export async function outfitTimeline({ config, settings, target, graph, alsoCalled }) {
   const known = graph.nodes.filter(n => n.kind === 'wardrobe' && arr(n.fields?.worn_by).includes(target.id)).map(n => n.name);
-  const body = { person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
+  const body = { world: worldSlice(graph), person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
     known_outfits: known, time_points: timePointsOfPerson(graph, target, alsoCalled).map(t => ({ id: t.id, text: t.text })) };
   const answer = await ask(config, settings, { callType: `enrich_outfits_${target.id}`.slice(0, 64), cacheType: 'enrich_outfits', tier1: prompt('enrich_outfits'), body });
   return arr(answer.outfits);
 }
 
+const WORLD_KINDS = ['era', 'setting', 'world', 'culture', 'tone', 'genre', 'theme'];
+/** The story's roots, as they stand: what every slice after them builds on. */
+export const worldSlice = graph => Object.fromEntries(WORLD_KINDS.map(k => [k, graph.nodes.filter(n => n.kind === k && !n.retired).map(n => ({ name: n.name, about: n.description ?? '' }))]).filter(([, v]) => v.length));
 const MOMENTS_PER_NODE = 12;
 const openingOf = graph => graph.time_points.slice(0, 12).map(t => t.text).join(' ');
 
 /** The casting pass: everyone at once, so looks differ; each person's look fields out (as the model gave them). */
 export async function castWhole({ config, settings, graph, people, alsoCalled }) {
-  const body = { story_opening: openingOf(graph), people: people.map(p => {
+  const body = { world: worldSlice(graph), story_opening: openingOf(graph), people: people.map(p => {
     const tps = timePointsOfPerson(graph, p, alsoCalled);
     return { id: p.id, name: p.name, also_called: alsoCalled.get(p.id) ?? [], moments_total: tps.length, known: targetView(p, alsoCalled).known, moments: tps.slice(0, MOMENTS_PER_NODE).map(t => t.text) };
   }) };
@@ -199,7 +202,7 @@ export async function castWhole({ config, settings, graph, people, alsoCalled })
 
 /** The places pass: every top-level place at once, in one world; era, architecture, look and same_place_as out (as the model gave them). */
 export async function placesWhole({ config, settings, graph, places }) {
-  const body = { story_opening: openingOf(graph), places: places.map(p => {
+  const body = { world: worldSlice(graph), story_opening: openingOf(graph), places: places.map(p => {
     const kids = graph.nodes.filter(n => n.kind === 'locations' && n.fields?.parent === p.id).map(n => n.id);
     const own = new Set([...arr(p.time_points), ...graph.nodes.filter(n => kids.includes(n.id)).flatMap(n => arr(n.time_points)), ...graph.time_points.filter(t => t.location === p.id || kids.includes(t.location)).map(t => t.id)]);
     return { id: p.id, name: p.name, known: targetView(p).known, moments: graph.time_points.filter(t => own.has(t.id)).map(t => t.text) };
@@ -209,11 +212,7 @@ export async function placesWhole({ config, settings, graph, places }) {
 }
 
 /** A person's or place's whole-story answer laid over its consolidated fields: the keys it sends win, the id and link keys are not fields. */
-export const overlayFields = (fields, { id: _id, same_place_as: _same, inside, ...rest }) => ({ ...fields, ...rest, ...(inside ? { parent: inside } : {}) });
-
-/** Places the pass found to be one physical place, as same_as links. */
-export const sameAsEntries = (answers, nodes) => answers.filter(p => p.same_place_as && p.same_place_as !== p.id && nodes.has(p.id) && nodes.has(p.same_place_as))
-  .map(p => ({ node: p.id, expected_version: nodes.get(p.id).version, operation: 'add', relation: 'same_as', target: p.same_place_as }));
+export const overlayFields = (fields, { id: _id, inside, ...rest }) => ({ ...fields, ...rest, ...(inside ? { parent: inside } : {}) });
 
 /** Each scene of the story map with its time points, in story order. */
 export function scenesOf(storyMap, graph) {
@@ -237,8 +236,9 @@ export function sceneBody({ scene, from, to }, graph) {
   const place = graph.nodes.find(n => n.id === scene.location);
   const story_props = graph.nodes.filter(n => n.kind === 'props' && n.fields?.appearance && touches(n)).map(p => ({ id: p.id, name: p.name, look: p.fields.appearance,
     states: graph.nodes.filter(s => s.kind === 'state' && s.fields?.of_node === p.id && touches(s)).map(s => ({ looks: s.fields.differences, time_points: arr(s.time_points).filter(t => ids.has(t)) })) }));
-  return { scene: { place: place?.name ?? scene.location_name ?? '', era: place?.fields?.era ?? '', architecture: place?.fields?.architecture ?? '', look: place?.fields?.appearance ?? '', time_of_day: scene.time_of_day ?? '' },
-    people, story_props, before: graph.time_points[from - 1]?.text ?? '', after: graph.time_points[to + 1]?.text ?? '', time_points: tps.map(t => ({ id: t.id, text: t.text })) };
+  const flow = flowOf(graph.nodes);
+  return { world: worldSlice(graph), scene: { place: place?.name ?? scene.location_name ?? '', era: place?.fields?.era ?? '', architecture: place?.fields?.architecture ?? '', look: place?.fields?.appearance ?? '', time_of_day: scene.time_of_day ?? '' },
+    people, story_props, before: graph.time_points[from - 1]?.text ?? '', after: graph.time_points[to + 1]?.text ?? '', time_points: tps.map(t => ({ id: t.id, text: t.text, ...(flow.get(t.id)?.beat ? { beat: flow.get(t.id).beat } : {}) })) };
 }
 
 /** One scene's staging: its moments out, as the model gave them. */
@@ -258,7 +258,7 @@ export function stagingWrites(moments) {
 export async function storyProps({ config, settings, graph }) {
   const props = graph.nodes.filter(n => n.kind === 'props' && !n.retired).map(n => ({ id: n.id, name: n.name, time_points: arr(n.time_points) }));
   if (!props.length) return [];
-  const body = { props, time_points: graph.time_points.map(t => ({ id: t.id, text: t.text })) };
+  const body = { world: worldSlice(graph), props, time_points: graph.time_points.map(t => ({ id: t.id, text: t.text })) };
   const answer = await ask(config, settings, { callType: 'enrich_props', cacheType: 'enrich_props', tier1: prompt('enrich_props'), body });
   return arr(answer.props);
 }
@@ -465,11 +465,10 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
 
   // 2c. whole-story passes: everyone cast together, every place in one world. Their answers replace the per-target look fields.
   const overlay = list => { for (const a of list) if (consolidated.has(a?.id)) consolidated.get(a.id).fields = overlayFields(consolidated.get(a.id).fields, a); };
-  let placeAnswers = [];
   const people = targets.filter(t => t.kind === 'characters'), places = targets.filter(t => t.kind === 'locations');
   await Promise.all([
     people.length ? (async () => { calls++; try { overlay(await castWhole({ config, settings, graph, people, alsoCalled })); } catch (e) { errors.push({ stage: 'casting', error: String(e?.message ?? e) }); } })() : null,
-    places.length ? (async () => { calls++; try { placeAnswers = await placesWhole({ config, settings, graph, places }); overlay(placeAnswers); } catch (e) { errors.push({ stage: 'places', error: String(e?.message ?? e) }); } })() : null,
+    places.length ? (async () => { calls++; try { overlay(await placesWhole({ config, settings, graph, places })); } catch (e) { errors.push({ stage: 'places', error: String(e?.message ?? e) }); } })() : null,
   ]);
 
   // 3. write: one batched changeGraph transaction across all consolidated targets
@@ -498,9 +497,6 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     }
   }
 
-  const merges = sameAsEntries(placeAnswers, new Map(existing.map(n => [n.id, n])));
-  if (merges.length) rejected.push(...(await changeGraph(store, { project_id, forms: { semantic_relation: merges }, written_by: ENRICH_WRITER })).rejected);
-
   // 3b. the story props, after the people and places
   let props_chosen = 0;
   try {
@@ -513,6 +509,11 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
       for (const p of chosen) await confirmEvidenceStates(store, project_id, { id: p.node }, arr(p.states));
     }
   } catch (e) { errors.push({ stage: 'props', error: String(e?.message ?? e) }); }
+
+  // The world read, in its place after the writes; the staging layer below reads it.
+  if (config.macroCompass === true || (config.macroCompass !== false && graph.time_points.length >= 8)) {
+    calls += (await runMacroCompassWave({ store, project_id, config, settings, story_map: await compileStoryMap(store, project_id) })).calls;
+  }
 
   // 3c. scene staging: one short call per scene, all in parallel, with the people, outfits, place and props already written
   let story_map = await compileStoryMap(store, project_id);
@@ -533,12 +534,6 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
         staged += Object.keys(staging).length;
       } catch (e) { errors.push({ stage: 'scene', scene: part.scene.scene_id, error: String(e?.message ?? e) }); }
     });
-    story_map = await compileStoryMap(store, project_id);
-  }
-  const shouldRunMacroCompass = config.macroCompass === true || (config.macroCompass !== false && graph.time_points.length >= 8);
-  if (shouldRunMacroCompass) {
-    const macroRes = await runMacroCompassWave({ store, project_id, config, settings, story_map });
-    calls += macroRes.calls;
     story_map = await compileStoryMap(store, project_id);
   }
   try {
