@@ -1,3 +1,4 @@
+import { flowContext } from './binding.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1425,4 +1426,11 @@ test('runTwoWaveCharacters: sequential 3-step pipeline (time_graph -> inverted_c
   assert.ok(oscarGroup, 'Oscar Bell group exists');
   assert.equal(oscarGroup.canonical, 'Oscar Bell', 'Full name Oscar Bell beats role description the driver even when same_as points at the driver');
   assert.equal(oscarGroup.members[0], 'c_oscar_bell', 'Oscar Bell is sorted first as canonical member');
+});
+
+test('one time point sees the source on either side of it, up to its reach, and stops at the edges', () => {
+  const tps = ['a', 'b', 'c', 'd'].map(id => ({ id, text: id.toUpperCase() }));
+  assert.deepEqual(flowContext(tps, 1, 2), { before: ['A'], this: { id: 'b', text: 'B' }, after: ['C', 'D'] });
+  assert.deepEqual(flowContext(tps, 0, 1), { before: [], this: { id: 'a', text: 'A' }, after: ['B'] });
+  assert.deepEqual(flowContext(tps, 3, 1), { before: ['C'], this: { id: 'd', text: 'D' }, after: [] });
 });
