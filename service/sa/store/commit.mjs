@@ -540,12 +540,22 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
         ops += row.result?.ops?.length ?? 0;
       }
       const records = [...groups.values()].reduce((n, r) => n + r.length, 0);
+      // One project that cannot apply must not stop the others: it goes on the ordinary retry loop, so it heals once the cause is fixed.
+      const failed = [];
       for (const [p, recs] of groups) {
-        await applyRecords(base, recs);
-        copies.delete(p);
-        log({ event: 'commit_recovered', project_id: p, records: recs.length });
+        try {
+          await applyRecords(base, recs);
+          copies.delete(p);
+          log({ event: 'commit_recovered', project_id: p, records: recs.length });
+        } catch (error) {
+          failed.push(p);
+          log({ event: 'commit_recover_project_failed', project_id: p, records: recs.length, error: errText(error) });
+          const st = stateOf(p);
+          st.pending.push(...recs.map(r => ({ id: r.id, ops: r.ops, n: 1 })));
+          if (!st.applying) st.applying = applyLoop(p, st);
+        }
       }
-      return { records, projects: groups.size, ops };
+      return { records, projects: groups.size, ops, failed };
     },
 
     // Resolves when every queued commit of every project is durable and applied.

@@ -464,3 +464,30 @@ test('sa_runs reads hide graph_commit records unless asked by kind; limit applie
   assert.equal(await store.get('sa_runs', { id: commits[0].id }), null);
   assert.equal((await store.get('sa_runs', { id: 'run_plain_1' })).kind, 'submit');
 });
+
+test('crash: one project that cannot apply does not stop recovery; the others apply and it retries by itself', async () => {
+  const raw = strictMemory();
+  const BAD = 'project_bad', GOOD = 'project_good';
+  const dying = createCommitStore({ base: crashingBase(raw) });
+  for (const p of [BAD, GOOD]) {
+    await dying.insert('sa_projects', { id: p, name: p, owner_id: 'user_k' });
+    await dying.insert('sa_nodes', { project_id: p, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  }
+  let broken = true;
+  const guard = fn => async (...args) => {
+    if (broken && JSON.stringify(args).includes(BAD)) throw new Error('COLUMN_MISSING');
+    return fn(...args);
+  };
+  const base = { ...raw, bulkUpsert: guard(raw.bulkUpsert), bulkRemove: guard(raw.bulkRemove), updateWhere: guard(raw.updateWhere) };
+  const events = [];
+  const alive = createCommitStore({ base, log: e => events.push(e) });
+  const out = await alive.recover();
+  assert.deepEqual(out.failed, [BAD]);
+  assert.equal((await raw.list('sa_nodes', { project_id: GOOD })).length, 1, 'the healthy project applied');
+  assert.equal((await raw.list('sa_nodes', { project_id: BAD })).length, 0);
+  assert.ok(events.some(e => e.event === 'commit_recover_project_failed' && e.project_id === BAD));
+  broken = false;
+  await alive.flush();
+  assert.equal((await raw.list('sa_nodes', { project_id: BAD })).length, 1, 'it heals once the cause is fixed');
+  assert.equal((await graphRuns(raw)).filter(r => r.job === 0).length, 0);
+});

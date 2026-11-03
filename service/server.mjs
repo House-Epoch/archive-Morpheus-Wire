@@ -19,7 +19,8 @@ if (env.SA_PUBLIC_URL !== process.env.SA_PUBLIC_URL) console.error(JSON.stringif
 if (devInternalToken(env)) console.error(JSON.stringify({ event: 'dev_internal_link', morpheus: env.MW_INTERNAL_URL || null }));
 const store = createStore(env);
 
-// commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving, or stop (stale reads otherwise)
+// commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving. A project that cannot apply retries in the background and
+// may read stale until it does; only a store that cannot be read at all stops the service.
 if (store.recover) {
   try {
     const r = await store.recover();
