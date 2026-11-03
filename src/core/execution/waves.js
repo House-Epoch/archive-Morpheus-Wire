@@ -302,6 +302,10 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
 }
 
 export const selected = (items, { include = [], exclude = [] } = {}) => {
-  const hit = (key, pats) => pats.some(p => key === p || (p.endsWith(':') || p.endsWith('*') ? key.startsWith(p.replace(/\*$/, '')) : false));
-  return items.filter(it => (!include.length || hit(it.key, include)) && !hit(it.key, exclude));
+  const hit = (it, pats) => {
+    const key = it?.key ?? '';
+    const node = it?.node ?? '';
+    return pats.some(p => key === p || (node && node === p) || key.startsWith(`${p}:`) || (p.endsWith(':') || p.endsWith('*') ? key.startsWith(p.replace(/\*$/, '')) : false));
+  };
+  return items.filter(it => (!include.length || hit(it, include)) && !hit(it, exclude));
 };
