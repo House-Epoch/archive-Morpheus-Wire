@@ -29,5 +29,12 @@ export function reconcileReplies(page: Message[], stored: ChatMessage[]): Messag
     if (missing.some(m => replyKey(m.content) === want)) continue;
     missing.push({ ...s, tools: s.tools ?? [] });
   }
+  // A tool result can land after its turn ended (a sketch that outran the reply): the stored result reaches the card on the page.
+  const landed = new Map(stored.flatMap(s => (s.role === 'assistant' ? s.tools ?? [] : [])).map(t => [t.id, t]));
+  const newer = (t: Message['tools'][number]) => {
+    const l = landed.get(t.id);
+    return Boolean(l && (l.state !== t.state || (!t.structured && l.structured)));
+  };
+  if (out.some(m => m.tools.some(newer))) out = out.map(m => (m.tools.some(newer) ? { ...m, tools: m.tools.map(t => (newer(t) ? { ...t, ...landed.get(t.id) } : t)) } : m));
   return missing.length ? [...out, ...missing] : out;
 }
