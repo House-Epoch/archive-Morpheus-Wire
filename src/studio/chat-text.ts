@@ -4,7 +4,8 @@ export type Inline =
   | { t: 'b'; c: Inline[] }
   | { t: 'i'; c: Inline[] }
   | { t: 'code'; v: string }
-  | { t: 'a'; href: string; c: Inline[] };
+  | { t: 'a'; href: string; c: Inline[] }
+  | { t: 'img'; src: string; alt: string };
 export type Block =
   | { type: 'p'; inlines: Inline[] }
   | { type: 'h'; level: number; inlines: Inline[] }
@@ -23,6 +24,10 @@ function parseInlines(s: string): Inline[] {
     if (ch === '`') {
       const end = s.indexOf('`', i + 1);
       if (end > i + 1 && !s.slice(i + 1, end).includes('\n')) { flush(); out.push({ t: 'code', v: s.slice(i + 1, end) }); i = end + 1; continue; }
+    }
+    if (ch === '!' && s[i + 1] === '[') {
+      const m = /^!\[([^\]\n]*)\]\((https:\/\/[^)\s]+)\)/i.exec(s.slice(i));
+      if (m) { flush(); out.push({ t: 'img', src: m[2], alt: m[1] }); i += m[0].length; continue; }
     }
     if (ch === '[') {
       const m = /^\[([^\]\n]+)\]\(([^)\s]+)\)/.exec(s.slice(i));
@@ -94,14 +99,16 @@ const TOOL_PREFIX = /^\s*[a-z][a-z0-9]*(?:_[a-z0-9]+)+:\s*/;
 
 /** Hides internal ids from text meant for the person: the project id becomes its name, every other id goes. */
 export function scrubIds(text: string, ctx: { projectId?: string; projectName?: string } = {}): string {
-  let s = String(text ?? '').replace(TOOL_PREFIX, '');
+  // A link address stays whole: an id inside one is part of where it points (the frames the chat shows).
+  const links: string[] = [];
+  let s = String(text ?? '').replace(TOOL_PREFIX, '').replace(/https?:\/\/[^\s)]+/g, u => '\u0000' + (links.push(u) - 1) + '\u0000');
   if (ctx.projectId && ctx.projectName) s = s.split(ctx.projectId).join(ctx.projectName);
   s = s.replace(new RegExp('[ \\t]*\\(\\s*(?:ids?\\s*:?\\s*)?`?\\s*' + ID + '\\s*`?\\s*\\)', 'gi'), '');
   s = s.replace(new RegExp('`\\s*' + ID + '\\s*`', 'g'), '');
   s = s.replace(new RegExp('\\b' + ID, 'g'), '');
   s = s.replace(/\*\*\s*\*\*/g, '').replace(/\(\s*\)/g, '');
   s = s.replace(/(\S)[ \t]{2,}/g, '$1 ').replace(/[ \t]+([,.;:!?])/g, '$1');
-  return s;
+  return s.replace(/\u0000(\d+)\u0000/g, (_, n) => links[Number(n)]);
 }
 
 const APPROVE = /\bapprov(?:e|es|ed|ing|al)\b/i;

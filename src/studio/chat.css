@@ -125,3 +125,5 @@
 .st-msg .st-approve .st-card-done { margin: 10px 0 0; font: 600 12px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #b5f1d1; }
 .st-msg .st-approve .st-card-done.is-neutral { color: rgba(214, 226, 255, 0.75); }
 .st-msg .st-approve .st-card-error { margin: 8px 0 0; font-size: 12px; color: #ff9f9f; }
+
+.st-chat-image { display: block; max-width: 100%; height: auto; border-radius: 8px; margin: 6px 0; }
