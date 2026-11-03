@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "0c40b043d3f5f68cfd9d040b86fbea055d1bc4fb",
+  "commit": "09545715580c0a79aef244a00cf7d38ca1145fea",
   "files": {
     "src/core/app.js": "9feaa71926c3d8747554f30cf9d91b46802fad1ae934a7a244db462eb4a4ba9d",
     "src/core/board-policy.js": "f1b1290c7bb99db997d39408cbcd4dc198ef5d4058926dfd4d8cf19e16a6a6bd",
@@ -28,12 +28,12 @@
     "src/core/execution/conversation-approval.js": "3a2c759e983e6faed40e5ccb5bb2893606a5f41345142ac44fedb33bfca5cc92",
     "src/core/execution/dialogue.js": "bd292dfd164dc86dce52411866d74fd3355201992ed71cbb640f4c8529231709",
     "src/core/execution/exploration-import.js": "a577acf5e55301267b609e3088b01bf327aca1f0a15f3a1f8f5ac7b80991f61e",
-    "src/core/execution/fill-rest.js": "ea659295480db9e85277b1b273edd7c806e281655f79702339a79bb944d95c2e",
+    "src/core/execution/fill-rest.js": "618c61e62ee705568ab2449c1ee409786ff4eac2d712e29b418b08342937a954",
     "src/core/execution/grounding.js": "57dcf816c159340745cfd5693af7e1f5c009efc3030e262e45a4182a3107ad02",
     "src/core/execution/host-audio-import.js": "88961cc16e4716de1474ca422f2d216ecbd062d11fffb9df28f566e49365002c",
     "src/core/execution/host-style-import.js": "3898fd0dd61e16960da4291d38b25511e1f5a67b033be11662f9e2a73326ac0c",
     "src/core/execution/image-preparation.js": "f35f603285d21a6abed25520c86091d03c9af89def28af26cf68d4b0c7fddc24",
-    "src/core/execution/jobs.js": "d7b0733cc5b9f37b3b5b45c4ed90b27b3596840156fa8940e4482b27e0c20464",
+    "src/core/execution/jobs.js": "427650ac857881ca0061ed86de4d2e4374520b333e0a78486c9ab2bfcfed4b1c",
     "src/core/execution/links.js": "2ba11a5975910ddef3249e48ba52edacbfe2a6363a19c78b8e9816d5d6ca9e48",
     "src/core/execution/native-higgsfield.js": "531983aa2e415daf5e62eb93d5b3bddcc75d05efe0180efebb8dcf1e1136db9d",
     "src/core/execution/native.js": "d2f39bd42439c386d7349835eb2612f7160770f433e2cac58a684b7a4d6783d4",
@@ -47,7 +47,7 @@
     "src/core/execution/routes.js": "1fa1256d18654e056f3a3ab0614cc7d3ddc9ae624400431c3ef3d2a937d00292",
     "src/core/execution/trailer.js": "054d4462df483e1d64b11c39720279ecd00f8df97fdc66398283604a9910fff1",
     "src/core/execution/video-prompt.js": "3a73433bb7bc3d38ee33ff58cf14ac6146c4ef686163b967c44c35f7acdce6b8",
-    "src/core/execution/waves.js": "67dfee1df7d8eab2c0ba96ab21c2af3b3ec8b10c51f8d574d304649317b2005c",
+    "src/core/execution/waves.js": "73488a014e510c68f46dbbe262bbd6b33f55e06b17b22e254d3cdc378bb7d5b4",
     "src/core/hosts.js": "f7c8674953f976eb67e2106b950f13ef6f5196601e8961d39cde5c3e2bd2e33e",
     "src/core/identification.js": "a3ee6b20a77a5a54367e39aa23243d0fd84245aa165c96d39451f1e69b61a06d",
     "src/core/ids.js": "ffd130069b888207ad52920d7eb5138d06e596e3cedd9b1cd4583232c051167f",
@@ -58,7 +58,7 @@
     "src/core/markdown.js": "e9b1b4bea0b58a855ffad6c1025f3371578aa2ce06d397113dd66332b0b73aec",
     "src/core/native-media.js": "39a0e20cde5a60de05cfb42a2e6e5a1ad4873d8187bb7b948fb77db2fae661e7",
     "src/core/oauth.js": "e4d765a10486a891a6bce2f9b206e29bbeca1c2457d11471a2626dc8587c7f31",
-    "src/core/operator-flow.js": "9f496ad0fc5d241c74ac8eaca7a9f73f36bca5b511d353e101b8520c6a59ab4c",
+    "src/core/operator-flow.js": "fe2bd470feec1b42de60a1fde23d1b065c06e0f56763043cae4bde44827db647",
     "src/core/orchestration-skills.js": "f43c63cbb3e95aea08ce59e431c98d760b5364ca62ab98ce38175fbe19ff3741",
     "src/core/press.js": "e8bc07212fe5887dbac306e568e8027be81f8ec9f3f33b68a97c4c821bf7c552",
     "src/core/prompts/presets.js": "1d65a60531778bfc0529a56dce3aab92bf8fa08d442f9da5f0b748af160eac97",
@@ -72,14 +72,14 @@
     "src/core/tools/compose.js": "0f4ae13eb50b79cd8daf8f6bef67534a63789fc1e2d14eff5a1f5f14dc17a38e",
     "src/core/tools/data.js": "9b1f50f96edd935414f52ecfd59a1ce2e61b91ea509fd7f8f0b66b448723bad8",
     "src/core/tools/doctrine.js": "d7ce0ccb703458181ffdc2b58e0fa957cec5199f9564d6b7db64655f6c3ee659",
-    "src/core/tools/execution.js": "0bd8422bcbaeda8d2ef51d76f9eb0448e08769851f339569f51af646c8c44139",
+    "src/core/tools/execution.js": "5d70a20932da340e45a411bb1caeb8303abb2e6e5f90283f978d734b720fe495",
     "src/core/tools/flags.js": "06ce2d479ce56c101470f39690d2acd02609d61df91834ef0f889e0c5f64e311",
     "src/core/tools/graph-notes.js": "7e46703e6d44720d106ca7f252bf13e071d82c89f8ceee8bf18969c7cc2604a7",
     "src/core/tools/index.js": "3a20d0c3d5df7eda7ca9519477b61ac60f82bcdf536d4591e5de3812954e1241",
-    "src/core/tools/media.js": "e0026a36e1f64fd3b3fbbe35351ef49128ef1d1b3e3fc48b136556cf15f3542e",
+    "src/core/tools/media.js": "2e64b3752aa32890f715392c3183ac0a93aaeb892f0f30fa62a32a35a9773c24",
     "src/core/tools/schemas.js": "84e832a16e677edb043328914aa5a3d3164ae2d7c79fa54dc6717dd097c545a5",
     "src/core/tools/system.js": "6eb5399580ebab70cd2709800128a2c0cb83cb826da1b752084a95f410321c31",
     "src/core/tools/trailer.js": "8ca47fb7cff5a4e84fe6750736dea09548869a530da6abf58b0d9ca7bd8c436d",
-    "src/core/tools/waves.js": "a01fa132ce8979234d72a286d8f5e7dc9bad1a7db66ffda1a8490e068309242e"
+    "src/core/tools/waves.js": "7c5aab7d0c2393180b4eb15b1f201cd94ad6dfd08c17ff0d01ce6294da8c5df9"
   }
 }
