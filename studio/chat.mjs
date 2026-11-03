@@ -673,7 +673,9 @@ async function nowState(ctx, project, store, user) {
   if (project && !finished && !unfinished) {
     try {
       const hasSource = timePoints === 0 ? Boolean((await store.getSource?.(user, project))?.text) : false;
-      stopped = buildStopped((await ctx.builds?.(project)) ?? [], { timePoints, hasSource });
+      const builds = (await ctx.builds?.(project)) ?? [];
+      const tried = hasSource && (builds.length > 0 || Boolean(await ctx.triedBuild?.(project)));
+      stopped = buildStopped(builds, { timePoints, hasSource, tried });
     } catch { stopped = false; }
   }
   // The making choice is the project's own setting (store projects entry); a failed read counts as no choice yet.

@@ -127,7 +127,10 @@ export function createRunJournal({ dir }) {
     return state?.id === id ? reviveLoaded(state) : null;
   };
 
-  return { save, load, get, checkpointFor: state => checkpointView(state, save) };
+  // Whether this person ever ran a build on this project: the journal outlives the sweep from memory.
+  const triedBuild = async (user, project) => load().some(s => s.user === user && s.project === project);
+
+  return { save, load, get, triedBuild, checkpointFor: state => checkpointView(state, save) };
 }
 
 /** Calls fn at most once per ms: a call inside the window is run when the window closes, so the last call is never lost. */

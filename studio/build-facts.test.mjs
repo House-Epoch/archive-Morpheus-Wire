@@ -51,7 +51,9 @@ test('buildStopped: the newest run stopped, or a source with no time points; a l
   for (const status of ['failed', 'stopped', 'blocked', 'needs_repair', 'interrupted', 'graph_missing']) assert.equal(buildStopped([{ status }], { timePoints: 0 }), true, status);
   for (const status of ['running', 'awaiting_approval', 'done', 'expired', 'declined', 'stage1_done']) assert.equal(buildStopped([{ status }], { timePoints: 3 }), false, status);
   assert.equal(buildStopped([{ status: 'done' }, { status: 'failed' }], { timePoints: 3 }), false, 'only the newest run counts');
-  assert.equal(buildStopped([], { timePoints: 0, hasSource: true }), true, 'the story never got in');
+  assert.equal(buildStopped([], { timePoints: 0, hasSource: true, tried: true }), true, 'a build tried and the story never got in');
+  assert.equal(buildStopped([], { timePoints: 0, hasSource: true, tried: false }), false, 'a story just attached: no build has stopped');
+  assert.equal(buildStopped([], { timePoints: 0, hasSource: true }), false, 'no word of a try is not a stopped build');
   assert.equal(buildStopped([], { timePoints: 0, hasSource: false }), false, 'an empty project waits for a story');
   assert.equal(buildStopped([], { timePoints: undefined, hasSource: true }), false, 'an unknown count is not stopped');
 });
