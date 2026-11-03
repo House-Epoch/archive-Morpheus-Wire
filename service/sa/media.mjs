@@ -18,12 +18,12 @@ import { stateConfirmed } from './states.mjs';
 import { foldSameAs } from './same-as.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
-/** The top-level place of every room in the list, following parents. */
+/** The top-level place of every room in the list, following parents. A room that matters has its own sheets and brings nothing. */
 export function placesOfRooms(ids, byId) {
   const out = new Set();
   for (const id of ids) {
     let cur = byId.get(id);
-    if (cur?.kind !== 'locations' || !cur.fields?.parent) continue;
+    if (cur?.kind !== 'locations' || !cur.fields?.parent || cur.fields?.room_matters === true) continue;
     const seen = new Set([id]);
     while (cur?.fields?.parent && byId.has(cur.fields.parent) && !seen.has(cur.fields.parent)) { seen.add(cur.fields.parent); cur = byId.get(cur.fields.parent); }
     if (cur?.id && cur.id !== id) out.add(cur.id);
@@ -188,6 +188,13 @@ async function fillSheet(store, project_id, target, slot, media_id, stale) {
 }
 
 // a location's top-level place: sublocations stay on their parent's board (rule 16)
+/** The place a board shows: the closest room that matters, else the top-level place. */
+export function boardPlace(id, byId) {
+  const seen = new Set();
+  while (id && byId.get(id)?.fields?.parent && byId.get(id)?.fields?.room_matters !== true && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
+  return id;
+}
+
 export function topLocation(id, byId) {
   const seen = new Set();
   while (id && byId.get(id)?.fields?.parent && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
@@ -373,12 +380,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
       }
     }
     else if (n.kind === 'locations' && n.fields?.parent) {
-      if (n.fields?.room_matters === true) {
-        const parentPlace = topLocation(n.id, byId);
-        if (parentPlace && parentPlace !== n.id && !currentLinks(n.media).some(l => (l.slot === 'location_icon' || l.role === 'icon') && inStylePool(l))) {
-          items.push({ node: n.id, slot: 'sublocation', route: 'sublocation', kind: 'reference', parent: parentPlace });
-        }
-      }
+      // Nik 2026-11-03: a room where story happens gets its own top-down and sheet, like a place. Other rooms reuse their building's.
+      if (n.fields?.room_matters === true) for (const slot of LOCATION_SLOTS) needSlot(n, slot);
     }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down

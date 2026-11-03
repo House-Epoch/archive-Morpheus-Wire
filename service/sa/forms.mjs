@@ -98,6 +98,9 @@ const KIND_FIELDS = {
 };
 const UPDATE_KEYS = ['node', 'expected_version', 'replace_notes'];   // replace_notes is a control key, never a note line
 
+/** A model answer can carry a boolean as the text "true" or "false": the same value, stored as the field it is. */
+export const coerceBoolean = v => (v === 'true' ? true : v === 'false' ? false : v);
+
 export const fieldsOf = kind => ({ ...LEVEL_FIELDS, ...(KIND_FIELDS[kind] || {}) });
 
 // The form handed to the agent: fields, descriptions, enums and option lists. No id field exists to fill.
@@ -192,7 +195,7 @@ export function splitEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { ski
     if (!f) { lines.push(noteLine(key, v)); continue; }
     if (isEmpty(v)) { values[key] = v; continue; }
     if (f.type === 'text') { if (typeof v === 'string') values[key] = v; else lines.push(noteLine(key, v)); }
-    else if (f.type === 'boolean') { if (typeof v === 'boolean') values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'boolean') { const b = coerceBoolean(v); if (typeof b === 'boolean') values[key] = b; else lines.push(noteLine(key, v)); }
     else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'enum') { if (f.enum.includes(v)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'ref') { if (refOk(v, f.kinds)) values[key] = v; else lines.push(noteLine(key, v)); }

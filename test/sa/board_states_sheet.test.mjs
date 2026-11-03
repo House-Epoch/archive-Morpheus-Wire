@@ -142,7 +142,7 @@ test('wardrobe beyond main outfit, sublocation when room_matters is true, and re
   assert.ok(!req.some(i => i.node === 'character_offscreen'), 'referenced_cast off-camera character is excluded from required media');
   assert.ok(!req.some(i => i.node === 'wardrobe_main'), 'main outfit worn on the turnaround sheet needs no separate wardrobe item');
   assert.ok(req.some(i => i.node === 'wardrobe_gala' && i.slot === 'wardrobe' && i.route === 'wardrobe'), 'secondary outfit with appearance gets a wardrobe route item');
-  assert.ok(req.some(i => i.node === 'location_inner_room' && i.slot === 'sublocation' && i.route === 'sublocation'), 'room with room_matters: true gets a sublocation route item');
+  assert.ok(['location_draft', 'location_icon', 'location_final'].every(slot => req.some(i => i.node === 'location_inner_room' && i.slot === slot)), 'room with room_matters: true gets a sublocation route item');
 
   const wf = await graphFields(store, { project_id: P, node: 'wardrobe_gala' });
   assert.equal(wf.wardrobe_slice.name, 'gala suit');
