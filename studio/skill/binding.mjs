@@ -103,6 +103,7 @@ export function answerFormat(defs, callType, ids = null) {
       refers_to: id([kind], `named ${kind} id the text shows this mention is; null when the text does not show it`, true),
       evidence: S.str('the exact source words that show it; empty when unresolved'),
       status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
+      ...(kind === 'characters' ? { in_scene: S.bool('true when this person is physically in this moment; false when only talked about, remembered or unresolved') } : {}),
       ...(kind === 'locations' ? { parent: S.nstr(PARENT_DESC), parent_evidence: S.str('the exact source words that show this mention sits inside that parent, or the name part (name_evidence) when the parent is one of its name matches; empty when none') } : {}),
     })),
   });

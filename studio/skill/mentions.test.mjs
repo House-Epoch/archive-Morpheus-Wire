@@ -85,6 +85,51 @@ test('a resolved time point mention adds that time point to the named character 
   assert.ok(JSON.stringify(changes.map(c => c.args)).includes(resolvedLine('he', 'Harry Potter', 'character_harry', 'Harry Potter walks in').replace(/"/g, '\\"')));
 });
 
+const castForms = client => client.calls.filter(c => c.name === 'story_atom_change').flatMap(c => c.args.forms.time_point ?? []);
+
+test('a resolved mention of someone in the scene joins the time point cast, and the cast already there stays', async () => {
+  const sc = snapshot([HARRY, RON, NOTES_3]);
+  sc.time_points[2].cast = ['character_ron'];
+  const client = fakeClient(sc);
+  const ctx = { client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const row = {
+    mentions: [{ node: 'mention:time_point_0003:he', time_point: 'time_point_0003', text: 'he', cls: 'pronoun', notes_node: 'info_tp3' }],
+    decisions: [{ mentions: [{ node: 'mention:time_point_0003:he', time_point: 'time_point_0003', refers_to: 'character_harry', evidence: 'Harry Potter walks in', status: 'resolved', in_scene: true }] }],
+    calls: 1,
+  };
+  await writeMentions(ctx, 'characters', row);
+  assert.deepEqual(castForms(client), [{ time_point: 'time_point_0003', cast: ['character_ron', 'character_harry'] }]);
+});
+
+test('a resolved mention of someone only talked about stays off the time point cast', async () => {
+  const sc = snapshot([HARRY, RON, NOTES_3]);
+  const client = fakeClient(sc);
+  const ctx = { client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const row = {
+    mentions: [{ node: 'mention:time_point_0003:he', time_point: 'time_point_0003', text: 'he', cls: 'pronoun', notes_node: 'info_tp3' }],
+    decisions: [{ mentions: [{ node: 'mention:time_point_0003:he', time_point: 'time_point_0003', refers_to: 'character_harry', evidence: 'Harry Potter walks in', status: 'resolved', in_scene: false }] }],
+    calls: 1,
+  };
+  await writeMentions(ctx, 'characters', row);
+  assert.deepEqual(castForms(client), []);
+});
+
+test('a mention node resolved at one time point adds that person to the cast of that time point only', async () => {
+  const sc = snapshot([HARRY, RON, { id: 'n_he', kind: 'characters', name: 'he', time_points: ['time_point_0003', 'time_point_0004'] }]);
+  const client = fakeClient(sc);
+  const ctx = { client, project: 'p1', config: CONFIG, record: async () => {}, report: () => {} };
+  const row = {
+    mentions: [{ node: 'n_he', time_point: 'time_point_0003', cls: 'pronoun' }, { node: 'n_he', time_point: 'time_point_0004', cls: 'pronoun' }],
+    decisions: [{ mentions: [
+      { node: 'n_he', time_point: 'time_point_0003', refers_to: 'character_harry', evidence: 'Harry Potter walks in', status: 'resolved', in_scene: true },
+      { node: 'n_he', time_point: 'time_point_0004', refers_to: null, evidence: '', status: 'unresolved', in_scene: false },
+    ] }],
+    calls: 1,
+  };
+  await writeMentions(ctx, 'characters', row);
+  assert.deepEqual(castForms(client), [{ time_point: 'time_point_0003', cast: ['character_harry'] }]);
+});
+
 test('secondPass sends only the still-open mentions, and its answer overrides an unresolved first answer', async () => {
   const sc = snapshot([HARRY, RON, { id: 'n_he', kind: 'characters', name: 'he', time_points: ['time_point_0003', 'time_point_0004'] }]);
   const g = indexGraph(sc);

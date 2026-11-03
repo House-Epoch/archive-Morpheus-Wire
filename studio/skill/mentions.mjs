@@ -7,6 +7,7 @@
 //   2. WRITES (after the Round 1 groups are written, so targets are canonicalised): a resolution is a time-scoped refers_to link
 //      (mention node -> canonical identity, at that time point) plus the evidence as a notes line (the character absorbs that
 //      mention). A mention node whose every time point refers to one identity is linked to it as a whole (born_from / same_as).
+//      A character the model answers is in the scene (in_scene) also joins that time point's cast, which is what boards read.
 //   3. MARK: every mention node with time points still unresolved is marked on the node (notes): `unresolved: true` and, for
 //      characters, `role: extra` (AMEND 53b: a mention without evidence is a background extra, never a main character).
 // Per-round rows ('binding_loop' records R1 and R2, emitLoop) carry the counts; no cost is tracked (AMEND 55g).
@@ -349,7 +350,7 @@ export async function writeMentions(ctx, kind, row) {
   const g = await readGraph(ctx), canon = canonicalMap(g);
   const asked = new Set(row.mentions.map(m => `${m.node}|${m.time_point}`));
   const isTarget = id => typeof id === 'string' && g.nodes.get(id)?.kind === kind && !mentionClass(g.nodes.get(id).name);
-  const resolved = new Map(), unresolvedNotes = new Map(), seen = new Set(), tpResolved = [];
+  const resolved = new Map(), unresolvedNotes = new Map(), seen = new Set(), tpResolved = [], inScene = [];
   const tpAsked = new Map(row.mentions.filter(m => m.text).map(m => [`${m.node}|${m.time_point}`, m]));
   const noteOn = (map, id, line) => { if (!map.has(id)) map.set(id, []); map.get(id).push(line); };
   const stats = { calls: row.calls, failed_calls: row.decisions.filter(d => !d).length, asked: row.mentions.length, resolved: 0, unresolved: 0, unanswered: 0,
@@ -364,9 +365,11 @@ export async function writeMentions(ctx, kind, row) {
       const evidence = quote(m.evidence);
       if (target && tpAsked.has(key) && evidence && m.status !== 'unresolved') {
         tpResolved.push({ ...tpAsked.get(key), target, evidence });
+        if (m.in_scene === true) inScene.push({ time_point: m.time_point, target });
         stats.resolved++;
       } else if (target && !tpAsked.has(key) && target !== canon(m.node) && evidence && m.status !== 'unresolved') {
         resolved.set(key, { node: m.node, time_point: m.time_point, target, evidence });
+        if (m.in_scene === true) inScene.push({ time_point: m.time_point, target });
         stats.resolved++;
       } else {
         stats.unresolved++;
@@ -401,6 +404,7 @@ export async function writeMentions(ctx, kind, row) {
   }
   if (unresolvedNotes.size) await writeNotes(ctx, tally, unresolvedNotes);
   if (tpResolved.length) stats.absorbed = await absorbTpMentions(ctx, tally, tpResolved);
+  if (inScene.length) stats.cast_time_points = await joinCast(ctx, tally, g, canon, inScene);
   // whole mention nodes: every time point refers to one identity -> linked to it as a whole (it collapses into that identity)
   const fresh = await readGraph(ctx), now = mentionState(fresh, kind);
   const whole = [];
@@ -426,6 +430,19 @@ export async function writeMentions(ctx, kind, row) {
   stats.notes_written = tally.notes_written;
   await recordWrite(ctx, 1, `mentions_${kind}`, tally, { stats, resolved: [...resolved.values()] });
   return stats;
+}
+
+/** Resolved mentions the model answers are in the scene join their time point's cast; the cast already there stays. */
+async function joinCast(ctx, tally, g, canon, list) {
+  const add = new Map();
+  for (const r of list) { if (!add.has(r.time_point)) add.set(r.time_point, []); add.get(r.time_point).push(r.target); }
+  const entries = [];
+  for (const [time_point, ids] of add) {
+    const have = g.tps[g.tpIdx.get(time_point)]?.cast ?? [], fresh = uniq(ids).filter(id => !have.some(h => canon(h) === id));
+    if (fresh.length) entries.push({ time_point, cast: [...have, ...fresh] });
+  }
+  for (const part of chunkOf(entries, 150)) await send(ctx, tally, { time_point: part });
+  return entries.length;
 }
 
 const OWNER_LINE = /^(spoken_by|done_by|held_by|worn_by): (.*)$/;
