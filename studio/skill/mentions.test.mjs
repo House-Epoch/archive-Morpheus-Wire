@@ -130,6 +130,13 @@ test('a mention node resolved at one time point adds that person to the cast of 
   assert.deepEqual(castForms(client), [{ time_point: 'time_point_0003', cast: ['character_harry'] }]);
 });
 
+test('the mention prompt tells the model a pair is the other person, so both people reach the cast', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const prompt = await readFile(new URL('./prompts/binding_mentions_characters.md', import.meta.url), 'utf8');
+  assert.match(prompt, /A PAIR:/);
+  assert.match(prompt, /their -> Ron Weasley/);
+});
+
 test('secondPass sends only the still-open mentions, and its answer overrides an unresolved first answer', async () => {
   const sc = snapshot([HARRY, RON, { id: 'n_he', kind: 'characters', name: 'he', time_points: ['time_point_0003', 'time_point_0004'] }]);
   const g = indexGraph(sc);
