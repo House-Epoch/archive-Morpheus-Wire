@@ -29,7 +29,9 @@
     "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public",
     "studio:status": "node scripts/studio-sync.mjs status",
     "studio:pull": "node scripts/studio-sync.mjs pull",
-    "studio:export-patch": "node scripts/studio-sync.mjs export-patch"
+    "studio:export-patch": "node scripts/studio-sync.mjs export-patch",
+    "update": "node scripts/studio-update.mjs apply",
+    "update:check": "node scripts/studio-update.mjs status"
   },
   "dependencies": {
     "archiver": "^8.0.0",
@@ -87,6 +89,12 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/**/*.test.*",
+      "operator/**/*",
+      "!operator/**/*.test.mjs",
+      "vendor/story-atom/**/*",
+      "scripts/studio-sync.mjs",
+      "scripts/studio-update.mjs",
       "package.json"
     ],
     "win": {
@@ -220,6 +228,12 @@
       }
     ],
     "electronDist": "node_modules/electron/dist",
-    "copyright": "Copyright © 2026 House Epoch"
+    "copyright": "Copyright © 2026 House Epoch",
+    "asarUnpack": [
+      "electron/**/*",
+      "operator/**/*",
+      "vendor/story-atom/**/*",
+      "scripts/**/*"
+    ]
   }
 }

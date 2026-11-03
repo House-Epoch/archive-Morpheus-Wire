@@ -414,6 +414,17 @@ if (LOCAL) {
   app.all('/studio-mcp', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
   app.post('/studio-mcp/:turn', route(studioMcp.handle));
   app.all('/studio-mcp/:turn', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
+  const { checkUpdateStatus, applyUpdate } = await import('../scripts/studio-update.mjs');
+  app.get('/studio-api/local/update/status', localOnly, route(async (req, res) => {
+    res.json(checkUpdateStatus({ fetchRemote: req.query.fetch !== '0' }));
+  }));
+  app.post('/studio-api/local/update/apply', localOnly, route(async (req, res) => {
+    res.json(applyUpdate({
+      pullUpstream: req.body?.pullUpstream !== false,
+      buildUi: req.body?.buildUi !== false,
+      forceBuildUi: req.body?.forceBuildUi === true,
+    }));
+  }));
 }
 // Local Studio provider proxy: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
 mountLocalServe(app, {

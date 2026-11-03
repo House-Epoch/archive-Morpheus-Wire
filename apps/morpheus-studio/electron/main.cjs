@@ -37,6 +37,9 @@ function saveWindowState(bounds, maximized) {
 }
 
 const repoRoot = backendRoot({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devRoot: path.resolve(__dirname, '../../..') });
+const operatorRoot = app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app.asar.unpacked', 'operator', 'server.mjs'))
+  ? path.join(process.resourcesPath, 'app.asar.unpacked')
+  : path.resolve(__dirname, '..');
 const findPython = () => resolvePython({ settings: loadLocalSettings(), root: repoRoot });
 
 function projectsRoot() {
@@ -130,7 +133,30 @@ async function restartApp() {
   app.exit(0);
 }
 
+async function loadStudioUpdater() {
+  const updateScript = path.join(operatorRoot, 'scripts', 'studio-update.mjs');
+  return import(pathToFileURL(updateScript).href);
+}
+
 handleTrusted('app:restart', () => { restartApp(); });
+handleTrusted('app:updateStatus', async () => {
+  const { checkUpdateStatus } = await loadStudioUpdater();
+  return checkUpdateStatus({ repoRoot, appRoot: operatorRoot, fetchRemote: true });
+});
+handleTrusted('app:installUpdate', async (options = {}) => {
+  const { applyUpdate } = await loadStudioUpdater();
+  const res = applyUpdate({
+    repoRoot,
+    appRoot: operatorRoot,
+    pullUpstream: options.pullUpstream !== false,
+    buildUi: options.buildUi !== false,
+    forceBuildUi: options.forceBuildUi === true,
+  });
+  if (res.ok && res.updated && options.restart !== false) {
+    setTimeout(() => { restartApp(); }, 250);
+  }
+  return res;
+});
 
 // ---------------------------------------------------------------------------
 // Window
@@ -259,6 +285,32 @@ function buildAppMenu() {
     { label: 'File', submenu: [
       { label: 'Open Settings File…', click: () => { if (fs.existsSync(SETTINGS_FILE)) shell.showItemInFolder(SETTINGS_FILE); } },
       { type: 'separator' },
+      { label: 'Check for Updates & Install…', click: async () => {
+        try {
+          const { applyUpdate } = await loadStudioUpdater();
+          const res = applyUpdate({ repoRoot, appRoot: operatorRoot, pullUpstream: true, buildUi: true });
+          if (res.ok && res.updated) {
+            await dialog.showMessageBox(mainWindow, {
+              type: 'info',
+              title: 'Morpheus Wire Updated',
+              message: `Updated to ${String(res.afterCommit || '').slice(0, 8)}. Restarting Morpheus Wire…`,
+            });
+            restartApp();
+          } else {
+            await dialog.showMessageBox(mainWindow, {
+              type: 'info',
+              title: 'Morpheus Wire Update',
+              message: res.ok ? 'Morpheus Wire is already up to date.' : (res.message || 'Update could not be applied.'),
+            });
+          }
+        } catch (err) {
+          await dialog.showMessageBox(mainWindow, {
+            type: 'error',
+            title: 'Morpheus Wire Update Failed',
+            message: err.message || String(err),
+          });
+        }
+      } },
       // Relaunches the Electron app and every process it drives (engine
       // channels, MCP sessions); each starts fresh on the way back up.
       { label: 'Restart Morpheus Wire', accelerator: 'CmdOrCtrl+Shift+R', click: () => { restartApp(); } },
@@ -287,8 +339,8 @@ app.whenReady().then(() => {
     callback({ requestHeaders: operatorLaunch.verified ? { ...details.requestHeaders, 'X-Studio-Launch': operatorLaunch.secret } : details.requestHeaders });
   });
   startOperator({
-    root: path.resolve(__dirname, '..'),
-    env: { ELECTRON_RUN_AS_NODE: '1' },
+    root: operatorRoot,
+    env: { ELECTRON_RUN_AS_NODE: '1', MORPHEUS_BACKEND_ROOT: repoRoot },
     log: (line) => console.log(`[operator] ${line}`),
   }).then((started) => { operator = started; }).catch((err) => console.error(`[operator] ${err.message}`));
   if (process.platform === 'win32') app.setAppUserModelId('io.morpheuswire.studio');

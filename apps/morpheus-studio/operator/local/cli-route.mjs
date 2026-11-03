@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_REPO_ROOT = path.resolve(HERE, '..', '..', '..', '..');
+const APP_ROOT = path.resolve(HERE, '..', '..');
+const DEFAULT_REPO_ROOT = process.env.MORPHEUS_BACKEND_ROOT || path.resolve(APP_ROOT, '..', '..');
 const DEFAULT_TIMEOUT_MS = 600_000;
 export const MCP_TOOL_TIMEOUT_SEC = 330;
 export const MCP_TOOL_TIMEOUT_MS = MCP_TOOL_TIMEOUT_SEC * 1000;
@@ -75,7 +76,11 @@ export function flattenMessages(messages) {
 
 function resolvePython({ python, settingsFile, repoRoot }) {
   if (python) return python;
-  const { findPython } = require(path.join(repoRoot, 'apps', 'morpheus-studio', 'electron', 'engine.cjs'));
+  const localEngine = path.join(APP_ROOT, 'electron', 'engine.cjs');
+  const enginePath = fs.existsSync(localEngine)
+    ? localEngine
+    : path.join(repoRoot, 'apps', 'morpheus-studio', 'electron', 'engine.cjs');
+  const { findPython } = require(enginePath);
   return findPython({ settings: readSettings(settingsFile), root: repoRoot });
 }
 

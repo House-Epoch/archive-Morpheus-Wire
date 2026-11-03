@@ -50,6 +50,12 @@ function checkPackagedApp({ appOutDir }) {
   for (const file of [pkg.main, 'dist/index.html', 'dist/splash.html']) {
     try { asar.statFile(archive, file); } catch { throw new Error(`The packaged app.asar is missing ${file}.`); }
   }
+  const unpacked = path.join(appOutDir, 'resources', 'app.asar.unpacked');
+  for (const file of ['operator/server.mjs', 'vendor/story-atom/service/server.mjs']) {
+    if (!existsSync(path.join(unpacked, file))) {
+      throw new Error(`The packaged app.asar.unpacked is missing ${file}.`);
+    }
+  }
   console.log(`  • checked packaged app  main=${pkg.main} version=${pkg.version}`);
 }
 

@@ -55,5 +55,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
   setupEngine: () => ipcRenderer.invoke('engine:setup'),
   restartApp: () => ipcRenderer.invoke('app:restart'),
+  checkForUpdates: () => ipcRenderer.invoke('app:updateStatus'),
+  installUpdate: (options) => ipcRenderer.invoke('app:installUpdate', options),
   ensureDemoProject: () => ipcRenderer.invoke('demo:ensure'),
 });
