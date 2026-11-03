@@ -221,7 +221,11 @@ async function planTrailerWorkspace(ctx, args) {
   return plan;
 }
 
-export async function conversationWorkspace(ctx, args) {
+/** Moment ids sent with select name a running order; select alone only picks the workspace and would drop them. */
+export const workspaceArgs = a => (a?.action === 'select' && Array.isArray(a.time_points) && a.time_points.length ? { ...a, action: 'reorder' } : a);
+
+export async function conversationWorkspace(ctx, argsRaw) {
+  let args = workspaceArgs(argsRaw);
   if (args.action === 'song') return workspaceSong(ctx, args);
   if (args.action === 'plan_trailer') return planTrailerWorkspace(ctx, args);
   if (Array.isArray(args.time_points)) {
@@ -579,7 +583,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Create from output/aspect; read first. A storyboard = 4 moments.',
+    description: 'Create from output/aspect; read first. A storyboard = 4 moments: graph_window, then reorder with their ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
@@ -637,8 +641,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Ask for approval (shows a card) or read. Progress or status: read.',
-    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60, description: 'compose_board: its first moment.' },
+    description: 'Ask approval (card) or read. Status: read.',
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60, description: 'compose_board: first moment.' },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
       grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
