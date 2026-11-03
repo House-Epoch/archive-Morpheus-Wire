@@ -168,7 +168,7 @@ export async function storyboardPlan(bi, slotsOf) {
         ['sheet', oSheet],
       ].filter(([, v]) => v));
       if (Object.keys(oPieces).length) {
-        sidebarEntry = { ...sidebarEntry, ...oPieces };
+        sidebarEntry = { ...sidebarEntry, state_node: dominantOutfit.node, ...oPieces };
       }
     }
     sidebar.push(sidebarEntry);

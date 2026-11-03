@@ -26,7 +26,7 @@ const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.option
   cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();
 const boardText = z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
   dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict();
-const sidebarCast = z.object({ node: nodeId, front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), eyes: mediaId.optional(),
+const sidebarCast = z.object({ node: nodeId, state_node: nodeId.optional(), front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), eyes: mediaId.optional(),
   strip: mediaId.optional(), mark: mediaId.optional(), sheet: mediaId.optional() }).strict();
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };

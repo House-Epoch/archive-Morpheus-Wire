@@ -168,7 +168,7 @@ export async function directorBoard(ctx, p) {
   const frames = [];
   for (const f of p.frames) frames.push({ ...f, image: await bytesOf(ctx, p.project_id, f.media_id, { tagged: false }) });
   const cast = [];
-  for (const c of p.cast || []) cast.push({ node: c.node, images: await loadImages(ctx, p.project_id, { front: c.front, back: c.back, icon: c.icon, eyes: c.eyes, strip: c.strip, mark: c.mark, sheet: c.sheet }, c.node) });
+  for (const c of p.cast || []) cast.push({ node: c.node, images: await loadImages(ctx, p.project_id, { front: c.front, back: c.back, icon: c.icon, eyes: c.eyes, strip: c.strip, mark: c.mark, sheet: c.sheet }, c.state_node || c.node, c.node) });
   // The location top-down arrives as a bare media id (no node), so it is read clean: a tag-role input needs its node (input_node_required).
   const location = p.location_topdown ? await bytesOf(ctx, p.project_id, p.location_topdown, { tagged: false }) : null;
   const board = await composeDirectorBoard({ frames, cast, location });
