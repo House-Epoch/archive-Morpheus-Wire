@@ -18,6 +18,7 @@ export const PRESET_LINKS = Object.freeze({
   cast_turnaround: { role: 'sheet', slot: 'cast_turnaround' },
   identity_variant: { role: 'sheet', slot: 'cast_turnaround' },
   cast_state: { role: 'state', slot: 'cast_state' },
+  wardrobe: { role: 'state', slot: 'wardrobe' },
   location_state: { role: 'state', slot: 'location_state' },
   location_draft: { role: 'reference', slot: 'location_draft' },
   location_icon: { role: 'icon', slot: 'location_icon' },

@@ -6,6 +6,8 @@ import { styleSheetTool } from '../compose/style-sheet.js';
 import { generateStyleReferenceTool } from '../compose/style-generate.js';
 import { exploreImageTool } from '../compose/explore-generate.js';
 import { prepareProviderJob } from '../execution/jobs.js';
+import { currentSlots } from '../execution/links.js';
+import { storyboardPlan } from './execution.js';
 import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
 
 // The compositors and code jobs Morpheus owns (01 §2, 12 MEDIA WIRING, MOVED TO CODE): board planning, the shot layout and
@@ -73,13 +75,31 @@ export const composeTools = [
   },
   {
     ...write, name: 'compose_director_board', title: 'Compose storyboard',
-    description: 'Recompose a board\'s 5040×2160 director board from its current frames (after a frame was edited or regenerated): four frames 1568×882 with dialogue, ' +
-      'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); listed, previewable and deliverable like any other media.',
-    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(4), cast: z.array(sidebarCast).max(18).default([]),
+    description: 'Recompose a board\'s 5040×2160 director board from its current frames (after a frame was edited or regenerated, or after board text/cast changed): four frames 1568×882 with dialogue, ' +
+      'verbatim source and time point under each, the cast sidebar by tier and the location top-down. When frames are omitted, reads the board\'s current frames, cast crops and location top-down from the graph. Linked to the board node (role board, slot director_board); listed, previewable and deliverable like any other media.',
+    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId, action: z.string().max(4000).optional(), shot: z.string().max(2000).optional() })).min(1).max(4).optional(), cast: z.array(sidebarCast).max(18).default([]),
       location_topdown: mediaId.optional() }).strict(),
     run: async (ctx, p) => {
-      const data = await directorBoard(ctx, p);
-      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, ...data }, summary: 'Recomposed the storyboard of ' + p.node + '.' };
+      let payload = p;
+      if (!p.frames?.length && typeof ctx.storyAtom?.boardInputs === 'function') {
+        const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id, time_point: p.node });
+        const { dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, p.workspace_id, also));
+        const frames = [];
+        for (const tp of dissect.board.time_points) {
+          const { slot } = await currentSlots(ctx, p.project_id, tp.time_point, p.workspace_id);
+          const media_id = slot('storyboard_frame');
+          if (media_id) frames.push({ ...tp, media_id });
+        }
+        payload = {
+          ...p,
+          node: bi.node ?? p.node,
+          frames,
+          cast: p.cast?.length ? p.cast : dissect.board.cast,
+          location_topdown: p.location_topdown ?? dissect.board.location_topdown,
+        };
+      }
+      const data = await directorBoard(ctx, payload);
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, node: payload.node, ...data }, summary: 'Recomposed the storyboard of ' + payload.node + '.' };
     },
   },
   {

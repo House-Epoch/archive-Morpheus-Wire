@@ -10,7 +10,7 @@ import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
-import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill } from '../prompts/route-prompts.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill, wardrobeSliceFill } from '../prompts/route-prompts.js';
 import { locationContentsTags, subtractDialogue } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
@@ -133,8 +133,8 @@ export async function presetFields(ctx, p, style) {
   for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
   // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
   if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
-  // Prop slice (Story Atom): name and look for the prop routes when the caller left them out (fB).
-  Object.assign(fields, propSliceFill(fields));
+  // Prop slice and wardrobe slice (Story Atom): name, look, wardrobe when the caller left them out (fB).
+  Object.assign(fields, propSliceFill(fields), wardrobeSliceFill(fields));
   const missing = missingPresetFields(p.route, fields);
   if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
   return { fields, answer };
@@ -249,8 +249,22 @@ async function confirmedState(ctx, p) {
   return state;
 }
 // A state route: its one input is its own base on of_node. A caller input is accepted only as that base; a state's media never
-// feeds another state (state_from_state).
-async function stateInputs(ctx, p, given) {
+// feeds another state (state_from_state). For wardrobe on a wardrobe_* node, the base is the wearer's cast_turnaround sheet.
+async function stateInputs(ctx, p, given, answer = {}) {
+  if (p.route === 'wardrobe' && (String(p.node ?? '').startsWith('wardrobe_') || answer?.wardrobe_slice)) {
+    const ans = answer?.wardrobe_slice || answer?.identity ? answer : await storyAnswer(ctx, p, p.node);
+    const ownerNode = p.parent_node || ans?.wardrobe_slice?.worn_by || ans?.identity?.node;
+    if (!ownerNode) throw fail('parent_node_required');
+    if (given.some(i => String(i.node ?? '').startsWith('state_') || String(i.node ?? '').startsWith('wardrobe_'))) throw fail('state_from_state', 409);
+    const base = STATE_BASE_SLOT[p.route];
+    const own = await slotLink(ctx, p.project_id, ownerNode, base);
+    if (given.length) {
+      if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+      return { requested: orderPresetInputs(p.route, given), waiting: [] };
+    }
+    return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: ownerNode }], waiting: [] }
+      : { requested: [], waiting: [{ step: 'identity', node: ownerNode, slot: base }] };
+  }
   const state = await confirmedState(ctx, p);
   if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
   const base = STATE_BASE_SLOT[p.route];
@@ -277,7 +291,7 @@ async function requestedInputs(ctx, p, answer) {
     if (portrait) return { requested: [{ role: 'image_references', media_id: portrait, node: p.parent_node }], waiting: [] };
     return { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
   }
-  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given);
+  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer);
   const steps = CHAINED_STEPS[p.route];
   if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
   const filled = [...given], waiting = [];

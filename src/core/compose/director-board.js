@@ -69,7 +69,9 @@ export function castSidebarLayout(n) {
 export function bandParagraphs(tp) {
   const act = tp.action ? String(tp.action).trim() : '';
   const dlg = (tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"');
-  const src = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
+  const rawSrc = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const src = rawSrc && act && norm(rawSrc) === norm(act) ? '' : rawSrc;
   return [
     act,
     ...dlg,

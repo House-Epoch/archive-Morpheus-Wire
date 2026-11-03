@@ -249,6 +249,25 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 
+// WARDROBE (Nano Banana 2.1): an EDIT of the identity's base sheet (image 1 = the base, the only image),
+// its own full sheet with the same cells and crops, the same person wearing the target outfit in every cell.
+export function wardrobePrompt({ style_line, name, appearance, age, wardrobe, mark }) {
+  const notable = notableMark(mark);
+  const charParts = [
+    appearance ? sentence(appearance) : '',
+    age ? `Age ${clean(age)}.` : '',
+    `Wearing ${sentence(wardrobe)}`,
+  ].filter(Boolean).join(' ');
+  return [
+    `${GUIDE_EDIT} repaint the SAME person in image 1, ${clean(name)}, wearing ${clean(wardrobe)} in every cell, changing only the wardrobe and clothing while keeping the same face, hair, body, proportions and poses.`,
+    `Character: ${charParts}`,
+    ...SHEET_CELLS,
+    notable && `${CAST_MARK_SENTENCE} ${notable}.`,
+    SHEET_TAIL,
+    `Keep the art style, palette and rendering of image 1 exactly.${clean(style_line) ? ' ' + clean(style_line) : ''}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
+}
+
 // Spec 168:2773, line 165: "Input 1 = template · then tagged references (cast, location, props) · style sentence.
 // Preset prompt + agent's form → all four scenes painted into the cells in ONE image." Frame fields: spec line 276
 // "block · seconds · per frame: action, shot, line+speaker"; dialogue format line 185 'EVAN: "Dialogue line for this beat."'.

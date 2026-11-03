@@ -16,6 +16,7 @@ import { PRESET_ROUTES } from '../prompts/route-prompts.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 import { GROUNDING_SENTENCE, assertGroundingFits, boardTimePointsOf, groundingMedia, linkGrounding } from '../execution/grounding.js';
+import { auditBoardSlices } from '../execution/video-prompt.js';
 
 const project = { project_id: projectId };
 const job = { ...project, job_id: jobId };
@@ -57,6 +58,7 @@ const dissect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
   z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
     time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
+      action: z.string().max(4000).optional(), shot: z.string().max(2000).optional(),
       dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(BOARD_CELLS),
     cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
     location_topdown: crop }).strict() }).strict(),
@@ -126,6 +128,18 @@ export async function storyboardPlan(bi, slotsOf) {
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
     const rest = ['profile_left', 'profile_right'].map(crop).filter(Boolean);
     const states = await statesOf('cast', c, slotsOf, undefined, omitted);
+    for (const o of c.outfits ?? []) {
+      if (states.some(s => s.node === o.node)) continue;
+      const imgs = await stateImages('cast', { node: o.node }, slotsOf, undefined);
+      if (Object.keys(imgs).length) {
+        states.push({
+          node: o.node,
+          time_points: o.time_points ?? [],
+          differences: [o.name, o.appearance].filter(Boolean).join(': ') || null,
+          images: imgs,
+        });
+      }
+    }
     cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
     const sheetId = slot('cast_turnaround') || (typeof c.sheet === 'string' && c.sheet !== 'skip' ? c.sheet : undefined);
     sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) });
@@ -186,10 +200,45 @@ export async function storyboardPlan(bi, slotsOf) {
 // One cell of a storyboard's plan: its source, action and dialogue, and Story Atom's staging line as the shot.
 export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), dialogue: t.dialogue ?? [] });
 
+export async function composePreStoryboardInputs(bi, auditor = null) {
+  const audited = await auditBoardSlices(bi, { bi, prompter: auditor ?? null });
+  const repaired = audited?.repaired_slices ?? [];
+  const nextTps = (bi.time_points ?? []).map((tp, idx) => {
+    const rep = repaired[idx] ?? null;
+    const outfitsAtTp = (bi.cast ?? []).flatMap(c =>
+      (c.outfits ?? [])
+        .filter(o => Array.isArray(o.time_points) && o.time_points.includes(tp.time_point))
+        .map(o => `${c.name ?? c.node} wearing ${[o.name, o.appearance].filter(Boolean).join(': ')}`)
+    );
+    const statesAtTp = (rep?.states ?? []).map(s => [s.who, s.state, s.condition].filter(Boolean).join(' ')).filter(Boolean);
+    const movementAtTp = (rep?.movement ?? []).map(m => `${m.who}: ${m.movement}`).filter(Boolean);
+    const shotParts = [
+      tp.staging,
+      rep?.sublocation ? `in ${rep.sublocation}` : null,
+      ...outfitsAtTp,
+      ...statesAtTp,
+      ...movementAtTp,
+      idx === 0 && audited?.entry_state ? audited.entry_state : null,
+      idx === (bi.time_points.length - 1) && audited?.exit_state ? audited.exit_state : null,
+    ].map(x => String(x ?? '').trim()).filter(Boolean);
+    const dedupedShot = [];
+    for (const part of shotParts) {
+      if (!dedupedShot.some(existing => existing.toLowerCase().includes(part.toLowerCase()))) dedupedShot.push(part);
+    }
+    return {
+      ...tp,
+      ...(rep?.verbatim ? { source: rep.verbatim } : {}),
+      ...(rep?.action ? { action: rep.action } : {}),
+      ...(dedupedShot.length ? { staging: dedupedShot.join('; ') } : {}),
+    };
+  });
+  return { ...bi, time_points: nextTps };
+}
+
 async function prepareStoryboardItem(ctx, p, request) {
-  const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
   const now = (bi.time_points ?? []).map(t => t.time_point);
-  if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
   const { compose, dissect, omitted } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
@@ -373,10 +422,12 @@ export async function itemGraph(ctx, p, request) {
   // A person's appearance, age, wardrobe and mark come from `identity` too (a cast sheet prepared from a wave was refused,
   // preset_field_missing, while Story Atom held all four; a numeric age is sent as text, as the route takes it).
   const who = raw.identity ?? {};
+  const wSlice = raw.wardrobe_slice ?? null;
+  const wText = wSlice ? [wSlice.name, wSlice.appearance].filter(Boolean).join(': ') || wSlice.name : null;
   const answer = { ...raw,
-    name: raw.name ?? raw.location?.name ?? who.character_name ?? raw.prop_slice?.name,
+    name: raw.name ?? raw.location?.name ?? who.character_name ?? wSlice?.name ?? raw.prop_slice?.name,
     appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
-    wardrobe: raw.wardrobe ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
+    wardrobe: raw.wardrobe ?? wText ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
     location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }
