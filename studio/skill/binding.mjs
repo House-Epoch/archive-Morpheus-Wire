@@ -2084,13 +2084,27 @@ async function markDone(ctx, key, result) {
 }
 
 // ---------------------------------------------------------------- round 1
+/** The second go over the time points, right after they go up: each one judges its neighbours, so every wave after this has the clue. */
+async function flowFirst(ctx, pass) {
+  const t = newTally('binding_1_flow');
+  let flowed = null;
+  const key = rkey(pass, 1, 'w.flow');
+  const wrote = await step(ctx, key, 'time point flow', async () => {
+    flowed = await runFlowWave(ctx, await readGraph(ctx));
+    for (const part of chunkOf(flowed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  });
+  if (wrote !== SKIPPED) await recordWrite(ctx, 1, 'flow', t, { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0 });
+  return { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0, written: t.written, rejected: t.rejected };
+}
+
 async function runRound1(ctx, pass) {
+  const flow = pass === 1 && ctx.config?.timePointFlow ? await flowFirst(ctx, pass) : null;
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including the mention and merge check calls)
   const ev = makeEvidence(g);
   const M = await import('./mentions.mjs');
-  const out = {};
+  const out = flow ? { flow } : {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
   const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
@@ -2134,16 +2148,6 @@ async function runRound1(ctx, pass) {
     if (wroteW3 !== SKIPPED) await recordWrite(ctx, 1, 'locationless', t, { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0 });
     out.locationless = { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0, written: t.written, rejected: t.rejected };
   }
-
-  // Time points look at their neighbours: where scenes enter and end, and the beats, for every stage after this one.
-  t = newTally('binding_1_flow');
-  let flowed = null;
-  const wroteFlow = !ctx.config?.timePointFlow || pass !== 1 ? SKIPPED : await step(ctx, w('flow'), 'time point flow', async () => {
-    flowed = await runFlowWave(ctx, g);
-    for (const part of chunkOf(flowed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
-  });
-  if (wroteFlow !== SKIPPED) await recordWrite(ctx, 1, 'flow', t, { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0 });
-  out.flow = { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0, written: t.written, rejected: t.rejected };
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
