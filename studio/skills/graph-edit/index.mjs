@@ -4,7 +4,7 @@
 // Only the chat's open project is written (ctx.project), and nothing is written while a build of it runs.
 import { sa } from '../../tool-helpers.mjs';
 
-const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'alias', 'unalias'];
+const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias'];
 const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at'];
 const REF_KINDS = ['characters', 'locations'];
 // A moment's list of who or what is in it. A location is one value (the moment's location), not a list.
@@ -515,6 +515,23 @@ async function move(ctx, project, a) {
   return ok ? outcome([`That part of the story is now with ${B.name}, not ${A.name}.`], []) : outcome([], [`The part of the story did not move from ${A.name} to ${B.name}.`]);
 }
 
+// Where moments happen, for moments that have no place yet (move needs a place to move from). One or many, one place; the read confirms it.
+async function place(ctx, project, a) {
+  const tps = unique((a.time_points?.length ? a.time_points : [a.time_point]).map(moment));
+  const p = await pickIn(ctx, project, a, 'target', ['locations']);
+  if (p.stop) return p.stop;
+  const L = p.node;
+  const no = await write(ctx, project, {
+    time_point: tps.map(time_point => ({ time_point, location: L.node })),
+    locations: [{ node: L.node, time_points: unique([...L.time_point_ids, ...tps]) }],
+  });
+  if (no) return outcome([], [`Those parts of the story were not placed: ${refusal(no)}`]);
+  const read = await Promise.all(tps.map(tp => readMoment(ctx, project, tp)));
+  const missed = tps.filter((_, i) => !valueIn(read[i], 'locations', L.node));
+  if (missed.length) return outcome([], [`${missed.length} of ${tps.length} parts of the story did not take ${L.name}.`]);
+  return outcome([`${tps.length === 1 ? 'That part of the story now happens' : `Those ${tps.length} parts of the story now happen`} in ${L.name}.`], []);
+}
+
 // One person under several names (Nik 2026-10-30: drag a character onto another to mark them as the same person; unlink them from the
 // details panel). An alias is a born_from edge from the alias character to the canonical one, as Graph Binding writes it
 // (skill/binding.mjs writeCharacterGroups); foldCharacters (tool-helpers.mjs) and the page's shapeIdentities read it. A born_from list
@@ -608,7 +625,7 @@ async function unalias(ctx, project, a) {
   return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
 }
 
-const RUN = { rename, fold, nest, link, unlink, retire, move, alias, unalias };
+const RUN = { rename, fold, nest, link, unlink, retire, move, place, alias, unalias };
 
 /** Whether a build of this project is waiting for approval or running: then nothing is written. */
 async function building(ctx, project) {
