@@ -535,3 +535,15 @@ test('the build_graph tool JSON stays under the 13000-char cap with from_message
   assert.ok(json.length < 13000, 'tool JSON length ' + json.length);
   assert.match(json, /from_message: true for a script pasted in this message/);
 });
+
+test('a held script is named by attached: true alone: the descriptions never send the model off to invent an att_ id or fill text', async () => {
+  const { ATTACHED, ATTACHMENT } = await import('../tool-helpers.mjs');
+  assert.match(ATTACHED.description, /alone/i);
+  assert.match(ATTACHED.description, /no text/);
+  assert.match(ATTACHMENT.description, /only an id shown in a note/i);
+  assert.match(ATTACHMENT.description, /never make one up/i);
+  const { SYSTEM } = await import('../chat.mjs');
+  const system = SYSTEM('project_x');
+  assert.match(system, /Attached files: attached: true alone, unless a note shows an att_ id/);
+  assert.ok(!system.includes("pass the note's att_ id as attachment_id; never copy it"));
+});
