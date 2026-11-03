@@ -18,6 +18,19 @@ import { stateConfirmed } from './states.mjs';
 import { foldSameAs } from './same-as.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
+/** The top-level place of every room in the list, following parents. */
+export function placesOfRooms(ids, byId) {
+  const out = new Set();
+  for (const id of ids) {
+    let cur = byId.get(id);
+    if (cur?.kind !== 'locations' || !cur.fields?.parent) continue;
+    const seen = new Set([id]);
+    while (cur?.fields?.parent && byId.has(cur.fields.parent) && !seen.has(cur.fields.parent)) { seen.add(cur.fields.parent); cur = byId.get(cur.fields.parent); }
+    if (cur?.id && cur.id !== id) out.add(cur.id);
+  }
+  return out;
+}
+
 export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
 // outputs that hang on time points: these snap back to their original time point
 export const TIME_POINT_ROLES = Object.freeze(['frame', 'board', 'clip', 'comic_page']);
@@ -272,6 +285,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
   const present = new Set();
   for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  // A room gets no item of its own and reuses its top-level place's pictures, so a room on the workspace brings that place.
+  for (const id of placesOfRooms(present, byId)) present.add(id);
   // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant on the workspace brings its base identity, whose one sheet covers it
   // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. An alias on the workspace brings its root identity
   for (const id of [...present]) {
