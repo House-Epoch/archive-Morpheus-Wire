@@ -487,7 +487,9 @@ test('crash: one project that cannot apply does not stop recovery; the others ap
   assert.equal((await raw.list('sa_nodes', { project_id: BAD })).length, 0);
   assert.ok(events.some(e => e.event === 'commit_recover_project_failed' && e.project_id === BAD));
   broken = false;
-  await alive.flush();
+  // The retry sleep does not hold the process open (right for a server), so the test does while it waits.
+  const hold = setInterval(() => {}, 100);
+  try { await alive.flush(); } finally { clearInterval(hold); }
   assert.equal((await raw.list('sa_nodes', { project_id: BAD })).length, 1, 'it heals once the cause is fixed');
   assert.equal((await graphRuns(raw)).filter(r => r.job === 0).length, 0);
 });
