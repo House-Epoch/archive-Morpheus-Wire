@@ -14,6 +14,12 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 // The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+/** A director board is named by its first moment; with none given, the workspace's first. */
+export function composeBoardArgs(args, list) {
+  const node = args.node ?? (list?.workspaces ?? []).find(w => w.id === args.workspace_id)?.time_points?.[0];
+  return { project_id: args.project_id, workspace_id: args.workspace_id, node };
+}
+
 export const SKILLS = {
   'story-atom': ['sa', 'story_atom_skill'],
   'morpheus-agents': ['morpheus', 'get_agent_policy'],
@@ -632,7 +638,7 @@ const BASE_TOOLS = [
   {
     name: 'wave',
     description: 'Request wave approval or read it. Approve on the card or story_atom_approval.',
-    params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60, description: 'compose_board: its first moment.' },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
       grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
@@ -644,6 +650,10 @@ const BASE_TOOLS = [
       if (!args.workspace_id) {
         const ws = await activeWorkspaceId(ctx, args.project_id);
         if (ws) args.workspace_id = ws;
+      }
+      if (action === 'compose_board') {
+        const list = await sa(ctx, 'story_atom_workspace', { action: 'list', project_id: args.project_id });
+        return mw(ctx, 'compose_director_board', composeBoardArgs(args, list));
       }
       if (Array.isArray(a.exclude) && a.exclude.length && action !== 'read') {
         const exKeys = await includeKeys(ctx, args.project_id, a.exclude);

@@ -20,7 +20,7 @@ import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 import { efficiencyLine, BINDING_ROOM, MICRO_ROOM } from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
-export const STRETCH = 40;          // time points per dialogue / action call
+export const STRETCH = 12;          // time points per dialogue / action call
 export const ROSTER_PAD = 2;        // time points of roster context around a stretch
 export const WRITE_CHUNK = 150;     // semantic entries per story_atom_change
 export const TOD_CHUNK = 200;       // time point writes per story_atom_change
@@ -1027,6 +1027,7 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
 
 const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
 const FLOW_SYSTEM = loadPrompt('binding_flow') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const PRESENCE_SYSTEM = loadPrompt('binding_presence') + '\n\n' + efficiencyLine(MICRO_ROOM);
 export const FLOW_REACH = 4;
 const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
 const LOC_WAVE3_SYSTEM = loadPrompt('binding_locations_wave3') + '\n\n' + efficiencyLine(MICRO_ROOM);
@@ -1061,6 +1062,46 @@ export async function runFlowWave(ctx, g) {
       input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
       ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed, started_at: started.toISOString(), ended_at: new Date().toISOString() });
     return parsed ? { time_point: tp.id, scene_flow: parsed.flow, beat: parsed.beat } : null;
+  }));
+  return { entries: answers.filter(Boolean), calls: tps.length };
+}
+
+export const PRESENCE_REACH = 20;
+const MICRO_CALL_MS = 30000;
+
+/** The story's places and people first and identical on every call, so the calls share a cached front, then the moments around this one. */
+export function presenceContext(tps, i, places, people, reach = PRESENCE_REACH) {
+  return { places, people, before: tps.slice(Math.max(0, i - reach), i).map(t => t.text), this: { id: tps[i].id, text: tps[i].text }, after: tps.slice(i + 1, i + 1 + reach).map(t => t.text) };
+}
+
+/** Every time point at once, each in its own call, says where it physically happens and who is physically there. */
+export async function runPresenceWave(ctx, g) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const canon = canonicalMap(g);
+  const listed = kind => g.byKind(kind).filter(n => canon(n.id) === n.id).map(n => ({ id: n.id, name: n.name }));
+  const places = listed('locations'), people = listed('characters');
+  const knownPlaces = new Set(places.map(n => n.id)), knownPeople = new Set(people.map(n => n.id));
+  const format = { name: 'binding_presence', schema: S.obj({ location: S.nstr('id of the place where this moment physically happens, or null'), present: S.arr(S.str('id of a person physically there')), done: S.str('what happens at this moment, one short plain sentence with names, or empty') }) };
+  const tps = scopedTps(ctx, g);
+  const answers = await Promise.all(tps.map(async (tp, i) => {
+    const t0 = Date.now(), started = new Date();
+    let out = null, parsed = null;
+    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      try {
+        const cut = AbortSignal.timeout(config?.microCallMs ?? MICRO_CALL_MS);
+        out = await ask({ callType: 'binding_presence', model: config?.repairModel, system: PRESENCE_SYSTEM, prompt: JSON.stringify(presenceContext(tps, i, places, people)),
+          responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal: signal ? AbortSignal.any([signal, cut]) : cut, config });
+        parsed = answerOf(String(out?.text ?? ''));
+      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; }
+    }
+    await record({ kind: 'model', stage: 'binding_3_presence', step: 'time_point_presence', mode: 'binding', round: 3, job: 'presence_' + tp.id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed, started_at: started.toISOString(), ended_at: new Date().toISOString() });
+    if (!parsed) return null;
+    return { time_point: tp.id, ...(knownPlaces.has(parsed.location) ? { location: parsed.location } : {}), cast: (parsed.present ?? []).filter(id => knownPeople.has(id)), ...(parsed.done?.trim() ? { action: parsed.done.trim() } : {}) };
   }));
   return { entries: answers.filter(Boolean), calls: tps.length };
 }
@@ -2101,6 +2142,16 @@ async function markDone(ctx, key, result) {
 
 // ---------------------------------------------------------------- round 1
 /** The second go over the time points, right after they go up: each one judges its neighbours, so every wave after this has the clue. */
+async function presenceLast(ctx) {
+  const t = newTally('binding_3_presence');
+  let seen = null;
+  const wrote = await step(ctx, 'binding.presence', 'time point presence', async () => {
+    seen = await runPresenceWave(ctx, await readGraph(ctx));
+    for (const part of chunkOf(seen.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  });
+  if (wrote !== SKIPPED) await recordWrite(ctx, 3, 'presence', t, { moments: seen?.entries.length ?? 0, calls: seen?.calls ?? 0 });
+}
+
 async function flowFirst(ctx, pass) {
   const t = newTally('binding_1_flow');
   let flowed = null;
@@ -2466,6 +2517,8 @@ export async function runBinding(input) {
     if (r2.fresh) await markDone(ctx, k2, round2);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
   }
+  if (ctx.config?.timePointPresence) await presenceLast(ctx);
+  t = Date.now();
   const final = prev?.row ?? null;
   const done = {
     project: ctx.project, r1_loops: passes, r2_loops: passes, passes, marked: round1.marked?.marked ?? 0,

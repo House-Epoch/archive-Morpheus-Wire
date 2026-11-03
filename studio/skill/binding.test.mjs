@@ -1,4 +1,4 @@
-import { flowContext } from './binding.mjs';
+import { flowContext, presenceContext, runPresenceWave } from './binding.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1503,4 +1503,34 @@ test('flowFirst runs before Round 1 waves and indexGraph delivers scene_flow and
   assert.ok(seenMentionBody?.mentions?.[0]?.beat === 'Hermione opens the ledger', 'mentionRow receives beat from flowFirst');
   assert.equal(seenWave3Body?.time_points?.[0]?.scene_flow, 'ongoing', 'runLocationlessWave receives scene_flow');
   assert.equal(seenWave3Body?.before?.scene_flow, 'enter', 'runLocationlessWave receives before.scene_flow');
+});
+
+test('presenceContext: the story lists come first and whole, then the moments around this one', () => {
+  const tps = ['A', 'B', 'C'].map((text, i) => ({ id: 'tp' + i, text }));
+  const places = [{ id: 'l', name: 'Hall' }], people = [{ id: 'p', name: 'Ada' }];
+  const c = presenceContext(tps, 1, places, people, 1);
+  assert.deepEqual(Object.keys(c), ['places', 'people', 'before', 'this', 'after']);
+  assert.deepEqual(c, { places, people, before: ['A'], this: { id: 'tp1', text: 'B' }, after: ['C'] });
+});
+
+test('runPresenceWave: one call per time point, and the answer becomes that time point place and cast', async () => {
+  const nodes = [{ id: 'l1', kind: 'locations', name: 'Hall' }, { id: 'p1', kind: 'characters', name: 'Ada' }, { id: 'p2', kind: 'characters', name: 'Bo' }];
+  const g = { nodes: new Map(nodes.map(n => [n.id, n])), semantic: [], parents: {}, tps: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }], byKind: k => nodes.filter(n => n.kind === k) };
+  const prompts = [];
+  const ask = async ({ prompt }) => { const p = JSON.parse(prompt); prompts.push(p); return { text: JSON.stringify(p.this.id === 'a' ? { location: 'l1', present: ['p1', 'p2'], done: 'Ada greets Bo.' } : { location: null, present: [], done: '' }), input: 1, output: 1 }; };
+  const out = await runPresenceWave({ config: {}, ask, record: async () => {}, project: 'x' }, g);
+  assert.equal(out.calls, 2);
+  assert.equal(prompts.length, 2);
+  assert.deepEqual(prompts[0].places, [{ id: 'l1', name: 'Hall' }]);
+  assert.deepEqual(out.entries, [{ time_point: 'a', location: 'l1', cast: ['p1', 'p2'], action: 'Ada greets Bo.' }, { time_point: 'b', cast: [] }]);
+});
+
+test('runPresenceWave: a call that hangs is cut and asked once more', async () => {
+  const nodes = [{ id: 'l1', kind: 'locations', name: 'Hall' }];
+  const g = { nodes: new Map(nodes.map(n => [n.id, n])), semantic: [], parents: {}, tps: [{ id: 'a', text: 'A' }], byKind: k => nodes.filter(n => n.kind === k) };
+  let calls = 0;
+  const ask = ({ signal }) => { calls++; if (calls > 1) return Promise.resolve({ text: JSON.stringify({ location: 'l1', present: [], done: '' }), input: 1, output: 1 }); return new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('timed out')))); };
+  const out = await runPresenceWave({ config: { microCallMs: 5 }, ask, record: async () => {}, project: 'x' }, g);
+  assert.equal(calls, 2);
+  assert.deepEqual(out.entries, [{ time_point: 'a', location: 'l1', cast: [] }]);
 });

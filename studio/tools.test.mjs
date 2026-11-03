@@ -147,7 +147,7 @@ test('build_graph: text builds into the open project while it has no story; a st
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
   const wave = TOOLS.find(t => t.name === 'wave');
-  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read']);
+  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read', 'compose_board']);
   assert.ok(!('idempotency_key' in wave.params.properties));
   const ctx = stubCtx();
   for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);

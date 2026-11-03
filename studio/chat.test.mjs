@@ -1400,3 +1400,8 @@ test('isQuickSave includes workspace song and review submit; project store persi
   assert.equal(gotAfter.style_preset_prompt, '35mm anamorphic noir, rain-slicked neon');
   assert.deepEqual(gotAfter.approved_style_explore_ids, ['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
 });
+
+test('SYSTEM: replies never carry the agent working things out', () => {
+  const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  assert.match(s, /No reasoning aloud/);
+});
