@@ -254,6 +254,8 @@ function wideRow(g, kind, m) {
     node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: wide ? wide.text : windowLines(tps),
     cues: cuesIn(tps), present: presentIn(g, kind, recent, m.time_point), characters_present: presentIn(g, 'characters', recent),
     last_named_actor: lastNamedActor(g, i), wide: true,
+    ...(g.tps[i]?.scene_flow ? { scene_flow: g.tps[i].scene_flow } : {}),
+    ...(g.tps[i]?.beat ? { beat: g.tps[i].beat } : {}),
   };
 }
 
@@ -313,6 +315,8 @@ export async function mentionRow(ctx, g, kind) {
     return {
       node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps, m.time_point),
       ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide } : {}),
+      ...(g.tps[g.tpIdx.get(m.time_point)]?.scene_flow ? { scene_flow: g.tps[g.tpIdx.get(m.time_point)].scene_flow } : {}),
+      ...(g.tps[g.tpIdx.get(m.time_point)]?.beat ? { beat: g.tps[g.tpIdx.get(m.time_point)].beat } : {}),
     };
   };
   const decisions = await Promise.all(chunks.map((chunk, i) => callBinding(ctx, {

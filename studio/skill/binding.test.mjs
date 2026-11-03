@@ -1434,3 +1434,73 @@ test('one time point sees the source on either side of it, up to its reach, and 
   assert.deepEqual(flowContext(tps, 0, 1), { before: [], this: { id: 'a', text: 'A' }, after: ['B'] });
   assert.deepEqual(flowContext(tps, 3, 1), { before: ['C'], this: { id: 'd', text: 'D' }, after: [] });
 });
+
+test('flowFirst runs before Round 1 waves and indexGraph delivers scene_flow and beat from notes nodes into Binding', async () => {
+  const sa = fakeSA({
+    tps: ['INT. HALL - NIGHT. Hermione enters.', 'She opens the ledger.'],
+    nodes: [
+      { id: 'c_hermione', kind: 'characters', name: 'Hermione', time_points: ['time_point_0001'] },
+      { id: 'c_she', kind: 'characters', name: 'she', time_points: ['time_point_0002'] },
+      { id: 'l_hall', kind: 'locations', name: 'Hall', time_points: ['time_point_0001'] },
+    ],
+  });
+  sa.st.tps[0].location = 'l_hall';
+  const origCall = sa.client.call.bind(sa.client);
+  sa.client.call = async (name, args) => {
+    if (name === 'story_atom_change' && args?.forms?.time_point) {
+      for (const e of args.forms.time_point) {
+        if (e.scene_flow || e.beat) {
+          const noteId = 'information_' + e.time_point + '_notes';
+          sa.st.nodes.set(noteId, {
+            id: noteId,
+            kind: 'information',
+            name: e.time_point + ' notes',
+            version: 1,
+            description: '',
+            fields: { notes: ['scene_flow: ' + (e.scene_flow ?? ''), 'beat: ' + (e.beat ?? '')].join('\n') },
+            time_points: [e.time_point],
+          });
+        }
+      }
+    }
+    return origCall(name, args);
+  };
+  const callOrder = [];
+  let seenWave3Body = null;
+  let seenMentionBody = null;
+  const ask = async ({ callType, cacheKey, messages, prompt }) => {
+    const type = callType || typeOf(cacheKey || '');
+    callOrder.push(type);
+    const content = messages ? messages.at(-1).content : prompt;
+    let body = {};
+    try { body = JSON.parse(content); } catch {}
+    if (type === 'binding_flow' || type === 'flow') {
+      const id = body?.this?.id;
+      return {
+        text: JSON.stringify({
+          flow: id === 'time_point_0001' ? 'enter' : 'ongoing',
+          beat: id === 'time_point_0001' ? 'Hermione enters the hall' : 'Hermione opens the ledger',
+        }),
+        input: 10, output: 5, cached: 4,
+      };
+    }
+    if (type === 'binding_locations_wave3') {
+      seenWave3Body = body;
+      return { text: JSON.stringify({ placements: [{ time_point: 'time_point_0002', location: 'l_hall', evidence: 'opens the ledger' }] }), input: 10, output: 5, cached: 4 };
+    }
+    if (type === 'mentions_characters' || (cacheKey && cacheKey.startsWith('binding_mentions_characters'))) {
+      if (!seenMentionBody) seenMentionBody = body;
+      return { text: JSON.stringify({ mentions: [] }), input: 10, output: 5, cached: 4 };
+    }
+    return { text: '{}', input: 10, output: 5, cached: 4 };
+  };
+  const r = run(sa, ask, { timePointFlow: true, twoWaveLocations: true });
+  const out = await r.go();
+  assert.equal(out.round1.flow.calls, 2);
+  assert.equal(callOrder[0], 'binding_flow', 'binding_flow runs first before Round 1 grouping and mention calls');
+  assert.equal( callOrder[1], 'binding_flow');
+  assert.ok(seenMentionBody?.mentions?.[0]?.scene_flow === 'ongoing', 'mentionRow receives scene_flow from flowFirst');
+  assert.ok(seenMentionBody?.mentions?.[0]?.beat === 'Hermione opens the ledger', 'mentionRow receives beat from flowFirst');
+  assert.equal(seenWave3Body?.time_points?.[0]?.scene_flow, 'ongoing', 'runLocationlessWave receives scene_flow');
+  assert.equal(seenWave3Body?.before?.scene_flow, 'enter', 'runLocationlessWave receives before.scene_flow');
+});
