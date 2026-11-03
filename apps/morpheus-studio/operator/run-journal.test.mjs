@@ -150,3 +150,12 @@ test('build_graph with run_id offers that run for the press (resume: true, nothi
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.resume, true);
 });
+
+test('triedBuild: true once this person ran a build on this project, false for anyone or anything else', async () => {
+  const journal = createRunJournal({ dir: await freshDir() });
+  assert.equal(await journal.triedBuild('u1', 'project_x'), false, 'nothing saved yet');
+  await journal.save(run({ status: 'failed' }));
+  assert.equal(await journal.triedBuild('u1', 'project_x'), true);
+  assert.equal(await journal.triedBuild('u2', 'project_x'), false, 'another person');
+  assert.equal(await journal.triedBuild('u1', 'project_y'), false, 'another project');
+});

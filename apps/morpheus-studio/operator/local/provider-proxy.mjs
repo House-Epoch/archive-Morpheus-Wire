@@ -118,7 +118,18 @@ export function providerFetch({ serveOrigin, tokenFor, fetchImpl = fetch } = {})
       if (errBody?.error === 'not_allowed') {
         await drain(first);
         let fallbackBody = opts.body;
-        try { const parsed = JSON.parse(typeof opts.body === 'string' ? opts.body : Buffer.from(opts.body).toString('utf8')); if (parsed?.input && typeof parsed.input === 'object') { const { image, images, ...restInput } = parsed.input; fallbackBody = JSON.stringify({ ...parsed, input: restInput }); } } catch {}
+        try {
+          const parsed = JSON.parse(typeof opts.body === 'string' ? opts.body : Buffer.from(opts.body).toString('utf8'));
+          if (parsed?.input && typeof parsed.input.prompt === 'string') {
+            const w = Number(parsed.input.width) || 0;
+            const h = Number(parsed.input.height) || 0;
+            const rawRatio = String(parsed.input.aspect_ratio || '');
+            const aspect_ratio = (rawRatio === '9:16' || rawRatio === '2:3' || (w > 0 && h > w)) ? '9:16'
+              : (rawRatio === '16:9' || rawRatio === '3:2' || (w > h && h > 0)) ? '16:9'
+              : '1:1';
+            fallbackBody = JSON.stringify({ input: { prompt: parsed.input.prompt, aspect_ratio } });
+          }
+        } catch {}
         const bearer = await bearerFrom(tokenFor, false);
         const headers = new Headers(opts.headers ?? (isRequest ? input.headers : undefined));
         headers.delete('authorization'); headers.delete('x-api-key'); headers.set('authorization', `Bearer ${bearer}`);

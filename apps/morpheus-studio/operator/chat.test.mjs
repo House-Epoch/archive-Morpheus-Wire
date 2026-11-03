@@ -601,6 +601,8 @@ test('attached script: a long one is referenced only; the model never sees its t
   const user = seen.find(m => m.role === 'user').content;
   assert.match(user, /Attached file "julie.txt" \(4008 words\)\. The Studio holds the exact text/);
   assert.match(user, /only when the person asks to add it to the story or build the graph/);
+  // This file has no att_ id to pass: a note that offers one sends the model off to invent it (attachment_not_found).
+  assert.ok(!/attachment_id|att_/.test(user));
   assert.ok(!JSON.stringify(seen).includes('only the attachment holds'));
   const entries = await store.readChat('u1', P);
   assert.ok(!JSON.stringify(entries).includes('only the attachment holds'));
@@ -618,7 +620,8 @@ test('attached script: a short one is read in this turn, and the transcript stil
   await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'What town is in my notes?', attachment: { name: 'notes.md', words: 9 } });
   const user = seen.find(m => m.role === 'user').content;
   assert.match(user, /^What town is in my notes\?\n\n\[Attached file "notes.md" \(9 words\):\nOur town is Brindle Hollow\./);
-  assert.match(user, /Answer from this text\. Pass attached: true to add_source or build_graph for the pasted script, or attachment_id .* only when the person asks/);
+  assert.match(user, /Answer from this text\. Pass attached: true to add_source or build_graph, only when the person asks/);
+  assert.ok(!/attachment_id|att_/.test(user));
   assert.ok(!/Attached script/.test(user));
   const t = transcript(await store.readChat('u1', P));
   assert.equal(t[0].content, 'What town is in my notes?');

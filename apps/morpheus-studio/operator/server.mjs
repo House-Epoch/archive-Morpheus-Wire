@@ -1295,6 +1295,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     resumeProject: project => resumeRun(person, project, { approved: false }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
+    triedBuild: project => journal.triedBuild(person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),
     explore: prompts => (localExplore ? localExplore({ person: person.id, project, prompts }) : makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore })),
     // A sketch the person picked, stored in Morpheus Wire (or local media store in LOCAL mode) so it can be linked: { media_id }.

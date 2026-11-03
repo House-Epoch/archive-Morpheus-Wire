@@ -1,8 +1,8 @@
 Poured copy of the Morpheus Wire Web Studio operator and UI.
 
 Source repo:   House-Epoch/morpheuswire-homepage (main)
-Commit:        a8edf7698b2374f139f7e9045be72ca1caeb5789
-Subject:       fix(studio): approval gate covers every sketch link path; tests updated
+Commit:        c7d76eb816b1b55617877a491ee1383babadf5b1
+Subject:       fix(chat): a held script is named by attached: true alone
 Poured on:     2026-11-02
 
 Mapped paths:

@@ -278,3 +278,13 @@ test('cachedMediaFile: a media id outside the safe pattern is refused before any
   await assert.rejects(() => cachedMediaFile({ client, user: 'u1', project: 'project_x', media_id: '../x', dir: '/tmp/none', download: async () => null }), { status: 400 });
   assert.equal(client.calls.length, 0);
 });
+
+test('run journal triedBuild: true once this person ran a build on this project, false for anyone or anything else', async () => {
+  const client = fakeSupabase();
+  const journal = createSupabaseRunJournal({ client });
+  assert.equal(await journal.triedBuild('u1', 'project_x'), false, 'nothing saved yet');
+  await journal.save(run({ status: 'failed' }));
+  assert.equal(await journal.triedBuild('u1', 'project_x'), true);
+  assert.equal(await journal.triedBuild('u2', 'project_x'), false, 'another person');
+  assert.equal(await journal.triedBuild('u1', 'project_y'), false, 'another project');
+});
