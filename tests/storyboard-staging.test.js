@@ -26,3 +26,7 @@ test('the prompt holds outfits, the set and the light to what the sheets and the
   assert.match(p, /share one set/);
   assert.match(p, /its own time of day/);
 });
+
+test('the prompt asks for what defines the place on its sheet', () => {
+  assert.match(boardEditPrompt({ frames: [{ action: 'She plays.' }] }), /what defines the place on its sheet/);
+});

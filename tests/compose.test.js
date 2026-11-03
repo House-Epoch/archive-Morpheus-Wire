@@ -294,3 +294,9 @@ test('the text band drops source that only repeats the action', () => {
   assert.deepEqual(bandParagraphs({ action: 'Ada claims the corners, presses her positions and talks.', verbatim: 'He claims the corners, presses her positions and talks.', dialogue: [] }), ['Ada claims the corners, presses her positions and talks.']);
   assert.deepEqual(bandParagraphs({ action: 'Ada waits.', verbatim: 'The rain has not stopped since morning.', dialogue: [] }), ['Ada waits.', 'The rain has not stopped since morning.']);
 });
+
+test('the text band does not repeat a spoken line in the source under it', () => {
+  const band = bandParagraphs({ action: 'Ada warns Bo.', verbatim: '"Stand back," Ada said. The rain did not stop.', dialogue: [{ speaker: 'Ada', line: 'Stand back,' }] });
+  assert.equal(band.filter(p => p.includes('Stand back')).length, 1);
+  assert.ok(band.some(p => p.includes('The rain did not stop')));
+});
