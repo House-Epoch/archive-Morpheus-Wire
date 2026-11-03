@@ -14,6 +14,12 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 // The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+/** One image regenerated: the original image plus what to change. The price card comes back on the result. */
+export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key }) {
+  if (!String(a.change ?? '').trim()) throw new Error('change_required');
+  return clean({ project_id, workspace_id, time_point: a.time_point, node: a.node, media_id: a.media_id, change: a.change.trim(), aspect_ratio, idempotency_key });
+}
+
 /** A director board is named by its first moment; with none given, the workspace's first. */
 export function composeBoardArgs(args, list) {
   const node = args.node ?? (list?.workspaces ?? []).find(w => w.id === args.workspace_id)?.time_points?.[0];
@@ -583,7 +589,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Create from output/aspect; read first. A storyboard = 4 moments: graph_window, then reorder with their ids.',
+    description: 'Create from output/aspect; read first. Storyboard = 4 moments: graph_window, then reorder.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
@@ -598,8 +604,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, or ground. Grounding media, e.g. from SpatialLang, if applicable.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground'] },
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image. Grounding media, e.g. from SpatialLang, if applicable.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
@@ -614,6 +620,11 @@ const BASE_TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
+      if (a.action === 'edit_image') {
+        const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
+        const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);
+        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, idempotency_key: ctx.idempotencyKey() }));
+      }
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {
         const project_id = needProject(ctx, a);
@@ -642,7 +653,7 @@ const BASE_TOOLS = [
   {
     name: 'wave',
     description: 'Ask approval (card) or read. Status: read.',
-    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60, description: 'compose_board: first moment.' },
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
       grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',

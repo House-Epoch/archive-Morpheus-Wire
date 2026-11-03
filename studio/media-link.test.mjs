@@ -115,7 +115,7 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
-  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground']);
+  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image']);
   assert.match(media.params.properties.role.description, /icon = base picture \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
   assert.match(media.params.properties.role.description, /frame = time point frame\./);
