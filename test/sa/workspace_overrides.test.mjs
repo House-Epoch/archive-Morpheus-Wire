@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMemoryStore } from '../../service/sa/store/memory.mjs';
+import { getWorkspace, reorderTimePoints, setWorkspaceOverrides } from '../../service/sa/workspaces.mjs';
+import { applyWorkspaceOverrides } from '../../service/sa/media-inputs.mjs';
+
+const seeded = async () => {
+  const store = createMemoryStore();
+  await store.insert('sa_workspaces', { project_id: 'p', id: 'w', name: 'Cut', output: 'trailer', time_points: ['t1', 't2'], media: {} });
+  return store;
+};
+
+test('overrides are stored inside arrangement, which has a database column, and the running order stays', async () => {
+  const store = await seeded();
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_points: { t1: { action: 'Rain.' } } } });
+  const ws = await getWorkspace(store, 'p', 'w');
+  assert.equal('overrides' in ws, false);
+  assert.deepEqual(ws.arrangement.overrides.time_points.t1, { action: 'Rain.' });
+  assert.deepEqual(ws.time_points, ['t1', 't2']);
+  assert.equal(applyWorkspaceOverrides(ws, [], [{ id: 't1', text: 'x' }]).rawTps[0].text, 'Rain.');
+});
+
+test('a second override adds to the first, and null clears them', async () => {
+  const store = await seeded();
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_points: { t1: { action: 'A' } } } });
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_points: { t2: { action: 'B' } } } });
+  assert.deepEqual(Object.keys((await getWorkspace(store, 'p', 'w')).arrangement.overrides.time_points), ['t1', 't2']);
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: null });
+  assert.deepEqual((await getWorkspace(store, 'p', 'w')).arrangement.overrides, {});
+  assert.deepEqual((await getWorkspace(store, 'p', 'w')).time_points, ['t1', 't2']);
+});
+
+test('a new running order keeps the overrides already set', async () => {
+  const store = createMemoryStore();
+  const ids = ['time_point_0001', 'time_point_0002'];
+  for (const [order, id] of ids.entries()) await store.insert('sa_time_points', { project_id: 'p', id, order, text: 'x' });
+  await store.insert('sa_workspaces', { project_id: 'p', id: 'w', name: 'Cut', output: 'trailer', time_points: ids, media: {} });
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_points: { time_point_0001: { action: 'A' } } } });
+  await reorderTimePoints(store, { project_id: 'p', workspace_id: 'w', time_points: [...ids].reverse(), arrangement: { picks: [{ board: 'b', role: 'hook', cells: [...ids].reverse(), reason: 'r' }] } });
+  const ws = await getWorkspace(store, 'p', 'w');
+  assert.deepEqual(ws.time_points, [...ids].reverse());
+  assert.ok(ws.arrangement.picks.length);
+  assert.deepEqual(ws.arrangement.overrides.time_points.time_point_0001, { action: 'A' });
+});

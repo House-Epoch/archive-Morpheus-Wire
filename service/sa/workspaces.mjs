@@ -311,6 +311,7 @@ export async function updateWorkspace(store, { project_id, workspace_id, ...patc
       };
     }
   }
+  if (patch.arrangement && existing.arrangement?.overrides && !patch.arrangement.overrides) patch.arrangement = { ...patch.arrangement, overrides: existing.arrangement.overrides };
   if (typeof patch.name === 'string') patch.name = patch.name.trim();
   if ('aspect_ratio' in patch && !patch.aspect_ratio) patch.aspect_ratio = null;   // '' or null = back to the 16:9 default
   const ws = await store.update('sa_workspaces', { project_id, id: workspace_id }, patch);
@@ -355,14 +356,16 @@ export const setWorkspaceStyle = (store, { project_id, workspace_id, media_style
 
 export async function setWorkspaceOverrides(store, { project_id, workspace_id, overrides }) {
   const existing = await getWorkspace(store, project_id, workspace_id);
-  const prev = existing.overrides && typeof existing.overrides === 'object' ? existing.overrides : {};
+  // Inside arrangement: sa_workspaces has that column and no overrides column, and a write naming a missing column can never be saved.
+  const held = existing.arrangement?.overrides;
+  const prev = held && typeof held === 'object' ? held : {};
   const next = overrides === null
     ? {}
     : {
         nodes: { ...(prev.nodes || {}), ...(overrides?.nodes || {}) },
         time_points: { ...(prev.time_points || {}), ...(overrides?.time_points || {}) },
       };
-  return updateWorkspace(store, { project_id, workspace_id, overrides: next });
+  return store.update('sa_workspaces', { project_id, id: workspace_id }, { arrangement: { ...(existing.arrangement || {}), overrides: next } });
 }
 
 // removes the workspace and its pointers only; nodes, time points and media links in core stay
