@@ -142,7 +142,36 @@ export async function storyboardPlan(bi, slotsOf) {
     }
     cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
     const sheetId = slot('cast_turnaround') || (typeof c.sheet === 'string' && c.sheet !== 'skip' ? c.sheet : undefined);
-    sidebar.push({ node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) });
+    let sidebarEntry = { node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) };
+    const boardTpSet = new Set((bi.time_points ?? []).map(t => t.time_point));
+    let dominantOutfit = null;
+    let dominantCount = 0;
+    for (const o of c.outfits ?? []) {
+      const count = (o.time_points ?? []).filter(tp => boardTpSet.has(tp)).length;
+      if (count > dominantCount) {
+        dominantOutfit = o;
+        dominantCount = count;
+      }
+    }
+    if (dominantOutfit?.node) {
+      const { links: oLinks, slot: oSlot } = await slotsOf(dominantOutfit.node);
+      const oCur = oLinks.filter(l => !l.is_stale);
+      const oCrop = suffix => oCur.find(l => l.slot && l.slot !== 'state_icon' && l.slot.endsWith('_' + suffix))?.media_id;
+      const oSheet = oSlot('wardrobe') || oSlot('cast_state');
+      const oIcon = oSlot('state_icon');
+      const oPieces = Object.fromEntries([
+        ['front', oCrop('front')],
+        ['back', oCrop('back')],
+        ['icon', oIcon],
+        ['eyes', oCrop('eyes')],
+        ['strip', oCrop('strip')],
+        ['sheet', oSheet],
+      ].filter(([, v]) => v));
+      if (Object.keys(oPieces).length) {
+        sidebarEntry = { ...sidebarEntry, ...oPieces };
+      }
+    }
+    sidebar.push(sidebarEntry);
   }
   let location;
   if (bi.location) {

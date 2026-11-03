@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "aa25cae0b470e9154c317a10138482d39b866720",
+  "commit": "a1df7351f935fee88f72a6729c524feb030e8606",
   "files": {
     "src/core/app.js": "9feaa71926c3d8747554f30cf9d91b46802fad1ae934a7a244db462eb4a4ba9d",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -72,7 +72,7 @@
     "src/core/tools/compose.js": "1e4b2b2c72a0dd3496159369f708916c79aee5ee19077fbaef6c1ec65ecb88a0",
     "src/core/tools/data.js": "9b1f50f96edd935414f52ecfd59a1ce2e61b91ea509fd7f8f0b66b448723bad8",
     "src/core/tools/doctrine.js": "d7ce0ccb703458181ffdc2b58e0fa957cec5199f9564d6b7db64655f6c3ee659",
-    "src/core/tools/execution.js": "c676906b3c903ea89ede0fb2e1651b1eb6f0640d9d4b47cfae416ec531a2fbce",
+    "src/core/tools/execution.js": "666ab3fbd807e12655862c97b58eb9f5c6197d33c00eb17b7deb0aab0f651edf",
     "src/core/tools/flags.js": "06ce2d479ce56c101470f39690d2acd02609d61df91834ef0f889e0c5f64e311",
     "src/core/tools/graph-notes.js": "7e46703e6d44720d106ca7f252bf13e071d82c89f8ceee8bf18969c7cc2604a7",
     "src/core/tools/index.js": "3a20d0c3d5df7eda7ca9519477b61ac60f82bcdf536d4591e5de3812954e1241",
