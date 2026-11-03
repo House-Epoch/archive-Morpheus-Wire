@@ -109,7 +109,8 @@ export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
     : rawNodes;
   const nextTps = Object.keys(tpOv).length
     ? rawTps.map(t => {
-        const patch = tpOv[t.id];
+        const held = tpOv[t.id];
+        const patch = typeof held === 'string' ? { action: held } : held;
         if (!patch || typeof patch !== 'object') return t;
         const replaces = patch.action !== undefined || patch.text !== undefined || patch.staging !== undefined;
         return { ...t, ...patch, ...(patch.action !== undefined && patch.text === undefined ? { text: patch.action } : {}), ...(replaces ? { overridden: true } : {}) };

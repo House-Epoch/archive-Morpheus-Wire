@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { getWorkspace, reorderTimePoints, setWorkspaceOverrides } from '../../service/sa/workspaces.mjs';
-import { applyWorkspaceOverrides } from '../../service/sa/media-inputs.mjs';
+import { applyWorkspaceOverrides, momentStaging } from '../../service/sa/media-inputs.mjs';
 
 const seeded = async () => {
   const store = createMemoryStore();
@@ -60,4 +60,15 @@ test('an override sent by bare id still lands under its kind', async () => {
   const held = (await getWorkspace(store, 'p', 'w')).arrangement.overrides;
   assert.deepEqual(held.time_points.time_point_0025, { text: 'New' });
   assert.deepEqual(held.nodes.character_ada, { name: 'Ada B' });
+});
+
+test('a moment override written as plain words is its action, stored or read', async () => {
+  const held = { arrangement: { overrides: { time_points: { t1: 'Frank polishes the jukebox.' } } } };
+  const read = applyWorkspaceOverrides(held, [], [{ id: 't1', text: 'x', action: 'old' }]).rawTps[0];
+  assert.equal(read.action, 'Frank polishes the jukebox.');
+  assert.equal(read.text, 'Frank polishes the jukebox.');
+  assert.equal(momentStaging(read, () => 'old shot'), null);
+  const store = await seeded();
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_point_0025: 'New words' } });
+  assert.deepEqual((await getWorkspace(store, 'p', 'w')).arrangement.overrides.time_points.time_point_0025, { action: 'New words' });
 });

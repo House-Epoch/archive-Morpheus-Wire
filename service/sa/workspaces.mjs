@@ -362,6 +362,7 @@ export async function setWorkspaceOverrides(store, { project_id, workspace_id, o
   // An override sent by bare id is filed under its kind by the id's own shape.
   const { nodes = {}, time_points = {}, ...bare } = overrides ?? {};
   for (const [id, patch] of Object.entries(bare)) (/^time_point_/.test(id) ? time_points : nodes)[id] = patch;
+  for (const [id, patch] of Object.entries(time_points)) if (typeof patch === 'string') time_points[id] = { action: patch };
   const next = overrides === null
     ? {}
     : {
