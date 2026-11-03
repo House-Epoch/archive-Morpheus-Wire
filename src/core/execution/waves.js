@@ -293,7 +293,7 @@ export async function requestImageEdit(ctx, { project_id, workspace_id, node, ti
   const on = time_point ?? node;
   const { links } = on ? await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: on, ...(time_point ? { role: 'frame' } : {}) }) : { links: [] };
   const link = (links ?? []).find(l => (media_id ? l.media_id === media_id : !l.is_stale));
-  if (!link) throw coded('image_not_found', 404, { node: on ?? null, media_id: media_id ?? null });
+  if (!link) throw Object.assign(coded('image_not_found', 404, { node: on ?? null, media_id: media_id ?? null }), { public: true });
   const at = link.time_point ?? time_point ?? null;
   const item = priceSlot(workspace_id, { node: on, slot: 'image_edit', route: 'image_edit', ...(at ? { time_point: at } : {}) });
   const tag = createHash('sha256').update(link.media_id + change).digest('hex').slice(0, 12);

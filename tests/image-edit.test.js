@@ -4,6 +4,7 @@ import { executionTools } from '../src/core/tools/execution.js';
 import { waveTools } from '../src/core/tools/waves.js';
 import { imageEditPrompt } from '../src/core/prompts/presets.js';
 import { ROUTES } from '../src/core/execution/routes.js';
+import { recomposeEditedBoard } from '../src/core/execution/jobs.js';
 
 // Image regeneration: the original image goes into Nano Banana 2.1 with a prompt whose first words are "Edit image". It runs as a
 // one-item wave, so the person's approval, the job and the link are the ordinary ones.
@@ -116,4 +117,19 @@ test('two different changes to one image are different jobs; an image with no li
   assert.notEqual(h.requested[0].items[0].output_key, h.requested[1].items[0].output_key);
   await assert.rejects(ask(harness(), { time_point: 'time_point_0099' }), err => err.message === 'image_not_found');
   await assert.rejects(ask(harness(), { media_id: FRAME }), err => err.message === 'image_not_found');
+});
+
+test('an edited frame recomposes its own board; a failure is flagged and the edit stands', async () => {
+  const spec = { route: 'image_edit', association: { node: TP, role: 'frame', slot: 'storyboard_frame', association_meta: { board_node: 'time_point_0021' } } };
+  const job = { job_id: 'job_1', project_id: PROJECT, workspace_id: WS, state: 'ingested', spec };
+  const calls = [];
+  const out = await recomposeEditedBoard({}, job, async (ctx, p) => { calls.push(p); return { data: { media_id: 'media_board' } }; });
+  assert.deepEqual(calls, [{ project_id: PROJECT, workspace_id: WS, node: 'time_point_0021' }]);
+  assert.equal(out.board, 'time_point_0021');
+  assert.equal(await recomposeEditedBoard({}, { ...job, spec: { ...spec, route: 'storyboard' } }, async () => { throw new Error('not called'); }), null);
+  assert.equal(await recomposeEditedBoard({}, { ...job, spec: { ...spec, association: { node: 'character_ada', role: 'reference' } } }, async () => { throw new Error('not called'); }), null);
+  const flags = [];
+  const failed = await recomposeEditedBoard({ storyAtom: { raiseFlag: async (o, f) => flags.push(f) } }, job, async () => { throw new Error('boom'); });
+  assert.equal(failed.error, 'boom');
+  assert.equal(flags[0].kind, 'recompose_failed');
 });
