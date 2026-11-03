@@ -357,7 +357,7 @@ export const setWorkspaceStyle = (store, { project_id, workspace_id, media_style
 export async function setWorkspaceOverrides(store, { project_id, workspace_id, overrides }) {
   const existing = await getWorkspace(store, project_id, workspace_id);
   // Inside arrangement: sa_workspaces has that column and no overrides column, and a write naming a missing column can never be saved.
-  const held = existing.arrangement?.overrides;
+  const held = existing.arrangement?.overrides ?? existing.overrides;
   const prev = held && typeof held === 'object' ? held : {};
   const next = overrides === null
     ? {}

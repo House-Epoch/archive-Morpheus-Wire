@@ -89,7 +89,7 @@ export function stripPeople(text, names = []) {
 export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : lineOf(t));
 
 export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
-  const ov = ws?.overrides || ws?.arrangement?.overrides;
+  const ov = ws?.arrangement?.overrides || ws?.overrides;
   if (!ov || typeof ov !== 'object') return { rawNodes, rawTps };
   const nodeOv = ov.nodes && typeof ov.nodes === 'object' ? ov.nodes : {};
   const tpOv = ov.time_points && typeof ov.time_points === 'object' ? ov.time_points : {};

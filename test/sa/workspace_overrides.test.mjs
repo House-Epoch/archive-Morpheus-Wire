@@ -42,3 +42,14 @@ test('a new running order keeps the overrides already set', async () => {
   assert.ok(ws.arrangement.picks.length);
   assert.deepEqual(ws.arrangement.overrides.time_points.time_point_0001, { action: 'A' });
 });
+
+test('overrides from the old column carry over, and the arrangement wins over them', async () => {
+  const store = createMemoryStore();
+  await store.insert('sa_workspaces', { project_id: 'p', id: 'w', name: 'Cut', output: 'trailer', time_points: ['t1', 't2'], media: {}, overrides: { time_points: { t1: { action: 'Old' } } } });
+  const before = await getWorkspace(store, 'p', 'w');
+  assert.equal(applyWorkspaceOverrides(before, [], [{ id: 't1', text: 'x' }]).rawTps[0].text, 'Old');
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_points: { t2: { action: 'New' } } } });
+  const after = await getWorkspace(store, 'p', 'w');
+  const { rawTps } = applyWorkspaceOverrides(after, [], [{ id: 't1', text: 'x' }, { id: 't2', text: 'y' }]);
+  assert.deepEqual(rawTps.map(t => t.text), ['Old', 'New']);
+});
