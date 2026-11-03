@@ -146,7 +146,7 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
   const tools = new Set(TOOLS.map(t => t.name));
-  const known = new Set([...tools, ...SKILL_NAMES, 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'approve', 'status', 'correction', 'style_ref', 'style_reference', 'cover', ...STORY_ATOM_TOOLS]);
+  const known = new Set([...tools, ...SKILL_NAMES, 'story_map', 'narration_script', 'approval_table', 'arrangement', 'video_prompt', 'open_workspace', 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'approve', 'status', 'correction', 'style_ref', 'style_reference', 'cover', ...STORY_ATOM_TOOLS]);
   for (const n of named.filter(x => !x.startsWith('story_atom_'))) assert.ok(known.has(n), 'AGENTS.md names ' + n);   // Story Atom's tools are another service's
   for (const t of ['request_wave_approval', 'read_wave', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);
