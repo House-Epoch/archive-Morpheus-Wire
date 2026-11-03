@@ -146,9 +146,9 @@ export function observationsFor(target, perWindow) {
 }
 
 /** One target across windows: its observations in, its final enrichment out (as the model gave it). */
-export async function consolidateTarget({ config, settings, target, observations, alsoCalled }) {
+export async function consolidateTarget({ config, settings, target, observations, alsoCalled, sharedTier2 = '' }) {
   const body = { target: targetView(target, alsoCalled), observations };
-  const answer = await ask(config, settings, { callType: `enrich_consolidate_${target.id}`.slice(0, 64), cacheType: 'enrich_consolidate', tier1: prompt('enrich_consolidate'), body });
+  const answer = await ask(config, settings, { callType: `enrich_consolidate_${target.id}`.slice(0, 64), cacheType: 'enrich_consolidate', tier1: prompt('enrich_consolidate'), tier2: sharedTier2, body });
   return { fields: answer.fields && typeof answer.fields === 'object' && !Array.isArray(answer.fields) ? answer.fields : {},
     wardrobe: arr(answer.wardrobe), conditions: arr(answer.conditions), motion: arr(answer.motion) };
 }
@@ -192,7 +192,8 @@ export function timePointsOfPerson(graph, target, alsoCalled = new Map()) {
 export async function outfitTimeline({ config, settings, target, graph, alsoCalled }) {
   const known = graph.nodes.filter(n => n.kind === 'wardrobe' && arr(n.fields?.worn_by).includes(target.id)).map(n => n.name);
   const world = worldSlice(graph);
-  const tier2 = JSON.stringify({ world });
+  const sharedIndex = graph.time_points.length >= 16 ? graph.time_points.slice(0, 64).map(t => ({ id: t.id, text: t.text })) : undefined;
+  const tier2 = JSON.stringify({ world, ...(sharedIndex ? { source_index: sharedIndex } : {}) });
   const body = { world, person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
     known_outfits: known, time_points: timePointsOfPerson(graph, target, alsoCalled).map(t => ({ id: t.id, text: t.text })) };
   const answer = await ask(config, settings, { callType: `enrich_outfits_${target.id}`.slice(0, 64), cacheType: 'enrich_outfits', tier1: prompt('enrich_outfits'), tier2, body });
@@ -259,7 +260,8 @@ export function sceneBody({ scene, from, to }, graph) {
 /** One scene's staging: its moments out, as the model gave them. */
 export async function stageScene({ config, settings, part, graph, index }) {
   const body = sceneBody(part, graph);
-  const tier2 = JSON.stringify({ world: body.world });
+  const sharedIndex = graph.time_points.length >= 16 ? graph.time_points.slice(0, 64).map(t => ({ id: t.id, text: t.text })) : undefined;
+  const tier2 = JSON.stringify({ world: body.world, ...(sharedIndex ? { source_index: sharedIndex } : {}) });
   const answer = await ask(config, settings, { callType: `enrich_scene_${index + 1}`, cacheType: 'enrich_scene', tier1: prompt('enrich_scene'), tier2, body });
   return arr(answer.moments);
 }
@@ -478,11 +480,14 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     : [];
   const extraBatches = [];
   for (let i = 0; i < extraWithObs.length; i += 8) extraBatches.push(extraWithObs.slice(i, i + 8));
+  const sharedConsolidateTier2 = graph.time_points.length >= 16
+    ? JSON.stringify({ world: worldSlice(graph), roster: targets.map(t => targetView(t, alsoCalled)), opening_time_points: graph.time_points.slice(0, 48).map(t => ({ id: t.id, text: t.text })) })
+    : '';
 
   await Promise.all([
     pool(leadWithObs, settings.parallel, async ({ target, observations }) => {
       calls++;
-      try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations, alsoCalled })); }
+      try { consolidated.set(target.id, await consolidateTarget({ config, settings, target, observations, alsoCalled, sharedTier2: sharedConsolidateTier2 })); }
       catch (e) { errors.push({ stage: 'consolidate', target: target.id, error: String(e?.message ?? e) }); }
     }),
     pool(extraBatches, settings.parallel, async batch => {

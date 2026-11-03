@@ -5,7 +5,7 @@ import { isTimePoint } from './ids.mjs';
 import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
-import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, SECONDS_PER_TIME_POINT } from './story-map.mjs';
+import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, SECONDS_PER_TIME_POINT, flowOf } from './story-map.mjs';
 import { foldSameAs, foldedParentEdges } from './same-as.mjs';
 
 export const MAX_NODES = 60;
@@ -520,19 +520,25 @@ export async function readGraph(store, project_id, { mode, include_cards = false
     return cardsOut;
   }
 
+  const flowAt = flowOf(nodes);
   const out = {
     project_id,
-    time_points: tps.map(t => ({
-      id: t.id,
-      order: t.order,
-      text: t.text,
-      ...(t.location ? { location: t.location } : {}),
-      ...(Array.isArray(t.cast) && t.cast.length ? { cast: t.cast } : {}),
-      ...(Array.isArray(t.props) && t.props.length ? { props: t.props } : {}),
-      ...(t.action ? { action: t.action } : {}),
-      ...(Array.isArray(t.dialogue) && t.dialogue.length ? { dialogue: t.dialogue } : {}),
-      ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}),
-    })),
+    time_points: tps.map(t => {
+      const fl = flowAt.get(t.id);
+      return {
+        id: t.id,
+        order: t.order,
+        text: t.text,
+        ...(t.location ? { location: t.location } : {}),
+        ...(Array.isArray(t.cast) && t.cast.length ? { cast: t.cast } : {}),
+        ...(Array.isArray(t.props) && t.props.length ? { props: t.props } : {}),
+        ...(t.action ? { action: t.action } : {}),
+        ...(Array.isArray(t.dialogue) && t.dialogue.length ? { dialogue: t.dialogue } : {}),
+        ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}),
+        ...(t.scene_flow ?? fl?.flow ? { scene_flow: t.scene_flow ?? fl?.flow } : {}),
+        ...(t.beat ?? fl?.beat ? { beat: t.beat ?? fl?.beat } : {}),
+      };
+    }),
     nodes: nodes.map(n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, description: n.description, fields: n.fields,
       time_points: n.time_points || [], ...(n.fields?._retired ? { retired: true } : {}) })),
     parents,

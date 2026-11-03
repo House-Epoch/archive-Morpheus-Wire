@@ -342,7 +342,23 @@ function trimWords(text, limit, focus) {
 // ---------------------------------------------------------------- graph
 /** story_atom_graph structuredContent -> indexed view. */
 export function indexGraph(sc) {
-  const tps = [...(sc?.time_points ?? [])].sort((a, b) => a.order - b.order);
+  const flowAt = new Map();
+  for (const n of sc?.nodes ?? []) {
+    const m = /^(time_point_\d+) notes$/.exec(String(n?.name ?? ''));
+    if (!m) continue;
+    const text = String(n.fields?.notes ?? n.notes ?? '');
+    const flow = /^scene_flow: (.+)$/m.exec(text)?.[1]?.trim(), beat = /^beat: (.+)$/m.exec(text)?.[1]?.trim();
+    if (flow || beat) flowAt.set(m[1], { flow, beat });
+  }
+  const tps = [...(sc?.time_points ?? [])].sort((a, b) => a.order - b.order).map(t => {
+    const fl = flowAt.get(t.id);
+    if (!fl) return t;
+    return {
+      ...t,
+      ...(t.scene_flow === undefined && fl.flow ? { scene_flow: fl.flow } : {}),
+      ...(t.beat === undefined && fl.beat ? { beat: fl.beat } : {}),
+    };
+  });
   const tpIdx = new Map(tps.map((t, i) => [t.id, i]));
   const nodes = new Map();
   for (const n of sc?.nodes ?? []) {
@@ -1157,7 +1173,7 @@ export async function runLocationlessWave(ctx, g, groups = []) {
   });
   if (!stretches.length || !candidates.length) return { entries: [], calls: 0 };
   const allowed = new Set(candidates.map(c => c.id));
-  const near = t => (t ? { id: t.id, text: t.text, location: t.location ?? null } : null);
+  const near = t => (t ? { id: t.id, text: t.text, location: t.location ?? null, ...(t.scene_flow ? { scene_flow: t.scene_flow } : {}), ...(t.beat ? { beat: t.beat } : {}) } : null);
   const format = { name: 'loc_wave3_place', schema: S.obj({ placements: S.arr(S.obj({
     time_point: S.str('the time point id'),
     location: S.nstr('id of the candidate where this moment happens, or null'),
@@ -1171,7 +1187,7 @@ export async function runLocationlessWave(ctx, g, groups = []) {
     try {
       out = await ask({
         callType: 'binding_locations_wave3', model: config?.repairModel, system: LOC_WAVE3_SYSTEM,
-        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w3', before: near(g.tps[idxs[0] - 1]), time_points: idxs.map(i => ({ id: g.tps[i].id, text: g.tps[i].text })), after: near(g.tps[idxs.at(-1) + 1]), candidates }),
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w3', before: near(g.tps[idxs[0] - 1]), time_points: idxs.map(i => ({ id: g.tps[i].id, text: g.tps[i].text, ...(g.tps[i].scene_flow ? { scene_flow: g.tps[i].scene_flow } : {}), ...(g.tps[i].beat ? { beat: g.tps[i].beat } : {}) })), after: near(g.tps[idxs.at(-1) + 1]), candidates }),
         responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
         cacheKey: cacheKey('binding_locations_wave3', LOC_WAVE3_SYSTEM, ''),
         effort, signal, config,
