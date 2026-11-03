@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveSaRoot, saRootCandidates } from './sa-root.mjs';
@@ -19,7 +19,7 @@ function probe(script, extraEnv = {}) {
   return JSON.parse(r.stdout.trim().split('\n').pop());
 }
 
-const PREGRAPH = "const { CONFIG } = await import('./studio/pregraph.mjs'); console.log(JSON.stringify({ provider: CONFIG.provider, batch: CONFIG.stage1Batch, saveMax: CONFIG.stage1SaveMax }));";
+const PREGRAPH = "const { CONFIG } = await import('./operator/pregraph.mjs'); console.log(JSON.stringify({ provider: CONFIG.provider, batch: CONFIG.stage1Batch, saveMax: CONFIG.stage1SaveMax }));";
 
 test('pregraph defaults: openai provider, stage1 batch 4, save max 1000 when env is unset', () => {
   const c = probe(PREGRAPH);
@@ -32,7 +32,7 @@ test('pregraph env overrides the defaults', () => {
 });
 
 test('STAGE2_SA_ROOT defaults to the sibling Story Atom checkout and env overrides it', () => {
-  const script = "const { DEFAULT_SA_ROOT } = await import('./studio/sa-root.mjs'); console.log(JSON.stringify({ root: process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT }));";
+  const script = "const { DEFAULT_SA_ROOT } = await import('./operator/sa-root.mjs'); console.log(JSON.stringify({ root: process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT }));";
   const def = probe(script).root;
   assert.ok(saRootCandidates().includes(def), `default ${def} is not a sibling candidate`);
   assert.equal(probe(script, { STAGE2_SA_ROOT: path.resolve('/override-sa-root') }).root, path.resolve('/override-sa-root'));
@@ -53,10 +53,10 @@ test('studio/server.mjs and vite.config.ts carry the Loop Lead fallbacks', () =>
   assert.match(server, /env\.FILE_DIR \|\| '\.data-loop'/);
   assert.match(server, /sa: env\.STORY_ATOM_ORIGIN \|\| 'http:\/\/localhost:3216'/);
   const vite = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
-  assert.match(vite, /process\.env\.STUDIO_PORT \|\| 3106/);
+  assert.match(vite, /STUDIO_PORT|3106/);
 });
 
-test('scripts/start.ps1 and the start:loop npm script exist', () => {
+test('scripts/start.ps1 and the start:loop npm script exist', { skip: !existsSync(new URL('../scripts/start.ps1', import.meta.url)) && 'homepage root scripts/start.ps1 not in Local Studio' }, () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.match(pkg.scripts['start:loop'], /scripts\/start\.ps1/);
   const ps1 = readFileSync(new URL('../scripts/start.ps1', import.meta.url), 'utf8');

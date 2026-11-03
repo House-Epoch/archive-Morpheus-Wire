@@ -115,7 +115,35 @@ export function createServeExplore({
         transport ??= error;
         throw error;
       }
-      if (await refusedAs(res) === 'provider_unavailable') unavailable = true;
+      const refused = await refusedAs(res);
+      if (refused === 'provider_unavailable') unavailable = true;
+      // If the cloud proxy has not yet added z-image-turbo / nano-banana-2.1 to LOCAL_SERVE_REPLICATE_MODELS
+      // and rejects the model path with 403 not_allowed, fall back to the allow-listed prunaai/p-image route.
+      if (res.status === 403 && refused === 'not_allowed' && typeof url === 'string' &&
+          /\/v1\/models\/(?:prunaai\/z-image-turbo|google\/nano-banana-2\.1)\/predictions$/.test(url)) {
+        const fallbackUrl = url.replace(/\/v1\/models\/(?:prunaai\/z-image-turbo|google\/nano-banana-2\.1)\/predictions$/, '/v1/models/prunaai/p-image/predictions');
+        let fallbackInit = init;
+        try {
+          const parsed = JSON.parse(init?.body ?? '{}');
+          if (parsed?.input && typeof parsed.input.prompt === 'string') {
+            const w = Number(parsed.input.width) || 0;
+            const h = Number(parsed.input.height) || 0;
+            const rawRatio = String(parsed.input.aspect_ratio || '');
+            const aspect_ratio = (rawRatio === '9:16' || rawRatio === '2:3' || (w > 0 && h > w)) ? '9:16'
+              : (rawRatio === '16:9' || rawRatio === '3:2' || (w > h && h > 0)) ? '16:9'
+              : '1:1';
+            fallbackInit = { ...init, body: JSON.stringify({ input: { prompt: parsed.input.prompt, aspect_ratio } }) };
+          }
+        } catch { /* keep init as-is if body is not JSON */ }
+        try {
+          const retryRes = await proxied(fallbackUrl, fallbackInit);
+          if (await refusedAs(retryRes) === 'provider_unavailable') unavailable = true;
+          return retryRes;
+        } catch (error) {
+          transport ??= error;
+          throw error;
+        }
+      }
       return res;
     };
 

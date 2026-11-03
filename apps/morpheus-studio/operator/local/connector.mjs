@@ -197,6 +197,12 @@ export function registerConnectorRoutes(app, connector, { openBrowser = defaultO
     try {
       const { code, state, error } = req.query;
       await connector.callback({ code: code && String(code), state: state && String(state), error: error && String(error) });
+      // Chain any remaining unconnected consent service (e.g., mw after sa) in the same browser tab so a single click connects all resources.
+      const current = await connector.status();
+      if (!current.connected && typeof res.redirect === 'function') {
+        const next = await connector.start();
+        return res.redirect(302, next.authorize_url);
+      }
       const done = page(200, 'Connected. You can close this tab.');
       res.status(done.status).type('html').send(done.html);
     } catch (error) {

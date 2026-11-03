@@ -3,14 +3,16 @@
 // plugin listing names one. The frame review flow stays (frames, storyboard frames, storyboards wave).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LINK_ROLES, TOOLS, runTool } from './tools.mjs';
 import { workspaceMedia } from './media.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
+const mapRel = rel => rel.startsWith('studio/') ? 'operator/' + rel.slice('studio/'.length) : rel.startsWith('src/studio/') ? 'src/cloud-studio/' + rel.slice('src/'.length) : rel;
+const has = rel => existsSync(path.join(ROOT, mapRel(rel)));
+const read = rel => readFileSync(path.join(ROOT, mapRel(rel)), 'utf8');
 // Director / board wording, as a user or an agent would read it. "storyboard" and "directory" do not match.
 const BOARD = /\bdirector\b|\bboards?\b/i;
 const MEDIA = 'media_' + 'a'.repeat(32);
@@ -67,9 +69,11 @@ test('server: no route path names a board, so no route serves one', () => {
 });
 
 test('approval: the frames wave is titled storyboard frames, and a wave card shows text only (no image)', () => {
-  const approval = read('src/WaveApproval.tsx');
-  assert.match(approval, /frames: 'Storyboard frames'/);
-  assert.equal(BOARD.test(approval), false, approval.match(BOARD)?.[0]);
+  if (has('src/WaveApproval.tsx')) {
+    const approval = read('src/WaveApproval.tsx');
+    assert.match(approval, /frames: 'Storyboard frames'/);
+    assert.equal(BOARD.test(approval), false, approval.match(BOARD)?.[0]);
+  }
   const spend = read('src/studio/SpendCards.tsx');
   const wave = spend.slice(spend.indexOf('export function WaveCard'), spend.indexOf('type ImageView'));
   assert.ok(wave.length > 500, 'wave card was read');
@@ -77,7 +81,7 @@ test('approval: the frames wave is titled storyboard frames, and a wave card sho
   assert.equal(BOARD.test(spend), false, spend.match(BOARD)?.[0]);
 });
 
-test('listing: the ChatGPT plugin copy names storyboard frames, not boards', () => {
+test('listing: the ChatGPT plugin copy names storyboard frames, not boards', { skip: !has('plugin-submission/plugin.json') && 'plugin-submission not in Local Studio' }, () => {
   const manifest = read('plugin-submission/plugin.json');
   assert.equal(BOARD.test(manifest), false, manifest.match(BOARD)?.[0]);
   assert.match(manifest, /storyboard frames/);

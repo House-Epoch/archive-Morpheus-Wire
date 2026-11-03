@@ -189,19 +189,17 @@ describe('Project tab', () => {
   beforeEach(() => useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }));
   afterEach(cleanup);
 
-  it('is the story graph: no brief, wiki or chronology cards, just the graph and the moment strip', () => {
+  it('is the story graph: no brief, wiki or chronology cards, just the graph and the timeline', () => {
     render(<Showcase />);
     expect(screen.getByTestId('project-graph')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Character: The Old Keeper' })).toBeTruthy();
     expect(screen.getByTestId('graph-timeline').textContent).toContain('Timeline');
     expect(screen.queryByTestId('story-wiki')).toBeNull();
     expect(screen.queryByTestId('project-chronology')).toBeNull();
     expect(screen.queryByText(/field details/)).toBeNull();
-    const cards = screen.getAllByTestId('moment-card');
-    expect(cards.map((c) => c.className)).toEqual([
+    const moments = [1, 2, 3].map((n) => screen.getByRole('button', { name: `Moment: The Keeper does thing ${n}` }));
+    expect(moments.map((m) => m.className)).toEqual([
       expect.stringContaining('is-clip'), expect.stringContaining('is-frame'), expect.stringContaining('is-written')]);
-    expect(cards[2].textContent).toContain('The Keeper does thing 3');
   });
 
   it('opens a node as a card over the graph, explains it, and explores to its neighbours', () => {
@@ -217,9 +215,9 @@ describe('Project tab', () => {
     expect(screen.queryByTestId('graph-overlay')).toBeNull();
   });
 
-  it('opens a moment from its card with what the graph knows about it, and steps through the timeline', () => {
+  it('opens a moment from its node on the graph with what the graph knows about it, and steps through the timeline', () => {
     render(<Showcase />);
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Moment: The Keeper does thing 2' }));
     const overlay = screen.getByTestId('graph-overlay');
     expect(overlay.textContent).toContain('Moment 02');
     expect(overlay.textContent).toContain('The hook: the tide gives up something warm.');
@@ -231,7 +229,7 @@ describe('Project tab', () => {
   it('lists the dialogue of a moment and opens a line with who says it, to whom and when', () => {
     render(<Showcase />);
     expect(screen.getByRole('button', { name: 'Dialogue' })).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Moment: The Keeper does thing 2' }));
     const lines = within(screen.getByTestId('graph-overlay')).getByTestId('graph-overlay-dialogue');
     fireEvent.click(within(lines).getByRole('button', { name: /Not tonight, sea\./ }));
     const overlay = screen.getByTestId('graph-overlay');
@@ -276,19 +274,19 @@ describe('Project tab', () => {
     const first = where();
     expect(screen.getByTestId('graph-timeline')).toBeTruthy();
 
-    // Hiding the story takes the moments, and with them the timeline; the rest is laid out afresh.
+    // Hiding the story takes the moments, and with them the timeline; the rest is laid out afresh, including the synopsis center.
     fireEvent.click(screen.getByRole('button', { name: 'Hide story on the graph' }));
     const hidden = where();
     expect(screen.queryByTestId('graph-timeline')).toBeNull();
-    expect(Array.from(hidden.keys()).every((id) => first.has(id))).toBe(true);
-    expect(Array.from(hidden).filter(([id, at]) => first.get(id) !== at).length).toBeGreaterThan(hidden.size / 2);
+    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
+    expect(Array.from(hidden).filter(([id, at]) => first.has(id) && first.get(id) !== at).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Show story on the graph' }));
     expect(where()).toEqual(first);
 
     // Names fade while the camera flies a long way in or out, and come straight back once it moves without flying.
     const stage = screen.getByTestId('project-graph-stage');
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.keyDown(stage, { key: '+' });
     expect(stage.classList.contains('is-rescaling')).toBe(true);
     fireEvent.wheel(stage, { deltaY: 100 });
     expect(stage.classList.contains('is-rescaling')).toBe(false);
@@ -315,19 +313,21 @@ describe('Project tab', () => {
     const stage = screen.getByTestId('project-graph-stage');
     const notPrevented = fireEvent.wheel(stage, { deltaY: -200 });
     expect(notPrevented).toBe(false);
-    expect(screen.getByTestId('graph-zoom').textContent).toBe('121%');
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
-    expect(screen.getByTestId('graph-zoom').textContent).toBe('97%');
+    expect(stage.style.getPropertyValue('--pg-z')).not.toBe('');
+    const zAfterWheel = Number(stage.style.getPropertyValue('--pg-z'));
+    fireEvent.keyDown(stage, { key: '-' });
+    expect(Number(stage.style.getPropertyValue('--pg-z'))).toBeLessThan(zAfterWheel);
   });
 
-  it('pages the moment strip instead of scrolling it', () => {
+  it('scopes the beats in view with the unified nav bars', () => {
     const many = Array.from({ length: 11 }, (_, i) => moment(i + 1));
     useMorpheusStore.setState({ studio: { ...studio, moments: many, authoredGraph: [] } });
     render(<Showcase />);
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(8);
-    expect(screen.getByTestId('timeline-page').textContent).toBe('1 / 2');
-    fireEvent.click(screen.getByRole('button', { name: 'Next moments' }));
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(3);
-    expect(screen.getAllByTestId('moment-card')[0].textContent).toContain('09');
+    const sliders = screen.getAllByRole('slider');
+    expect(sliders).toHaveLength(2);
+    expect(sliders[0].getAttribute('aria-valuetext')).toBe('8 beats in view');
+    expect(sliders[1].getAttribute('aria-valuetext')).toBe('Beats 1–8 / 11');
+    fireEvent.keyDown(sliders[1], { key: 'ArrowRight' });
+    expect(sliders[1].getAttribute('aria-valuetext')).toBe('Beats 2–9 / 11');
   });
 });

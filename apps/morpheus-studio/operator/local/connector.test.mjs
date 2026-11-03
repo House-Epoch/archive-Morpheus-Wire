@@ -97,20 +97,39 @@ test('refresh when under 120 s remain, rotating the refresh token', async () => 
   assert.equal(calls.at(-1).body.refresh_token, 'rt-2');
 });
 
-test('routes: status, start opens the browser, callback page', async () => {
+test('routes: status, start opens the browser, callback chains sa -> mw in one click and ends on Connected page', async () => {
   const { connector } = setup();
   const handlers = {};
   const app = { get: (p, h) => (handlers['GET ' + p] = h), post: (p, h) => (handlers['POST ' + p] = h) };
   const opened = [];
   registerConnectorRoutes(app, connector, { openBrowser: u => opened.push(u) });
-  const res = () => { const r = { code: 200, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; }, type() { return r; }, send(b) { r.body = b; return r; } }; return r; };
+  const res = () => {
+    const r = {
+      code: 200,
+      redirectUrl: null,
+      status(c) { r.code = c; return r; },
+      json(b) { r.body = b; return r; },
+      type() { return r; },
+      send(b) { r.body = b; return r; },
+      redirect(c, u) { r.code = c; r.redirectUrl = u; return r; },
+    };
+    return r;
+  };
   const s = res(); await handlers['GET /studio-api/connector/status']({}, s);
   assert.equal(s.body.connected, false);
   const st = res(); await handlers['POST /studio-api/connector/start']({ body: {} }, st);
   assert.equal(opened.length, 1); assert.equal(opened[0], st.body.authorize_url);
-  const state = new URL(st.body.authorize_url).searchParams.get('state');
-  const cb = res(); await handlers['GET /oauth/callback']({ query: { code: 'x', state } }, cb);
-  assert.match(cb.body, /Connected\. You can close this tab\./);
+  const state1 = new URL(st.body.authorize_url).searchParams.get('state');
+  const cb1 = res(); await handlers['GET /oauth/callback']({ query: { code: 'x1', state: state1 } }, cb1);
+  assert.equal(cb1.code, 302);
+  assert.ok(cb1.redirectUrl, 'first callback redirects to second service consent');
+  assert.equal(new URL(cb1.redirectUrl).searchParams.get('resource'), 'https://mw.test/mcp');
+  const state2 = new URL(cb1.redirectUrl).searchParams.get('state');
+  const cb2 = res(); await handlers['GET /oauth/callback']({ query: { code: 'x2', state: state2 } }, cb2);
+  assert.equal(cb2.code, 200);
+  assert.match(cb2.body, /Connected\. You can close this tab\./);
+  const s2 = res(); await handlers['GET /studio-api/connector/status']({}, s2);
+  assert.equal(s2.body.connected, true);
   const bad = res(); await handlers['GET /oauth/callback']({ query: { error: 'access_denied' } }, bad);
   assert.equal(bad.code, 400);
 });

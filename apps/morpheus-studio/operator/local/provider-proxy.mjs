@@ -113,6 +113,18 @@ export function providerFetch({ serveOrigin, tokenFor, fetchImpl = fetch } = {})
     };
 
     const first = await send(false);
+    if (first.status === 403 && canRetry && target.provider === 'replicate' && (target.path === '/v1/models/prunaai/z-image-turbo/predictions' || target.path === '/v1/models/google/nano-banana-2.1/predictions')) {
+      const errBody = await first.clone().json().catch(() => null);
+      if (errBody?.error === 'not_allowed') {
+        await drain(first);
+        let fallbackBody = opts.body;
+        try { const parsed = JSON.parse(typeof opts.body === 'string' ? opts.body : Buffer.from(opts.body).toString('utf8')); if (parsed?.input && typeof parsed.input === 'object') { const { image, images, ...restInput } = parsed.input; fallbackBody = JSON.stringify({ ...parsed, input: restInput }); } } catch {}
+        const bearer = await bearerFrom(tokenFor, false);
+        const headers = new Headers(opts.headers ?? (isRequest ? input.headers : undefined));
+        headers.delete('authorization'); headers.delete('x-api-key'); headers.set('authorization', `Bearer ${bearer}`);
+        return fetchImpl(`${base}${PROXY_PREFIX}replicate/v1/models/prunaai/p-image/predictions`, { ...opts, method, headers, body: fallbackBody });
+      }
+    }
     if (first.status !== 401 || !canRetry) return first;
     await drain(first);
     return send(true);

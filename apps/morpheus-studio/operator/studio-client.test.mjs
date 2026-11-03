@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { studio, callTool, readEvents, isStudioUnavailable, StudioUnavailable } from '../src/studio/api.ts';
-import { fmt } from '../src/studio/payer-status.ts';
+import { studio, callTool, readEvents, isStudioUnavailable, StudioUnavailable } from '../src/cloud-studio/studio/api.ts';
+import { fmt } from '../src/cloud-studio/studio/payer-status.ts';
 
 // Stubs the network for one test; the real fetch comes back afterwards.
 async function withAnswer(response, run) {

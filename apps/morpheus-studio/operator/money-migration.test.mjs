@@ -2,12 +2,17 @@
 // against a real Postgres as a separate step (see the run report).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILE = path.join(ROOT, 'supabase', 'migrations', '20261024170100_studio_money.sql');
+if (!existsSync(FILE)) {
+  test('money-migration (homepage root only)', { skip: 'supabase/migrations not present in Local Studio' }, () => {});
+  process.exit(0);
+}
 const sql = await readFile(FILE, 'utf8');
 const tables = [...sql.matchAll(/create table if not exists public\.(\w+) \(/g)].map(m => m[1]);
 const blockOf = name => {

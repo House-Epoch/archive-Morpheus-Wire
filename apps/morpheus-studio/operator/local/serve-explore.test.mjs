@@ -208,6 +208,31 @@ test('403 not_allowed is explore_not_connected', async () => {
   assert.equal(err.code, 'explore_not_connected');
 });
 
+test('403 not_allowed on z-image-turbo or nano-banana-2.1 falls back to prunaai/p-image when the cloud allow-list only permits p-image', async () => {
+  const dir = await tempDir();
+  const { serve, cloudCalls } = setup({
+    dir,
+    route: (url) => {
+      if (url === DELIVERY) return new Response(PNG_REPLICATE);
+      if (url.endsWith('/v1/models/prunaai/p-image/predictions')) return replicateOk();
+      return new Response(JSON.stringify({ error: 'not_allowed' }), { status: 403 });
+    },
+  });
+  const out = await serve({
+    person: 'local',
+    project: 'p',
+    prompts: [
+      { label: 'Sketch', prompt: 'a blue door', size: '1024x1536' },
+      { label: 'Ref sketch', prompt: 'julie at the door', size: '1536x1024', references: [{ bytes: Buffer.from([1, 2, 3]) }] },
+    ],
+  });
+  assert.equal(out.length, 2);
+  const pImageCalls = cloudCalls.filter(c => c.url === SERVE + 'replicate/v1/models/prunaai/p-image/predictions');
+  assert.equal(pImageCalls.length, 2);
+  const ratios = pImageCalls.map(c => JSON.parse(c.init.body).input.aspect_ratio).sort();
+  assert.deepEqual(ratios, ['16:9', '9:16']);
+});
+
 test('a network error is explore_unreachable, and the error does not carry the token', async () => {
   const { serve } = setup({
     dir: await tempDir(),

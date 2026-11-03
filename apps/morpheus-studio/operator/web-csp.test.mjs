@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 // with no 'unsafe-eval'. The graph renderer runs under it because the navigator imports 'pixi.js/unsafe-eval'.
 // Boots the real server on a spare port.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+if (!existsSync(path.join(root, 'terms.json'))) { test('web-csp (homepage root only)', { skip: 'terms.json not present in Local Studio' }, () => {}); process.exit(0); }
 const dist = path.join(root, 'dist');
 const indexPath = path.join(dist, 'index.html');
 const PORT = 5300 + Math.floor(Math.random() * 500);

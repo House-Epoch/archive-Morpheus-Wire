@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { SPA_ROUTE, STUDIO_API, studioUnavailable } from '../studio-guard.mjs';
+import { existsSync } from 'node:fs';
+if (!existsSync(new URL('../studio-guard.mjs', import.meta.url))) { test('web-guard (homepage root only)', { skip: 'studio-guard.mjs not present in Local Studio' }, () => {}); process.exit(0); }
+const { SPA_ROUTE, STUDIO_API, studioUnavailable } = await import('../studio-guard.mjs');
 
 // The same wiring as server.mjs: the 503 answer, then the SPA fallback that must skip the API prefixes.
 async function withSite(run) {

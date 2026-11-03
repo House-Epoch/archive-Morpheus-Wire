@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GraphNavigator, castLooksHtml, hiddenProp } from '../src/vendor/graph-navigator/graph-navigator.js';
+import { GraphNavigator, castLooksHtml, hiddenProp } from '../src/cloud-studio/vendor/graph-navigator/graph-navigator.js';
 
 const ID = 'identity_evan_base_0001';
 const MEDIA_SHEET = 'media_' + 'b'.repeat(32);

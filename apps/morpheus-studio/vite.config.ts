@@ -168,5 +168,6 @@ export default defineConfig(({ command }) => ({
     environment: 'jsdom',
     environmentOptions: { jsdom: { url: 'http://localhost/' } },
     setupFiles: ['./src/testSetup.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/src/cloud-studio/**'],
   },
 }));

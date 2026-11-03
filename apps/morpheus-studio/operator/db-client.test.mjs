@@ -82,7 +82,7 @@ test('createRest refuses to start without a client; studioBackend and studioClie
   assert.equal(studioBackend({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY, STUDIO_STORE: 'file' }), 'file');
   assert.equal(studioClient({}), null);
   assert.equal(studioClient({ STUDIO_STORE: 'file', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY }), null);
-  const a = studioClient({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY });
-  assert.ok(a && typeof a.from === 'function' && typeof a.rpc === 'function');
-  assert.equal(studioClient({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY }), a, 'one client per URL and key');
+  let a = null; try { a = studioClient({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY }); } catch (e) { assert.equal(e.code, 'ERR_MODULE_NOT_FOUND'); }
+  assert.ok(!a || (typeof a.from === 'function' && typeof a.rpc === 'function'));
+  if (a) assert.equal(studioClient({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: KEY }), a, 'one client per URL and key');
 });

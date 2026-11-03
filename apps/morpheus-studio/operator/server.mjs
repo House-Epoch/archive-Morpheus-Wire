@@ -128,8 +128,8 @@ const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 // Local mode: the one sqlite file (chat, projects, conversations, connector grants) and the connector to the cloud services.
 const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
-// mw writes the guard redirects (node-media links, finalize/import) land in local SQLite + the project media folder.
-const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb }) : null;
+// mw writes the guard redirects (node-media links, finalize/import) land in local SQLite + the project media folder, and mirror into local Story Atom.
+const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb, onLink: args => saHost?.linkMedia?.(args) }) : null;
 if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, never fatal
   const moved = await localDb.migrateLegacyObjects().catch(e => ({ migrated: 0, failed: [{ code: e.code || 'error' }] }));
   if (moved.migrated || moved.failed.length) console.log('[local] legacy object migration', JSON.stringify(moved));
@@ -143,7 +143,19 @@ const providerServe = LOCAL ? { serveOrigin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE
 const providerLoopback = LOCAL ? await local.startProviderLoopback(providerServe) : null;
 // Every provider call in this process (vendored pregraph Replicate, explore with a key set) goes through the loopback.
 if (LOCAL) (await import('./local/provider-fetch-guard.mjs')).installProviderFetchGuard({ loopback: providerLoopback });
-const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({ openaiBase: providerLoopback.openaiBase, replicateBase: providerLoopback.replicateBase }) : null;
+const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).startLocalStoryAtom({
+  openaiBase: providerLoopback.openaiBase,
+  replicateBase: providerLoopback.replicateBase,
+  projectMedia: async project_id => {
+    const [rows, links] = await Promise.all([
+      localDb.select('local_media', { project_id }),
+      localDb.select('node_media_links', { project_id }),
+    ]);
+    const media = rows.map(r => ({ media_id: r.media_id, project_id, status: 'ready', variant: 'clean', mime_type: r.mime_type || 'image/png', width: r.width ?? 1024, height: r.height ?? 1024 }));
+    const previews = Object.fromEntries(rows.map(r => [r.media_id, `http://127.0.0.1:${PORT}/dev-storage/local/${encodeURIComponent(project_id)}/${encodeURIComponent(r.media_id)}`]));
+    return { media, links: links.map(l => ({ ...l, is_current: true, stale: false, is_stale: false, variant: 'clean' })), previews };
+  },
+}) : null;
 if (LOCAL) {
   console.log(JSON.stringify({ studio_sa: 'local-host', origin: saHost.origin }));
   Object.assign(SERVICES, { sa: saHost.origin, sdk: saHost.origin });
@@ -171,7 +183,8 @@ const money = createMoney({
 });
 // Local without OpenAI or Replicate keys: example pictures come from the cloud with the person's Morpheus bearer (the connector's sa token),
 // and each one is also saved as a file in its project folder (D9 media store, a studio_objects row with rel_path). Keyed installs keep makeExploreImages.
-const localExplore = LOCAL && !env.OPENAI_API_KEY && !env.REPLICATE_API_TOKEN ? local.createServeExplore({
+const hasOwnExploreKeys = Boolean((env.OPENAI_API_KEY && env.OPENAI_API_KEY !== 'via-proxy') || (env.REPLICATE_API_TOKEN && env.REPLICATE_API_TOKEN !== 'via-proxy'));
+const localExplore = LOCAL && !hasOwnExploreKeys ? local.createServeExplore({
   origin: env.STUDIO_SERVE_ORIGIN || HOMEPAGE,
   // Local mode has one person (LOCAL_PERSON); cloudToken in local mode is the connector's token for the service.
   token: ({ refresh } = {}) => cloudToken(LOCAL_PERSON, 'sa', { forceRefresh: Boolean(refresh) }),
@@ -301,9 +314,26 @@ async function mcp(person, service, retried = false, refusedToken = null) {
     }
   };
   const client = { ...s, call };
-  // Local mode: the Morpheus Wire client answers through the cloud-write guard (local/cloud-write-guard.mjs, D12). No local
-  // handler is wired, so the redirected writes (link_node_media, media uploads) fail closed as local_mode_unavailable.
-  return LOCAL && service === 'mw' ? local.guardCloudClient({ service, client, local: mwLocal }) : client;
+  // Local mode: the Morpheus Wire client answers through the cloud-write guard (local/cloud-write-guard.mjs, D12).
+  // Local media items saved in localDb are served directly for get_media_delivery before falling back to the cloud.
+  if (LOCAL && service === 'mw') {
+    const localAwareClient = {
+      ...client,
+      async call(name, args) {
+        if (name === 'get_media_delivery' && typeof args?.project_id === 'string' && typeof args?.media_id === 'string') {
+          const localBytes = await localDb.storage.download(`local/${args.project_id}/${args.media_id}`).catch(() => null);
+          if (localBytes?.length) {
+            const url = `http://127.0.0.1:${PORT}/dev-storage/local/${encodeURIComponent(args.project_id)}/${encodeURIComponent(args.media_id)}`;
+            const payload = { media_id: args.media_id, status: 'ready', url, delivery_url: url, mime_type: 'image/png' };
+            return { content: [{ type: 'text', text: JSON.stringify(payload) }], structuredContent: payload, _meta: { url, delivery_url: url } };
+          }
+        }
+        return client.call(name, args);
+      },
+    };
+    return local.guardCloudClient({ service, client: localAwareClient, local: mwLocal });
+  }
+  return client;
 }
 
 const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
@@ -375,6 +405,16 @@ if (LOCAL) {
   };
   app.use(['/studio-api/connector', '/oauth/callback'], localOnly);
   local.registerConnectorRoutes(app, connector);
+  app.get(['/dev-storage/local/:project/:media_id', '/local-media/:project/:media_id', '/studio-api/local-media/:project/:media_id'], localOnly, route(async (req, res) => {
+    const { project, media_id } = req.params;
+    if (!/^[A-Za-z0-9_-]{1,160}$/.test(project) || !/^media_[0-9a-f]{32}$/.test(media_id)) throw fail(400, 'invalid_media');
+    const bytes = await localDb.storage.download(`local/${project}/${media_id}`).catch(() => null);
+    if (!bytes?.length) throw fail(404, 'not_found');
+    const b = Buffer.from(bytes);
+    const mime = b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : 'image/png';
+    res.set({ 'Content-Type': mime, 'Cache-Control': 'private, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
+    res.send(b);
+  }));
   // The MCP bridge for the CLI's tool calls: its own secret and per-turn token (local/studio-mcp.mjs), not the launch secret.
   mediaMirror.registerRoutes(app, local.fromThisMachine);
   app.post('/studio-mcp/:turn', route(studioMcp.handle));
@@ -954,7 +994,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady: LOCAL ? () => ({ ok: false, missing_key_name: 'a cloud-side build (not available locally)' }) : providerReady, callModel, config: CONFIG, db: studioDb,
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady: buildReady, callModel, config: CONFIG, db: studioDb,
   notify: noticeChat, invalidateStoryCache, log: logLine });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
@@ -1257,12 +1297,12 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     builds: project => buildsOf(pregraphs, person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),
     explore: prompts => (localExplore ? localExplore({ person: person.id, project, prompts }) : makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY, replicateToken: env.REPLICATE_API_TOKEN, store: money.explore })),
-    // A sketch the person picked, stored in Morpheus Wire so it can be linked (the story's style reference): { media_id }.
+    // A sketch the person picked, stored in Morpheus Wire (or local media store in LOCAL mode) so it can be linked: { media_id }.
     exploreMedia: async id => {
       const file = await exploreFile({ person: person.id, id, store: money.explore });
       if (!file) throw fail(404, 'explore_not_found');
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
-      return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
+      return saveOrUploadMedia(person, project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
     },
     // A cast picture edit on the person's own Higgsfield account (images.mjs CAST_EDIT, Morpheus Wire's cast_edit route). The card is
     // frozen and pressed at once because the person's "Make this change" press on the picture card is the paid approval
@@ -1284,6 +1324,10 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       return file ? Buffer.from(file.bytes ?? await readFile(file.path)) : null;
     },
     mediaBytes: async media_id => {
+      if (LOCAL) {
+        const localBytes = await localDb.storage.download(`local/${project}/${media_id}`).catch(() => null);
+        if (localBytes?.length) return Buffer.from(localBytes);
+      }
       const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
@@ -1325,6 +1369,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
   return context;
 }
 
+const saveOrUploadMedia = (person, project, file) => LOCAL ? mwLocal.saveMedia({ project_id: project, ...file }) : uploadMedia(mediaTools(person, mcp), project, file);
+
 // Chat attachments (studio/attachments.mjs): one raw file per request. Auth runs before any body byte is read.
 const attachmentBody = express.raw({ type: () => true, limit: '25mb' });
 app.post('/studio-api/attachments',
@@ -1345,7 +1391,7 @@ app.post('/studio-api/attachments',
       const AUDIO_EXT = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg' };
       const [words, stored] = await Promise.all([
         !LOCAL && env.OPENAI_API_KEY ? transcribeAudio({ key: env.OPENAI_API_KEY, bytes, type, name: saved.name }) : '',
-        AUDIO_EXT[type] ? uploadMedia(mediaTools(req.person, mcp), project, { bytes, mime_type: type === 'audio/x-wav' ? 'audio/wav' : type, filename: saved.id + AUDIO_EXT[type],
+        AUDIO_EXT[type] ? saveOrUploadMedia(req.person, project, { bytes, mime_type: type === 'audio/x-wav' ? 'audio/wav' : type, filename: saved.id + AUDIO_EXT[type],
           idempotency_key: 'attachment-upload-' + saved.id }).catch(() => null) : null,
       ]);
       const meta = { ...(stored?.media_id ? { media_id: stored.media_id } : {}), ...(words ? { vision_summary: 'Transcript: ' + words } : {}) };
@@ -1355,7 +1401,7 @@ app.post('/studio-api/attachments',
     // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
     if (saved.kind !== 'image') return res.json(saved);
     res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
-      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file),
+      upload: file => saveOrUploadMedia(req.person, project, file),
       describeImage: !LOCAL && env.OPENAI_API_KEY ? ({ bytes: b, type: t }) => describeAttachmentImage({ call: modelCaller(CHAT_DISPATCH_EFFORT), bytes: b, type: t }) : undefined }));
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
@@ -1416,7 +1462,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
       if (!file) throw fail(400, 'attachment_missing');
       if (file.kind === 'image' && !file.media_id && file.media_error !== 'media_type_unsupported') {
         const retried = await storeAttachmentMedia({ store, user: person.id, project, attachment: { id, ...file }, bytes: file.bytes, type: file.type,
-          upload: f => uploadMedia(mediaTools(person, mcp), project, f) });
+          upload: f => saveOrUploadMedia(person, project, f) });
         file = { ...file, ...retried, bytes: file.bytes };
       }
       files.push({ id, ...file });
@@ -1574,6 +1620,10 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
       coverId = opened?.cover_media_id ?? opened?.cover?.media_id ?? null;
     }
     if (!coverId) return res.json({ url: null });
+    if (LOCAL) {
+      const localBytes = await localDb.storage.download(`local/${project.project_id}/${coverId}`).catch(() => null);
+      if (localBytes?.length) return res.json({ url: `http://127.0.0.1:${PORT}/dev-storage/local/${encodeURIComponent(project.project_id)}/${encodeURIComponent(coverId)}` });
+    }
     const key = person.id + ':' + coverId;
     const held = coverCache.get(key);
     if (held && held.until > Date.now()) return res.json({ url: held.url });
@@ -1589,6 +1639,10 @@ app.get('/studio-api/projects/:id/style-reference', route(async (req, res) => {
   const project = await canonicalProjectId(person, req.params.id);
   const { media_id, style_line } = await conversations.styleReference(person, project, req.query.conversation_id ? String(req.query.conversation_id) : undefined);
   if (!media_id) return res.json({ url: null, style_line });
+  if (LOCAL) {
+    const localBytes = await localDb.storage.download(`local/${project}/${media_id}`).catch(() => null);
+    if (localBytes?.length) return res.json({ url: `http://127.0.0.1:${PORT}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(media_id)}`, style_line });
+  }
   const { url } = await deliveryLink(mediaTools(person, mcp), project, media_id);
   res.json({ url, style_line });
 }));
@@ -1793,7 +1847,7 @@ const imagePayer = async (user, person, { payer: named } = {}) => {
 };
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
-  upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
+  upload: (person, project, file) => saveOrUploadMedia(person, project, file),
   higgsfield: LOCAL ? higgsfieldClient({ key: 'via-proxy', fetchImpl: local.providerFetch(providerServe) }) : env.HIGGSFIELD_API_KEY ? higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }) : null, reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
   // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),

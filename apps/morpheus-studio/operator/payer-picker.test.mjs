@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { payerStatus, PAYER_NAMES } from '../src/studio/payer-status.ts';
+import { payerStatus, PAYER_NAMES } from '../src/cloud-studio/studio/payer-status.ts';
 
 const wallet = { balance: 1250.5 };
 const prov = (higgsfield, runway, available = true) => ({

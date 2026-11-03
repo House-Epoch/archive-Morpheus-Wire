@@ -55,7 +55,7 @@ export function loopbackHttpBase(value) {
  * Guard: any Origin header, or Sec-Fetch-Site cross-site/same-site, is 403 BROWSER_REQUEST_REFUSED; a missing or wrong
  * x-studio-local is 401 LOCAL_SECRET_REQUIRED; a POST whose media type is not application/json is 415 JSON_REQUIRED.
  */
-export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), openaiBase, openaiKey = 'via-proxy', replicateBase, dataDir, secret: providedSecret, log = rec => console.error(JSON.stringify(rec)) } = {}) {
+export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), openaiBase, openaiKey = 'via-proxy', replicateBase, dataDir, secret: providedSecret, projectMedia, log = rec => console.error(JSON.stringify(rec)) } = {}) {
   if (!loopbackHttpBase(openaiBase)) throw new Error('STORY_ATOM_OPENAI_BASE_NOT_LOOPBACK: openaiBase must be the local OpenAI-compatible proxy (http://127.0.0.1:<port>/v1)');
   if (replicateBase !== undefined && !loopbackHttpBase(replicateBase)) throw new Error('STORY_ATOM_REPLICATE_BASE_NOT_LOOPBACK: replicateBase must be the local Replicate proxy (http://127.0.0.1:<port>/replicate)');
   if (typeof openaiKey !== 'string' || !openaiKey) throw new Error('STORY_ATOM_OPENAI_KEY_MISSING');
@@ -81,11 +81,12 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
     restoreEnv();
     throw new Error(`STORY_ATOM_DATA_DIR_MISMATCH: this process already loaded Story Atom with ${core.DATA}`);
   }
-  const [{ createApp }, { createCommitStore }, { sweepInterruptedRuns }, { morpheusClient }, { callModel }] = await Promise.all([
+  const [{ createApp }, { createCommitStore }, { sweepInterruptedRuns }, { morpheusClient }, { linkMedia }, { callModel }] = await Promise.all([
     import(new URL('service/app.mjs', VENDOR).href),
     import(new URL('service/sa/store/commit.mjs', VENDOR).href),
     import(new URL('service/sa/runs.mjs', VENDOR).href),
     import(new URL('service/sa/morpheus.mjs', VENDOR).href),
+    import(new URL('service/sa/media.mjs', VENDOR).href),
     import(new URL('pregraph/pregraph.mjs', VENDOR).href),
   ]);
 
@@ -145,8 +146,10 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
 
   // Dev mode: SA_DEV_USER with no SERVICE_TOKEN (tokenless calls act as DEV_USER). SA_PUBLIC_URL is this host, so open_workspace
   // issues a Graph stream on this loopback origin (sa/dev-local.mjs, sdk/bridge.mjs streamUrl).
-  const env = { SA_DEV_USER: DEV_USER, SA_PUBLIC_URL: origin };
-  app = createApp({ store, env, morpheus: morpheusClient({ url: null, serviceToken: null }), deps: { callModel }, log });
+  const env = { SA_DEV_USER: DEV_USER, SA_PUBLIC_URL: origin, ...(typeof projectMedia === 'function' ? { MW_INTERNAL_URL: origin, SA_DEV_INTERNAL_TOKEN: secret } : {}) };
+  const fetchImpl = typeof projectMedia === 'function' ? async (url, init) => { if (String(url ?? '').endsWith('/internal/project_media')) { const body = init?.body ? JSON.parse(String(init.body)) : {}; return new Response(JSON.stringify(await projectMedia(body.project_id)), { status: 200, headers: { 'content-type': 'application/json' } }); } return fetch(url, init); } : undefined;
+  const linkNodeMediaInSa = async args => { const r = await linkMedia(store, args); store.onCommit?.(); setTimeout(() => store.onCommit?.(), 1050).unref(); return r; };
+  app = createApp({ store, env, morpheus: morpheusClient({ url: null, serviceToken: null }), deps: { callModel, ...(fetchImpl ? { fetchImpl } : {}) }, log });
 
   // The project row the vendored createProject writes (sa/projects.mjs), keyed by a project id minted elsewhere.
   const ensureProject = async ({ project_id, name } = {}) => {
@@ -173,5 +176,5 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
     })();
     return closing;
   };
-  return { origin, saPath: '/mcp', sdkPath: '/internal/sdk/mcp', dbPath: base.file, store, secret, secretHeader: 'x-studio-local', ensureProject, close };
+  return { origin, saPath: '/mcp', sdkPath: '/internal/sdk/mcp', dbPath: base.file, store, secret, secretHeader: 'x-studio-local', ensureProject, linkMedia: linkNodeMediaInSa, close };
 }

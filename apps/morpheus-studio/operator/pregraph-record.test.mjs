@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { recordEvent, seenList, seenKey } from './pregraph-record.mjs';
-import { tickerOf } from '../src/studio/build-ticker.ts';
+import { tickerOf } from '../src/cloud-studio/studio/build-ticker.ts';
 
-const fixture = name => JSON.parse(fs.readFileSync(new URL(`../src/studio/fixtures/${name}`, import.meta.url), 'utf8')).events;
+const fixture = name => JSON.parse(fs.readFileSync(new URL(`../src/cloud-studio/studio/fixtures/${name}`, import.meta.url), 'utf8')).events;
 const newRun = () => ({ events: [], seen: {} });
 // What the run view sends: the newest eight events, and every seen key.
 const viewOf = state => ({ events: state.events.slice(-8), seen: seenList(state.seen) });

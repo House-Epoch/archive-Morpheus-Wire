@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { workspaceSettings, workspaceSummary } from '../src/studio/workspace-settings.ts';
+import { workspaceSettings, workspaceSummary } from '../src/cloud-studio/studio/workspace-settings.ts';
 
 const SHEET = 'media_' + 'f3845e81c90648d18018eac5f5565d4f';
 const value = (c, key) => workspaceSettings(c).find(s => s.key === key);
@@ -34,11 +34,11 @@ test('once a style reference sheet is set, the Style cell opens it instead of as
 });
 
 test('the header renders the sheet popover from the Style cell and loads it through the Studio', () => {
-  const header = readFileSync(new URL('../src/studio/WorkspaceHeader.tsx', import.meta.url), 'utf8');
+  const header = readFileSync(new URL('../src/cloud-studio/studio/WorkspaceHeader.tsx', import.meta.url), 'utf8');
   assert.match(header, /s\.sheet \? \(sheet \? closeSheet\(\) : openSheet\(\)\) : onAsk/);
   assert.match(header, /data-testid="studio-style-reference"/);
   assert.match(header, /<img src=\{sheet\.ref\.url\} alt="Style reference" \/>/);
-  const room = readFileSync(new URL('../src/studio/StudioRoom.tsx', import.meta.url), 'utf8');
+  const room = readFileSync(new URL('../src/cloud-studio/studio/StudioRoom.tsx', import.meta.url), 'utf8');
   assert.match(room, /loadStyleReference=\{\(\) => studio<StyleReference>\(token, '\/projects\/' \+ encodeURIComponent\(project\) \+ '\/style-reference'/);
   const server = readFileSync(new URL('./server.mjs', import.meta.url), 'utf8');
   assert.match(server, /app\.get\('\/studio-api\/projects\/:id\/style-reference'/);

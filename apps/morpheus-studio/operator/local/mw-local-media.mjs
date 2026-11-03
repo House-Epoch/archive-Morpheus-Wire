@@ -29,7 +29,7 @@ const text = (v, max = 200) => (typeof v === 'string' && v.trim() && v.length <=
 const keyOf = (project, media_id) => 'local/' + project + '/' + media_id;
 const ready = (row) => ({ media_id: row.media_id, width: row.width ?? null, height: row.height ?? null, status: 'ready' });
 
-export function createMwLocalMedia({ db, storage = db?.storage, log = defaultLog } = {}) {
+export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, log = defaultLog } = {}) {
   if (!db || !storage) throw fail('local_media_db_missing', 500);
   const emit = action => log({ ts: new Date().toISOString(), event: 'mw_local_media', action });
 
@@ -60,6 +60,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, log = defaultLog
       updated_at: new Date().toISOString(),
     };
     await db.upsert('node_media_links', row, ['project_id', 'node', 'media_id', 'role', 'time_point']);
+    if (typeof onLink === 'function') await onLink({ project_id: row.project_id, node: row.node, media_id: row.media_id, role: row.role === 'exploration_base' ? 'reference' : row.role, time_point: row.time_point, workspace_id: row.workspace_id, rebase: row.rebase }).catch(() => {});
     emit('linked');
     return { linked: true, node: row.node, media_id: row.media_id };
   }
