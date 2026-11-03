@@ -169,6 +169,12 @@ export function gridShape(n) {
 // THE GUIDE EDIT PRESET (EJ 2026-10-26): every prompt that paints onto a guide (guides.js: the cast sheet, an age variant of a sheet,
 // a storyboard's cell guide) opens with this, then the route's own prompt. Image 1 is the guide; its cells and lines stay put.
 export const GUIDE_EDIT = 'Edit image, maintain guided cells,';
+// Image regeneration (Nik 2026-11-03): the first words are always "Edit image"; everything after says what to change and how to correct it.
+export function imageEditPrompt(change) {
+  const said = clean(change).replace(/^edit image[\s,:.-]*/i, '');
+  if (!said) throw new Error('change_required');
+  return `Edit image, ${said}`;
+}
 
 // Spec 420:2381 (CAST STEP 1), verbatim, filled from the graph. Source: _media/runs/spec-round2-verbatim.md.
 // The bracketed fields are CHARACTER NAME, APPEARANCE, AGE, WARDROBE, NOTABLE MARK (optional, with its own sentence) and the

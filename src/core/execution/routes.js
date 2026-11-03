@@ -94,6 +94,9 @@ export const ROUTES = Object.freeze({
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 16:9 2×2 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
   frame_regenerate: edit('workspace', { wave: null, max_jobs: 1 }),
+  // Nik 2026-11-03: regeneration is the original image into Nano Banana 2.1 with a prompt that opens with "Edit image" and says what to
+  // change and how to correct it. Any linked image; it runs as a one-item wave, so its approval, job and link are the ordinary ones.
+  image_edit: text('workspace', { aspect: 'workspace', wave: null, max_jobs: 1 }),
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   // video_role: the optional grounding-video slot (slot 6 of the clip inputs; node slot grounding_media, Nik 2026-10-31).

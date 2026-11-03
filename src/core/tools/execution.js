@@ -8,7 +8,7 @@ import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
-import { subtractDialogue, videoClipPrompt } from '../prompts/presets.js';
+import { subtractDialogue, videoClipPrompt, imageEditPrompt } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
@@ -80,6 +80,10 @@ export async function prepareWaveItem(ctx, p) {
   assertGroundingFits(request.route, p.grounding_media);
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  if (request.route === 'image_edit') {
+    const { edit: { change, media_id, association }, ...job } = request;
+    return prepareProviderJob(ctx, { ...job, prompt: imageEditPrompt(change), inputs: [{ role: 'image_references', media_id }], association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  }
   if (request.route === 'clip') return prepareClipItem(ctx, p, request);
   if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
   const graph = await itemGraph(ctx, p, request);

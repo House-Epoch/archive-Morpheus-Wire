@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { KINDS, WAVES, assertStyleConfirmed, estimate, selected, waveItems } from '../execution/waves.js';
-import { withFinalPrompts } from '../execution/jobs.js';
+import { KINDS, WAVES, assertStyleConfirmed, estimate, requestImageEdit, selected, waveItems } from '../execution/waves.js';
+import { WORKSPACE_RATIOS, withFinalPrompts } from '../execution/jobs.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
-import { nodeId, projectId, waveId, workspaceId } from '../ids.js';
+import { mediaId, nodeId, projectId, waveId, workspaceId } from '../ids.js';
 import { fillRest } from '../execution/fill-rest.js';
 import { preflightItem } from './execution.js';
 
@@ -103,6 +103,16 @@ async function generateAll(ctx, p) {
 }
 
 export const waveTools = [
+  {
+    name: 'request_image_edit', title: 'Regenerate an image', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
+    description: 'Regenerate one existing image: the original goes into Nano Banana 2.1 with a prompt that opens with "Edit image" and says what to change and how to correct it. The result takes the original\'s place. Name a storyboard frame by time_point, or any linked image by node (and media_id). Returns one wave with its price; the person approves it like any wave. Recompose the director board afterwards.',
+    input: z.object({ project_id: projectId, workspace_id: workspaceId, time_point: z.string().max(40).optional(), node: nodeId.optional(), media_id: mediaId.optional(),
+      change: z.string().min(3).max(2000), aspect_ratio: z.enum(WORKSPACE_RATIOS).optional(), idempotency_key: z.string().min(8).max(100) }).strict(),
+    run: async (ctx, p) => {
+      const w = await requestImageEdit(ctx, p);
+      return { data: { ...w, approve: approve(w) }, summary: 'Image edit: about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval; nothing is spent until the person approves.' };
+    },
+  },
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
     description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) and return its items and price; show both to the person. The person approves in chat (Story Atom story_atom_approval present, then confirm with their words). If the person told the agent in chat it may approve on their behalf, the agent may call story_atom_approval action approve itself; every approval returns the price and items, and the person can withdraw this any time in chat. ' +
