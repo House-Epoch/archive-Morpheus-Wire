@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cliRouteCaller, selectedProvider, flattenMessages, childEnv } from './cli-route.mjs';
+import { cliRouteCaller, selectedProvider, flattenMessages, childEnv, MCP_TOOL_TIMEOUT_SEC, MCP_TOOL_TIMEOUT_MS } from './cli-route.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-route-'));
 const write = (name, body) => { const f = path.join(tmp, name); fs.writeFileSync(f, body); return f; };
@@ -99,34 +99,40 @@ test('childEnv keeps an allowlist and drops secrets', () => {
   for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'STUDIO_SECRET', 'GITHUB_TOKEN', 'RANDOM_VAR']) assert.equal(env[k], undefined, k);
 });
 
-const mcpScript = write('mcp.mjs', "import fs from 'node:fs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);const m=r.mcp;const cfg=m&&m.config_path&&fs.existsSync(m.config_path)?fs.readFileSync(m.config_path,'utf8'):null;console.log(JSON.stringify({ok:true,text:JSON.stringify({mcp:m,cfg,h0:process.env.STUDIO_MCP_H0||null,gt:process.env.GROK_FOLDER_TRUST||null,kt:process.env.KIMI_CODE_TRUST_WORKSPACE||null,leak:process.env.OPENAI_API_KEY||null})}));});");
+const mcpScript = write('mcp.mjs', "import fs from 'node:fs';let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);const m=r.mcp;const cfg=m&&m.config_path&&fs.existsSync(m.config_path)?fs.readFileSync(m.config_path,'utf8'):null;console.log(JSON.stringify({ok:true,text:JSON.stringify({mcp:m,cfg,h0:process.env.STUDIO_MCP_H0||null,mcpTimeout:process.env.MCP_TOOL_TIMEOUT||null,gt:process.env.GROK_FOLDER_TRUST||null,kt:process.env.KIMI_CODE_TRUST_WORKSPACE||null,leak:process.env.OPENAI_API_KEY||null})}));});");
 const mcp = { url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer SECRET123' } };
 
-test('claude: mcp config is a temp file with the secret, deleted after the turn; secret never in the request', async () => {
+test('claude: mcp config is a temp file with the secret, deleted after the turn; MCP_TOOL_TIMEOUT >= 330s; secret never in the request', async () => {
   process.env.OPENAI_API_KEY = 'must-not-leak';
   const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: 'claude', log: () => {} });
   const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
   assert.equal(r.leak, null);
   assert.match(r.mcp.config_path, /studio-mcp-.*\.json$/);
+  assert.equal(r.mcp.tool_timeout_sec, MCP_TOOL_TIMEOUT_SEC);
+  assert.ok(r.mcp.tool_timeout_sec >= 330);
+  assert.equal(r.mcpTimeout, String(MCP_TOOL_TIMEOUT_MS));
+  assert.ok(Number(r.mcpTimeout) >= 330_000);
   assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
   assert.deepEqual(JSON.parse(r.cfg), { mcpServers: { studio: { type: 'http', url: mcp.url, headers: mcp.headers } } });
   assert.equal(fs.existsSync(r.mcp.config_path), false);
   delete process.env.OPENAI_API_KEY;
 });
 
-test('codex: secret travels by env var, not by request or file', async () => {
+test('codex: secret travels by env var, not by request or file, with tool_timeout_sec >= 330', async () => {
   const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: 'codex', log: () => {} });
   const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
   assert.deepEqual(r.mcp.header_envs, { Authorization: 'STUDIO_MCP_H0' });
+  assert.equal(r.mcp.tool_timeout_sec, MCP_TOOL_TIMEOUT_SEC);
+  assert.ok(r.mcp.tool_timeout_sec >= 330);
   assert.equal(r.h0, 'Bearer SECRET123');
   assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
 });
 
 for (const [id, gt, kt] of [['grok', '0', null], ['kimi', null, '1']]) {
-  test(`${id}: secret travels by env var (the entry writes the project config), folder trust set for this turn only`, async () => {
+  test(`${id}: secret travels by env var (the entry writes the project config), folder trust and tool_timeout_sec >= 330 set for this turn only`, async () => {
     const call = cliRouteCaller({ repoRoot: fakeRepo, ...fake(mcpScript), provider: id, log: () => {} });
     const r = JSON.parse((await call({ messages: [{ role: 'user', content: 'x' }], mcp })).text);
-    assert.deepEqual(r.mcp, { url: mcp.url, header_envs: { Authorization: 'STUDIO_MCP_H0' } });
+    assert.deepEqual(r.mcp, { url: mcp.url, header_envs: { Authorization: 'STUDIO_MCP_H0' }, tool_timeout_sec: MCP_TOOL_TIMEOUT_SEC });
     assert.equal(r.h0, 'Bearer SECRET123');
     assert.equal(JSON.stringify(r.mcp).includes('SECRET123'), false);
     assert.equal(r.gt, gt); assert.equal(r.kt, kt);

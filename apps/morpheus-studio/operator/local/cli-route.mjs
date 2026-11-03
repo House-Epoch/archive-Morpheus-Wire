@@ -13,6 +13,8 @@ const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(HERE, '..', '..', '..', '..');
 const DEFAULT_TIMEOUT_MS = 600_000;
+export const MCP_TOOL_TIMEOUT_SEC = 330;
+export const MCP_TOOL_TIMEOUT_MS = MCP_TOOL_TIMEOUT_SEC * 1000;
 const KNOWN = new Set(['claude', 'codex', 'agy', 'grok', 'kimi']);
 
 export const defaultSettingsFile = () => path.join(os.homedir(), '.morpheuswire', 'settings.json');
@@ -82,7 +84,7 @@ function resolvePython({ python, settingsFile, repoRoot }) {
 const ENV_ALLOW = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE',
   'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USER',
   'LANG', 'LC_ALL', 'TERM', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE',
-  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']);
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MCP_TOOL_TIMEOUT']);
 const ENV_PROVIDER_DIR = /^(CLAUDE|CODEX|GROK|KIMI|AGY|GEMINI)_(CONFIG|HOME)[A-Z_]*$/;
 const ENV_DENY = /(KEY|TOKEN|SECRET|PASSWORD|SUPABASE|OPENAI|ANTHROPIC|STUDIO)/;
 
@@ -108,8 +110,11 @@ function prepareMcp(mcp, id) {
     file = path.join(os.tmpdir(), `studio-mcp-${randomUUID()}.json`);
     fs.writeFileSync(file, JSON.stringify({ mcpServers: { studio: { type: 'http', url: request.url, headers } } }), { mode: 0o600 });
     request.config_path = file;
+    request.tool_timeout_sec = MCP_TOOL_TIMEOUT_SEC;
+    env.MCP_TOOL_TIMEOUT = String(MCP_TOOL_TIMEOUT_MS);
   } else if (id === 'codex' || id === 'grok' || id === 'kimi') {
     request.header_envs = {};
+    request.tool_timeout_sec = MCP_TOOL_TIMEOUT_SEC;
     Object.entries(headers).forEach(([name, value], i) => {
       const variable = `STUDIO_MCP_H${i}`;
       env[variable] = String(value);

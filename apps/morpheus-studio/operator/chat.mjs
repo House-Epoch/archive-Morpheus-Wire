@@ -45,12 +45,12 @@ export function loadSkillNotes(dir) {
 // With STUDIO_LOCAL unset they are the fixed cloud values.
 const localMs = (name, local, cloud) => process.env.STUDIO_LOCAL === '1' ? (Number(process.env[name]) || local) : cloud;
 /** One person turn: its reply is stored this many ms after the person's message arrived (a wait behind a notice turn counts, N36). */
-export const DEADLINE_MS = localMs('STUDIO_LOCAL_CHAT_DEADLINE_MS', 180000, 40000);
+export const DEADLINE_MS = localMs('STUDIO_LOCAL_CHAT_DEADLINE_MS', 420000, 40000);
 /** A person turn's tool work stops taking new calls after this many ms (from the arrival of the message) or this many rounds with tools; the reply is then written with no tools. */
-export const TOOL_BUDGET_MS = localMs('STUDIO_LOCAL_TOOL_BUDGET_MS', 120000, 18000);
+export const TOOL_BUDGET_MS = localMs('STUDIO_LOCAL_TOOL_BUDGET_MS', 360000, 18000);
 export const TOOL_ROUNDS = 3;
 /** A tool call still running at this many ms is not awaited for the reply: its result is stored when it lands. */
-export const TOOL_WAIT_MS = localMs('STUDIO_LOCAL_TOOL_WAIT_MS', 150000, 30000);
+export const TOOL_WAIT_MS = localMs('STUDIO_LOCAL_TOOL_WAIT_MS', 360000, 30000);
 /** The final reply always has this much of the deadline: tool calls and tool rounds stop being awaited this long before it (loop
  *  NK-20261026: a sketch awaited until 35 s left the final call 5 s, and the reply was cut to its first word). */
 export const FINAL_RESERVE_MS = localMs('STUDIO_LOCAL_CHAT_RESERVE_MS', 30000, 12000);
@@ -2294,13 +2294,15 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const guard = [];
     let r;
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
-    const call = timed(Math.min(toolWaitMs, DEADLINE_MS - FINAL_RESERVE_MS));
+    const call = timed(Math.min(toolBridge && toolWaitMs === 30000 ? 360000 : toolWaitMs, (toolBridge && DEADLINE_MS === 40000 ? 420000 : DEADLINE_MS) - FINAL_RESERVE_MS));
     try {
       const modelToolDefs = interviewHost && interviewPrepared
         ? interviewHost.modelToolsForTurn({ phase: state.phase, ctx, prepared: interviewPrepared })
         : modelTools(toolsFor(state.phase));
-      bridgeDefs = modelToolDefs;
-      r = await ask(guard, modelToolDefs, call.signal, true, toolWaitMs);
+      bridgeDefs = interviewHost && interviewPrepared
+        ? modelToolDefs
+        : modelTools();
+      r = await ask(guard, modelToolDefs, call.signal, true, toolBridge && toolWaitMs === 30000 ? 360000 : toolWaitMs);
     } catch (error) {
       // The reply cut mid-stream (page left, drain, or an upstream error): what streamed stays, marked interrupted, so a reload shows it.
       log({ event: 'model_call', turn_id: turnId, ...modelLog(model), ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });

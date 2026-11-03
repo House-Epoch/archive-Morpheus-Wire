@@ -39,6 +39,17 @@ if str(REPO_ROOT) not in sys.path:
 
 ARGV_PROMPT_PROVIDERS = ("agy", "grok", "kimi")
 SHIMS = (".cmd", ".bat", ".ps1")
+MCP_TOOL_TIMEOUT_SEC = 330
+MCP_TOOL_TIMEOUT_MS = MCP_TOOL_TIMEOUT_SEC * 1000
+
+
+def _tool_timeout_sec(mcp: dict | None) -> int:
+    raw = (mcp or {}).get("tool_timeout_sec")
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        val = MCP_TOOL_TIMEOUT_SEC
+    return max(MCP_TOOL_TIMEOUT_SEC, val)
 
 
 def _header_values(mcp: dict) -> dict[str, str]:
@@ -76,6 +87,7 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
         if effort:
             cmd += ["--effort", effort]
         if mcp and mcp.get("config_path"):
+            os.environ["MCP_TOOL_TIMEOUT"] = str(_tool_timeout_sec(mcp) * 1000)
             cmd += ["--mcp-config", str(mcp["config_path"]), "--allowedTools", "mcp__studio__*"]
         return cmd, prompt
     if provider.id == "codex":
@@ -89,6 +101,7 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
         if mcp and mcp.get("url"):
             cmd += ["-c", f"mcp_servers.studio.url={json.dumps(str(mcp['url']))}",
+                    "-c", f"mcp_servers.studio.tool_timeout_sec={_tool_timeout_sec(mcp)}",
                     # Under approval_policy="never" codex rejects MCP tool calls that need approval ("requires approval").
                     # Pre-approve only this per-turn, secret-guarded loopback server; shell/edit stay off (read-only sandbox).
                     "-c", 'mcp_servers.studio.default_tools_approval_mode="approve"']
@@ -111,7 +124,9 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
             headers = ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in _header_values(mcp).items())
             _write_private(root / ".grok" / "config.toml",
                            '[mcp_servers.studio]\ntype = "http"\n'
-                           f'url = {json.dumps(str(mcp["url"]))}\nheaders = {{ {headers} }}\n')
+                           f'url = {json.dumps(str(mcp["url"]))}\n'
+                           f'tool_timeout_sec = {_tool_timeout_sec(mcp)}\n'
+                           f'headers = {{ {headers} }}\n')
             cmd += ["--allow", "mcp__studio__*"]
         if model:
             cmd += ["-m", model]
@@ -128,7 +143,7 @@ def chat_command(provider, binary: str, model: str, effort: str, prompt: str, ro
             # Project .mcp.json in this turn's throwaway working folder; the operator sets KIMI_CODE_TRUST_WORKSPACE=1
             # for the turn, otherwise kimi skips project-level servers.
             _write_private(root / ".mcp.json", json.dumps(
-                {"mcpServers": {"studio": {"type": "http", "url": str(mcp["url"]), "headers": _header_values(mcp)}}}))
+                {"mcpServers": {"studio": {"type": "http", "url": str(mcp["url"]), "timeout": _tool_timeout_sec(mcp) * 1000, "headers": _header_values(mcp)}}}))
         if model:
             cmd += ["-m", model]
         return cmd, None

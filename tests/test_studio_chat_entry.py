@@ -7,7 +7,7 @@ import pytest
 def _kimi_opt_in(monkeypatch):
     monkeypatch.setenv("STUDIO_KIMI_CHAT", "1")
 
-from cli.studio_chat_entry import chat_command
+from cli.studio_chat_entry import chat_command, MCP_TOOL_TIMEOUT_SEC, MCP_TOOL_TIMEOUT_MS
 from pipeline.llm import director_chat as dc
 
 FORBIDDEN = {"acceptEdits", "bypassPermissions", "workspace-write", "danger-full-access", "--yolo", "-y",
@@ -39,13 +39,17 @@ def test_no_provider_gets_edit_or_bypass_flags(pid):
     assert not (FORBIDDEN - {"Bash", "Write", "Edit"}) & set(cmd)
 
 
-MCP_CLAUDE = {"url": "http://127.0.0.1:9/mcp", "config_path": "C:/tmp/studio-mcp-x.json"}
-MCP_CODEX = {"url": "http://127.0.0.1:9/mcp", "header_envs": {"Authorization": "STUDIO_MCP_H0"}}
+MCP_CLAUDE = {"url": "http://127.0.0.1:9/mcp", "config_path": "C:/tmp/studio-mcp-x.json", "tool_timeout_sec": 330}
+MCP_CODEX = {"url": "http://127.0.0.1:9/mcp", "header_envs": {"Authorization": "STUDIO_MCP_H0"}, "tool_timeout_sec": 330}
 SECRET = "s3cr3t-token"
 
 
-def test_claude_mcp_is_studio_only_and_keeps_tools_off():
+def test_claude_mcp_is_studio_only_and_keeps_tools_off(monkeypatch):
+    monkeypatch.delenv("MCP_TOOL_TIMEOUT", raising=False)
     cmd = chat_command(dc.PROVIDERS["claude"], "BIN", "", "", "P", Path("T"), MCP_CLAUDE)[0]
+    import os
+    assert os.environ.get("MCP_TOOL_TIMEOUT") == str(MCP_TOOL_TIMEOUT_MS)
+    assert int(os.environ["MCP_TOOL_TIMEOUT"]) >= 330_000
     assert cmd[cmd.index("--tools") + 1] == ""
     assert cmd[cmd.index("--mcp-config") + 1] == MCP_CLAUDE["config_path"]
     assert "--strict-mcp-config" in cmd
@@ -58,6 +62,7 @@ def test_codex_mcp_keeps_read_only_and_secret_stays_in_env():
     assert cmd[cmd.index("--sandbox") + 1] == "read-only"
     joined = " ".join(cmd)
     assert 'mcp_servers.studio.url="http://127.0.0.1:9/mcp"' in joined
+    assert f"mcp_servers.studio.tool_timeout_sec={MCP_TOOL_TIMEOUT_SEC}" in joined
     assert 'env_http_headers={ "Authorization" = "STUDIO_MCP_H0" }' in joined
     assert SECRET not in joined
     # approval_policy="never" rejects MCP calls unless the server is pre-approved; only the studio server is.
@@ -83,6 +88,7 @@ def test_grok_mcp_is_a_project_config_in_the_turn_folder_not_argv(tmp_path, monk
     cmd = chat_command(dc.PROVIDERS["grok"], "BIN", "", "", "P", tmp_path, MCP_CODEX)[0]
     cfg = (tmp_path / ".grok" / "config.toml").read_text(encoding="utf-8")
     assert '[mcp_servers.studio]' in cfg and 'type = "http"' in cfg and 'url = "http://127.0.0.1:9/mcp"' in cfg
+    assert f'tool_timeout_sec = {MCP_TOOL_TIMEOUT_SEC}' in cfg
     assert f'headers = {{ "Authorization" = "{SECRET}" }}' in cfg
     assert SECRET not in " ".join(cmd)
     assert cmd[cmd.index("--permission-mode") + 1] == "plan"
@@ -96,7 +102,7 @@ def test_kimi_mcp_is_a_project_mcp_json_in_the_turn_folder_not_argv(tmp_path, mo
     monkeypatch.setenv("STUDIO_MCP_H0", SECRET)
     cmd = chat_command(dc.PROVIDERS["kimi"], "BIN", "", "", "P", tmp_path, MCP_CODEX)[0]
     cfg = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))
-    assert cfg == {"mcpServers": {"studio": {"type": "http", "url": MCP_CODEX["url"], "headers": {"Authorization": SECRET}}}}
+    assert cfg == {"mcpServers": {"studio": {"type": "http", "url": MCP_CODEX["url"], "timeout": MCP_TOOL_TIMEOUT_MS, "headers": {"Authorization": SECRET}}}}
     assert SECRET not in " ".join(cmd)
     assert not {"--yolo", "-y", "--auto", "--plan"} & set(cmd)  # `kimi -p` refuses --plan
 
