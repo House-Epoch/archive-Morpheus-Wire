@@ -169,6 +169,17 @@ async function workspaceSong(ctx, args) {
     idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
 }
 
+// The media service's plan_trailer takes these time point fields only and refuses others; Story Atom's story_map carries many more.
+const trailerTimePoint = t => clean({
+  time_point: t.time_point ?? t.id,
+  location: t.location ?? t.place,
+  parent_location: t.parent_location,
+  verbatim: t.verbatim ?? t.source ?? t.text,
+  action: t.resolved_action ?? t.action,
+  dialogue: Array.isArray(t.dialogue) ? t.dialogue.map(d => clean({ speaker: d.speaker, line: d.line })) : undefined,
+  cast: t.cast,
+});
+
 async function planTrailerWorkspace(ctx, args) {
   const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
   const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
@@ -190,7 +201,7 @@ async function planTrailerWorkspace(ctx, args) {
     project_id,
     workspace_id,
     target_seconds,
-    time_points,
+    time_points: time_points.map(trailerTimePoint),
     nodes,
   }));
   if (plan?.arrangement) {
