@@ -182,7 +182,7 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary.
+ * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
 export function boardsOf(order, timePoints, locations, arrangement = null) {
@@ -199,7 +199,9 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
     const pickId = pickOfTp.get(id) || null;
-    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+    // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
+    const samePick = Boolean(pickId && pickId === curPickId);
+    if (cur.length && (cur.length === BOARD_SIZE || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;

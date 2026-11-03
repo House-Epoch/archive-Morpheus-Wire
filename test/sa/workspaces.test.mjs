@@ -270,3 +270,12 @@ test('Shared Media Pool (3-Layer Model): trailer media populates the shared pool
   assert.ok(!cut2Missing.includes(`${tp(1)}:storyboard`), 'Per-time-point frames satisfy any board subset');
   assert.ok(cut2Missing.includes(`${tp(1)}:clip`), 'Clip requires matching board time_points');
 });
+
+test('boards: a picked board stays whole when its time points are stored under different places; with no pick the place still splits', () => {
+  const places = { 1: 'location_shop', 2: 'location_shop', 3: 'location_pavilion', 4: 'location_pavilion' };
+  const tps = [1, 2, 3, 4].map(i => ({ id: tp(i), location: places[i] }));
+  const locs = [{ id: 'location_shop', fields: {} }, { id: 'location_pavilion', fields: {} }];
+  const ids = tps.map(t => t.id);
+  assert.deepEqual(boardsOf(ids, tps, locs, { picks: [{ pick_id: 'pick_1', time_points: ids }] }), [ids]);
+  assert.deepEqual(boardsOf(ids, tps, locs), [[tp(1), tp(2)], [tp(3), tp(4)]]);
+});
