@@ -1010,6 +1010,59 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
 
 const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
 const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const LOC_WAVE3_SYSTEM = loadPrompt('binding_locations_wave3') + '\n\n' + efficiencyLine(MICRO_ROOM);
+
+/**
+ * Wave 3 (`parallel_2_wave_micro_w3`): the time points with no location. One micro call per stretch of consecutive ones, which reads the
+ * prose around it and places each among the bound locations (no merged member, no planet). What the model leaves null stays without one.
+ * Returns the { time_point, location } entries to write, in story order.
+ */
+export async function runLocationlessWave(ctx, g, groups = []) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const absorbed = new Set(groups.flatMap(gr => (gr.members ?? []).slice(1)));
+  const candidates = g.byKind('locations').filter(n => !absorbed.has(n.id) && !isWorldLocation(n.name)).map(n => ({ id: n.id, name: n.name }));
+  const stretches = [];
+  g.tps.forEach((t, i) => {
+    if (t.location || !inScope(ctx, t.id)) return;
+    const last = stretches.at(-1);
+    if (last && last.at(-1) === i - 1) last.push(i);
+    else stretches.push([i]);
+  });
+  if (!stretches.length || !candidates.length) return { entries: [], calls: 0 };
+  const allowed = new Set(candidates.map(c => c.id));
+  const near = t => (t ? { id: t.id, text: t.text, location: t.location ?? null } : null);
+  const format = { name: 'loc_wave3_place', schema: S.obj({ placements: S.arr(S.obj({
+    time_point: S.str('the time point id'),
+    location: S.nstr('id of the candidate where this moment happens, or null'),
+    evidence: S.str('exact short quote from the prose; empty when none'),
+  })) }) };
+  const answers = await Promise.all(stretches.map(async idxs => {
+    if (signal?.aborted) return [];
+    const inStretch = new Set(idxs.map(i => g.tps[i].id));
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave3', model: config?.repairModel, system: LOC_WAVE3_SYSTEM,
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w3', before: near(g.tps[idxs[0] - 1]), time_points: idxs.map(i => ({ id: g.tps[i].id, text: g.tps[i].text })), after: near(g.tps[idxs.at(-1) + 1]), candidates }),
+        responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+        cacheKey: cacheKey('binding_locations_wave3', LOC_WAVE3_SYSTEM, ''),
+        effort, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({
+      kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w3', mode: 'binding', round: 1, job: 'loc_w3_' + g.tps[idxs[0]].id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    return (parsed?.placements ?? []).filter(p => inStretch.has(p?.time_point) && allowed.has(p?.location)).map(p => ({ time_point: p.time_point, location: p.location }));
+  }));
+  return { entries: answers.flat(), calls: stretches.length };
+}
 
 /**
  * Step 3: Parallel 2-Wave Micro Location Consolidation (`parallel_2_wave_micro`: Wave 1 Local Stamp -> Wave 2 Surviving Container Reduce)
@@ -2037,6 +2090,18 @@ async function runRound1(ctx, pass) {
   const wroteLocs = await step(ctx, w('locations'), 'write locations', () => writeFacts(ctx, t, gg => sameAsFacts(gg, locs.groups)));
   if (wroteLocs !== SKIPPED) await recordWrite(ctx, 1, 'locations', t, { groups: brief(locs.groups), stats: locs.stats });
   out.locations = { groups: locs.groups.length, written: t.written, rejected: t.rejected, stats: locs.stats };
+
+  // Wave 3: the time points with no location are placed among the locations just bound (PREGRAPH_TWO_WAVE_LOCATIONS).
+  if (ctx.config?.twoWaveLocations) {
+    t = newTally('binding_1_locationless');
+    let placed = null;
+    const wroteW3 = await step(ctx, w('locationless'), 'place locationless time points', async () => {
+      placed = await runLocationlessWave(ctx, g, locs.groups);
+      for (const part of chunkOf(placed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+    });
+    if (wroteW3 !== SKIPPED) await recordWrite(ctx, 1, 'locationless', t, { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0 });
+    out.locationless = { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0, written: t.written, rejected: t.rejected };
+  }
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
