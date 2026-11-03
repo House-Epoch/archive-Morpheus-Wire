@@ -289,3 +289,8 @@ test('location sheet maximizes top-down width to fill remaining space when place
     'cast items interleave by piece rank so all cast fronts/backs stay together on the top row'
   );
 });
+
+test('the text band drops source that only repeats the action', () => {
+  assert.deepEqual(bandParagraphs({ action: 'Ada claims the corners, presses her positions and talks.', verbatim: 'He claims the corners, presses her positions and talks.', dialogue: [] }), ['Ada claims the corners, presses her positions and talks.']);
+  assert.deepEqual(bandParagraphs({ action: 'Ada waits.', verbatim: 'The rain has not stopped since morning.', dialogue: [] }), ['Ada waits.', 'The rain has not stopped since morning.']);
+});

@@ -12,3 +12,17 @@ test('a staged moment reaches the storyboard prompt as its shot', () => {
 test('a moment with no staging has no shot', () => {
   assert.equal('shot' in boardCell({ time_point: 't1', source: 'x', dialogue: [] }), false);
 });
+
+test('a moment carries its time of day and its room into its scene of the prompt', () => {
+  const cell = boardCell({ time_point: 't1', source: 'x', time_of_day: 'night', sublocation_name: 'Great Hall', dialogue: [] });
+  assert.equal(cell.time_of_day, 'night');
+  assert.equal(cell.where, 'Great Hall');
+  assert.match(boardEditPrompt({ frames: [{ action: 'She plays.', where: cell.where, time_of_day: cell.time_of_day }] }), /\[Great Hall, night\][^:]*: She plays/);
+});
+
+test('the prompt holds outfits, the set and the light to what the sheets and the moment say', () => {
+  const p = boardEditPrompt({ frames: [{ action: 'She plays.' }] });
+  assert.match(p, /wears exactly what their sheet shows/);
+  assert.match(p, /share one set/);
+  assert.match(p, /its own time of day/);
+});

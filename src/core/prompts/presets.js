@@ -279,7 +279,7 @@ export const BOARD_QUADRANTS = Object.freeze([
   'Cell 3 (bottom-left)',
   'Cell 4 (bottom-right)',
 ]);
-export const BOARD_TAIL = 'Keep every subject, key prop, hand action, and floor/counter contact framed within the inner 90% safe margin of its cell, well above the bottom cut line so nothing is cropped. Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
+export const BOARD_TAIL = 'Light each scene for its own time of day, even where the style reference shows another. Every person wears exactly what their sheet shows, the same garments and colours in every cell where they appear. Scenes in the same place share one set: the same walls, windows, furniture and lamps. Keep every subject, key prop, hand action, and floor/counter contact framed within the inner 90% safe margin of its cell, well above the bottom cut line so nothing is cropped. Purely visual scene frames showing physical action only, completely replacing any guide text in image 1. No text, no dialogue, no speech bubbles, no subtitles, no captions, no labels, no numbers or watermarks inside any frame.';
 export function subtractDialogue(excerpt = '', dialogue = []) {
   let out = String(excerpt ?? '');
   const list = Array.isArray(dialogue) ? dialogue : (dialogue ? [dialogue] : []);
@@ -305,7 +305,8 @@ export function boardEditPrompt({ frames = [] }) {
     const act = clean(f.action);
     const vrb = subtractDialogue(f.verbatim, f.dialogue);
     const body = act && vrb && act !== vrb ? `${act.replace(/[\s.]+$/, '')} (${vrb.replace(/[\s.]+$/, '')})` : (act || vrb || clean(f.verbatim));
-    return `Scene ${i + 1} — ${BOARD_QUADRANTS[i]}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
+    const setting = [clean(f.where), clean(f.time_of_day)].filter(Boolean).join(', ');
+    return `Scene ${i + 1} — ${BOARD_QUADRANTS[i]}${setting ? ` [${setting}]` : ''}${f.shot ? ` (${clean(f.shot)})` : ''}: ${body.replace(/[\s.]+$/, '')}.`;
   });
   const unused = BOARD_QUADRANTS.slice(frames.length);
   const spare = unused.length

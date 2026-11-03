@@ -338,7 +338,7 @@ export async function prepareProviderJob(ctx, p) {
     const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => {
       const cleanVrb = subtractDialogue(tp.verbatim, tp.dialogue);
       const cleanAct = subtractDialogue(tp.action, tp.dialogue) || cleanVrb || tp.action || tp.verbatim;
-      return { action: cleanAct, ...(tp.action && cleanVrb && cleanAct !== cleanVrb ? { verbatim: cleanVrb } : {}), ...(tp.shot ? { shot: tp.shot } : {}) };
+      return { action: cleanAct, ...(tp.action && cleanVrb && cleanAct !== cleanVrb ? { verbatim: cleanVrb } : {}), ...(tp.shot ? { shot: tp.shot } : {}), ...(tp.time_of_day ? { time_of_day: tp.time_of_day } : {}), ...(tp.where ? { where: tp.where } : {}) };
     }) : undefined;
     // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
     const chosen = await requestedInputs(ctx, p, answer);
