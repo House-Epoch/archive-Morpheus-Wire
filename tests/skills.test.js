@@ -90,7 +90,7 @@ test('prepare writes nested prompts and holds video to 480p unless the person as
 const PROVIDER_TOOLS = new Set(['generate_image', 'generate_video', 'generate_audio', 'media_import_url', 'list_voices']);
 // Story Atom's own tools, named in the outside-host flow (the Studio's chat skills teach the same flow); they live in the Story Atom connector.
 const STORY_ATOM_TOOLS = ['open_workspace', 'story_atom_projects', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'story_atom_pregraph_retry', 'story_atom_pregraph_recover',
-  'story_atom_addsource_build', 'story_atom_add_source', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'story_atom_approval'];
+  'story_atom_addsource_build', 'story_atom_add_source', 'story_atom_graph_note_write', 'story_atom_graph_note_inbox', 'story_atom_approval', 'story_atom_workspace'];
 const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|collect|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate|estimate|request|raise|frame|rebase)_[a-z0-9_]+$/;
 const ROUTE_OR_FIELD = new Set([...Object.keys(ROUTES), 'frame_flag', 'rebase_choices', 'raise_flag']);
 test('every tool a skill names exists, and no skill names a deleted graph, vault, document or agent tool', () => {

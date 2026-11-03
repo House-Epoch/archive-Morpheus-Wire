@@ -13,6 +13,17 @@ const bodyOf=req=>new Promise((resolve,reject)=>{
   req.on('end',()=>{if(failed)return reject(Object.assign(Error('too_large'),{status:413}));try{resolve(JSON.parse(Buffer.concat(parts).toString('utf8')||'{}'));}catch{reject(Object.assign(Error('invalid_json'),{status:400}));}});
   req.on('error',()=>reject(Object.assign(Error('invalid_request'),{status:400})));
 });
+// How long the adapter waits on Story Atom. Planning and approval calls do real work downstream (morpheus_generate_all plans a whole
+// production; Story Atom waits up to 300 s on Morpheus Wire for it), so they get longer than that; studio calls 120 s; the rest 30 s.
+export const LONG_TOOLS=Object.freeze(new Set(['morpheus_generate_all','morpheus_plan_boards','morpheus_compose_board_sheets','morpheus_compose_director_board',
+  'morpheus_compose_style_sheet','morpheus_prepare_style_transfer','morpheus_generate_style_reference','morpheus_request_wave_approval',
+  'morpheus_prepare_wave_item','morpheus_prepare_provider_job','morpheus_explore_image','story_atom_approval','story_atom_press']));
+export const upstreamTimeoutMs=messages=>{
+  const names=messages.filter(x=>x?.method==='tools/call').map(x=>String(x.params?.name||''));
+  if(names.some(n=>LONG_TOOLS.has(n)))return 330000;
+  if(messages.some(x=>x?.method==='tools/call'&&(String(x.params?.name||'').startsWith('studio_')||(x.params?.name==='get_skill'&&x.params?.arguments?.skill==='studio:connection-check'))))return 120000;
+  return 30000;
+};
 export function createAdapter({legacy,env=process.env,fetchImpl=fetch,log=r=>console.log(JSON.stringify(r))}){
   const origin=(env.PUBLIC_ORIGIN||'https://morpheus-cloud-sdk-production.up.railway.app').replace(/\/+$/,'');
   const upstream=env.SA_INTERNAL_URL?.replace(/\/+$/,'');
@@ -48,12 +59,14 @@ export function createAdapter({legacy,env=process.env,fetchImpl=fetch,log=r=>con
       const m=await bodyOf(req);
       if(m?.method==='server/discover')return send(res,400,{jsonrpc:'2.0',id:m.id??null,error:{code:-32022,message:'Unsupported protocol version',data:{supported:['2025-06-18']}}});
       const messages=Array.isArray(m)?m:[m];
-      const studioCall=messages.some(x=>x?.method==='tools/call' && (String(x.params?.name||'').startsWith('studio_') || (x.params?.name==='get_skill' && x.params?.arguments?.skill==='studio:connection-check')));
-      const r=await fetchImpl(upstream+'/internal/sdk/mcp',{method:'POST',redirect:'error',signal:AbortSignal.timeout(studioCall?120000:30000),
+      const r=await fetchImpl(upstream+'/internal/sdk/mcp',{method:'POST',redirect:'error',signal:AbortSignal.timeout(upstreamTimeoutMs(messages)),
         headers:{'content-type':'application/json',authorization:'Bearer '+env.SERVICE_TOKEN,'x-storyatom-authorization':req.headers.authorization,'x-request-id':id},
         body:JSON.stringify(m)});
       const raw=await r.text(),data=raw?JSON.parse(raw):undefined;
       return send(res,r.status===403?503:r.status,data,{'x-request-id':id,...(r.status===401?challenge:{})});
-    }catch(e){return send(res,e.status||503,{error:e.status?e.message:'upstream_unavailable',request_id:id});}
+    }catch(e){
+      if(['TimeoutError','AbortError'].includes(e?.name))return send(res,504,{error:'upstream_timeout',message:'Story Atom did not answer in time and may still be working. Read the saved outcome (the wave, job or approval) before retrying.',request_id:id});
+      return send(res,e.status||503,{error:e.status?e.message:'upstream_unavailable',request_id:id});
+    }
   };
 }

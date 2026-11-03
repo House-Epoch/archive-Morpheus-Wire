@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {createAdapter} from '../src/sdk-adapter.js';
+import {createAdapter,upstreamTimeoutMs} from '../src/sdk-adapter.js';
 async function fixture(fn,{configured=true}={}){
   const calls=[],legacy=[];
   const env=configured?{SA_INTERNAL_URL:'http://story.internal',SERVICE_TOKEN:'private_service_secret',PUBLIC_ORIGIN:'https://sdk.example'}:{};
@@ -40,5 +40,28 @@ test('401 supplies the existing OAuth resource metadata and no private upstream 
     const r=await fetch(x.url+'/mcp',{method:'POST',headers:{authorization:'Bearer '+'b'.repeat(43)},body:'{"id":1,"method":"tools/list"}'});
     assert.equal(r.status,401);assert.match(r.headers.get('www-authenticate'),/https:\/\/sdk.example\/.well-known\/oauth-protected-resource/);
     assert.ok(!(await r.text()).includes('private_service_secret'));
+  }finally{await x.close();}
+});
+
+test('planning and approval calls outlast Story Atom\'s 300 s wait; studio 120 s; the rest 30 s (generate_all was cut off at 30 s)',()=>{
+  const call=name=>[{id:1,method:'tools/call',params:{name,arguments:{}}}];
+  assert.equal(upstreamTimeoutMs(call('morpheus_generate_all')),330000);
+  assert.equal(upstreamTimeoutMs(call('morpheus_plan_boards')),330000);
+  assert.equal(upstreamTimeoutMs(call('story_atom_approval')),330000);
+  assert.equal(upstreamTimeoutMs(call('studio_cover')),120000);
+  assert.equal(upstreamTimeoutMs([{id:1,method:'tools/call',params:{name:'get_skill',arguments:{skill:'studio:connection-check'}}}]),120000);
+  assert.equal(upstreamTimeoutMs(call('story_atom_find')),30000);
+  assert.equal(upstreamTimeoutMs([{id:1,method:'tools/list'}]),30000);
+});
+test('a wait that runs out is 504 upstream_timeout (Story Atom may still be working), not upstream_unavailable',async()=>{
+  const x=await fixture(()=>{throw new DOMException('aborted','TimeoutError');});try{
+    const r=await fetch(x.url+'/mcp',{method:'POST',headers:{authorization:'Bearer '+'c'.repeat(43)},body:JSON.stringify({id:1,method:'tools/call',params:{name:'morpheus_generate_all',arguments:{}}})});
+    assert.equal(r.status,504);const body=await r.json();assert.equal(body.error,'upstream_timeout');assert.match(body.message,/may still be working/);
+  }finally{await x.close();}
+});
+test('a connection failure is still 503 upstream_unavailable',async()=>{
+  const x=await fixture(()=>{throw new TypeError('fetch failed');});try{
+    const r=await fetch(x.url+'/mcp',{method:'POST',headers:{authorization:'Bearer '+'d'.repeat(43)},body:'{"id":1,"method":"tools/list"}'});
+    assert.equal(r.status,503);assert.equal((await r.json()).error,'upstream_unavailable');
   }finally{await x.close();}
 });

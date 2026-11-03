@@ -76,13 +76,13 @@ Work happens inside the open workspace (its time points, in its own running orde
 
 A board is 4 cells (one time point per cell), and one clip comes from one full board. Never scope a trailer workspace to loose non-adjacent time points or 2-cell boards.
 
-1. **Brief.** Read `story_atom_graph` (or `story_atom_projects` action `story_map` / `plan_trailer`). State the logline, main cast, key locations, and the **spoiler line** (by default, the final 25% of the story is off-limits for a trailer).
+1. **Brief.** Read the story map (`story_atom_projects` action story_map, or plan_trailer); never a full-graph dump. State the logline, main cast, key locations, and the **spoiler line** (by default, the final 25% of the story is off-limits for a trailer).
 2. **Shape.** Set the target length and board budget (e.g. ~60 s = 3–4 full 4-cell boards) across the trailer arc: **Hook → Setup / World / Inciting → Turn → Escalation → Button**.
 3. **Candidates.** Inspect `story_map.board_candidates` (or run `plan_trailer`) to find complete beats before the spoiler line, noting which cast and locations they require and whether existing frames/clips can be reused via `import_workspace_media`.
 4. **Boards (4/4).** Every pick MUST be a contiguous 4-time-point board (`4/4` cells) in a single top-level location whenever that scene has ≥ 4 time points, starting at a sentence/quote start and ending at a sentence/quote end.
-5. **Arrange.** Order the picked boards for trailer rhythm (which need not be chronological story order). Seams between picks are cuts; inside each 4-cell board, cells are continuous. Write or review the separate `narration_script` so narrator V.O. bridges the cuts without ever repeating lines spoken on camera.
-6. **Approve.** Present the `approval_table` (`board -> 4 time points -> role -> beat -> reason -> on-screen lines -> narration slot`) to the person and save the arrangement (`story_atom_workspace` action `arrangement`) before requesting any wave.
-7. **Produce.** Run only the workspace-scoped references needed by the picked boards, then the storyboards wave (reviewing all 4 frames of every board against the script), approve the storyboards, verify each clip's `video_prompt`, and run the clips wave.
+5. **Arrange.** Order the picked boards for trailer rhythm (which need not be chronological story order). Seams between picks are cuts; inside each 4-cell board, cells are continuous. Write or review the separate narration_script so narrator V.O. bridges the cuts without ever repeating lines spoken on camera.
+6. **Approve.** Present the approval_table (`board -> 4 time points -> role -> beat -> reason -> on-screen lines -> narration slot`) to the person and save the arrangement (`story_atom_workspace` action arrangement) before requesting any wave.
+7. **Produce.** Run only the workspace-scoped references needed by the picked boards, then the storyboards wave (reviewing all 4 frames of every board against the script), approve the storyboards, verify each clip's video_prompt, and run the clips wave.
 8. **Edit.** Link any narrator voiceover tracks (`role: 'voiceover'`); `assemble_workspace` places narration on its own audio track and automatically ducks the clips' audio to 25% during each voiceover window so narration can be rewritten or recut without re-rendering any clip.
 9. **Final review.** Pull frames and audio from the assembled cut, check every seam and line against the arrangement, and present the final delivery link.
 
@@ -159,7 +159,7 @@ Story Atom (connected next to this connector) holds the story; this connector ho
    PUT the exact bytes with those headers, call `finalize_media_upload` (it checks the stored bytes), then `link_node_media` with the node, the media and a role.
    The address is for one object and cannot overwrite; reserve again for a new picture. Then write what the picture shows as a Graph Note correction.
    The safety mark on a base picture belongs to the Studio alone; never send it.
-8. **Media order.** Follow the OPERATOR FLOW at the top: story built; workspace (output, scope, aspect) and ARRANGE (`story_map` / `plan_trailer` in 4-cell board units); style reference
+8. **Media order.** Follow the OPERATOR FLOW at the top: story built; workspace (output, scope, aspect) and ARRANGE (story_map / `plan_trailer` in 4-cell board units); style reference
    (`generate_style_reference` makes ONE picture; show it; when the person confirms, `link_node_media` role `style_ref`, slot
    `style_reference`, node = the workspace id); cover (made through Story Atom, then cast images); cast images (a references wave,
    or `generate_all` counts every missing wave as one list); storyboards, reviewed and approved with `approve_storyboard`;
