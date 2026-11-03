@@ -628,9 +628,28 @@ export async function collectProviderJob(ctx, p) {
     }
   }
   const dialogue = ['clip', 'clip_extend'].includes(job.spec.route) && files[0] ? await checkClipDialogue(ctx, job, files[0]) : null;
-  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected }),
+  const recomposed = job.state === 'ingested' && !associationError ? await recomposeEditedBoard(ctx, job) : null;
+  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected, ...(recomposed ? { recomposed } : {}) }),
     summary: `Stored ${media.length} verified output${media.length === 1 ? '' : 's'}${links.length ? (after.held ? '; links held until Story Atom is back' : ' and linked them') : ''}.` };
 }
+
+// An edited storyboard frame takes its place on its board at once, the way a new storyboard composes its board. A failure is flagged; the edit stands.
+export async function recomposeEditedBoard(ctx, job, compose = composeBoardTool) {
+  const link = job.spec?.association;
+  const node = job.spec?.route === 'image_edit' && link?.role === 'frame' ? link.association_meta?.board_node : null;
+  if (!node || !job.workspace_id) return null;
+  try {
+    const { data } = await compose(ctx, { project_id: job.project_id, workspace_id: job.workspace_id, node });
+    return { board: node, media_id: data?.media_id ?? null };
+  } catch (error) {
+    await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'recompose_failed', node, message: 'The edited frame was saved, but its board could not be recomposed (' + error.message + ').' });
+    return { board: node, error: error.message };
+  }
+}
+const composeBoardTool = async (ctx, p) => {
+  const { composeTools } = await import('../tools/compose.js');
+  return composeTools.find(t => t.name === 'compose_director_board').run(ctx, p);
+};
 
 // Whisper check of a rendered clip, and its ONE automatic dialogue extension (03).
 export async function checkClipDialogue(ctx, job, file) {
