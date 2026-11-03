@@ -91,6 +91,11 @@ export const mediaTools = [
       'size is the byte count and mime_type the content type of what will be sent. Hosts that can pass a file use import_exploration_image or import_style_reference instead.',
     run: async (ctx, p) => {
       const result = await gate(ctx, 'reserve_media_upload', p);
+      // The same reserve again, after the bytes landed: the item is ready, and storage refuses an address for an object it already holds.
+      if (result.status === 'ready') {
+        return { data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size },
+          summary: p.filename + ' is already stored.' };
+      }
       const capability = await ctx.repo.upload(result.object_path);
       return {
         data: { media_id: result.media_id, project_id: result.project_id, status: result.status, mime_type: result.mime_type, size: result.size,
