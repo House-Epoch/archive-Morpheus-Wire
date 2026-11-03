@@ -1368,17 +1368,49 @@ app.delete('/studio-api/chat', route(async (req, res) => {
 }));
 
 // Projects: Story Atom's list merged with the Studio's display names and archive flags.
-const listProjects = person => listMerged(chatCtx(person, null));
-const findProject = async (person, id) => {
+const projectListCache = new Map();
+const projectListInflight = new Map();
+const canonicalIdCache = new Map();
+const invalidateProjectList = personId => {
+  projectListCache.delete(personId);
+  projectListInflight.delete(personId);
+};
+const listProjects = async (person, { fresh = false } = {}) => {
+  const key = person.id;
+  if (!fresh) {
+    const cached = projectListCache.get(key);
+    if (cached && cached.until > Date.now()) return cached.projects;
+    const inflight = projectListInflight.get(key);
+    if (inflight) return inflight;
+  }
+  const promise = listMerged(chatCtx(person, null)).then(projects => {
+    projectListCache.set(key, { projects, until: Date.now() + 15_000 });
+    for (const p of projects || []) {
+      if (p?.project_id) canonicalIdCache.set(`${key}:${p.project_id}`, p.project_id);
+      if (p?.identity_id && p?.project_id) canonicalIdCache.set(`${key}:${p.identity_id}`, p.project_id);
+    }
+    return projects;
+  }).finally(() => {
+    projectListInflight.delete(key);
+  });
+  projectListInflight.set(key, promise);
+  return promise;
+};
+const findProject = async (person, id, opts) => {
   const wanted = projectParam(id);
-  const found = findMergedProject(await listProjects(person), wanted);
+  let found = findMergedProject(await listProjects(person, opts), wanted);
+  if (!found && !opts?.fresh) found = findMergedProject(await listProjects(person, { fresh: true }), wanted);
   if (!found) throw fail(404, 'not_found');
   return found;
 };
 const canonicalProjectId = async (person, id) => {
   const wanted = projectParam(id);
   if (!/^project_[a-f0-9]{32}$/.test(wanted)) return wanted;
+  const cacheKey = `${person.id}:${wanted}`;
+  const cached = canonicalIdCache.get(cacheKey);
+  if (cached) return cached;
   const project = await findProject(person, wanted);
+  canonicalIdCache.set(cacheKey, project.project_id);
   return project.project_id;
 };
 app.get('/studio-api/conversations', route(async (req, res) => {
@@ -1404,6 +1436,8 @@ app.post('/studio-api/projects', route(async (req, res) => {
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
   if (!made?.project_id) throw fail(502, 'create_failed');
   await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
+  invalidateProjectList(person.id);
+  canonicalIdCache.set(`${person.id}:${made.project_id}`, made.project_id);
   res.json({ project_id: made.project_id, name: made.name ?? name });
 }));
 app.get('/studio-api/projects/:id', route(async (req, res) => {
@@ -1414,7 +1448,9 @@ app.delete('/studio-api/projects/:id', route(async (req,res)=>{
   const project=await findProject(person,req.params.id);
   const rawConfirm=req.body?.confirm_project_id ?? project.project_id;
   const confirm=[project.project_id,project.identity_id,req.params.id].includes(rawConfirm)?project.project_id:rawConfirm;
-  res.json(await chatCtx(person,null).deleteProject(project.project_id,confirm));
+  const out = await chatCtx(person,null).deleteProject(project.project_id,confirm);
+  invalidateProjectList(person.id);
+  res.json(out);
 }));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const person = await personFor(req);
@@ -1423,6 +1459,7 @@ app.patch('/studio-api/projects/:id', route(async (req, res) => {
   if (req.body && 'name' in req.body) patch.name = req.body.name;
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
   await store.setProject(person.id, project.project_id, patch);
+  invalidateProjectList(person.id);
   res.json(await findProject(person, project.project_id));
 }));
 app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
@@ -1430,6 +1467,7 @@ app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
   const project = await findProject(person, req.params.id);
   const opened_at = new Date().toISOString();
   await store.setProject(person.id, project.project_id, { opened_at });
+  invalidateProjectList(person.id);
   res.json({ opened_at });
 }));
 // A project's cover as a short-lived link: the first https url in the media delivery answer, kept 240 s per person and media.
