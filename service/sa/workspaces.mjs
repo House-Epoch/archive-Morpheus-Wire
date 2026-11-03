@@ -359,11 +359,14 @@ export async function setWorkspaceOverrides(store, { project_id, workspace_id, o
   // Inside arrangement: sa_workspaces has that column and no overrides column, and a write naming a missing column can never be saved.
   const held = existing.arrangement?.overrides ?? existing.overrides;
   const prev = held && typeof held === 'object' ? held : {};
+  // An override sent by bare id is filed under its kind by the id's own shape.
+  const { nodes = {}, time_points = {}, ...bare } = overrides ?? {};
+  for (const [id, patch] of Object.entries(bare)) (/^time_point_/.test(id) ? time_points : nodes)[id] = patch;
   const next = overrides === null
     ? {}
     : {
-        nodes: { ...(prev.nodes || {}), ...(overrides?.nodes || {}) },
-        time_points: { ...(prev.time_points || {}), ...(overrides?.time_points || {}) },
+        nodes: { ...(prev.nodes || {}), ...nodes },
+        time_points: { ...(prev.time_points || {}), ...time_points },
       };
   return store.update('sa_workspaces', { project_id, id: workspace_id }, { arrangement: { ...(existing.arrangement || {}), overrides: next } });
 }

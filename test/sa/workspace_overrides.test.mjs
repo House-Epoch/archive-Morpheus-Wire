@@ -53,3 +53,11 @@ test('overrides from the old column carry over, and the arrangement wins over th
   const { rawTps } = applyWorkspaceOverrides(after, [], [{ id: 't1', text: 'x' }, { id: 't2', text: 'y' }]);
   assert.deepEqual(rawTps.map(t => t.text), ['Old', 'New']);
 });
+
+test('an override sent by bare id still lands under its kind', async () => {
+  const store = await seeded();
+  await setWorkspaceOverrides(store, { project_id: 'p', workspace_id: 'w', overrides: { time_point_0025: { text: 'New' }, character_ada: { name: 'Ada B' } } });
+  const held = (await getWorkspace(store, 'p', 'w')).arrangement.overrides;
+  assert.deepEqual(held.time_points.time_point_0025, { text: 'New' });
+  assert.deepEqual(held.nodes.character_ada, { name: 'Ada B' });
+});
