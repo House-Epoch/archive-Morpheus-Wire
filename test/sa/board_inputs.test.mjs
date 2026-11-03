@@ -81,3 +81,17 @@ test('board inputs: 3-beat context radius (stopping at location boundary), skipp
   // Context after 0076: 0077 (diner), stops before 0078 (alley)
   assert.deepEqual(b.context_after.map(c => c.time_point), ['time_point_0077']);
 });
+
+test('board inputs: a board whose time points store no location takes the place the story map resolves for them', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_board_place', W = 'workspace_main';
+  const tp = n => 'time_point_000' + n;
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], id: 'location_house', kind: 'locations', name: 'the house', fields: {} });
+  await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], id: 'character_ada', kind: 'characters', name: 'Ada', fields: {} });
+  const rows = [1, 2, 3, 4, 5].map(n => ({ id: tp(n), order: n, text: 'Ada plays move ' + n + '.', location: n === 1 ? 'location_house' : null, cast: ['character_ada'], props: [], action: 'Ada plays move ' + n + '.', dialogue: [] }));
+  for (const r of rows) await store.insert('sa_time_points', { project_id: P, media: [], ...r });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Trailer', output: 'trailer', time_points: [tp(2), tp(3), tp(4), tp(5)], media: {} });
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(2) });
+  assert.equal(b.location?.node, 'location_house');
+});

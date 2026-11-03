@@ -312,7 +312,14 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
   const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
   const rows = board.map(id => tpById.get(id)).filter(Boolean);
-  const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
+  let place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
+  // No stored location on any of these time points: the place the story map resolves for them, so the board keeps its location sheet.
+  if (!place) {
+    const { compileStoryMap } = await import('./story-map.mjs');
+    const map = await compileStoryMap(store, project_id).catch(() => null);
+    const inMap = new Map((map?.time_points || []).map(r => [r.id, r.place]));
+    place = rows.map(t => topLocation(inMap.get(t.id) || null, byId)).find(Boolean) ?? null;
+  }
   const rawLines = (d, tpId) => {
     const tpRow = tpById.get(tpId);
     const tpNodes = activeDialogueNodes.filter(n => (n.time_points || []).includes(tpId));
