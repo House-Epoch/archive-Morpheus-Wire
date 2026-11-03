@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, composeBoardArgs, editImageArgs, workspaceArgs } from './tools.mjs';
+import { TOOLS, composeBoardArgs, editImageArgs, waveReadArgs, workspaceArgs } from './tools.mjs';
 
 test('compose_board: names the board by its first moment, the active workspace first moment when none is given', () => {
   const list = { workspaces: [{ id: 'w1', time_points: ['t1', 't2'] }, { id: 'w2', time_points: ['t9'] }] };
@@ -23,4 +23,14 @@ test('edit_image: says what to change, on the workspace, with its shape; the too
   const media = TOOLS.find(t => t.name === 'media');
   assert.ok(media.params.properties.action.enum.includes('edit_image'));
   assert.ok(media.params.properties.change);
+});
+
+test('edit_image tells the chat when to use it; reading a wave does not send its name', () => {
+  assert.match(TOOLS.find(t => t.name === 'media').description, /edit_image \(fix or change a picture or frame\)/);
+  assert.deepEqual(waveReadArgs({ project_id: 'p', workspace_id: 'w', wave: 'storyboards', wave_id: 'x' }), { project_id: 'p', workspace_id: 'w', wave_id: 'x' });
+});
+
+test('SYSTEM sends a picture change to edit_image', async () => {
+  const { SYSTEM } = await import('./chat-instructions.mjs');
+  assert.match(SYSTEM({ id: 'p' }, [], '', { now: '' }), /Fix any picture: media edit_image/);
 });

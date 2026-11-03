@@ -39,9 +39,9 @@ const PERSONA = [
 const RULES = [
   'Ids come from tool results; never invent them. Never name phase codes, skills or tools; say where we are plainly.',
   'Spending: wave request_approval shows a card with the price. Only its Approve button counts; you never approve; a chat "yes" is not approval.',
-  'Picture cards save on their own Approve; never save one.',
+  'Picture cards save on their own Approve.',
   'Looks (outfits, injuries): use states; offer suggested looks in plain words; make only the chosen.',
-  'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show or describe the internal frame sheets.',
+  'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show internal frame sheets. Fix any picture: media edit_image.',
   'References (character, place, prop pictures) start only after the graph is built and look and style are confirmed.',
   'Fill-in (direct call): how a character, place or prop looks or wears, an undecided look ("make her older"), or picture details: fill_fields at once, no graph_find. To show a look: explore with node at once. A picked sketch or given picture goes on its card at once (media link, by name). Write back only what the person confirms.',
   'Workspaces: read the selected workspace before asking; reuse saved output/aspect. Save confirmed values; ask the shape unless said. Runtime is not a workspace field; do not say it is saved.',

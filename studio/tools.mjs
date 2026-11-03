@@ -14,6 +14,9 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 // The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+/** read_wave takes a workspace or a wave id, not a wave's name. */
+export const waveReadArgs = ({ wave: _wave, ...args }) => args;
+
 /** One image regenerated: the original image plus what to change. The price card comes back on the result. */
 export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key }) {
   if (!String(a.change ?? '').trim()) throw new Error('change_required');
@@ -604,7 +607,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image. Grounding media, e.g. from SpatialLang, if applicable.',
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
@@ -716,7 +719,7 @@ const BASE_TOOLS = [
         if (args.wave !== 'output') throw new Error('grounding_video_needs_output_wave');
         await groundMedia(ctx, { project_id: args.project_id, node: grounding_video.time_point, slot: 'grounding_media', media_id: grounding_video.media_id });
       }
-      const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
+      const out = action === 'read' ? await mw(ctx, 'read_wave', waveReadArgs(args)) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
     },
   },
