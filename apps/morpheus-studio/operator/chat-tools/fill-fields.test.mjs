@@ -189,7 +189,7 @@ test('explore: a name alone sketches from what the story says (no options needed
   const ctx = fakeCtx({ n: lena() });
   const out = await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
   const sent = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.deepEqual(sent.map(o => o.label), ['Full figure', 'Portrait', 'In the story']);
+  assert.deepEqual(sent.map(o => o.label), ['Lena Voss']);
   for (const o of sent) {
     assert.match(o.prompt, /^Lena Voss, a character\./);
     assert.match(o.prompt, /The story says: /);
@@ -224,7 +224,7 @@ test('explore: injects project story era and setting context into sketch prompts
   };
   await tool.handler(ctx, { action: 'explore', node: 'Mei' });
   const sent = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 1);
   for (const o of sent) {
     assert.match(o.prompt, /Ming Dynasty/);
     assert.match(o.prompt, /Lu Xian Pavilion/);

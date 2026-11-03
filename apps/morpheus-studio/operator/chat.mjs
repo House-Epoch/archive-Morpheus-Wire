@@ -1981,6 +1981,22 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // A passive answer to a fallback question (N35): this turn's reply proposes one option for that topic and asks the person to confirm it.
   const passive = notice ? null : passiveQuestion(text, stored);
   const passiveNote = passive ? [{ role: 'system', content: `The person asked you to choose: propose one concrete option for ${passive} and ask them to confirm it.` }] : [];
+  let exploreYesNote = [];
+  if (!notice && /^\s*(?:yes|yep|yeah|yup|sure|ok|okay|approve|lock\s+it|use\s+(?:it|this|these)|that\s+works|looks\s+good|i\s+like\s+(?:it|this|these)|perfect)\b/i.test(String(text ?? '')) && !/\b(?:but|except|change|different|instead|however|no|not)\b/i.test(String(text ?? ''))) {
+    const prevUserIdx = stored.findLastIndex(e => e?.role === 'user' && !e.notice);
+    const tail = prevUserIdx >= 0 ? stored.slice(prevUserIdx + 1) : stored;
+    const expIdx = tail.findLastIndex(e => e?.role === 'tool' && e.name === 'fill_fields' && e.ok !== false && Array.isArray(e.structured?.explore) && e.structured.explore.length > 0);
+    const alreadyLinked = expIdx >= 0 && tail.slice(expIdx + 1).some(e => e?.role === 'tool' && (e.name === 'cover' || e.name === 'media') && e.ok !== false && (e.structured?.linked || e.structured?.held));
+    if (expIdx >= 0 && !alreadyLinked) {
+      const st = tail[expIdx].structured;
+      const ids = st.explore.map(x => x?.id).filter(Boolean);
+      if (st.type === 'style' && ids.length) {
+        exploreYesNote = [{ role: 'system', content: `The person approved the style reference preview: call cover with action "style_ref" and explore_ids ${JSON.stringify(ids)} now to stitch the 6 images into the 16:9 Style Reference Sheet and lock the story look, then move to the next gap.` }];
+      } else if (st.node_name && ids[0]) {
+        exploreYesNote = [{ role: 'system', content: `The person approved the suggested look for ${st.node_name}: call media with action "link", name "${st.node_name}", explore_id "${ids[0]}", role "icon" now to lock it onto ${st.node_name}'s node, then move to the next gap.` }];
+      }
+    }
+  }
   let turns = 0, toolRounds = 0, timeUp = false;
   // Per turn: the build steps folded into it (N25).
   const carried = [];
@@ -2025,7 +2041,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       } catch { storyContextNote = ''; socraticNote = ''; }
     }
     const answered = answeredNote(heldNotes, entries);
-    const settled = [...(storyContextNote ? [{ role: 'system', content: storyContextNote }] : []), ...(socraticNote ? [{ role: 'system', content: socraticNote }] : []), ...(answered ? [{ role: 'system', content: answered }] : []), ...matchedNote, ...yesNote, ...passiveNote];
+    const settled = [...(storyContextNote ? [{ role: 'system', content: storyContextNote }] : []), ...(socraticNote ? [{ role: 'system', content: socraticNote }] : []), ...(answered ? [{ role: 'system', content: answered }] : []), ...matchedNote, ...yesNote, ...exploreYesNote, ...passiveNote];
     // Build steps that finished while a person turn ran: their facts are read here, once, on the next call.
     const taken = takeFoldedNow();
     carried.push(...taken);

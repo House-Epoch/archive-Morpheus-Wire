@@ -34,7 +34,7 @@ const STOPS = new Set(['blocked', 'windows_failed']);
 // Run statuses that end without a finished graph: the active step turns red, unless the run is done. stage1_done is not here:
 // it is the normal end of a stage-1-only run, and the card reads it as the first part done (see FIRST_PART_DONE).
 // interrupted: the operator stopped while the run was going (studio/pregraph-resume.mjs runView); its reached steps stay.
-export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'expired', 'interrupted'];
+export const FAILED_STATUSES = ['failed', 'stopped', 'blocked', 'needs_repair', 'expired', 'interrupted', 'graph_missing', 'graph_unverified'];
 // The stage-1-only end (studio/pregraph.mjs): Learning reads done and nothing is active.
 const FIRST_PART_DONE = 'stage1_done';
 

@@ -941,8 +941,32 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                 const structured = t.structured;
                 const images = structured?.explore;
                 const nodeId = typeof structured?.node_id === 'string' && structured.node_id.trim() ? structured.node_id : undefined;
+                const nodeName = typeof structured?.node_name === 'string' && structured.node_name.trim() ? structured.node_name.trim() : undefined;
+                const exploreType = typeof structured?.type === 'string' && structured.type.trim() ? structured.type.trim() : undefined;
                 return Array.isArray(images)
-                  ? <ExploreCard key={t.id} token={token} images={images as ExploreImage[]} project={project} nodeId={nodeId} conversationId={conversationId} />
+                  ? <ExploreCard
+                      key={t.id}
+                      token={token}
+                      images={images as ExploreImage[]}
+                      project={project}
+                      nodeId={nodeId}
+                      nodeName={nodeName}
+                      exploreType={exploreType}
+                      conversationId={conversationId}
+                      busy={busy}
+                      onDecision={(decision, shown) => {
+                        const isStyle = exploreType === 'style' || nodeName === 'the story look' || shown.length > 1;
+                        if (decision === 'yes') {
+                          ask(isStyle
+                            ? 'Yes, approve this style reference and stitch the 6 images into the 16:9 style reference sheet.'
+                            : `Yes, approve this look for ${nodeName || shown[0]?.label || 'this character'}.`);
+                        } else {
+                          ask(isStyle
+                            ? 'No, try a different style reference.'
+                            : `No, try a different look for ${nodeName || shown[0]?.label || 'this character'}.`);
+                        }
+                      }}
+                    />
                   : null;
               })}
               </MessageView>
@@ -997,6 +1021,25 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             ))}
           </div>
         ) : null}
+        {busy ? (() => {
+          const lastMsg = messages[messages.length - 1];
+          const runningTool = lastMsg?.role === 'assistant' ? lastMsg.tools.find(t => t.state === 'running') ?? lastMsg.tools[lastMsg.tools.length - 1] : undefined;
+          const label = runningTool?.name === 'fill_fields' ? 'Generating preview image...'
+            : runningTool?.name === 'cover' ? 'Updating style reference & cover...'
+            : runningTool?.name === 'media' ? 'Saving image to story node...'
+            : runningTool?.name === 'build_graph' ? 'Preparing story graph...'
+            : runningTool?.name === 'wave' ? 'Preparing generation wave...'
+            : lastMsg?.role === 'assistant' && lastMsg.tools.length ? 'Morpheus is working on your story...'
+            : 'Morpheus is thinking...';
+          return (
+            <div className="st-attach st-working-banner" role="status" aria-live="polite" data-testid="chat-working-banner"
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderRadius: 10, background: 'rgba(99, 179, 237, 0.14)', border: '1px solid rgba(99, 179, 237, 0.35)', color: '#d8ecff', fontSize: 13, fontWeight: 500, marginBottom: 8 }}>
+              <span className="st-spin" aria-hidden="true" />
+              <span>{label}</span>
+              <span style={{ marginLeft: 'auto', opacity: 0.75, fontSize: 12 }}>Active</span>
+            </div>
+          );
+        })() : null}
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />

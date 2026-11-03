@@ -960,3 +960,36 @@ test('movie cover includes project title written on the cover, set persists cove
   assert.equal(idCheck3.ready, true);
   assert.deepEqual(idCheck3.needs, []);
 });
+
+test('style_ref: saying yes after a 6-image style trial stitches all 6 images even when explore_id is omitted or explore_ids is passed, and strips six-panel sheet prefixes from style_preset_prompt', async () => {
+  const { cleanStylePresetPrompt } = await import('./create-cover.mjs');
+  assert.equal(
+    cleanStylePresetPrompt('A six-panel cinematic live-action style sheet closely matching the supplied photographic references: shot on classic 35mm film with warm amber light.'),
+    'cinematic live-action: shot on classic 35mm film with warm amber light.'
+  );
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 9 } });
+  const trialIds = ['ex_990000000001', 'ex_990000000002', 'ex_990000000003', 'ex_990000000004', 'ex_990000000005', 'ex_990000000006'];
+  ctx.store.readChat = async () => [
+    {
+      role: 'tool',
+      name: 'fill_fields',
+      structured: {
+        type: 'style',
+        candidate_style: 'A six-panel cinematic live-action style sheet closely matching the supplied photographic references: shot on classic 35mm film with warm amber light.',
+        explore: trialIds.map((id, i) => ({ id, label: 'Scene ' + (i + 1) })),
+      },
+    },
+  ];
+  const storedProj = {};
+  ctx.store.getProjects = async () => storedProj;
+  ctx.store.setProject = async (_u, projId, patch) => { storedProj[projId] = { ...(storedProj[projId] || {}), ...patch }; };
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  ctx.exploreBytes = async id => (trialIds.includes(id) ? PNG : null);
+  ctx.exploreMedia = async id => ({ media_id: 'media_' + 'a'.repeat(32) });
+
+  const out = await run(ctx, { action: 'style_ref' });
+  assert.equal(out.linked, true);
+  assert.equal(out.approved, 6);
+  assert.equal(storedProj[P]?.style_preset_prompt, 'cinematic live-action: shot on classic 35mm film with warm amber light.');
+});

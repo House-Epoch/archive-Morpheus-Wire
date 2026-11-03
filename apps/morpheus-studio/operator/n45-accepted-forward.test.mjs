@@ -112,9 +112,9 @@ test('N45 rotation: an accepted cast step is never the rotation fallback, after 
   assert.ok(oneQuestion(asked), asked);
 });
 
-// 5. Chip labels: every tool in the chat tool list has a label in src/studio/chat-labels.ts, and a reloaded call keeps its arguments.
-test('N45 every chat tool in the tool list has a chip label in src/studio/chat-labels.ts', () => {
-  const src = readFileSync(new URL('../src/studio/chat-labels.ts', import.meta.url), 'utf8');
+// 5. Chip labels: every tool in the chat tool list has a label in src/cloud-studio/studio/chat-labels.ts, and a reloaded call keeps its arguments.
+test('N45 every chat tool in the tool list has a chip label in src/cloud-studio/studio/chat-labels.ts', () => {
+  const src = readFileSync(new URL('../src/cloud-studio/studio/chat-labels.ts', import.meta.url), 'utf8');
   for (const t of TOOLS) assert.ok(src.includes(`${t.name}: [`), `${t.name} has no chip label`);
 });
 
