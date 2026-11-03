@@ -64,6 +64,7 @@ MCP catalog ids.
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
 | `studio_image` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
+| `image_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 | `cast_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |

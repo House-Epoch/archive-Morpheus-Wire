@@ -285,6 +285,25 @@ export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, 
 // Route, node, parent, time point, tool and the priced params are the item's own, so the route is the item's route, never the
 // slot the caller might name. The caller names only the wave and the item key. A prompt-written route still takes its prompt
 // from the caller, and the provider is named by the caller; nothing here submits a job.
+/**
+ * One image regenerated (route image_edit): the named image's current link is found, priced from the route table and frozen as a one-item
+ * rebuild wave. Nothing is spent until the person approves it.
+ */
+export async function requestImageEdit(ctx, { project_id, workspace_id, node, time_point, media_id, change, aspect_ratio, idempotency_key }) {
+  const on = time_point ?? node;
+  const { links } = on ? await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: on, ...(time_point ? { role: 'frame' } : {}) }) : { links: [] };
+  const link = (links ?? []).find(l => (media_id ? l.media_id === media_id : !l.is_stale));
+  if (!link) throw coded('image_not_found', 404, { node: on ?? null, media_id: media_id ?? null });
+  const at = link.time_point ?? time_point ?? null;
+  const item = priceSlot(workspace_id, { node: on, slot: 'image_edit', route: 'image_edit', ...(at ? { time_point: at } : {}) });
+  const tag = createHash('sha256').update(link.media_id + change).digest('hex').slice(0, 12);
+  return ctx.repo.wave(ctx.owner, 'request', { project_id, workspace_id, wave: 'rebuild', idempotency_key, items: [{
+    ...item, key: item.key + ':' + tag, output_key: item.output_key + '_' + tag, label: 'Edit: ' + change.slice(0, 100),
+    params: { ...item.params, ...(aspect_ratio ? { aspect_ratio } : {}) },
+    edit: { change, media_id: link.media_id, association: { node: on, role: link.role, slot: link.slot, ...(at ? { time_point: at } : {}), ...(link.association_meta ? { association_meta: link.association_meta } : {}) } },
+  }] });
+}
+
 export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id });
   const item = wave.items.find(i => i.key === item_key);
@@ -297,6 +316,7 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
     ...(item.video_prompt ? { video_prompt: item.video_prompt } : {}),
+    ...(item.edit ? { edit: item.edit } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };
 }
