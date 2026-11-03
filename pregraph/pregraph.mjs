@@ -42,6 +42,7 @@ export const CONFIG = {
   twoWaveLocations: env.PREGRAPH_TWO_WAVE_LOCATIONS !== '0',
 
   timePointFlow: env.PREGRAPH_TIME_POINT_FLOW !== '0',
+  timePointPresence: env.PREGRAPH_TIME_POINT_PRESENCE !== '0',
   twoWaveCharacters: env.PREGRAPH_TWO_WAVE_CHARACTERS !== '0',
   // Time Graph: a failed call goes again alone, up to this many times, inside the wave. 0 by default: callModel already
   // retries 429/5xx/network (governor.mjs, max 3); a second retry layer multiplied the calls (incident 2026-10-29).

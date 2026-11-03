@@ -7,7 +7,7 @@ import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
 import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow, timePointsOfPerson, outfitTimeline, propForms, storyProps, overlayFields, castWhole, stagingWrites, sceneBody, scenesOf, worldSlice } from '../../skills/sa-enrich/run/enrich.mjs';
-import { boardInputs, graphFields, locationSlice, mainOutfit, outfitsOnBoard, stagingLine } from '../../service/sa/media-inputs.mjs';
+import { boardInputs, graphFields, locationSlice, mainOutfit, outfitsOnBoard, applyWorkspaceOverrides, momentStaging, stagingLine } from '../../service/sa/media-inputs.mjs';
 
 const TPS = [
   'Ren, a tall courier with grey eyes, runs through the rain into the Old Mill.',
@@ -391,4 +391,23 @@ test('the neighbour pass is read back from a time point notes node', () => {
 test('the world slice carries the story roots that later slices build on, and nothing else', () => {
   const w = worldSlice({ nodes: [{ kind: 'era', name: 'Victorian', description: 'gaslight' }, { kind: 'setting', name: 'London' }, { kind: 'props', name: 'cup' }, { kind: 'tone', name: 'old', retired: true }] });
   assert.deepEqual(w, { era: [{ name: 'Victorian', about: 'gaslight' }], setting: [{ name: 'London', about: '' }] });
+});
+
+test('a workspace override of a moment replaces its staging, and its action becomes its text', () => {
+  const ws = { overrides: { time_points: { t1: { action: 'Rain on the window.' } } } };
+  const { rawTps } = applyWorkspaceOverrides(ws, [], [{ id: 't1', text: 'TITLE PAGE' }, { id: 't2', text: 'Plain.' }]);
+  assert.equal(rawTps[0].text, 'Rain on the window.');
+  assert.equal(momentStaging(rawTps[0], () => 'Close-up of a page'), null);
+  assert.equal(momentStaging(rawTps[1], () => 'Wide shot'), 'Wide shot');
+  const own = applyWorkspaceOverrides({ overrides: { time_points: { t1: { action: 'A', staging: 'Low angle' } } } }, [], [{ id: 't1', text: 'x' }]).rawTps[0];
+  assert.equal(momentStaging(own, () => 'Wide shot'), 'Low angle');
+});
+
+test('a person with outfit timeline items on a board gets those, not the raw clothing mentions', () => {
+  const nodes = [
+    { id: 'w_raw', kind: 'wardrobe', name: 'red jacket', fields: { worn_by: ['c'] }, time_points: ['t1'] },
+    { id: 'w_timeline', kind: 'wardrobe', name: 'Diner outfit', fields: { worn_by: ['c'], cause: 'the shift', appearance: 'A red jacket' }, time_points: ['t1'] },
+  ];
+  assert.deepEqual(outfitsOnBoard(nodes, ['c'], new Set(['t1'])).map(o => o.node), ['w_timeline']);
+  assert.deepEqual(outfitsOnBoard(nodes.slice(0, 1), ['c'], new Set(['t1'])).map(o => o.node), ['w_raw']);
 });

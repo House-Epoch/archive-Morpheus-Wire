@@ -11,6 +11,7 @@ FOR EVERY TIME POINT, one item:
 - "referenced_cast": ids of people only mentioned, remembered, or heard from elsewhere. They are not in the picture.
 - "shot": framing and camera: size of shot, angle, who it favours, what fills the frame.
 - "background": what is seen behind the action. A busy place stays busy.
+- A moment whose words are outside the story world (a title, a page label, credits, a note about making the work) is never pictured as paper or text. Stage the place the next moments happen in, with no one acting.
 - "ambient_sound": the sound of the place. "sfx": any sharp sound of this moment. Empty when none.
 - "lighting": the light in this moment, only where it differs from the place's usual light.
 - "held_pose": the pose the still picture shows: weight, hands, gaze. No motion.

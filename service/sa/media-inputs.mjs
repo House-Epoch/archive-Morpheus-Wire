@@ -38,7 +38,9 @@ export function stagingLine(m, nameOf = id => id, outfitOf = () => null) {
 /** The outfit a sheet shows: the one worn at the most time points (the first of equals). */
 export const mainOutfit = list => [...list].sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0))[0] ?? null;
 /** What a person wears on this board: each outfit worn_by them with the board's time points it covers (a person, then a wardrobe, is the order a picture uses). */
-export const outfitsOnBoard = (nodes, ids, inBoard) => nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => ids.includes(id)))
+// The outfit timeline (enrichment, fields.cause) is what a person wears; raw clothing mentions from the Time Graph stand in only when there is none.
+const timelineFirst = (items, inBoard) => { const timed = items.filter(w => w.fields?.cause !== undefined && (w.time_points || []).some(t => inBoard.has(t))); return timed.length ? timed : items; };
+export const outfitsOnBoard = (nodes, ids, inBoard) => timelineFirst(nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => ids.includes(id))), inBoard)
   .map(w => {
     const media_id = currentLinks(w.media || []).find(l => !l.stale && ['reference', 'icon', 'state', 'sheet'].includes(l.role))?.media_id ?? null;
     return { node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)), ...(media_id ? { media_id } : {}) };
@@ -83,6 +85,9 @@ export function stripPeople(text, names = []) {
  * the project default. The style image is that node's current style_ref link (this workspace's link first, then the newest).
  * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
  */
+/** An overridden moment no longer shows what the graph staged: it carries its own staging or none. */
+export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : lineOf(t));
+
 export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
   const ov = ws?.overrides || ws?.arrangement?.overrides;
   if (!ov || typeof ov !== 'object') return { rawNodes, rawTps };
@@ -106,7 +111,8 @@ export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
     ? rawTps.map(t => {
         const patch = tpOv[t.id];
         if (!patch || typeof patch !== 'object') return t;
-        return { ...t, ...patch };
+        const replaces = patch.action !== undefined || patch.text !== undefined || patch.staging !== undefined;
+        return { ...t, ...patch, ...(patch.action !== undefined && patch.text === undefined ? { text: patch.action } : {}), ...(replaces ? { overridden: true } : {}) };
       })
     : rawTps;
   return { rawNodes: nextNodes, rawTps: nextTps };
@@ -487,8 +493,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   }
 
   const stagingAt = new Map(nodes.filter(n => n.fields?.staging).flatMap(n => Object.entries(n.fields.staging)));
-  const lineAt = t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
-    id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null);
+  const lineAt = t => momentStaging(t, t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
+    id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null));
   const time_points = rows.map(t => ({
     time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
