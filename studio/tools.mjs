@@ -579,7 +579,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Chat workspace: create from output/aspect; read before asking.',
+    description: 'Create from output/aspect; read first. A storyboard = 4 moments.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
@@ -637,7 +637,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Request wave approval or read it. Approve on the card or story_atom_approval.',
+    description: 'Ask for approval (shows a card) or read. Progress or status: read.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60, description: 'compose_board: its first moment.' },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
