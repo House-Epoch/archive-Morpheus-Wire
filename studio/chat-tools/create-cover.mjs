@@ -370,6 +370,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   if (usedLocIds) {
     const locById = new Map(locList.map((l, i) => [l.id, locFulls[i]]));
     for (const lid of [...usedLocIds]) {
+      if (locById.get(lid)?.fields?.room_matters === true) continue;
       let cur = locById.get(lid)?.fields?.parent;
       const seen = new Set([lid]);
       while (cur && !seen.has(cur)) { seen.add(cur); usedLocIds.add(cur); cur = locById.get(cur)?.fields?.parent; }

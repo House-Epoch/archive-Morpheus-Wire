@@ -751,7 +751,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         const s = await studio<{ running: boolean }>(token, '/fill-rest?project=' + encodeURIComponent(project));
         if (!s.running) break;
       }
-      reconcileNow.current();
+      // The wave card lives on a stored tool result, so the finished run reloads the stored chat whole.
+      const done = await studio<{ messages?: ChatMessage[] }>(token, conversationUrl('/chat', project, conversationIdRef.current));
+      if (!busyNow.current) setMessages((done.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] })));
     } catch { /* a run already going, or the page lost its session: the chat shows what was made */ }
     finally { setFillRunning(false); }
   };
