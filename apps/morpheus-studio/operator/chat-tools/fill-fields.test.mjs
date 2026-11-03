@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, addClothing, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
+import { CAST_FRAMING, TOOLS, addClothing, castFraming, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
 import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
 
 const P = 'project_julie_opening';
@@ -166,22 +166,23 @@ test('node lookup: "vendor" finds "a vendor" when the node read by the given nam
   assert.deepEqual(ctx.calls.filter(c => c[1] === 'story_atom_find')[0][2], { project_id: P, query: 'vendor', kind: 'characters' });
 });
 
-test('explore passes the options and returns id and label only, with the fixed tell', async () => {
+test('explore makes one picture per call (the first option) and returns id and label only, with the fixed tell', async () => {
   const options = [{ label: 'Early 30s', prompt: 'a woman in her early 30s' }, { label: 'Mid 30s', prompt: 'a woman in her mid 30s' }];
   const ctx = fakeCtx({ explore: [{ id: 'explore_1', url: '/studio-api/explore/explore_1', label: 'Early 30s' }, { id: 'explore_2', url: '/studio-api/explore/explore_2', label: 'Mid 30s' }] });
   const out = await tool.handler(ctx, { action: 'explore', options });
-  // The chat's options are kept in order and words; each prompt also carries the story's world rule (none built here).
+  // Nik 2026-10-29: one by one. A single card shows one picture, so only the chat's first option is made, in its words; the
+  // prompt also carries the story's world rule (none built here).
   const sent = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.deepEqual(sent.map(o => o.label), options.map(o => o.label));
+  assert.deepEqual(sent.map(o => o.label), ['Early 30s']);
   for (const [i, o] of sent.entries()) {
     assert.ok(o.prompt.startsWith(options[i].prompt), o.prompt);
     assert.match(o.prompt, /true to this world and its period; nothing modern unless the story is set now\./);
   }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
-  assert.match(out.tell, /^Here are quick examples\. The images show on a card by themselves; never write links, image addresses or ids\./);
-  // EJ: a picked sketch goes on its story card at once, through the media link with its explore_id.
-  assert.match(out.tell, /The card has no pick button: ask the person to name the one they like; then it goes on its story card at once: media link, explore_id, role icon\./);
+  assert.match(out.tell, /^Here is one picture\. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids\./);
+  // The card's Approve saves it (card-decision.mjs); the chat links it only on a yes in words.
+  assert.match(out.tell, /Approve on the card saves it on its story card by itself; never link it for them\. Only if they say yes in words: media link, explore_id, role icon\./);
   assert.doesNotMatch(out.tell, /only for choosing/);
 });
 
@@ -238,8 +239,8 @@ test('explore: unavailable and failed give a plain tell with the options in word
     const err = Object.assign(new Error(code), { code });
     const out = await tool.handler(fakeCtx({ explore: err }), { action: 'explore', options });
     assert.equal('explore' in out, false, code);
-    assert.deepEqual(out.options, ['Red coat', 'Grey coat']);
-    assert.match(out.tell, /Red coat and Grey coat/, code);
+    assert.deepEqual(out.options, ['Red coat']);
+    assert.match(out.tell, /choices in words: Red coat\./, code);
     assert.doesNotMatch(out.tell, /explore_|inbox_|appearance|wardrobe/, code);
   }
 });
@@ -248,11 +249,11 @@ test('explore: not connected and unreachable give their notices with the options
   const options = [{ label: 'Red coat', prompt: 'red coat' }, { label: 'Grey coat', prompt: 'grey coat' }];
   const notConnected = await tool.handler(fakeCtx({ explore: Object.assign(new Error('x'), { code: 'explore_not_connected' }) }), { action: 'explore', options });
   assert.equal('explore' in notConnected, false);
-  assert.match(notConnected.tell, /^I can't make pictures until Morpheus is connected\. Use Connect Morpheus at the top, then ask again\. Here are the choices in words: Red coat and Grey coat\./);
-  assert.deepEqual(notConnected.options, ['Red coat', 'Grey coat']);
+  assert.match(notConnected.tell, /^I can't make pictures until Morpheus is connected\. Use Connect Morpheus at the top, then ask again\. Here are the choices in words: Red coat\./);
+  assert.deepEqual(notConnected.options, ['Red coat']);
   const unreachable = await tool.handler(fakeCtx({ explore: Object.assign(new Error('x'), { code: 'explore_unreachable' }) }), { action: 'explore', options });
   assert.equal('explore' in unreachable, false);
-  assert.match(unreachable.tell, /^The Morpheus picture service can't be reached right now\. Here are the choices in words: Red coat and Grey coat\. Pick one, or tell me what to change\. Try again in a moment\.$/);
+  assert.match(unreachable.tell, /^The Morpheus picture service can't be reached right now\. Here are the choices in words: Red coat\. Pick one, or tell me what to change\. Try again in a moment\.$/);
   const ctx = fakeCtx({ n: lena() });
   await tool.handler(ctx, { action: 'explore', node: 'Lena Voss' });
   const sent = ctx.calls.find(c => c[0] === 'explore')[1];
@@ -614,7 +615,7 @@ test('explore: "the story look" sketches the look itself (key frame, character a
   assert.equal(out.node_name, 'the story look');
   // The style trial's four test scenes (morpheus-media-style), never the story's own characters or places.
   const trial = ctx.calls.find(c => c[0] === 'explore')[1];
-  assert.deepEqual(trial.map(o => o.label), ['Wide exterior', 'Interior', 'A person at work', 'Two people', 'Night light', 'Close detail']);
+  assert.deepEqual(trial.map(o => o.label), ['Look']);
   for (const o of trial) assert.match(o.prompt, /not (a character|characters|a named place) of the story/);
   forgetWorld(P);
 });
@@ -717,7 +718,7 @@ test('explore: a minor character\'s own picture is used only when the safety loo
   assert.ok(sent.every(o => o.references.length === 2), 'a clean picture is used');
 });
 
-test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with graph-sampled anthology demographics without pre-locking', async () => {
+test('explore style: fluidly logs candidate_style on the one look picture with graph-sampled anthology demographics without pre-locking', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   forgetWorld('project_anth');
@@ -756,20 +757,18 @@ test('explore style: fluidly logs candidate_style across 6 1:1 scenarios with gr
   assert.equal(out.style_locked, false);
   assert.match(out.anthology_demographics, /adult human/);
   assert.match(out.anthology_demographics, /teen human/);
-  assert.equal(sent.length, 6);
+  assert.equal(sent.length, 1);
   for (const o of sent) {
-    assert.equal(o.size, '1:1');
+    assert.equal(o.size, '16:9');
     assert.equal(o.first_base, true);
-    assert.ok(o.prompt.includes(candidate), 'consistent candidate style prompt across all 6 scenarios');
+    assert.ok(o.prompt.includes(candidate), 'consistent candidate style prompt on the look picture');
   }
-  const workPrompt = sent.find(o => o.label === 'A person at work').prompt;
-  const twoPrompt = sent.find(o => o.label === 'Two people').prompt;
-  assert.match(workPrompt, /adult human/);
-  assert.match(twoPrompt, /teen human/);
+  assert.match(sent[0].prompt, /adult human/);
+  assert.match(sent[0].prompt, /teen human/);
   forgetWorld('project_anth');
 });
 
-test('explore style bootstrap: first pass practices the analyzed core aesthetic prompt on Z-Image (first_base: true), and falls back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as image input when failing to get close enough', async () => {
+test('explore style bootstrap: first pass practices the analyzed core aesthetic prompt on Z-Image (first_base: true), and redoes it on Nano Banana 2.1 with the given sample(s) as image input when failing to get close enough', async () => {
   const { TOOLS: FILL, forgetWorld } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   forgetWorld('project_style_copy');
@@ -805,7 +804,7 @@ test('explore style bootstrap: first pass practices the analyzed core aesthetic 
     node: 'the story look',
   });
   assert.equal(firstOut.type, 'style');
-  assert.equal(sent.at(-1).length, 6);
+  assert.equal(sent.at(-1).length, 1);
   for (const o of sent.at(-1)) {
     assert.equal(o.first_base, true, 'first style pass practices the aesthetic prompt via Z-Image (first_base: true)');
     assert.equal(o.references, undefined, 'no image input on first prompt-practice pass');
@@ -813,21 +812,21 @@ test('explore style bootstrap: first pass practices the analyzed core aesthetic 
     assert.ok(o.prompt.includes('High-contrast chiaroscuro rim light'), 'must inject analyzed aesthetic prompt from sample 2');
   }
 
-  // Pass 2 (Fallback to ChatGPT Image 2 with given samples as input when Pass 1 fails to get close enough):
+  // Pass 2 (Redo on Nano Banana 2.1 with given samples as input when Pass 1 fails to get close enough):
   const fallbackOut = await tool.handler(ctx, {
     action: 'explore',
     node: 'the story look',
     use_sample_input: true,
   });
   assert.equal(fallbackOut.type, 'style');
-  assert.equal(sent.at(-1).length, 6);
+  assert.equal(sent.at(-1).length, 1);
   for (const o of sent.at(-1)) {
     assert.ok(o.prompt.startsWith('Create a new image, copy style from image 1. '), 'must prefix style copy instruction on fallback');
     assert.ok(o.prompt.includes('Live-action 35mm anamorphic film photography'), 'must still include the aesthetic prompt');
-    assert.equal(o.references?.length, 2, 'must pass all given sample images as references to gpt-image-2');
+    assert.equal(o.references?.length, 2, 'must pass all given sample images as references to Nano Banana 2.1');
     assert.equal(o.references[0].type, 'image/jpeg');
     assert.equal(o.references[1].type, 'image/png');
-    assert.equal(o.first_base, undefined, 'must not set first_base when falling back to gpt-image-2 with sample image inputs');
+    assert.equal(o.first_base, undefined, 'must not set first_base when redoing on Nano Banana 2.1 with sample image inputs');
   }
   forgetWorld('project_style_copy');
 });
@@ -853,7 +852,7 @@ test('explore style redo: after a rejected style set, the next set draws fresh (
     };
     const out = await tool.handler(ctx, { action: 'explore', node: 'the story look', candidate_style: 'hand-inked graphic novel, flat cel shading' });
     assert.equal(out.type, 'style');
-    assert.equal(sent.at(-1).length, 6, words);
+    assert.equal(sent.at(-1).length, 1, words);
     for (const o of sent.at(-1)) {
       assert.equal(o.first_base, true, `${words}: a redo draws a fresh set`);
       assert.equal(o.references, undefined, `${words}: the rejected image is not the reference`);
@@ -946,4 +945,139 @@ test('MEDIA_STYLE_PREFIX (D-20261028-022): a text-only Z-Image sketch starts wit
     assert.ok(o.prompt.startsWith('2D cel-shaded anime, crisp ink linework'), o.prompt.slice(0, 80));
   }
   forgetWorld('project_prefix');
+});
+
+test('character profile preset (Nik 2026-10-30): every cast picture is a close-up face or a front full body on a plain background, never a scene', async () => {
+  // A name alone: the first picture is the close-up facial portrait, with the preset last so nothing after it turns it into a scene.
+  const first = fakeCtx({ n: lena() });
+  await tool.handler(first, { action: 'explore', node: 'Lena Voss' });
+  const [one] = first.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(one.prompt.endsWith(CAST_FRAMING.face), one.prompt);
+  // The chat's own option asking for the whole figure gets the front full-body framing, even if it asked for a scene.
+  const full = fakeCtx({ n: lena() });
+  await tool.handler(full, { action: 'explore', node: 'Lena Voss', options: [{ label: 'Full body', prompt: 'Lena standing on the pier at dusk' }] });
+  const [two] = full.calls.find(c => c[0] === 'explore')[1];
+  assert.ok(two.prompt.endsWith(CAST_FRAMING.full), two.prompt);
+  assert.match(two.prompt, /Never an in-scene, environment or story-moment shot\./);
+  // Nik 2026-10-30: "it should be a single person in the shot, so add that to the prefix, solo subject": first in both framings.
+  for (const framing of [CAST_FRAMING.face, CAST_FRAMING.full]) assert.ok(framing.startsWith('Solo subject: only this one person in the frame, no other people. '), framing);
+  assert.match(one.prompt, /Solo subject: only this one person in the frame, no other people\. Character profile picture: close-up facial portrait/);
+  assert.equal(castFraming('Portrait, head and shoulders'), CAST_FRAMING.face);
+  assert.equal(castFraming('head-to-toe outfit check'), CAST_FRAMING.full);
+});
+
+// Nik 2026-10-30 (option A, "1.a."): an edit of a character's picture runs on the person's own Higgsfield account (ctx.castEdit,
+// Morpheus Wire cast_edit), approved only by the card's paid "Make this change" press in this turn; the first picture stays on Z-Image.
+function castEditCtx({ said, noticeTurn = false, castEdit } = {}) {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const STYLE = 'media_' + '1'.repeat(32), FACE = 'media_' + '2'.repeat(32);
+  const calls = { castEdit: [], explore: [] };
+  const ctx = {
+    project: 'project_one', person: { id: 'u1' }, noticeTurn,
+    mediaBytes: async () => PNG,
+    store: { readChat: async () => (said ? [{ role: 'user', content: said.content, ...(said.stamp ? { card_decision: said.stamp } : {}) }] : []) },
+    sa: async (name, args) => {
+      if (name === 'story_atom_find') return { structuredContent: { nodes: args.kind === 'media_style' ? [{ node: 'media_style_look', name: 'Look', kind: 'media_style' }] : [] } };
+      if (name === 'story_atom_node' && args.node === 'media_style_look') return { structuredContent: { node: { node: 'media_style_look', kind: 'media_style', name: 'Look', fields: {} }, media: [{ role: 'style_ref', media_id: STYLE }] } };
+      if (name === 'story_atom_node') return { structuredContent: { node: { node: 'character_mei', kind: 'characters', name: 'Mei', fields: { appearance: 'eighteen, long black hair' } }, media: [{ role: 'reference', media_id: FACE }] } };
+      return { structuredContent: {} };
+    },
+    explore: async options => { calls.explore.push(options); return [{ id: 'ex_000000000001', label: options[0].label }]; },
+    castEdit: castEdit ?? (async args => { calls.castEdit.push(args); return [{ id: 'ex_00000000000e', url: '/studio-api/explore/ex_00000000000e', label: args.label, prompt: args.prompt }]; }),
+  };
+  return { ctx, calls, STYLE, FACE };
+}
+const paidPress = { content: 'Not this for Mei. Change: shorter hair', stamp: { card: 'ex_000000000009', decision: 'reject', kind: 'single', name: 'Mei', paid: true } };
+
+test('cast edit: the card\'s paid press runs one Higgsfield edit (image 1 her picture, image 2 the style sheet) with the change and the framing preset', async () => {
+  const { TOOLS: FILL, CAST_FRAMING } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls, STYLE, FACE } = castEditCtx({ said: paidPress });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(calls.explore.length, 0, 'never the sketch models for an edit');
+  assert.equal(calls.castEdit.length, 1);
+  const [sent] = calls.castEdit;
+  // Both are linked in tag roles, so each names its node (Morpheus Wire input_node_required; live 2026-10-30 09:48 UTC).
+  assert.deepEqual(sent.reference_media_ids, [{ media_id: FACE, node: 'character_mei' }, { media_id: STYLE, node: 'media_style_look' }]);
+  assert.match(sent.prompt, /^Edit image 1, Mei's current picture/);
+  assert.match(sent.prompt, /Requested change: shorter hair\./);
+  assert.ok(sent.prompt.endsWith(CAST_FRAMING.face), sent.prompt);
+  assert.deepEqual(out.explore, [{ id: 'ex_00000000000e', label: sent.label }]);
+  // One press pays one edit: a second edit in the same turn is refused.
+  const again = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(again.ready, false);
+  assert.equal(calls.castEdit.length, 1);
+});
+
+test('cast edit: the paid press decides the call; the model\'s fresh, malformed options or other card never make it a free new picture', async () => {
+  // Live 2026-10-30 11:44 UTC: after Lin's press the chat sent options { background, preserve } (invalid_options), then fresh: true.
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  for (const args of [{ fresh: true }, { options: [{ background: 'plain grey', preserve: 'keep her face' }] }, { fresh: true, explore_id: 'ex_00000000000f' }]) {
+    const { ctx, calls } = castEditCtx({ said: paidPress });
+    const out = await tool.handler(ctx, { action: 'explore', node: 'Mei', ...args });
+    assert.equal(calls.explore.length, 0, JSON.stringify(args));
+    assert.equal(calls.castEdit.length, 1, JSON.stringify(args));
+    assert.match(calls.castEdit[0].prompt, /Requested change: shorter hair\./);
+    assert.equal(out.explore.length, 1);
+  }
+  // Live 14:50 UTC: after Lin's press the chat named Min Ju twice. Another character named, or none, still runs the pressed card's edit.
+  for (const args of [{ node: 'Min Ju' }, { node: 'character_min_ju', options: [{ background: 'grey' }] }, {}]) {
+    const { ctx, calls } = castEditCtx({ said: paidPress });
+    const nodes = [];
+    const read = ctx.sa;
+    ctx.sa = async (name, a) => { if (name === 'story_atom_node') nodes.push(a.node); return read(name, a); };
+    await tool.handler(ctx, { action: 'explore', ...args });
+    assert.equal(calls.explore.length, 0, JSON.stringify(args));
+    assert.equal(calls.castEdit.length, 1, JSON.stringify(args));
+    assert.equal(nodes[0], 'Mei', JSON.stringify(args));
+  }
+});
+
+test('cast edit: no paid press (a typed change, an unpaid Not this, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  for (const setup of [{ said: { content: 'make her hair shorter' } },
+    { said: { ...paidPress, stamp: { ...paidPress.stamp, paid: undefined } } }, { said: paidPress, noticeTurn: true }]) {
+    const { ctx, calls } = castEditCtx(setup);
+    const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+    assert.equal(out.ready, false, JSON.stringify(setup));
+    assert.match(out.tell, /1\.5 credits/);
+    assert.match(out.tell, /Make this change/);
+    assert.equal(calls.castEdit.length + calls.explore.length, 0);
+  }
+});
+
+test('cast edit: a fresh picture stays on Z-Image with no press; a person without Higgsfield is told, with nothing charged', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const fresh = castEditCtx();
+  await tool.handler(fresh.ctx, { action: 'explore', node: 'character_mei', fresh: true });
+  assert.equal(fresh.calls.castEdit.length, 0);
+  assert.equal(fresh.calls.explore[0][0].first_base, true, 'first-base Z-Image');
+  const off = castEditCtx({ said: paidPress, castEdit: async () => { throw Object.assign(new Error('payer_not_connected'), { status: 409 }); } });
+  const out = await tool.handler(off.ctx, { action: 'explore', node: 'character_mei' });
+  assert.match(out.tell, /not connected\. Nothing was charged/);
+  assert.equal(out.explore, undefined);
+});
+
+test('cast edit: the sketch the person pressed Not this on is the one edited, uploaded first as Morpheus Wire media', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls, STYLE } = castEditCtx({ said: paidPress });
+  const SKETCH = 'media_' + '3'.repeat(32), uploaded = [];
+  ctx.exploreBytes = async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]);
+  ctx.exploreMedia = async id => { uploaded.push(id); return { media_id: SKETCH }; };
+  await tool.handler(ctx, { action: 'explore', node: 'character_mei', explore_id: 'ex_000000000009' });
+  assert.deepEqual(uploaded, ['ex_000000000009']);
+  // The fresh sketch upload is linked nowhere, so it names no node; the style sheet does.
+  assert.deepEqual(calls.castEdit[0].reference_media_ids, [{ media_id: SKETCH }, { media_id: STYLE, node: 'media_style_look' }]);
+});
+
+test('cast edit: a refused job tells Morpheus Wire\'s reason, so the chat record shows why', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx } = castEditCtx({ said: paidPress, castEdit: async () => { throw Object.assign(new Error('higgsfield_job_unavailable'), { status: 502, code: 'input_node_required' }); } });
+  const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(out.tell, 'The edit did not come through: higgsfield_job_unavailable (input_node_required)');
 });

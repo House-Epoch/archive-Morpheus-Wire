@@ -10,7 +10,7 @@ const stub = (reply = { ok: true, data: { wave: 'storyboards', state: 'pending_a
 const PROJECT = 'project_julie';
 const TPS = ['time_point_0001', 'time_point_0002', 'time_point_0003'];
 
-test('descriptor speaks of frames, never of a board, and allows at most six time points', () => {
+test('descriptor speaks of frames, never of a board, and allows at most four time points', () => {
   assert.equal(BUILD_STORYBOARD.name, 'build-storyboard');
   assert.match(BUILD_STORYBOARD.description, /frame/);
   assert.doesNotMatch(JSON.stringify(BUILD_STORYBOARD), /director|board_|compose/i);
@@ -31,10 +31,10 @@ test('step request asks for approval of the storyboard frames', async () => {
   assert.equal(s.calls[0][1].wave, 'storyboards');
 });
 
-test('more than six frames, no frames, repeats and bad ids are refused before any call', async () => {
-  const seven = Array.from({ length: 7 }, (_, i) => `time_point_000${i + 1}`);
+test('more than four frames, no frames, repeats and bad ids are refused before any call', async () => {
+  const five = Array.from({ length: 5 }, (_, i) => `time_point_000${i + 1}`);
   const bad = [
-    { project_id: PROJECT, time_points: seven },
+    { project_id: PROJECT, time_points: five },
     { project_id: PROJECT, time_points: [] },
     { project_id: PROJECT, time_points: [TPS[0], TPS[0]] },
     { project_id: PROJECT, time_points: ['scene_1'] },
@@ -61,7 +61,7 @@ test('review descriptor: frames only, never a board; no approval in chat', () =>
   assert.deepEqual(REVIEW_STORYBOARD.input_schema.required, ['project_id', 'wave_id', 'action']);
   assert.equal(REVIEW_STORYBOARD.input_schema.properties.storyboard, undefined);
   assert.match(REVIEW_STORYBOARD.description, /only rejected frames are redone/);
-  assert.match(REVIEW_STORYBOARD.description, /Approving the storyboard is not in chat/);
+  assert.match(REVIEW_STORYBOARD.description, /approve_storyboard\) once every frame is kept/);
   assert.doesNotMatch(JSON.stringify(REVIEW_STORYBOARD), /director|compose/i);
 });
 
@@ -93,5 +93,34 @@ test('review refusals come before any call: approval or unknown actions, wrong f
     const s = stub();
     await assert.rejects(reviewStoryboard({ ctx: {}, run: s.run, ...input }), e => e.code === 'invalid_request', JSON.stringify(input));
     assert.equal(s.calls.length, 0, JSON.stringify(input));
+  }
+});
+
+// Grounding media (optional): linked to each time point's grounding_frame slot with role board, before the wave call.
+const GM1 = 'media_' + '1'.repeat(32);
+const GM2 = 'media_' + '2'.repeat(32);
+
+test('grounding: schema exposes the optional field with the SpatialLang sentence, and it is not required', () => {
+  const g = BUILD_STORYBOARD.input_schema.properties.grounding;
+  assert.equal(g.type, 'array');
+  assert.ok(g.description.includes('Grounding media, e.g. from SpatialLang, if applicable.'));
+  assert.deepEqual(Object.keys(g.items.properties), ['time_point', 'media_id']);
+  assert.equal(BUILD_STORYBOARD.input_schema.required.includes('grounding'), false);
+});
+
+test('grounding: each picture is linked to its time point before the wave call', async () => {
+  const s = stub();
+  await buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS, grounding: [{ time_point: TPS[0], media_id: GM1 }, { time_point: TPS[2], media_id: GM2 }] });
+  assert.deepEqual(s.calls.map(c => c[0]), ['media', 'media', 'wave']);
+  assert.deepEqual(s.calls[0][1], { action: 'ground', project_id: PROJECT, node: TPS[0], slot: 'grounding_frame', media_id: GM1 });
+  assert.deepEqual(s.calls[1][1], { action: 'ground', project_id: PROJECT, node: TPS[2], slot: 'grounding_frame', media_id: GM2 });
+  assert.equal(s.calls[2][1].wave, 'storyboards');
+});
+
+test('grounding: a time point outside time_points, or two pictures for one, is invalid and nothing is called', async () => {
+  for (const grounding of [[{ time_point: 'time_point_0009', media_id: GM1 }], [{ time_point: TPS[0], media_id: GM1 }, { time_point: TPS[0], media_id: GM2 }]]) {
+    const s = stub();
+    await assert.rejects(buildStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, time_points: TPS, grounding }), e => e.code === 'invalid_request');
+    assert.equal(s.calls.length, 0);
   }
 });

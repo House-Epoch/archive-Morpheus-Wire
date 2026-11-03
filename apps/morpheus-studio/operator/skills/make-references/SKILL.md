@@ -52,7 +52,7 @@ The steps of MEDIA_LOCKED §2, in order:
 1. **Confirm states.** Only the chosen states. (`states` tool, `confirm`.)
 2. **Diff.** The wave counts the items that are missing or changed, and skips the current ones.
 3. **Dependency tree.** A child waits for its parent's approved picture and its stored original. A state is never made from another state.
-4. **Price.** Per item and total, from the route table (Seedream 5 Flash for cast base turnaround, prop base and prop grid, location step 1; Nano Banana 2.1 for variants, all states, location steps 2 and 3, and any re-edit).
+4. **Price.** Per item and total, from the route table (Nano Banana 2.1 on Replicate with google_search and image_search on: cast references and storyboards at 2K, everything else at 1K; GPT Image 2.5 only as a fallback).
 5. **One approval.** The card. Nothing runs before the person's Approve.
 6. **Generate, check, store, dissect, link, stream.** Each item in Morpheus Wire, as described in the four reference skills. One retry on a failed check, then flagged.
 7. **Walk all results.** One list, one total. A rejected item is redone alone (MEDIA_LOCKED §2).
@@ -73,7 +73,7 @@ Failure rules (MEDIA_LOCKED §2): a provider failure falls back to the route's f
 - `GRAPH_NOT_MATURE`: from `states`, the graph is not complete. Confirm is refused.
 - `nothing_to_make` (a wave state): nothing is missing; no approval is needed.
 - `pending_approval`, `approved`, `expired`, `cancelled`: wave states. An expired card is asked for again.
-- Morpheus Wire codes after approval (as in the four reference skills): `route_mismatch`, `preset_route_prompt`, `auto_check_failed`, `needs_check`, `input_node_required`, `input_node_not_linked`, `board_internal`.
+- Morpheus Wire codes after approval (as in the four reference skills): `route_mismatch`, `preset_route_prompt`, `auto_check_failed`, `needs_check`, `input_node_required`, `input_node_not_linked`. (`board_internal` is retired; all media is visible.)
 - Known gap: the locked rule "after story and style are confirmed" is not enforced by code. No code raises `style_not_confirmed`. The chat must ask before it calls this skill.
 
 ## Proof
@@ -105,3 +105,11 @@ For the chat agent. The person hears "pictures" and "references", never waves, r
 - Expired: "The approval window closed, so nothing was made. Do you want me to ask again?"
 
 **Background work stays silent.** The diff, the dependency order, the retries, the provider's progress and the links are never narrated.
+
+## Review assist
+
+REVIEW ASSIST (automatic, advisory; do it without being asked)
+- As soon as results land, review them yourself before the person asks: storyboard frames first, then cast, place and prop references, the cover, director boards, and clips (by poster frame and prompt). View each image.
+- Compare each item with what it should show: the time point's verbatim text (or the node description), the cast, prop and location sheets and their states, the style reference, continuity with neighbouring frames (open/closed, held objects, positions, wardrobe, time of day), and the frozen final_prompt.
+- Tell the person, per item, what matches and what contradicts the story, naming concrete flaws (for example: cellar door shown open, but the story has it locked until Theo turns the key), and propose keep, or redo with a short note.
+- Advisory only: the person decides; never auto-keep because checks passed; never redo or spend on your own, and never approve on your own. Redo stays per item: submit redo rows, then one redo wave the person approves.

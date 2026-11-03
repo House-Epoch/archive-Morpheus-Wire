@@ -4,7 +4,7 @@
 // Only the chat's open project is written (ctx.project), and nothing is written while a build of it runs.
 import { sa } from '../../tool-helpers.mjs';
 
-const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move'];
+const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'alias', 'unalias'];
 const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at'];
 const REF_KINDS = ['characters', 'locations'];
 // A moment's list of who or what is in it. A location is one value (the moment's location), not a list.
@@ -110,11 +110,15 @@ async function pick(ctx, project, name, role = 'node', pin = null, kinds = null)
   const found = fit.length ? fit : all;
   // The exact name, else the name without a leading article ("mill" is "the mill"; loop 8 offered story passages instead).
   const bare = s => norm(s).replace(/^(?:the|a|an)\s+/, '');
-  const same = found.filter(n => norm(n.name) === norm(want));
+  const same = found.filter(n => norm(n.name) === norm(want) || idOf(n) === want);
   const exact = same.length ? same : found.filter(n => bare(n.name) === bare(want));
   if (exact.length === 1) {
     const full = await readNode(ctx, project, idOf(exact[0]));
     if (full) return { node: full };
+  }
+  if (!exact.length && /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(want)) {
+    const byId = await readNode(ctx, project, want).catch(() => null);
+    if (byId && !byId.retired && (!kinds || kinds.includes(byId.kind))) return { node: byId };
   }
   if (exact.length || found.length) {
     const cands = (exact.length ? exact : found).slice(0, 5);
@@ -126,13 +130,16 @@ async function pick(ctx, project, name, role = 'node', pin = null, kinds = null)
   return { stop: { ask: `I can't find ${want} in the story. Who do you mean?` } };
 }
 /** pick for a field of the input (node or target), with any choice the person already made for it. */
-const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null, kinds);
+const roleValue = (a, role) => role === 'node' ? (a.node ?? a.merge ?? a.from ?? a.source) : role === 'target' ? (a.target ?? a.into ?? a.keep ?? a.to) : a[role];
+const pickIn = (ctx, project, a, role, kinds = null) => pick(ctx, project, roleValue(a, role), role, a.pins?.[role] ?? null, kinds);
 
 /** Two nodes: `node` and `target`. Either one may stop the op with a question. */
 async function pair(ctx, project, a, kinds = null) {
-  const x = await pickIn(ctx, project, a, 'node', kinds);
+  let x = await pickIn(ctx, project, a, 'node', kinds);
+  if (x.stop && !x.stop.options) return x;
+  const y = await pickIn(ctx, project, a, 'target', kinds ?? (x.node ? [x.node.kind] : null));
+  if (x.stop && y.node && !kinds) x = await pickIn(ctx, project, a, 'node', [y.node.kind]);
   if (x.stop) return x;
-  const y = await pickIn(ctx, project, a, 'target', kinds);
   if (y.stop) return y;
   return { from: x.node, to: y.node };
 }
@@ -321,6 +328,7 @@ const planFor = (ctx, project, op, nodes) => personTurns(ctx, project).then(turn
  * A refused confirm writes nothing and keeps the plan; a plan that is applied is cleared.
  */
 async function applyPlan(ctx, project, op, nodes) {
+  if (ctx?.external === true) { await ctx.store?.writeGraphPlan?.(ctx.person?.id, project, null).catch(() => {}); return; }
   const plan = await ctx.store.readGraphPlan(ctx.person.id, project);
   const same = Boolean(plan) && plan.op === op && Array.isArray(plan.nodes) && plan.nodes.length === nodes.length && plan.nodes.every((id, i) => id === nodes[i]);
   const fresh = Boolean(plan) && Date.now() - plan.at <= PLAN_MS;
@@ -434,9 +442,17 @@ async function foldApply(ctx, project, W, L) {
 }
 
 /** Which of two names the person's last message keeps ("keep B", "B stays", "fold A into B"): that node, or null when it does not say one. */
-export async function keeperSaid(ctx, project, A, B) {
+export async function keeperSaid(ctx, project, A, B, a = {}) {
+  const explicit = a?.keep ?? a?.into ?? a?.choice;
+  if (explicit !== undefined && explicit !== null) {
+    if (explicit === 0) return A;
+    if (explicit === 1) return B;
+    const w = norm(explicit);
+    if (w && (w === norm(A.name) || explicit === A.node)) return A;
+    if (w && (w === norm(B.name) || explicit === B.node)) return B;
+  }
   const said = [...(await ctx.store.readChat(ctx.person.id, project).catch(() => []))].reverse().find(e => e?.role === 'user' && !e.notice);
-  const text = String(said?.display ?? said?.content ?? '');
+  const text = String(ctx?.message || said?.display || said?.content || '');
   const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const keeps = n => new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(n.name)}\\b(?!\\s*\\w*\\s*into)|\\b${esc(n.name)}\\s+stays\\b|\\binto\\s+${esc(n.name)}\\b`, 'i').test(text);
   // A name inside the other ("Tom" in "Uncle Tom") must not count for both: the longer name is tested on the text without it first.
@@ -444,7 +460,9 @@ export async function keeperSaid(ctx, project, A, B) {
   const keepLong = keeps(long);
   const keepShort = new RegExp(`\\b(?:keep|keeping|use)\\s+(?:the\\s+name\\s+)?${esc(short.name)}\\b|\\b${esc(short.name)}\\s+stays\\b|\\binto\\s+(?:him|her|them|${esc(short.name)})\\b`, 'i')
     .test(text.replace(new RegExp(esc(long.name), 'gi'), ' '));
-  return keepLong !== keepShort ? (keepLong ? long : short) : null;
+  if (keepLong !== keepShort) return keepLong ? long : short;
+  if (ctx?.external === true) return B;
+  return null;
 }
 
 async function fold(ctx, project, a) {
@@ -459,7 +477,7 @@ async function fold(ctx, project, a) {
   const planned = plan?.op === 'fold' && Array.isArray(plan.nodes) && plan.nodes.includes(A.node) && plan.nodes.includes(B.node) && [A.node, B.node].includes(plan.nodes[0])
     ? (plan.nodes[0] === A.node ? A : B) : null;
   // The person's words in this message win over an earlier plan; a bare yes falls back to the plan's winner.
-  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B)) ?? planned : null;
+  const kept = proper(A.name) === proper(B.name) ? (await keeperSaid(ctx, project, A, B, a)) ?? planned : null;
   if (proper(A.name) === proper(B.name) && !kept) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
   const [W, L] = kept ? (kept === A ? [A, B] : [B, A]) : proper(A.name) ? [A, B] : [B, A];
   // The plan is stored winner first, so the yes applies it whichever way round the two names come back.
@@ -497,7 +515,100 @@ async function move(ctx, project, a) {
   return ok ? outcome([`That part of the story is now with ${B.name}, not ${A.name}.`], []) : outcome([], [`The part of the story did not move from ${A.name} to ${B.name}.`]);
 }
 
-const RUN = { rename, fold, nest, link, unlink, retire, move };
+// One person under several names (Nik 2026-10-30: drag a character onto another to mark them as the same person; unlink them from the
+// details panel). An alias is a born_from edge from the alias character to the canonical one, as Graph Binding writes it
+// (skill/binding.mjs writeCharacterGroups); foldCharacters (tool-helpers.mjs) and the page's shapeIdentities read it. A born_from list
+// REPLACES the node's parents, so every list written here keeps the node's other parents (culture, events) and changes only the
+// character ones. Neither op stores a plan: the person's confirm press in the details panel is the approval, as with rename.
+const charIn = (g, id) => g.nodes.some(n => n.id === id && n.kind === 'characters');
+const charParentsIn = (g, id) => (g.parents?.[id] ?? []).filter(p => charIn(g, p));
+const versionIn = (g, id) => g.nodes.find(n => n.id === id)?.version;
+/** True when `from` comes from `to` through character born_from, by any path. */
+function derives(g, from, to) {
+  const seen = new Set(), stack = [from];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...charParentsIn(g, id));
+  }
+  return false;
+}
+/** True when two characters are already one identity: joined by character born_from in either direction, through any member. */
+function sameIdentity(g, a, b) {
+  const seen = new Set([a]), stack = [a];
+  while (stack.length) {
+    const id = stack.pop();
+    if (id === b) return true;
+    const near = [...charParentsIn(g, id), ...g.nodes.filter(n => n.kind === 'characters' && charParentsIn(g, n.id).includes(id)).map(n => n.id)];
+    for (const x of near) if (!seen.has(x)) { seen.add(x); stack.push(x); }
+  }
+  return false;
+}
+/**
+ * The top of a character's identity, following its first character parent as foldCharacters does. A node that is already an alias joins
+ * the target through that top, so foldCharacters (which follows only the first character parent) folds the whole group into the target.
+ */
+function topOf(g, id) {
+  const seen = new Set([id]);
+  let cur = id;
+  for (let up = charParentsIn(g, cur)[0]; up && !seen.has(up); up = charParentsIn(g, cur)[0]) { seen.add(up); cur = up; }
+  return cur;
+}
+/** The node a pin names, live in the graph, or a thrown node_not_found (a retired or folded node is not offered as another). */
+const liveIn = (g, n) => {
+  if (!n || n.retired === true || !g.nodes.some(x => x.id === n.node)) throw new Error('node_not_found');
+  return n;
+};
+
+async function alias(ctx, project, a) {
+  const p = await pair(ctx, project, a, ['characters']);
+  if (p.stop) return p.stop;
+  const g = await graphRead(ctx, project);
+  const c = liveIn(g, p.from), t = liveIn(g, p.to);
+  const names = { node: { id: c.node, name: c.name }, target: { id: t.node, name: t.name } };
+  if (c.node === t.node) return { ...outcome([], [`${c.name} is already that person.`]), names };
+  if (c.kind !== 'characters' || t.kind !== 'characters') return { ...outcome([], [`Only two characters can be marked as one person; ${c.kind !== 'characters' ? c.name : t.name} is not a character.`]), names };
+  if (derives(g, t.node, c.node)) return { ...outcome([], [`${t.name} already comes from ${c.name}, so ${c.name} can't also come from ${t.name}.`]), names };
+  if (sameIdentity(g, c.node, t.node)) return { ...outcome([`${c.name} and ${t.name} are already one person.`], []), names };
+  // Never a cycle from here: the top is in c's identity, and t is not (sameIdentity above), so t cannot come from it.
+  const from = topOf(g, c.node);
+  const had = g.parents?.[from] ?? [];
+  const no = await write(ctx, project, { characters: [{ node: from, expected_version: versionIn(g, from), born_from: unique([...had, t.node]) }] });
+  if (no) return { ...outcome([], [`${c.name} and ${t.name} are not one person yet: ${refusal(no)}`]), names };
+  const g1 = await graphRead(ctx, project);
+  const now = g1.parents?.[from] ?? [];
+  const ok = now.includes(t.node) && had.every(x => now.includes(x));
+  return { ...(ok ? outcome([`${c.name} and ${t.name} are now one person.`], []) : outcome([], [`${c.name} and ${t.name} are not one person yet.`])), names };
+}
+
+async function unalias(ctx, project, a) {
+  const x = await pickIn(ctx, project, a, 'node', ['characters']);
+  if (x.stop) return x.stop;
+  const g = await graphRead(ctx, project);
+  const c = liveIn(g, x.node);
+  const names = { node: { id: c.node, name: c.name } };
+  if (c.kind !== 'characters') return { ...outcome([], [`${c.name} is not a character.`]), names };
+  const own = charParentsIn(g, c.node);
+  const kids = g.nodes.filter(n => n.kind === 'characters' && n.id !== c.node && charParentsIn(g, n.id).includes(c.node));
+  if (!own.length && !kids.length) return { ...outcome([`${c.name} is already its own person.`], []), names };
+  const keep = id => (g.parents?.[id] ?? []).filter(p => !charIn(g, p));
+  const forms = [
+    ...(own.length ? [{ node: c.node, expected_version: versionIn(g, c.node), born_from: keep(c.node) }] : []),
+    ...kids.map(k => ({ node: k.id, expected_version: k.version, born_from: (g.parents?.[k.id] ?? []).filter(p => p !== c.node) })),
+  ];
+  const no = await write(ctx, project, { characters: forms });
+  if (no) return { ...outcome([], [`${c.name} is still one person with the others: ${refusal(no)}`]), names };
+  const g1 = await graphRead(ctx, project);
+  const parentsNow = id => g1.parents?.[id] ?? [];
+  const ok = !charParentsIn(g1, c.node).length
+    && !kids.some(k => parentsNow(k.id).includes(c.node))
+    && keep(c.node).every(p => parentsNow(c.node).includes(p));
+  return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
+}
+
+const RUN = { rename, fold, nest, link, unlink, retire, move, alias, unalias };
 
 /** Whether a build of this project is waiting for approval or running: then nothing is written. */
 async function building(ctx, project) {
@@ -526,7 +637,7 @@ function matchOption(options, choice) {
 /** Reads the person's answer to a which-one question: resolves it, or asks again with the same choices. Nothing is written here. */
 async function answerChoice(ctx, project, input) {
   const pending = await ctx.store.readGraphPlan(ctx.person.id, project);
-  const live = pending?.kind === 'choice' && pending.op === input.op && Date.now() - pending.at <= PLAN_MS && (await personTurns(ctx, project)) > pending.turns;
+  const live = pending?.kind === 'choice' && pending.op === input.op && Date.now() - pending.at <= PLAN_MS && (ctx?.external === true || (await personTurns(ctx, project)) > pending.turns);
   if (!live) throw new Error('no_pending_choice');
   const hit = matchOption(pending.options, input.choice);
   if (!hit) {
@@ -546,22 +657,24 @@ async function askChoice(ctx, project, a, out) {
 /**
  * Runs one graph operation for the chat. input: { op, node, target?, name?, relation?, time_point?, confirm?, reason?, choice? }.
  * Returns { done, not_done, tell } after the read-back, { ask, choices? } when a name is unclear, { plan, ask } before a retire or fold.
+ * alias (node -> target) and unalias (node) also return names: { node: { id, name }, target? }; they are run from the details panel with pins.
  * choice: the person's answer to the last which-one question, as their words or the 0-based index of the option in choices; it continues that op.
  * confirm: true applies a retire or fold only against the plan stored by an earlier message of the person's; otherwise it throws confirm_first.
  */
 export async function graphEdit(input = {}) {
   const { ctx } = input;
-  if (!OPS.includes(input.op)) throw new Error('unknown_op');
+  const resolvedOp = ctx?.external === true && input.op === 'merge' ? 'fold' : input.op;
+  if (!OPS.includes(resolvedOp)) throw new Error('unknown_op');
   const project = ctx?.project;
   if (!project) throw new Error('no_project');
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
-  let a = input;
+  let a = resolvedOp !== input.op ? { ...input, op: resolvedOp } : input;
   if (input.choice !== undefined && input.choice !== null) {
     // A choice with no which-one question open is dropped and the op runs as asked (loop 8: a stray choice turned the plan the person
     // needed into an error, and the chat never got to ask).
     const answer = await answerChoice(ctx, project, input).catch(e => (e?.message === 'no_pending_choice' ? null : Promise.reject(e)));
     if (answer?.again) return answer.again;
-    a = answer ? { ...answer.input, ctx } : { ...input, choice: undefined };
+    a = answer ? { ...answer.input, ctx } : { ...a, choice: undefined };
   }
   let out;
   try { out = await RUN[a.op](ctx, project, a); }

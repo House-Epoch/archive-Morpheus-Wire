@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 // The live site's CSP has no 'unsafe-eval'; PixiJS needs this shim to draw the graph under it.
 import 'pixi.js/unsafe-eval';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
@@ -7,11 +7,12 @@ import '../vendor/graph-navigator/mw-panel.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
-import { WorkspaceHeader } from './WorkspaceHeader';
+import { WorkspaceHeader, type StyleReference } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
-import { ExploreCard, type ExploreImage } from './ExploreCard';
+import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
+import { dropFailure, dropTargetOf, mergeFailure, nodeAt, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -22,7 +23,7 @@ import { beginConversationScope, conversationBody, conversationUrl, isCurrentCon
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
 type Pending = ChatFile & { key: string };
-type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null };
+type StudioConversation = { id: string; title: string; workspace_id: string | null; output?: string | null; aspect_ratio?: string | null; runtime_seconds?: number | null; media_style?: string | null; style_label?: string | null; scope_label?: string | null; style_ref?: string | null; style_line?: string | null };
 const CONVERSATION_OUTPUTS = [
   { value: 'film', label: 'Film' }, { value: 'trailer', label: 'Trailer' }, { value: 'social', label: 'Social' },
   { value: 'comic', label: 'Comic' }, { value: 'music_video', label: 'Music video' },
@@ -59,8 +60,28 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
   return [...map.values()];
 }
 
-/** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
-function GraphPanel({ token, project }: { token: string; project: string }) {
+// A picture dragged over the graph: where it would land (null over empty space), then the save and how it went.
+type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'saving'; target: DropTarget } | { phase: 'saved'; target: DropTarget } | { phase: 'failed'; text: string };
+
+/**
+ * The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. A picture file dropped
+ * on a character, place or prop becomes its identity picture (onDropPicture: upload, then studio/node-picture.mjs).
+ */
+type GraphPanelProps = {
+  token: string; project: string;
+  onDropPicture?: (file: File, target: DropTarget) => Promise<void>;
+  onRename?: (node: string, name: string) => Promise<void>;
+  onMerge?: (node: string, into: string) => Promise<void>;
+  onUnmerge?: (node: string) => Promise<void>;
+};
+function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge }: GraphPanelProps) {
+  // The navigator is built once per project; the pencil's save reads the current callback.
+  const renameRef = useRef(onRename);
+  renameRef.current = onRename;
+  const mergeRef = useRef(onMerge);
+  mergeRef.current = onMerge;
+  const unmergeRef = useRef(onUnmerge);
+  unmergeRef.current = onUnmerge;
   const box = useRef<HTMLDivElement>(null);
   // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
@@ -73,6 +94,9 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const [, setRange] = useState<[number, number] | null>(null);
   const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
+  const [drop, setDrop] = useState<PictureDrop | null>(null);
+  const dropTimer = useRef(0);
+  useEffect(() => () => clearTimeout(dropTimer.current), []);
   useEffect(() => {
     setSlow(false);
     if (phase !== 'loading') return;
@@ -92,11 +116,28 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const nav = built = new GraphNavigator(box.current, {
       onWindow: readWindow,
       onViewChange: readWindow,
+      // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
+      onRename: async (n, name) => {
+        if (!renameRef.current) throw Error('Renaming isn’t available here.');
+        try { await renameRef.current(n.id, name); } catch (error) { throw Error(renameFailure(n.label, error)); }
+      },
+      // A character dragged onto another, then confirmed: the two are one person (studio/node-merge.mjs). A refusal's message shows.
+      onMerge: async (a, into) => {
+        if (!mergeRef.current) throw Error('Marking two characters as one person isn’t available here.');
+        try { await mergeRef.current(a.id, into.id); } catch (error) { throw Error(mergeFailure(a.label, into.label, error)); }
+      },
+      // A name unlinked from its person in the details panel, then confirmed: it is its own person again (studio/node-merge.mjs).
+      onUnmerge: async member => {
+        if (!unmergeRef.current) throw Error('Unlinking isn’t available here.');
+        try { await unmergeRef.current(member.id); } catch (error) { throw Error(unmergeFailure(member.label, error)); }
+      },
       onSelect: sel => {
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
-      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point.
+      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
+      // node's own name first, then each other node joined to it as one person, by id (the navigator lists those under Identities,
+      // each with an Unlink), even one that shares the node's name.
       identityOf: id => {
         const shaped = shapedRef.current, raw = rawRef.current;
         if (!shaped || !raw) return null;
@@ -105,7 +146,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
         const group = shaped.groups.get(id);
         const own = group?.timepoints ?? raw.edges.filter(e => e.kind === 'time_point' && e.source === id).map(e => e.target);
         return {
-          names: [{ id, label: node.label, timepoints: own }, ...(group?.members.filter(m => m.label !== node.label) ?? [])],
+          names: [{ id, label: node.label, timepoints: own }, ...(group?.members ?? [])],
           areas: (shaped.areas.get(id) ?? []).map(a => ({ id: a.id, label: a.label, timepoints: a.timepoints, members: a.members, present: a.present })),
           disguises: shaped.disguises.filter(d => d.node === id || d.of === id),
         };
@@ -178,9 +219,60 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     void run();
     return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
+
+  // Drag a picture onto a node: the node under the pointer is ringed (the navigator's hover) and named; anywhere else drops nothing.
+  const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  // The node under the pointer, ringed as the navigator rings a hovered node, when it can take a picture; null elsewhere.
+  const targetAt = (e: DragEvent) => {
+    const nav = navRef.current;
+    const hit = nav ? nodeAt(nav, e.clientX, e.clientY) : null;
+    const target = dropTargetOf(hit);
+    if (nav) nav.hover = (target ? hit : null) as typeof nav.hover;
+    return target;
+  };
+  const unring = () => { if (navRef.current) navRef.current.hover = null; };
+  const busyDrop = drop?.phase === 'saving';
+  const onDragOver = (e: DragEvent) => {
+    if (!fileDrag(e) || !onDropPicture) return;
+    e.preventDefault();
+    const target = busyDrop ? null : targetAt(e);
+    e.dataTransfer.dropEffect = target ? 'copy' : 'none';
+    if (busyDrop) return;
+    clearTimeout(dropTimer.current);
+    setDrop(d => d?.phase === 'over' && d.target?.id === target?.id ? d : { phase: 'over', target });
+  };
+  const onDragLeave = (e: DragEvent) => {
+    if (!fileDrag(e) || (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) return;
+    setDrop(d => (d?.phase === 'over' ? null : d));
+    unring();
+  };
+  const onDrop = (e: DragEvent) => {
+    if (!fileDrag(e) || !onDropPicture) return;
+    e.preventDefault();
+    const target = busyDrop ? null : targetAt(e);
+    unring();
+    if (busyDrop) return;
+    if (!target) { setDrop(null); return; }
+    const picked = pickPicture(Array.from(e.dataTransfer.files));
+    const settle = (next: PictureDrop) => { setDrop(next); clearTimeout(dropTimer.current); dropTimer.current = window.setTimeout(() => setDrop(null), next.phase === 'saved' ? 4000 : 8000); };
+    if ('error' in picked) { settle({ phase: 'failed', text: picked.error }); return; }
+    setDrop({ phase: 'saving', target });
+    onDropPicture(picked.file, target).then(() => settle({ phase: 'saved', target }), error => settle({ phase: 'failed', text: dropFailure(target.name, error) }));
+  };
   return (
-    <div className="st-graph">
+    <div className="st-graph" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div ref={box} className="st-graph-root" />
+      {drop?.phase === 'over' ? (
+        <div className={'st-node-drop' + (drop.target ? ' st-node-drop-on' : '')} data-testid="node-drop">
+          <span>{drop.target ? `Drop to set ${drop.target.name}’s picture` : 'Drop on a character, place or prop'}</span>
+        </div>
+      ) : null}
+      {drop && drop.phase !== 'over' ? (
+        <p className={'st-node-drop-status st-node-drop-' + drop.phase} role={drop.phase === 'failed' ? 'alert' : 'status'} data-testid="node-drop-status">
+          {drop.phase === 'saving' ? <><span className="st-spin" aria-hidden="true" />Saving on {drop.target.name}…</>
+            : drop.phase === 'saved' ? <>Saved on {drop.target.name}</> : drop.text}
+        </p>
+      ) : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
@@ -482,7 +574,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const busyNow = useRef(false);
   const setTurnBusy = (on: boolean) => { busyNow.current = on; setBusy(on); };
   // The person's next message, held while a reply runs; sent once when it ends. The ref is taken before sending, so it goes once.
-  type Held = { text: string; source: Attached | null; files: ChatFile[] };
+  // reject: a Not this answer on a picture card (its sketches), sent with the message so the card is stamped with it.
+  type Held = { text: string; source: Attached | null; files: ChatFile[]; reject?: { explore_ids: string[]; paid?: boolean } | null };
   const [queued, setQueuedState] = useState<Held | null>(null);
   const queuedNow = useRef<Held | null>(null);
   const setQueued = (q: Held | null) => { queuedNow.current = q; setQueuedState(q); };
@@ -605,6 +698,73 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   useEffect(() => {
     studio<{ opened_at?: string }>(token, '/projects/' + encodeURIComponent(project) + '/opened', { method: 'POST' }).catch(() => undefined);
   }, [token, project]);
+
+  // Picture cards (ExploreCard): Approve saves the picture through the Studio at once, with no chat turn; Not this sends the person's
+  // change to the chat with the card's stamp (held like any message while a reply runs). The stamps the chat holds survive a reload.
+  const [stamps, setStamps] = useState<Record<string, CardDecision>>({});
+  const decisions = useMemo(() => {
+    const out: Record<string, CardDecision> = { ...stamps };
+    for (const m of messages) if (m.decision) out[m.decision.card] = m.decision.decision;
+    return out;
+  }, [messages, stamps]);
+  const approveCard = async (shown: ExploreImage[]) => {
+    const ids = shown.map(x => x.id);
+    await studio(token, '/cards/approve', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, explore_ids: ids }) });
+    setStamps(s => ({ ...s, [ids.join(',')]: 'approve' }));
+    reconcileNow.current();
+  };
+  // A picture dropped on a character, place or prop in the graph: uploaded like any chat file, then made that node's identity picture
+  // through the Studio at once, with no chat turn (studio/node-picture.mjs). The conversation records it, so the chat shows it.
+  const dropPicture = async (file: File, target: DropTarget) => {
+    const a = await studio<ChatFile>(token, '/attachments?project=' + encodeURIComponent(project) + '&conversation_id=' + encodeURIComponent(conversationIdRef.current) + '&name=' + encodeURIComponent(file.name),
+      { method: 'POST', body: file, headers: { 'Content-Type': file.type } });
+    await studio(token, '/nodes/picture', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node: target.id, attachment_id: a.id }) });
+    reconcileNow.current();
+  };
+  // The pencil beside a node's name in the graph's details panel: the new name is written at once, with no chat turn
+  // (studio/node-rename.mjs). The conversation records it, so the chat's next turn uses the new name.
+  const renameNode = async (node: string, name: string) => {
+    await studio(token, '/nodes/rename', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, name }) });
+    reconcileNow.current();
+  };
+  // A character dragged onto another in the graph, then confirmed: the two are marked as one person at once, with no chat turn
+  // (studio/node-merge.mjs). Unlinking a name in the details panel makes it its own person again. The conversation records both.
+  const mergeNodes = async (node: string, into: string) => {
+    await studio(token, '/nodes/merge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, into }) });
+    reconcileNow.current();
+  };
+  const unmergeNode = async (node: string) => {
+    await studio(token, '/nodes/unmerge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node }) });
+    reconcileNow.current();
+  };
+  // "Generate the rest" (studio/fill-rest.mjs): first picture cards for every cast member and place still missing one, then the
+  // references wave's card. It runs on the server; the chat is refreshed every few seconds until it ends.
+  const [fillRunning, setFillRunning] = useState(false);
+  const generateRest = async () => {
+    if (fillRunning) return;
+    setFillRunning(true);
+    try {
+      await studio(token, '/fill-rest', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current }) });
+      for (;;) {
+        await new Promise(r => setTimeout(r, 6000));
+        reconcileNow.current();
+        const s = await studio<{ running: boolean }>(token, '/fill-rest?project=' + encodeURIComponent(project));
+        if (!s.running) break;
+      }
+      reconcileNow.current();
+    } catch { /* a run already going, or the page lost its session: the chat shows what was made */ }
+    finally { setFillRunning(false); }
+  };
+  // paid: a change to a character's picture ("Make this change", shown with its price) approves one Higgsfield edit.
+  const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string, cast = false) => {
+    const ids = shown.map(x => x.id);
+    const text = change ? `Not this for ${subject}. Change: ${change}` : `Not this for ${subject}. Make a brand-new one instead.`;
+    const action = sendAction(gate, true);
+    if (action === 'none') throw Error('not_now');
+    const held = { text, source: null, files: [], reject: { explore_ids: ids, ...(cast && change ? { paid: true } : {}) } };
+    if (action === 'queue') setQueued(held); else submit(held.text, null, messages, [], null, held.reject);
+    setStamps(s => ({ ...s, [ids.join(',')]: 'reject' }));
+  };
 
   // Pre-fill the composer from a panel's call to action, focus it, and on a phone show the chat.
   const ask = (text: string) => {
@@ -787,7 +947,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => clearInterval(t);
   }, []);
   // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
-  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
+  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null, reject: Held['reject'] = null) => {
     const selectedConversation = conversationIdRef.current;
     if (!selectedConversation) return;
     let activeTurnConversation = selectedConversation;
@@ -812,7 +972,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       if (!notice) setFailed({ text, source, files: attach });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(conversationBody(project, selectedConversation, { text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) })) }, (event, data) => {
+      body: JSON.stringify(conversationBody(project, selectedConversation, { text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}), ...(reject ? { card_reject: reject } : {}) })) }, (event, data) => {
       if (stop.signal.aborted || !isCurrentTurn()) return;
       const d = data as { delta?: string; from?: string; id?: string; name?: string; args?: string; ok?: boolean; skipped?: boolean; text?: string; message?: string; structured?: ToolChip['structured']; conversation?: StudioConversation };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
@@ -865,7 +1025,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const q = queuedNow.current;
     if (!q || !shouldFlush({ queued: true, busy, loading, failed: !!failed, conversationId })) return;
     setQueued(null);
-    submit(q.text, q.source, messages, q.files);
+    submit(q.text, q.source, messages, q.files, null, q.reject ?? null);
   }, [busy, loading, failed, conversationId, queued]);
   // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
   // A notice for a project or conversation that is no longer open is dropped before it can write to another transcript.
@@ -887,7 +1047,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             land. No Clear: a new conversation starts fresh instead. */}
         <WorkspaceHeader projectName={name ?? ''} conversations={conversations} activeId={conversationId}
           switchable={conversationsAvailable && !legacyFallback && conversations.length > 0}
-          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask} />
+          disabled={conversationsLoading || busy || creatingConversation} onSelect={selectConversation} onNew={openNewConversation} onAsk={ask}
+          loadStyleReference={() => studio<StyleReference>(token, '/projects/' + encodeURIComponent(project) + '/style-reference'
+            + (conversationIdRef.current.startsWith('conversation_') ? '?conversation_id=' + encodeURIComponent(conversationIdRef.current) : ''))} />
         {createOpen ? (
           <div className="st-conversation-dialog" role="dialog" aria-modal="true" aria-labelledby="st-new-conversation-title"
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
@@ -953,19 +1115,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                       nodeName={nodeName}
                       exploreType={exploreType}
                       conversationId={conversationId}
-                      busy={busy}
-                      onDecision={(decision, shown) => {
-                        const isStyle = exploreType === 'style' || nodeName === 'the story look' || shown.length > 1;
-                        if (decision === 'yes') {
-                          ask(isStyle
-                            ? 'Yes, approve this style reference and stitch the 6 images into the 16:9 style reference sheet.'
-                            : `Yes, approve this look for ${nodeName || shown[0]?.label || 'this character'}.`);
-                        } else {
-                          ask(isStyle
-                            ? 'No, try a different style reference.'
-                            : `No, try a different look for ${nodeName || shown[0]?.label || 'this character'}.`);
-                        }
-                      }}
+                      decided={decisions[(exploreType === 'style' ? (images as ExploreImage[]).slice(0, 6) : (images as ExploreImage[]).slice(0, 1)).map(x => x.id).join(',')] ?? null}
+                      onApprove={approveCard}
+                      onReject={(shown, change) => rejectCard(shown, change, exploreType === 'style' || shown.length > 1 ? 'the style reference' : (nodeName || shown[0]?.label || 'this picture'), exploreType === 'cast')}
                     />
                   : null;
               })}
@@ -1040,6 +1192,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           );
         })() : null}
+        <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
+          title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
+          style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
+          {fillRunning ? 'Making pictures…' : 'Generate the rest'}
+        </button>
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
@@ -1063,7 +1220,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel token={token} project={project} onAsk={ask} />

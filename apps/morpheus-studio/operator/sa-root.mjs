@@ -13,8 +13,11 @@ export function saRootCandidates(repoRoot = REPO_ROOT) {
     path.resolve(repoRoot, 'vendor/story-atom'),
     path.resolve(repoRoot, '../storyatom/storyatom-cloud-mcp-commit'),
     path.resolve(repoRoot, '../../storyatom/storyatom-cloud-mcp-commit'),
+    path.resolve(repoRoot, '../story-atom'),
+    path.resolve(repoRoot, '../../story-atom'),
     path.resolve(repoRoot, '../storyatom-cloud-mcp'),
     path.resolve(repoRoot, '../../storyatom/storyatom-cloud-mcp'),
+    path.resolve(repoRoot, 'studio/sa-defs'),
   ];
 }
 

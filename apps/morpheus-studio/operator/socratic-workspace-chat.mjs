@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pillarsChanged, styleLabel } from './conversation-runtime.mjs';
 import { buildContextualExplorePrompts } from './explore-images.mjs';
+import { SECONDS_PER_TIME_POINT } from './time-math.mjs';
+
+export { SECONDS_PER_TIME_POINT };
 
 export { buildContextualExplorePrompts };
 
@@ -102,7 +105,7 @@ export function buildExplorePromptsFromContext({
 
 /**
  * Parse runtime duration in seconds from natural phrasing ("2:30", "two and a half minutes", "60 seconds", "90s").
- * Time math law: 1 beat ≈ 25 words ≈ 5 seconds ≈ 1 time point.
+ * Time math law: 1 beat ≈ 25 words ≈ 8 seconds ≈ 1 time point.
  */
 export function parseRuntimeSeconds(text) {
   const src = String(text ?? '');
@@ -130,7 +133,7 @@ export function parseRuntimeSeconds(text) {
 
 export function timeMathForRuntime(runtimeSeconds) {
   if (!Number.isInteger(runtimeSeconds) || runtimeSeconds <= 0) return null;
-  const target_time_points = Math.max(1, Math.round(runtimeSeconds / 5));
+  const target_time_points = Math.max(1, Math.round(runtimeSeconds / SECONDS_PER_TIME_POINT));
   const target_words = target_time_points * 25;
   return { runtime_seconds: runtimeSeconds, target_time_points, target_beats: target_time_points, target_words };
 }

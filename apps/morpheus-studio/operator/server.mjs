@@ -14,6 +14,7 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
+import { deleteStudioProject } from './project-deletion.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,28 +22,41 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
-import { preGraph } from './skills/pre-graph/index.mjs';
+import { statusOf } from './skills/pre-graph/index.mjs';
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
+import { shouldAutostartEnrichment } from './skills/graph-enrichment/index.mjs';
+import { castLine, placeLine } from './story-look.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
 import { buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
-import { TOOLS, createLocalProject, listMerged, notConnected, unwrap } from './tools.mjs';
-import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
+import { TOOLS, SKILLS, modelTools, createLocalProject, findMergedProject, listMerged, notConnected, runTool, unwrap } from './tools.mjs';
+import { mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { EXTERNAL_PERSON, EXTERNAL_BEARER, createExternalIdentity, mountExternalAgent, executeExternalTool } from './external-agent.mjs';
+import { SKILL_NAMES as STUDIO_SKILL_NAMES } from './chat-tools/skill.mjs';
+import { approveOnCard, rejectStamp } from './card-decision.mjs';
+import { fillRest } from './fill-rest.mjs';
+import { pictureOnNode } from './node-picture.mjs';
+import { renameNode } from './node-rename.mjs';
+import { mergeNodes, unmergeNodes } from './node-merge.mjs';
+import { graphEdit } from './skills/graph-edit/index.mjs';
+import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, studioToolResult, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
 import { turnLog } from './turn-log.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia, transcribeAudio } from './attachments.mjs';
 import { describeAttachmentImage } from './chat.mjs';
-import { mediaTools, uploadMedia } from './media.mjs';
+import { deliveryLink, mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createMoney } from './money.mjs';
 import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
-import { createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
-import { exploreFile, makeExploreImages } from './explore-images.mjs';
+import { CAST_EDIT, createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
+import { exploreFile, keepExploreImage, makeExploreImages } from './explore-images.mjs';
+import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
+import { foldCharacters, parentPlaces } from './tool-helpers.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -187,6 +201,7 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
+  if (req[EXTERNAL_PERSON]) return req[EXTERNAL_PERSON];
   if (DEV_NO_AUTH || LOCAL) {
     // Local mode checks the Host header itself (DNS rebinding), never req.hostname.
     if (LOCAL ? !local.fromThisMachine(req) : (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress))) throw fail(401, 'unauthorized');
@@ -204,11 +219,12 @@ async function personFor(req) {
   return { id: data.user.id, email: data.user.email, name: data.user.user_metadata?.name, jwt: freshJwt(data.user.id, jwt) };
 }
 // A run's person: same identity, but jwt always reads the freshest one seen since the run began.
-const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); } });
+const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); }, ...(person[EXTERNAL_BEARER] ? { [EXTERNAL_BEARER]: person[EXTERNAL_BEARER] } : {}) });
 
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
 async function cloudToken(person, service = 'sa', opts) {
+  if (person[EXTERNAL_BEARER]) return person[EXTERNAL_BEARER];
   // Local mode: the connector holds the person's grant per service (throws 401 connector_not_connected when there is none).
   if (LOCAL) return connector.token(service, opts);
   const held = cloudTokens.get(person.id);
@@ -243,7 +259,7 @@ async function rpc(service, token, method, params, sessionId) {
   const json = (r.headers.get('content-type') || '').includes('text/event-stream')
     ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
     : JSON.parse(text);
-  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message });
+  if (json?.error) throw Object.assign(fail(502, service + ': ' + (json.error.message || 'tool_error')), { body: json.error.message, rpcError: true });
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 // Local mode: a Studio project first made in the cloud Story Atom is listed locally, but the local Story Atom has no row for it.
@@ -294,8 +310,44 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
+// Service-authenticated generic instructions only; the fixed load action cannot execute a skill or obtain account context.
+const instructionReadOnly = () => { throw fail(403, 'instruction_read_only'); };
+mountStudioInstructionRoutes(app, { tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES,
+  sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null, serviceToken: env.SERVICE_TOKEN,
+  loadSkill: name => runTool({ sa: instructionReadOnly, morpheus: instructionReadOnly }, 'skill', { action: 'load', name }) });
+// External OAuth sessions use the existing connection owner, never an identity supplied in tool arguments.
+const externalIdentity = createExternalIdentity({
+  profileFor: async token => {
+    const r = await rpc('sdk', token, 'tools/call', { name: 'get_profile', arguments: {} });
+    if (r.result?.isError) throw fail(401, 'invalid_token');
+    return r.result?.structuredContent;
+  },
+  connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
+  userFor: studioDb ? async id => { const { data, error } = await studioDb.auth.admin.getUserById(id); if (error) throw fail(401, 'invalid_account'); return data?.user; } : null,
+  audiences: new Set([...Object.values(SERVICES).map(url => url.replace(/\/+$/, '') + '/mcp'), ...(env.STUDIO_EXTERNAL_AUDIENCES || '').split(',').map(s => s.trim()).filter(Boolean)]),
+});
+mountExternalAgent(app, {
+  json: express.json({ limit: '36mb' }), serviceToken: env.SERVICE_TOKEN, verifyPerson: externalIdentity,
+  modelTools, publicOrigin: HOMEPAGE, loopbackOrigin: 'http://127.0.0.1:' + PORT, sourceCommit: env.RAILWAY_GIT_COMMIT_SHA || null,
+  executeTool: async (person, body) => {
+    const isDelete = body.name === 'projects' && String(body.arguments?.action).startsWith('delete');
+    const resolvedProject = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
+    const project = isDelete ? null : resolvedProject;
+    if (body.name !== 'projects' && body.name !== 'read_skill' && body.name !== 'skill' && body.name !== 'build_graph' && !project) throw fail(400, 'project_required');
+    const conversation = project ? await conversations.resolve(person, project, body.conversation_id) : null;
+    const runtime = conversation ? runtimeFor(person, project, conversation) : null;
+    const args = isDelete && resolvedProject && body.arguments && typeof body.arguments === 'object'
+      ? {
+          ...body.arguments,
+          project_id: body.arguments.project_id || resolvedProject,
+          confirm_project_id: body.arguments.confirm_project_id || resolvedProject,
+        }
+      : body.arguments;
+    return executeExternalTool({ person, project, ctx: chatCtx(person, project, runtime), name: body.name, args, message: body.message, runTool, formatResult: studioToolResult });
+  },
+});
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
-app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && req.is('application/json') }));
+app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
@@ -328,6 +380,17 @@ if (LOCAL) {
   app.post('/studio-mcp/:turn', route(studioMcp.handle));
   app.all('/studio-mcp/:turn', (_req, res) => res.status(405).json({ error: 'method_not_allowed' }));
 }
+// Local Studio provider proxy: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
+mountLocalServe(app, {
+  verify: createBearerVerifier({
+    internalUrl: (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, ''), serviceToken: env.SERVICE_TOKEN || '',
+    audience: new Set((env.LOCAL_SERVE_AUDIENCE || SERVICES.sa.replace(/\/+$/, '') + '/mcp').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)),
+    connectionFor: studioDb ? supabaseConnectionFor(studioDb) : null,
+  }),
+  keys: { openai: env.OPENAI_API_KEY || '', replicate: env.REPLICATE_API_TOKEN || '', higgsfield: env.HIGGSFIELD_API_KEY || '' },
+  env,
+  log: entry => console.log(JSON.stringify(entry)),
+});
 
 // The services' own tools, as the person sees them.
 app.get('/studio-api/tools', route(async (req, res) => {
@@ -364,7 +427,7 @@ function logStreamFailed(project, step, status, detail, token) {
 }
 app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
-  const project = String(req.query.project || '');
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
   let opened;
   try { opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project }); }
@@ -393,7 +456,7 @@ app.get('/studio-api/stream', route(async (req, res) => {
 // The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
 app.get('/studio-api/source', route(async (req, res) => {
   const person = await personFor(req);
-  const project_id = String(req.query.project || '');
+  const project_id = await canonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_request');
   const ids = [...new Set(String(req.query.tps || '').split(',').filter(Boolean))];
   if (!ids.length || ids.length > 120 || !ids.every(id => /^[a-z0-9_]{1,200}$/i.test(id))) throw fail(400, 'invalid_request');
@@ -475,12 +538,13 @@ app.get('/studio-api/samples', route(async (req, res) => {
  * sample), or an existing project by id (its pregraph continues from Story Atom's current job). Shared by the endpoint
  * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
  */
-async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
+async function startPregraph(person, { name, text, sample, project_id, stage1_only, retry_task_key }, { approved = true } = {}) {
   // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
   // Checked before anything is created (a new project is started in Story Atom below).
   const ready = buildReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if (retry_task_key !== undefined && (!project_id || !/^[0-9a-f]{64}$/.test(retry_task_key) || text !== undefined || name !== undefined || sample !== undefined)) throw fail(400, 'invalid_retry_task');
   if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
   // The step a failure is logged under (see the catch below); project is set once Story Atom has one.
@@ -492,8 +556,15 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       // An existing project is held to the same cap, counted from Story Atom's overview (about 25 words per time point).
       const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id }))?.structuredContent ?? {};
       if (!overview.project_id) throw fail(404, 'not_found');
+      // Try again on a project whose story never got in (no time points): the script it was started with goes in again.
+      if (text === undefined && retry_task_key === undefined && Number(overview.time_points) === 0) {
+        const held = await store.getSource(person.id, project_id).catch(() => null);
+        if (typeof held?.text === 'string' && held.text.trim()) { text = held.text; name ??= held.name ?? undefined; }
+      }
       if (text === undefined) {
-        words = (Number(overview.time_points) || 0) * 25;
+        const heldSource = !(Number(overview.words) > 0) ? await store.getSource(person.id, project_id).catch(() => null) : null;
+        const heldWords = typeof heldSource?.text === 'string' && heldSource.text.trim() ? heldSource.text.trim().split(/\s+/).length : 0;
+        words = Number(overview.words) > 0 ? Number(overview.words) : heldWords > 0 ? heldWords : (Number(overview.time_points) || 0) * 25;
         if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
         project = project_id;
       } else {
@@ -524,7 +595,8 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only),
+      ...(retry_task_key ? { retry_task_key } : {}), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -565,6 +637,25 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
   }
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
+/**
+ * Starts graph enrichment once the build is done (Story Atom's own tool does the work; studio/skills/graph-enrichment). Fire and
+ * forget: it never throws into the build path or the chat, and a failure is logged. Unlike Graph Note it also runs on the cloud
+ * build (state.remote). The per-project gate in skill-ops makes a repeated call return the live run.
+ */
+function autostartEnrichment(person, state) {
+  try {
+    if (!shouldAutostartEnrichment({ status: state.status, env })) return;
+    skillOps.enrichment(person, state.project).start().catch(e => logLine({ kind: 'enrichment_autostart_failed', project: state.project, status: e?.status, error: safeText(e?.message) }));
+  } catch (e) {
+    logLine({ kind: 'enrichment_autostart_failed', project: state?.project, status: e?.status, error: safeText(e?.message) });
+  }
+}
+/** A background step's chat notice (the late-tool-result path): the person's first conversation gets one notice turn. */
+function noticeChat(person, project, result) {
+  conversations.resolve(person, project, undefined)
+    .then(conversation => runtimeFor(person, project, conversation).lateToolNotices.enqueue(person, project, result))
+    .catch(e => logLine({ kind: 'enrichment_notice_failed', project, error: safeText(e?.message) }));
+}
 function launchPregraph(person, state) {
   Object.assign(state, startedFields()); delete state.launch;
   persistRun(state);
@@ -574,7 +665,8 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
   const report = e => {
-    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') {
+    // A Story Atom build reports its stage on build_job (stage1 -> binding_1 -> binding_2 -> complete): leaving stage1 is the same.
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode' || (e?.type === 'build_job' && e.stage && e.stage !== 'stage1')) {
       state.stage1_done = true;
       invalidateStoryCache(state.project);
     }
@@ -582,30 +674,22 @@ function launchPregraph(person, state) {
     persistEventsSoon(state);
   };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  // Story Atom runs the build itself when it offers story_atom_pregraph_start (story-atom#43, PLAN-009 step 3); until it is deployed,
-  // the Studio's engine copy runs as before (deleted under B7 once it is).
+  // Cloud graph generation must go through Story Atom's durable task ledger. Never fall back to
+  // the legacy Studio engine, which cannot share the owner-scoped attempt budget or task cache.
   const build = async () => {
     state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(error => { if (LOCAL) throw error; return false; });
     // Local mode: Path A only. Path B (the Studio's own engine, a direct provider call) never runs here.
     if (LOCAL && !state.remote) throw new Error('story_atom_build_unavailable');
-    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project, signal: stop.signal, report });
-    const outcome = await preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal,
-      report: e => e?.type === 'mvg' ? undefined : report(e), record, checkpoint: journal.checkpointFor(state) });
-    if (!outcome.result?.done) return outcome;
-    let readback = null;
-    try { readback = await client.call('story_atom_graph_readback', { project_id: state.project }).then(unwrap); }
-    catch (error) { readback = { status: 'unavailable', error: String(error?.code ?? error?.message ?? 'readback_failed').slice(0, 120) }; }
-    const saved = readback?.status === 'saved' && Number(readback?.counts?.nodes) > 0;
-    if (saved) report({ type: 'mvg' });
-    return { ...outcome, mvg: saved, result: { ...outcome.result, workflow_done: true,
-      graph_status: saved ? 'satisfied' : readback?.status === 'empty' ? 'empty' : 'persistence_pending',
-      graph_readback: readback ? { status: readback.status, counts: readback.counts ?? {} } : null } };
+    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project,
+      retryTaskKey: state.retry_task_key ?? null, signal: stop.signal, report });
+    const stage = 'story_atom_build_unavailable';
+    report({ type: 'blocked', stage, reason: 'Story Atom does not expose the durable graph-build tool.' });
+    return { result: { done: false, blocked: true, stage, graph_status: 'unavailable' } };
   };
   build()
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null;
-      state.status = !r.done ? r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'
-        : r.graph_status === 'satisfied' ? 'done' : r.graph_status === 'empty' ? 'graph_missing' : 'graph_unverified';
+      state.status = statusOf(r);
       state.finished = new Date().toISOString();
       invalidateStoryCache(state.project);
       persistRun(state);
@@ -613,6 +697,7 @@ function launchPregraph(person, state) {
       if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
+      autostartEnrichment(person, state);
     })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
@@ -634,9 +719,15 @@ function holdForApproval(state, launch) {
 async function resumePregraph(person, id, { approved = true } = {}) {
   try {
     if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+    const state = await runOf(id);
+    if (!state || state.user !== person.id) throw fail(404, 'not_found');
+    if (state.status === 'graph_missing' || state.status === 'graph_recovering') {
+      if (state.status === 'graph_missing') await startGraphRecovery(person, state);
+      else await pollGraphRecovery(person, state);
+      return runView(state);
+    }
     const ready = buildReady();
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
-    const state = await runOf(id);
     const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
     if (blocked === 'not_found') throw fail(404, 'not_found');
     if (blocked) throw fail(409, blocked);
@@ -656,6 +747,81 @@ async function resumePregraph(person, id, { approved = true } = {}) {
     throw error;
   }
 }
+
+function savedGraph(readback) {
+  const counts = readback?.counts ?? {};
+  return readback?.status === 'saved' && Number(counts.nodes) > 0 && Number(counts.edges) > 0
+    && Number(counts.sources) > 0 && Number(counts.time_points) > 0;
+}
+
+async function completedGraph(client, project) {
+  const [readbackResult, nextResult] = await Promise.all([
+    client.call('story_atom_graph_readback', { project_id: project }),
+    client.call('story_atom_next', { project_id: project }),
+  ]);
+  const readback = readbackResult?.structuredContent ?? {};
+  const next = nextResult?.structuredContent ?? {};
+  return savedGraph(readback) && (next.done === true || next.graph_done === true) ? readback : null;
+}
+
+async function finishGraphRecovery(person, state, readback) {
+  state.status = 'done';
+  state.finished = new Date().toISOString();
+  state.recovery_status = 'done';
+  state.result = { ...(state.result ?? {}), done: true, workflow_done: true, graph_status: 'satisfied',
+    graph_readback: readback, recovery: { status: 'recovered', run_id: state.recovery_run_id } };
+  recordEvent(state, { type: 'mvg' });
+  await persistRun(state);
+  autostartEnrichment(person, state);
+}
+
+async function failGraphRecovery(state, status, reason) {
+  state.status = 'graph_missing';
+  state.recovery_status = 'failed';
+  state.result = { ...(state.result ?? {}), graph_status: status,
+    recovery: { status: 'failed', run_id: state.recovery_run_id ?? null, reason } };
+  await persistRun(state);
+}
+
+async function pollGraphRecovery(person, state) {
+  if (state.recovery_status !== 'running' || !state.recovery_run_id) return;
+  const client = await mcp(person, 'sa');
+  const run = client.call('story_atom_run', { run: state.recovery_run_id }).then(x => x?.structuredContent ?? {});
+  const current = await run;
+  if (!current.done && current.status !== 'failed') return;
+  if (current.status === 'done' && current.graph_status === 'satisfied') {
+    const readback = await completedGraph(client, state.project);
+    if (readback) return finishGraphRecovery(person, state, readback);
+  }
+  await failGraphRecovery(state, current.graph_status ?? 'recovery_failed', current.error ?? 'saved graph readback was not confirmed');
+}
+
+async function startGraphRecovery(person, state) {
+  if (state.recovery_status === 'failed') throw fail(409, 'graph_recovery_not_available');
+  if (state.recovery_status === 'running') return pollGraphRecovery(person, state);
+  const client = await mcp(person, 'sa');
+  const readback = (await client.call('story_atom_graph_readback', { project_id: state.project }))?.structuredContent ?? {};
+  if (savedGraph(readback)) {
+    const verified = await completedGraph(client, state.project);
+    if (verified) return finishGraphRecovery(person, state, verified);
+  }
+  if (readback.status !== 'empty') throw fail(409, 'graph_recovery_readback_unavailable');
+  const source = await store.getSource(person.id, state.project);
+  if (!source || typeof source.text !== 'string' || !source.text.trim()) throw fail(409, 'graph_recovery_source_unavailable');
+  checkSource(source.text);
+  const started = (await client.call('story_atom_pregraph_recover', {
+    project_id: state.project, source_run_id: state.id, source_text: source.text,
+    ...(typeof source.name === 'string' && source.name ? { source_name: source.name } : {}),
+  }))?.structuredContent ?? {};
+  if (started.recovered === true && savedGraph(started.graph_readback)) return finishGraphRecovery(person, state, started.graph_readback);
+  if (typeof started.run !== 'string') throw fail(409, 'graph_recovery_not_available');
+  state.recovery_run_id = started.run;
+  state.recovery_status = 'running';
+  state.status = 'graph_recovering';
+  state.recovery_started = new Date().toISOString();
+  recordEvent(state, { type: 'graph_recovery_started', recovery_run_id: started.run });
+  await persistRun(state);
+}
 /**
  * A run as its owner sees it (runView in studio/pregraph-resume.mjs): status, counts, the latest events, and every ticker key
  * the run has produced (`seen`, not capped). A run with no process behind it reads as interrupted, never running.
@@ -663,16 +829,21 @@ async function resumePregraph(person, id, { approved = true } = {}) {
 async function pregraphView(person, id) {
   const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  if (state.status === 'graph_missing' || state.status === 'graph_unverified') {
+  if (state.status === 'graph_recovering') await pollGraphRecovery(person, state);
+  // Only an unconfirmed readback (lag) may be confirmed from the project's story. graph_missing means the readback was empty;
+  // facts from an earlier build must not turn it into done (run pg_5cf584cf, 2026-10-29).
+  if (state.status === 'graph_unverified') {
     const cached = projectStoryCache.get(`${person.id}:${state.project}`)?.data
       ?? await getProjectStoryContext(person, state.project).catch(() => null);
     if (cached && (cached.characters?.length > 0 || cached.locations?.length > 0 || Number(cached.timePoints) > 0)) {
       state.status = 'done';
       recordEvent(state, { type: 'mvg' });
       persistRun(state);
+      autostartEnrichment(person, state);
     }
   }
-  return runView(state);
+  const enrichment = skillOps.enrichmentSnapshot(person, state.project);
+  return enrichment ? { ...runView(state), enrichment } : runView(state);
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -724,10 +895,13 @@ async function resumeRun(person, project, { approved = true } = {}) {
     pregraphActive.add(person.id); reserved = true;
     const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!overview.project_id) throw fail(404, 'not_found');
-    const decision = resumeDecision({ timePoints: overview.time_points, maxWords: PREGRAPH_MAX_WORDS });
+    const heldSource = !(Number(overview.words) > 0) ? await store.getSource(person.id, project).catch(() => null) : null;
+    const heldWords = typeof heldSource?.text === 'string' && heldSource.text.trim() ? heldSource.text.trim().split(/\s+/).length : undefined;
+    const actualWords = Number(overview.words) > 0 ? Number(overview.words) : heldWords;
+    const decision = resumeDecision({ timePoints: overview.time_points, words: actualWords, maxWords: PREGRAPH_MAX_WORDS });
     if (decision.error) throw fail(decision.error === 'source_too_long' ? 413 : 409, decision.error);
     const id = 'pg_' + randomUUID();
-    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, approved });
+    const state = resumeState({ id, user: person.id, project, name: overview.name, timePoints: overview.time_points, words: actualWords, approved });
     pregraphs.set(id, state);
     logLine({ kind: 'pregraph_resume', by: 'project', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
     const launch = () => launchPregraph(person, state);
@@ -780,7 +954,8 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 // Graph Note (directive 55) and Add Source (directive 62): the operations are in studio/skill-ops.mjs, shared with the chat's
 // tools (chatCtx); these routes only read the person and the request and call them. Gates, caps and ownership live there.
 const skillOps = createSkillOps({ env, dataDir: path.dirname(COSTS), users: PREGRAPH_USERS, maxWords: PREGRAPH_MAX_WORDS, maxChars: PREGRAPH_MAX_CHARS,
-  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady: LOCAL ? () => ({ ok: false, missing_key_name: 'a cloud-side build (not available locally)' }) : providerReady, callModel, config: CONFIG, db: studioDb });
+  pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady: LOCAL ? () => ({ ok: false, missing_key_name: 'a cloud-side build (not available locally)' }) : providerReady, callModel, config: CONFIG, db: studioDb,
+  notify: noticeChat, invalidateStoryCache, log: logLine });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   res.json(await skillOps.graphNoteStart(await personFor(req), req.params.project));
 }));
@@ -869,22 +1044,29 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     }
   }
 
-  let characters = [], locations = [], props = [], styles = [], overview = null;
+  let characters = [], locations = [], props = [], styles = [], overview = null, workspaceSummary = '', readinessSummary = '';
   let activeStepNote = '';
   let styleSheetLocked = false, placeLocked = true, coverLocked = false;
   let missingCastIdentities = [], missingLocIdentities = [], nextUnsetCharName = null;
   try {
     const saClient = await mcp(person, 'sa');
-    const [ovRes, charRes, locRes, propRes, styleRes, heldNotes] = await Promise.all([
+    const [ovRes, charRes, locRes, propRes, styleRes, graphRes, heldNotes] = await Promise.all([
       saClient.call('story_atom_projects', { action: 'open', project_id: project }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'characters' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'locations' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'props' }).catch(() => null),
       saClient.call('story_atom_find', { project_id: project, query: '', kind: 'media_style' }).catch(() => null),
+      saClient.call('story_atom_graph', { project_id: project }).catch(() => null),
       store.readHeld(person.id, project).catch(() => []),
     ]);
     overview = ovRes?.structuredContent ?? null;
-    characters = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    try { const rd = (await saClient.call('story_atom_projects', { action: 'readiness', project_id: project }).catch(() => null))?.structuredContent; if (rd) { const noLookChars = (rd.characters || []).filter(c => !c.has_look && !c.is_extra).map(c => c.name); const noLookLocs = (rd.locations || []).filter(l => !l.has_look).map(l => l.name); if (noLookChars.length || noLookLocs.length) readinessSummary = `Missing look descriptions (ask about these): Characters=[${noLookChars.slice(0, 6).join(', ') || 'none'}], Locations=[${noLookLocs.slice(0, 6).join(', ') || 'none'}]`; } } catch {}
+    try { const wsList = await saClient.call('story_atom_workspace', { action: 'list', project_id: project }).then(r => r?.structuredContent?.workspaces ?? []).catch(() => []); const activeWs = wsList[0] ?? null; const enrichSnap = await skillOps.enrichmentSnapshot(person, project).catch(() => null); const wsBits = [activeWs ? `workspace=${activeWs.name || activeWs.workspace_id || activeWs.id} (output=${activeWs.output || 'video'}, aspect=${activeWs.aspect_ratio || '16:9'})` : 'workspace=none yet', enrichSnap?.status ? `enrichment=${enrichSnap.status}` : ''].filter(Boolean); workspaceSummary = wsBits.join(', '); } catch {}
+    // One entry per identity: aliases folded into their canonical character (parents from the same graph read). Without the graph's
+    // parents map the list stays unfolded, as before.
+    const storyChars = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
+    const parentsMap = graphRes?.structuredContent?.parents ?? null;
+    characters = parentsMap ? foldCharacters(storyChars, parentsMap) : storyChars;
     locations = Array.isArray(locRes?.structuredContent?.nodes) ? locRes.structuredContent.nodes : [];
     props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
     styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
@@ -915,8 +1097,10 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
-    const allLocStatus = locations.map((l, idx) => {
-      const full = allLocFulls[idx];
+    // Only the places the graph shows on their own: a room inside another place is drawn under it and needs no picture of its own.
+    const locFullOf = new Map(locations.map((l, idx) => [l, allLocFulls[idx]]));
+    const allLocStatus = parentPlaces(locations, l => locFullOf.get(l)?.node ?? locFullOf.get(l)).map(l => {
+      const full = locFullOf.get(l);
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(l.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
@@ -930,32 +1114,26 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     const projectTitle = overview?.name || overview?.title || project;
 
     if (!styleSheetLocked) {
-      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, fall back to ChatGPT Image 2 (gpt-image-2) with the given sample(s) as input via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). When the person rejects a set or asks for more or other styles, call fill_fields(action: "explore", node: "the story look", fresh: true, candidate_style: "<a clearly different aesthetic prompt>") in that same turn so a new set is drawn and shown; never answer with words alone. To build on one look they liked, pass its explore_id instead. Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference Sheet is locked.';
+      activeStepNote = 'Step 1 (Style Reference Bootstrap — First Gate): If the person gave an image, ask if they want to reuse that styling; if so, analyze the image into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/color grading aesthetic) and practice replicating it first with fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>") on Z-Image, applying that aesthetic prompt to all images generated afterwards. If the prompt replication fails to get close enough, redo it with the given sample(s) as input (Nano Banana 2.1) via fill_fields(action: "explore", node: "the story look", candidate_style: "<aesthetic prompt>", use_sample_input: true). When the person rejects a set or asks for more or other styles, call fill_fields(action: "explore", node: "the story look", fresh: true, candidate_style: "<a clearly different aesthetic prompt>") in that same turn so a new set is drawn and shown; never answer with words alone. To build on one look they liked, pass its explore_id instead. Lock the one chosen look picture as the Style Reference with cover(action: "style_ref"). Do NOT move to characters or cover until the Style Reference is locked.';
     } else if (nextUnsetChar) {
       const summary = castStatus.map(c => `${c.name} [${c.pictured ? 'LOCKED' : 'NEEDS IDENTITY IMAGE'}]`).join(', ');
-      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via gpt-image-2 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked.`;
+      activeStepNote = `Step 2 (Main Character Identity — ${nextUnsetChar.name}): Cast status: ${summary}. Focus ONLY on ${nextUnsetChar.name} right now: confirm/save ${nextUnsetChar.name}'s appearance, age, outfit & marks with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetChar.name}") (applying the core aesthetic prompt; first & fresh uses Z-Image; pass explore_id or use_sample_input: true to edit/iterate via Nano Banana 2.1 with image input, or fresh: true if rejected), and lock ${nextUnsetChar.name}'s identity picture with media(action: "link", name: "${nextUnsetChar.name}", explore_id: "<id>", role: "icon"). Do NOT move to another character or the cover until ${nextUnsetChar.name}'s identity picture is locked, unless the person names another character or place: then make that one's picture first (fill_fields explore with that node) and come back to ${nextUnsetChar.name} after.`;
     } else if (!placeLocked && topPlace?.name) {
       activeStepNote = `Step 3 (Main Place — ${topPlace.name}): Confirm how ${topPlace.name} looks, save with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${topPlace.name}"), and lock its identity picture before making the cover.`;
     } else if (!coverLocked && castStatus.length > 0) {
-      activeStepNote = `Step 4 (Movie Cover With Project Title): Style Reference Sheet and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to generate portrait movie cover options with the project title "${projectTitle}" written on the cover, iterate if requested, and lock the chosen cover with cover(action: "set") (which populates the project selection page).`;
+      activeStepNote = `Step 4 (Movie Cover With Project Title): Style Reference and all main character identities (${castStatus.map(c => c.name).join(', ')}) are locked! Call cover(action: "sketch") to generate portrait movie cover options with the project title "${projectTitle}" written on the cover, iterate if requested, and lock the chosen cover with cover(action: "set") (which populates the project selection page).`;
     } else if (missingCastIdentities.length > 0 || missingLocIdentities.length > 0) {
       const nextTarget = missingCastIdentities[0] ?? missingLocIdentities[0];
-      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"). HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
+      activeStepNote = `Step 5 (All Cast & Location Identities Gate — Next: ${nextTarget}): Still missing identity pictures for Cast: [${missingCastIdentities.join(', ') || 'none'}], Locations: [${missingLocIdentities.join(', ') || 'none'}]. Focus on ${nextTarget} now (fill_fields write -> fill_fields explore -> media link, role: "icon"), unless the person names another character or place: then that one first. HARD RULE: You are FORBIDDEN from talking about final output, movement, camera motion, storyboard frames, shots, or video until EVERY cast node and EVERY location node has a locked identity picture!`;
     } else if (coverLocked) {
-      activeStepNote = 'Step 6 (Bootstrap Complete — Ready for Final Output Movement & Waves): Style Reference Sheet, Movie Cover, and 100% of Cast and Location identities are locked! You may now discuss final output movement and run Morpheus Wire waves (references -> storyboards -> output).';
+      activeStepNote = 'Step 6 (Bootstrap Complete — Ready for Final Output Movement & Waves): Style Reference, Movie Cover, and 100% of Cast and Location identities are locked! You may now discuss final output movement and run Morpheus Wire waves (references -> storyboards -> output).';
     }
   } catch {}
 
   const styleLine = styles.map(s => s.description || s.fields?.style_line || s.name).filter(Boolean).join('; ');
   const worldSummary = extractStoryWorldSummary({ text: sourceText, locations, styleLine });
-  const charSummary = characters.slice(0, 8).map(c => {
-    const desc = [c.description, c.fields?.appearance, c.fields?.wardrobe].filter(Boolean).join(', ');
-    return desc ? `${c.name} (${desc.slice(0, 100)})` : c.name;
-  }).join('; ');
-  const locSummary = locations.slice(0, 6).map(l => {
-    const desc = [l.description, l.fields?.lighting].filter(Boolean).join(', ');
-    return desc ? `${l.name} (${desc.slice(0, 80)})` : l.name;
-  }).join('; ');
+  const charSummary = characters.slice(0, 8).map(castLine).join('; ');
+  const locSummary = locations.slice(0, 6).map(placeLine).join('; ');
   const excerpt = sourceText ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 550) : '';
 
   const noteLines = [];
@@ -963,6 +1141,8 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
   if (charSummary) noteLines.push(`- Characters in story: ${charSummary}`);
   if (locSummary) noteLines.push(`- Places in story: ${locSummary}`);
   if (excerpt) noteLines.push(`- Story source opening: "${excerpt}${sourceText.length > 550 ? '...' : ''}"`);
+  if (workspaceSummary) noteLines.push(`- Active Workspace & Enrichment: ${workspaceSummary}`);
+  if (readinessSummary) noteLines.push(`- Readiness: ${readinessSummary}`);
   if (activeStepNote) noteLines.push(`- Active Step Gate (strict order — finish this step 100% before moving forward): ${activeStepNote}`);
 
   const data = {
@@ -1055,8 +1235,17 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     // The names of the tools Story Atom offers (a deployed tool's presence picks its path, e.g. graph_note direct or inbox).
     saTools: () => mcp(person, 'sa').then(c => c.tools.map(t => t.name)),
     morpheus: (native, args) => media.call(native, args),
+    deleteProject: (id, confirmation, dryRun = false) => deleteStudioProject({db:studioDb,person,project:id,confirmation,dryRun,
+      sa:(name,args)=>mcp(person,'sa').then(c=>c.call(name,args)),media:(name,args)=>media.call(name,args)}),
+    // The project's workspace or its look changed (a chat turn, or a card's Approve press): the first conversation's header reads it
+    // again, and a turn the page is streaming shows it at once (conversation_updated, as a bound conversation's change does).
+    workspaceChanged: async () => {
+      conversations.forgetWorkspace(person, project);
+      if (sendEvent && !context.conversationId) sendEvent('conversation_updated', { conversation: await conversations.firstConversation(person, project) });
+    },
     startPregraph: async args => {
-      const input = args.project_id === undefined ? { name: args.name, text: args.text }
+      const input = args.retry_task_key !== undefined ? { project_id: args.project_id, retry_task_key: args.retry_task_key }
+        : args.project_id === undefined ? { name: args.name, text: args.text }
         : args.text === undefined ? { project_id: args.project_id } : { project_id: args.project_id, name: args.name, text: args.text };
       const r = await startPregraph(person, input, { approved: false });
       return { run_id: r.id, project_id: r.project, status: r.status };
@@ -1074,6 +1263,20 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       if (!file) throw fail(404, 'explore_not_found');
       const bytes = new Uint8Array(file.bytes ?? await readFile(file.path));
       return uploadMedia(mediaTools(person, mcp), project, { bytes, mime_type: file.contentType || 'image/png', filename: id + '.png', idempotency_key: 'explore-media-' + id });
+    },
+    // A cast picture edit on the person's own Higgsfield account (images.mjs CAST_EDIT, Morpheus Wire's cast_edit route). The card is
+    // frozen and pressed at once because the person's "Make this change" press on the picture card is the paid approval
+    // (fill-fields castEditApproval); the result is kept as an exploration image so it shows and is approved like any sketch.
+    castEdit: async ({ prompt, label, reference_media_ids }) => {
+      const who = livePerson(person);
+      const card = await images.request(person.id, { project_id: project, prompt, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids, route: CAST_EDIT.route }, { person: who });
+      await images.approve(person.id, card.image_id, { person: who, manifest_hash: card.manifest_hash });
+      await images.jobOf(card.image_id);
+      const done = await images.get(person.id, card.image_id);
+      if (done.status !== 'done' || !done.has_file) throw Object.assign(new Error(done.error || 'The edit could not be made.'), { code: 'explore_failed' });
+      const file = await images.filePath(person.id, card.image_id);
+      const bytes = file.bytes ? Buffer.from(file.bytes) : await readFile(file.path);
+      return [await keepExploreImage({ person: person.id, project, label, prompt, bytes, store: money.explore })];
     },
     // The style reference sheet (create-cover styleRef, composed by Morpheus Wire): a picked sketch's bytes.
     exploreBytes: async id => {
@@ -1132,7 +1335,7 @@ app.post('/studio-api/attachments',
     res.status(400).json({ error: 'invalid_attachment' });
   }),
   route(async (req, res) => {
-    const project = projectParam(String(req.query.project || ''));
+    const project = await canonicalProjectId(req.person, String(req.query.project || ''));
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
@@ -1157,7 +1360,7 @@ app.post('/studio-api/attachments',
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const file = ATTACHMENT_ID.test(req.params.id) ? await store.getAttachment(person.id, project, req.params.id) : null;
   if (!file) throw fail(404, 'attachment_not_found');
   res.set({ 'Content-Type': file.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -1182,10 +1385,13 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (notice) text = '';
   if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
-  const project = projectParam(body.project);
+  const project = await canonicalProjectId(person, body.project);
   const conversation = await conversations.resolve(person, project, body.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   const key = runtime.key;
+  // Not this on a card: the person's words go to the chat as usual, carrying the card's stamp (checked against this chat first).
+  if (body.card_reject !== undefined && (notice || !text.trim())) throw fail(400, 'invalid_request');
+  const cardDecision = body.card_reject === undefined ? null : rejectStamp(await runtime.store.readChat(person.id, project), body.card_reject);
   // Admission is synchronous after ownership resolution, so concurrent requests see its claim (N31). A build step that
   // finishes while a turn runs is folded into it (N25); a person message waits for a running notice turn (N19).
   // The arrival time starts the reply's deadline (N36): a message that waits behind a notice turn has less time left for its reply.
@@ -1247,7 +1453,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
       } catch { /* non-blocking pillar routing */ }
     }
     await runChatTurn({
-      person, project, text, attachment, files, notice,
+      person, project, text, attachment, files, notice, cardDecision,
       store: new Proxy(runtime.store, {
         get(target, prop) {
           const currentStore = runtime.store ?? target;
@@ -1267,14 +1473,14 @@ app.post('/studio-api/chat', route(async (req, res) => {
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
   res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
 }));
 app.delete('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(String(req.query.project || ''));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
@@ -1285,16 +1491,24 @@ app.delete('/studio-api/chat', route(async (req, res) => {
 // Projects: Story Atom's list merged with the Studio's display names and archive flags.
 const listProjects = person => listMerged(chatCtx(person, null));
 const findProject = async (person, id) => {
-  const found = (await listProjects(person)).find(p => p.project_id === projectParam(id));
+  const wanted = projectParam(id);
+  const found = findMergedProject(await listProjects(person), wanted);
   if (!found) throw fail(404, 'not_found');
   return found;
 };
+const canonicalProjectId = async (person, id) => {
+  const wanted = projectParam(id);
+  if (!/^project_[a-f0-9]{32}$/.test(wanted)) return wanted;
+  const project = await findProject(person, wanted);
+  return project.project_id;
+};
 app.get('/studio-api/conversations', route(async (req, res) => {
-  res.json(await conversations.list(await personFor(req), projectParam(String(req.query.project || ''))));
+  const person = await personFor(req);
+  res.json(await conversations.list(person, await canonicalProjectId(person, String(req.query.project || ''))));
 }));
 app.post('/studio-api/conversations', route(async (req, res) => {
   const person = await personFor(req);
-  const project = projectParam(req.body?.project);
+  const project = await canonicalProjectId(person, req.body?.project);
   if (req.body?.from_conversation_id) {
     res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
     return;
@@ -1320,20 +1534,27 @@ app.post('/studio-api/projects', route(async (req, res) => {
 app.get('/studio-api/projects/:id', route(async (req, res) => {
   res.json(await findProject(await personFor(req), req.params.id));
 }));
+app.delete('/studio-api/projects/:id', route(async (req,res)=>{
+  const person=await personFor(req);
+  const project=await findProject(person,req.params.id);
+  const rawConfirm=req.body?.confirm_project_id ?? project.project_id;
+  const confirm=[project.project_id,project.identity_id,req.params.id].includes(rawConfirm)?project.project_id:rawConfirm;
+  res.json(await chatCtx(person,null).deleteProject(project.project_id,confirm));
+}));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const person = await personFor(req);
-  await findProject(person, req.params.id);
+  const project = await findProject(person, req.params.id);
   const patch = {};
   if (req.body && 'name' in req.body) patch.name = req.body.name;
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
-  await store.setProject(person.id, req.params.id, patch);
-  res.json(await findProject(person, req.params.id));
+  await store.setProject(person.id, project.project_id, patch);
+  res.json(await findProject(person, project.project_id));
 }));
 app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
   const person = await personFor(req);
-  await findProject(person, req.params.id);
+  const project = await findProject(person, req.params.id);
   const opened_at = new Date().toISOString();
-  await store.setProject(person.id, req.params.id, { opened_at });
+  await store.setProject(person.id, project.project_id, { opened_at });
   res.json({ opened_at });
 }));
 // A project's cover as a short-lived link: the first https url in the media delivery answer, kept 240 s per person and media.
@@ -1361,6 +1582,15 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
     if (url) coverCache.set(key, { url, until: Date.now() + 240000 });
     res.json({ url: url || null });
   } catch { if (!res.headersSent) res.json({ url: null }); }
+}));
+// The style reference sheet behind the header's Style pillar (conversations.styleReference), as a short-lived link delivered as the person.
+app.get('/studio-api/projects/:id/style-reference', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, req.params.id);
+  const { media_id, style_line } = await conversations.styleReference(person, project, req.query.conversation_id ? String(req.query.conversation_id) : undefined);
+  if (!media_id) return res.json({ url: null, style_line });
+  const { url } = await deliveryLink(mediaTools(person, mcp), project, media_id);
+  res.json({ url, style_line });
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
@@ -1441,7 +1671,7 @@ app.post('/studio-api/higgsfield/connect', route(async (req, res) => {
 }));
 app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
   const person = await personFor(req);
-  await prefs.set(person.id, { use_subscription: req.body?.use_subscription });
+  await prefs.set(person.id, { use_subscription: req.body?.use_subscription, ...(req.body?.use_subscription === false ? { payer: 'wallet' } : req.body?.use_subscription === true ? { payer: 'higgsfield' } : {}) });
   res.json(await higgsfieldStatusSafe(person));
 }));
 
@@ -1517,7 +1747,7 @@ function waveTableItems(table) {
     .map(c => { const parts = c[1].split(' · '); const tp = parts[2]?.split(/\s+/)[0]; return parts[0] + ':' + c[2] + (tp && /^[a-z0-9_]+$/.test(tp) ? ':' + tp : ''); });
 }
 /** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
-async function prepareWaveItems(person, project_id, wave_id) {
+async function prepareWaveItems(person, project_id, wave_id, { payer = 'wallet' } = {}) {
   if (!project_id) return;
   const tools = mediaTools(person, mcp);
   const read = await tools.call('read_wave', { project_id, wave_id });
@@ -1526,7 +1756,7 @@ async function prepareWaveItems(person, project_id, wave_id) {
     const item = it?.key ?? it;
     if (typeof item !== 'string') continue;
     // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
-    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
+    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
       .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
     if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
   }
@@ -1538,7 +1768,7 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
   // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
   // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
-  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id).catch(() => undefined);
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
   res.json(out);
 }));
 
@@ -1554,20 +1784,23 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 }));
 // The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
 // connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
-const imagePayer = async (user, person) => {
-  const { payer } = await prefs.get(user);
-  if (payer !== 'higgsfield') return { payer, usable: LOCAL || Boolean(env.HIGGSFIELD_API_KEY) };
+// A cast edit names its payer (images.mjs CAST_EDIT: always the person's own Higgsfield account); every other card reads the saved choice.
+const imagePayer = async (user, person, { payer: named } = {}) => {
+  const saved = await prefs.get(user);
+  const payer = (named && saved.payer !== 'wallet') ? named : saved.payer;
+  if (payer !== 'higgsfield') return { payer, usable: LOCAL || Boolean(env.HIGGSFIELD_API_KEY || env.REPLICATE_API_TOKEN) };
   return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
 };
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry), store: money.images,
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
-  higgsfield: LOCAL ? higgsfieldClient({ key: 'via-proxy', fetchImpl: local.providerFetch(providerServe) }) : higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+  higgsfield: LOCAL ? higgsfieldClient({ key: 'via-proxy', fetchImpl: local.providerFetch(providerServe) }) : env.HIGGSFIELD_API_KEY ? higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }) : null, reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
   // The Higgsfield payer runs as a Morpheus Wire provider job on the person's own grant (images.mjs runJob).
   mw: (person, name, args) => mediaTools(person, mcp).call(name, args),
   jobRoute: jobRouteFrom(env),
   // The person's Approve press on Morpheus Wire (server env SERVICE_TOKEN). Without it the Higgsfield payer is refused before any card.
-  press: LOCAL ? local.guardJobPress(null) : env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN }) : null,
+  // tokenOf: the person's cloud token (the one their Morpheus Wire calls carry), from which Morpheus Wire reads the press owner.
+  press: LOCAL ? local.guardJobPress(null) : env.SERVICE_TOKEN ? makeJobPress({ origin: SERVICES.mw, serviceToken: env.SERVICE_TOKEN, tokenOf: cloudToken }) : null,
   payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
@@ -1596,6 +1829,121 @@ app.post('/studio-api/explore/:id/presented', route(async (req, res) => {
   if (!file) throw fail(404, 'not_found');
   res.json({ ok: true, presentation_id: 'pres_' + randomUUID().replace(/-/g, '').slice(0, 16) });
 }));
+// The person's Approve press on a reviewable card (studio/card-decision.mjs): written to the story here, with no chat turn.
+// It runs beside a reply that is still going; the chat's next turn reads the decision from the conversation. (Not this is the
+// person's own chat message with the card's stamp: card_reject on POST /studio-api/chat.)
+app.post('/studio-api/cards/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await approveOnCard({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, runTool });
+    logLine({ kind: 'card_decision', project, decision: out.decision, card: out.card, already: Boolean(out.already) });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
+    throw error;
+  }
+}));
+// Graph enrichment (studio/skills/graph-enrichment): the build starts it by itself; this reruns it (force) or reads where it is.
+app.post('/studio-api/enrich', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  res.status(202).json(await skillOps.enrichment(person, project).start({ force: body.force === true }));
+}));
+app.get('/studio-api/enrich', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  res.json(skillOps.enrichment(person, project).status());
+}));
+// "Generate the rest" (studio/fill-rest.mjs): first picture cards for every parent cast member and place still missing one, then
+// the references wave's approval card. It runs in the background (every remaining picture outlasts a request); one run per person and
+// project at a time, and GET reports whether it is still going so the page refreshes the chat until it ends.
+const fillRestRuns = new Map();
+app.post('/studio-api/fill-rest', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const key = person.id + ':' + project;
+  if (fillRestRuns.has(key)) return res.status(409).json({ error: 'fill_rest_running' });
+  const runtime = runtimeFor(person, project, conversation);
+  const run = fillRest({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, runTool })
+    .then(out => logLine({ kind: 'fill_rest', project, made: out.made.length, failed: out.made.filter(m => !m.ok).length, remaining: out.remaining, wave: out.wave?.ok ?? null }))
+    .catch(error => logLine({ kind: 'fill_rest_failed', project, error: error.message }))
+    .finally(() => fillRestRuns.delete(key));
+  fillRestRuns.set(key, run);
+  res.status(202).json({ started: true });
+}));
+app.get('/studio-api/fill-rest', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  res.json({ running: fillRestRuns.has(person.id + ':' + project) });
+}));
+// A picture the person dropped on a character, place or prop in the graph (studio/node-picture.mjs): uploaded first through
+// POST /studio-api/attachments, then made that node's identity picture here, with no chat turn.
+app.post('/studio-api/nodes/picture', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await pictureOnNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, files: store, user: person.id, project, body, runTool });
+    logLine({ kind: 'node_picture', project, node: out.node, node_kind: out.kind, media_id: out.media_id });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'node_picture_failed', project, error: error.message, detail: error.detail ?? null });
+    if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+    throw error;
+  }
+}));
+// A node renamed with the pencil in the graph's details panel (studio/node-rename.mjs): the graph edit's rename, run here as the person
+// with no chat turn; the story context the chat reads is dropped so its next turn sees the new name.
+app.post('/studio-api/nodes/rename', route(async (req, res) => {
+  const person = await personFor(req);
+  const body = req.body || {};
+  const project = await canonicalProjectId(person, String(body.project || ''));
+  const conversation = await conversations.resolve(person, project, body.conversation_id);
+  const runtime = runtimeFor(person, project, conversation);
+  try {
+    const out = await renameNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
+    invalidateStoryCache(project);
+    logLine({ kind: 'node_rename', project, node: out.node });
+    res.json(out);
+  } catch (error) {
+    logLine({ kind: 'node_rename_failed', project, error: error.message, detail: error.detail ?? null });
+    if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+    throw error;
+  }
+}));
+// Two characters marked as one person by dragging one onto the other in the graph, and one unlinked again from the details panel
+// (studio/node-merge.mjs): the graph edit's alias and unalias, run here as the person with no chat turn; the story context the chat
+// reads is dropped so its next turn sees who is who.
+//   POST /studio-api/nodes/merge   { project, conversation_id, node, into } -> { merged: true, node, into, tell }
+//   POST /studio-api/nodes/unmerge { project, conversation_id, node }       -> { unmerged: true, node, tell }
+for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_merge'], ['/studio-api/nodes/unmerge', unmergeNodes, 'node_unmerge']]) {
+  app.post(path, route(async (req, res) => {
+    const person = await personFor(req);
+    const body = req.body || {};
+    const project = await canonicalProjectId(person, String(body.project || ''));
+    const conversation = await conversations.resolve(person, project, body.conversation_id);
+    const runtime = runtimeFor(person, project, conversation);
+    try {
+      const out = await run({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
+      invalidateStoryCache(project);
+      logLine({ kind, project, node: out.node, ...(out.into ? { into: out.into } : {}) });
+      res.json(out);
+    } catch (error) {
+      logLine({ kind: `${kind}_failed`, project, error: error.message, detail: error.detail ?? null });
+      if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
+      throw error;
+    }
+  }));
+}
 
 // With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
 // every interface); signed-in it listens as before.
@@ -1617,3 +1965,4 @@ process.on('SIGTERM', () => {
   shuttingDown = true;
   drain.drain().finally(() => closeLocalHosts()).finally(() => { server.close(); server6?.close(); process.exit(0); });
 });
+

@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const KINDS = new Set(['media', 'render']);
 
-export function createLinks({ secret = randomBytes(32), ttlMs = 15 * 60 * 1000, now = Date.now } = {}) {
+export function createLinks({ secret = randomBytes(32), ttlMs = 7 * 24 * 60 * 60 * 1000, now = Date.now } = {}) {
   const mac = body => createHmac('sha256', secret).update(body).digest();
   return {
     ttlMs,

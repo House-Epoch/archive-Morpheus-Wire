@@ -160,9 +160,9 @@ test('the first conversation shows the project current workspace: output, aspect
   assert.deepEqual(await projectWorkspaceFields(null), {});
   assert.deepEqual(await projectWorkspaceFields({ workspace: { id: 'not_a_workspace' }, time_points: 3 }), {});
   const whole = { workspace: { id: 'workspace_film', output: 'film', aspect_ratio: null, media_style: 'media_style_soft_ink', time_points: ['a', 'b', 'c'] }, time_points: 3 };
-  assert.deepEqual(await projectWorkspaceFields(whole), { workspace_id: 'workspace_film', output: 'film', aspect_ratio: '16:9', media_style: 'media_style_soft_ink', style_label: null, scope_label: 'Whole story' });
+  assert.deepEqual(await projectWorkspaceFields(whole), { workspace_id: 'workspace_film', output: 'film', aspect_ratio: '16:9', media_style: 'media_style_soft_ink', style_label: null, style_ref: null, style_line: null, scope_label: 'Whole story' });
   const part = { workspace: { id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: 'anime', time_points: ['a'] }, time_points: 3 };
-  assert.deepEqual(await projectWorkspaceFields(part), { workspace_id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: null, style_label: null, scope_label: 'Part of the story' });
+  assert.deepEqual(await projectWorkspaceFields(part), { workspace_id: 'workspace_cut', output: 'trailer', aspect_ratio: '9:16', media_style: null, style_label: null, style_ref: null, style_line: null, scope_label: 'Part of the story' });
 
   const rows = new Map();
   const store = { listConversations: async () => [...rows.values()] };
@@ -177,4 +177,97 @@ test('the first conversation shows the project current workspace: output, aspect
   const quiet = (await failing.list(person, project)).conversations.find(c => c.id === LEGACY_CONVERSATION_ID);
   assert.equal(quiet.workspace_id, null);
   assert.equal(quiet.output, undefined);
+});
+
+// Live 2026-10-30 (Orchid Rebuild Oct29): the conversation migration is off in production (available: false), the chat set a full-story
+// 16:9 film on the project's workspace, and the style reference sheet was approved later onto the story's look node. The header showed
+// all four pillars "Not set": the list returned the bare first conversation without reading the project's workspace.
+const LOOK = 'media_style_the_story_look', SHEET = 'media_' + 'f3845e81c90648d18018eac5f5565d4f';
+const orchid = () => ({
+  workspace: { id: 'workspace_the_orchids_gambit', output: 'film', aspect_ratio: '16:9', media_style: null, time_points: ['time_point_0001', 'time_point_0002'],
+    style_reference: { media_style: LOOK, style_ref: SHEET, style_ref_source: 'media_style', style_line: '  Canal-town period drama, 35mm grain  ' } },
+  time_points: 2,
+});
+test('the first conversation shows the style reference approved after the workspace was made', async () => {
+  const { projectWorkspaceFields } = await import('./conversation-runtime.mjs');
+  assert.deepEqual(await projectWorkspaceFields(orchid()), {
+    workspace_id: 'workspace_the_orchids_gambit', output: 'film', aspect_ratio: '16:9', media_style: LOOK, style_label: null,
+    style_ref: SHEET, style_line: 'Canal-town period drama, 35mm grain', scope_label: 'Whole story',
+  });
+  // A sheet with no look node still reads as set, from the picture.
+  const bare = orchid(); bare.workspace.style_reference = { media_style: null, style_ref: SHEET, style_line: null };
+  const fields = await projectWorkspaceFields(bare);
+  assert.equal(fields.media_style, null);
+  assert.equal(fields.style_label, 'From your picture');
+  assert.equal(fields.style_ref, SHEET);
+});
+test('with the conversation migration off, the first conversation still carries the project workspace pillars', async () => {
+  let reads = 0, clock = 1000;
+  const service = createConversationService({ store: {}, enabled: false, now: () => clock, workspaceTtlMs: 30000,
+    currentWorkspace: async (who, id) => { reads++; assert.equal(who, person); assert.equal(id, project); return orchid(); } });
+  const listed = await service.list(person, project);
+  assert.equal(listed.available, false);
+  assert.equal(listed.default_conversation_id, LEGACY_CONVERSATION_ID);
+  const [first] = listed.conversations;
+  assert.equal(first.id, LEGACY_CONVERSATION_ID);
+  assert.equal(first.output, 'film');
+  assert.equal(first.aspect_ratio, '16:9');
+  assert.equal(first.scope_label, 'Whole story');
+  assert.equal(first.media_style, LOOK);
+  assert.equal(first.style_ref, SHEET);
+  // The page polls every 10 s: a read is kept, and forgetWorkspace (a workspace or look change) makes the next list read again.
+  await service.list(person, project);
+  assert.equal(reads, 1);
+  service.forgetWorkspace(person, project);
+  await service.list(person, project);
+  assert.equal(reads, 2);
+  clock += 30001;
+  await service.list(person, project);
+  assert.equal(reads, 3);
+  // A failed read leaves the pillars unset and is not kept.
+  const failing = createConversationService({ store: {}, enabled: false, currentWorkspace: async () => { reads++; throw new Error('down'); } });
+  assert.equal((await failing.list(person, project)).conversations[0].output, undefined);
+  const before = reads;
+  await failing.list(person, project);
+  assert.equal(reads, before + 1);
+});
+test('styleReference reads the first conversation from the project and a bound one from its own workspace', async () => {
+  const service = createConversationService({ store: {}, enabled: false, currentWorkspace: async () => orchid() });
+  assert.deepEqual(await service.styleReference(person, project), { media_id: SHEET, style_line: 'Canal-town period drama, 35mm grain' });
+  const none = createConversationService({ store: {}, enabled: false, currentWorkspace: async () => null });
+  assert.deepEqual(await none.styleReference(person, project), { media_id: null, style_line: null });
+  await assert.rejects(none.styleReference(person, project, A), /conversations_unavailable/);
+
+  const f = fixture();
+  await f.service.create(person, project, { output: 'film', aspect_ratio: '16:9' });
+  const bound = createConversationService({ store: f.store, enabled: true, assertProject: async () => {},
+    workspace: async (_p, args) => {
+      assert.deepEqual(args, { action: 'read', project_id: project, workspace_id: 'workspace_bound' });
+      return { id: 'workspace_bound', style_reference: { style_ref: SHEET, style_line: 'Ink' } };
+    } });
+  assert.deepEqual(await bound.styleReference(person, project, A), { media_id: SHEET, style_line: 'Ink' });
+});
+test('without a conversation, a workspace the chat creates becomes current and the header reads it again', async () => {
+  const calls = []; let changed = 0;
+  const ctx = { person, project, workspaceChanged: async () => { changed++; },
+    sa: async (name, args) => {
+      calls.push([name, args.action ?? null]);
+      if (name === 'story_atom_find') return { structuredContent: { nodes: [] } };
+      if (name === 'story_atom_workspace' && args.action === 'create') return { structuredContent: { id: 'workspace_full_story', output: 'film' } };
+      if (name === 'story_atom_projects') return { structuredContent: { current_workspace_id: 'workspace_old' } };
+      return { structuredContent: {} };
+    } };
+  await conversationWorkspace(ctx, { action: 'create', project_id: project, output: 'film', aspect_ratio: '16:9', name: 'Full story' });
+  assert.deepEqual(calls.filter(([n]) => n === 'story_atom_workspace'), [['story_atom_workspace', 'create'], ['story_atom_workspace', 'select']]);
+  assert.equal(changed, 1);
+  // A read or list changes nothing: no select, no re-read.
+  calls.length = 0;
+  await conversationWorkspace(ctx, { action: 'read', project_id: project });
+  await conversationWorkspace(ctx, { action: 'list', project_id: project });
+  assert.equal(changed, 1);
+  assert.equal(calls.some(([, action]) => action === 'select'), false);
+  // An aspect change on the current workspace re-reads the header without selecting anything.
+  await conversationWorkspace(ctx, { action: 'aspect', project_id: project, aspect_ratio: '9:16' });
+  assert.equal(changed, 2);
+  assert.equal(calls.some(([, action]) => action === 'select'), false);
 });

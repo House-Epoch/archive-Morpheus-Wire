@@ -14,5 +14,6 @@ version: 4
 - Progress: only when asked; call build_graph_status and say its "tell" text.
 - Done: say the "tell" text, then offer to look up characters or places.
 - Stopped, failed or blocked: say the "tell" text. On a yes, call build_graph again with the same project_id; it needs a new Approve.
+- If build_graph_status includes failed_tasks, show the person the failed task(s) and offer a task-specific retry. After a clear yes, call build_graph with that same project_id and exact retry_task_key; the new run still waits for Approve. Never retry a succeeded task or an ambiguous image submission here.
 - Expired or declined: say the "tell" text and ask before calling again.
 - Quote the script exactly. No run ids, project ids, file names, stages or steps.

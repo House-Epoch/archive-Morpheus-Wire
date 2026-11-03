@@ -13,7 +13,7 @@ relatedTo: [make-references, generate-location-references, generate-prop-referen
 THE CAST REFERENCE BUILD (EJ 2026-10-26, proven live in loop 8). Each chosen cast member's base sheet is made **cell by cell**: seven single
 pictures, one per cell of the cast guide (Morpheus Wire `assets/guides/cast-guide-2048x1152.png`, 3 px lines), each at its cell's shape.
 Code places them into the guide and cuts those same cells, so every piece is exact every time, whatever the model draws. The portrait
-piece is the node's thumbnail; the other pieces are its details; the whole sheet is never shown. The entry maps the chosen cast onto the
+piece is the node's thumbnail; the other pieces are its details; the whole sheet is shown too, with its link (`list_media`). The entry maps the chosen cast onto the
 chat `wave` tool, wave `references`, as an approval request (its card shows the price).
 
 Why cells: four whole-sheet edits on the stand-in image model (loop 8) never held the guide's lines, so the cut crossed cells. One picture
@@ -32,7 +32,7 @@ Entry `generateCastReferences({ ctx, project_id, cast })` in `index.mjs`, descri
 
 ## Outputs
 - The wave card (`wave_id`, `workspace_id`, `wave: "references"`, `state`, `estimate_credits`, `items`, `approve`). One item per person, `<node> · cast cells`, 0.7 credits (seven pictures at 0.1). The person presses Approve on the card. Nothing is generated before that.
-- After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are internal working files.
+- After approval (Morpheus Wire, in the background, a minute or two): the pieces linked to the person, slots `cast_turnaround_<piece>`: FRONT, BACK, ICON (the thumbnail, the portrait), EYES, L-PROFILE, R-PROFILE, BACK HEAD, and the strip the director board reads. The whole sheet and the seven pictures are working files, not deliverables, but they are not hidden: `list_media` returns them and they are shown with their links.
 
 ## How to run it
 ```
@@ -45,7 +45,7 @@ Morpheus Wire `src/core/compose/cast-cells.js` (route `cast_cells`, a code route
 1. **Inputs.** The person's fields from Story Atom; the style reference (image 1, its STYLE REFERENCE band copy); the approved portrait (image 2) when the person picked one: their own base picture, of this workspace, and for a character under eighteen only once the safety look passed it. Refused before anything is made when a field or the style is missing (`preset_field_missing`, `style_not_confirmed`).
 2. **Step 1, two pictures:** the FRONT (full body, 9:16) and the PORTRAIT (three-quarter face, 1:1), each from image 1 and image 2.
 3. **Step 2, five pictures:** BACK (9:16), EYES (wide), LEFT and RIGHT PROFILE and BACK OF HEAD (4:3), each from the style reference and the step 1 front and portrait (images 2 and 3), so every cell is the same person in the same clothes. Each prompt asks for one person in a single view.
-4. **Model:** GPT Image 2.5 (`gpt-image-2.5-flare`) on the OpenAI Images API, quality low, at the supported size nearest the cell (1024x1536, 1024x1024, 1536x1024). About $0.006 a picture at cost.
+4. **Model:** Nano Banana 2.1 on Replicate (`google/nano-banana-2.1`) with google_search and image_search on, at 2K for cast references. GPT Image 2.5 (`gpt-image-2.5-flare`) may be used only as a fallback.
 5. **Checks:** each picture decodes and is not blank, or the run stops and a flag is raised.
 6. **Place and cut:** each picture is fitted to its cell (cover, centered) and placed into the guide; the sheet is cut at the same cells (computed from the guide's own lines, Morpheus Wire `guides.js`), so each piece is exactly its picture.
 7. **Age variants and states** (later steps) keep their own routes: an edit of the identity's sheet (Nano Banana 2.1).
@@ -58,7 +58,7 @@ The approval request is the only step this skill touches. Steps 1 to 6 run in Mo
 - Stored originals carry no tags; each keeps a private name-tagged copy for generation (store both, EJ 2026-10-26), never shown.
 - Every piece is linked with its role and parent identity. The node icon is the portrait piece, never a state.
 - One run per approved item, at most one retry after a failure (route `max_jobs` 2); a second approval is needed after that.
-- The single-edit sheet (Seedream 5 Flash, MEDIA_LOCKED §3 and §8) stays in the code as `cast_turnaround` for when that route can be reached; the wave uses `cast_cells`. MEDIA_LOCKED in the vault still describes the single edit: EJ updates it.
+- The wave uses `cast_cells`; the older single-edit sheet route is not used by the wave.
 
 ## Errors and what they mean
 Coded refusals this skill can return (all from code that exists today):
@@ -73,8 +73,9 @@ Coded refusals this skill can return (all from code that exists today):
   - `auto_check_failed`: the output failed the basic checks after its retry. Not stored; flagged.
   - `needs_check`: the provider has run the job for over 15 minutes. It is never resubmitted; one flag asks for a check at the provider.
   - `input_node_required` / `input_node_not_linked`: an input node (the template or the style reference) is missing or has no tagged copy.
-  - `board_internal`: a board or a working sheet was asked for directly. The chat never does this.
-- Known gaps: `cast_turnaround_inputs`, `style_not_confirmed` and `storyboard_not_approved` appear in the locked spec but no code raises them yet. The style gate ("after story and style are confirmed") is not enforced by code.
+  - `board_internal`: retired. No tool refuses a board or a working sheet any more; show it with its link.
+- Known gaps: `cast_turnaround_inputs` and `style_not_confirmed` appear in the locked spec but no code raises them yet. The style gate ("after story and style are confirmed") is not enforced by code.
+- `storyboard_not_approved`: a clip was prepared before its storyboard was approved (409). Once every frame is kept (`morpheus_approve_storyboard` / `approveStoryboard`), offer the output wave (`request_approval`, `wave: "output"`) and prepare the clip again.
 
 ## Proof
 Loop 8 (2026-10-26), project `project_loop_8_orchid_gambit_blind_run`: one page card, 0.7 credits, run key `1a6b9e04…`, sheet

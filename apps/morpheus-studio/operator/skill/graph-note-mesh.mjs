@@ -162,8 +162,8 @@ export class GraphNoteMesh extends GraphNoteBase {
       for (const d of [...r.deliveries, ...r.ripples]) if (d.status === 'running') d.status = 'queued';
       this._refreshReceipt(r);
     }
-    // resume on its own: restored work (postbox, level inboxes, ripples, a leftover postman batch) is pumped now, not on the next start()
-    if (this._hasWork()) this._pump();
+    // Restored work (postbox, level inboxes, ripples, a leftover postman batch) waits for an explicit start(): constructing the
+    // mesh (a status read after a restart) never spends model calls on its own (incident 2026-10-29).
   }
   _save() {
     const snapshot = JSON.stringify(this.state);

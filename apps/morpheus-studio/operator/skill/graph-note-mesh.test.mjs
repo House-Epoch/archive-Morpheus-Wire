@@ -588,14 +588,16 @@ test('a source posted with time_points keeps them as pointers (add-source, direc
   assert.equal(t.mesh.receipt(id).kind, 'source');
 });
 
-test('resume on its own: a loaded state with a queued note is pumped without start() (postman runs, receipt applied)', async () => {
+test('no resume on its own (incident 2026-10-29): a loaded state with a queued note spends nothing until start(); start() delivers it', async () => {
   const store = memStore();
   store.data = { project: 'project_x', mode: 'mesh', started: true, seq: 1, user_seq: 1, post_seq: 0, delivery_seq: 0,
     postbox: [{ id: 'inbox_1', type: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', text: 'Mara is 40', origin_notes: ['inbox_1'], direct: true, depth: 0, bounces: 0, hops: 0 }],
     receipts: { inbox_1: { id: 'inbox_1', kind: 'note', seq: 1, at: '2026-10-23T00:00:00.000Z', status: 'queued', deliveries: [], ripples: [], applied_at: null, receipt: '' } } };
   const t = make({ store, postman: body => ({ deliveries: body.items.map(i => ({ item: i.item, level: 1, fragment: i.text, about: [], why: 'l1' })), none: [] }), level: () => ({}) });
-  await t.mesh.idle();   // no start(): the load itself pumps the restored work
-  assert.ok(t.asks.some(a => a.who === 'postman'), 'the postman ran without start()');
+  await t.mesh.ready; await t.mesh.idle();
+  assert.equal(t.asks.length, 0, 'constructing the mesh after a restart makes no model call');
+  await t.mesh.start(); await t.mesh.idle();
+  assert.ok(t.asks.some(a => a.who === 'postman'), 'the postman ran after start()');
   assert.equal(t.mesh.status().started, true);
   assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
   assert.ok(allEmpty(t.mesh.status()));

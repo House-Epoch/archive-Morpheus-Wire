@@ -87,7 +87,7 @@ test('stage1Call and stage1Windows (fake model): one call per point, tokens reco
   assert.equal(r.summary.calls, 3);
   assert.deepEqual(r.windows[1].answer, {});
   assert.deepEqual(r.windows[0].answer.characters, ['Ann']);
-  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && a.maxTokens === 700 && a.system === timeGraphTier1(defs) && a.responseFormat.type === 'json_schema'));
+  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && !a.maxTokens && a.system === timeGraphTier1(defs) && a.responseFormat.type === 'json_schema'));
   assert.equal(rows.filter(x => x.kind === 'model').length, 3);
   assert.equal(rows.find(x => x.time_point === 'time_point_0002').outcome, 'unparsed');
   assert.equal(rows.find(x => x.time_point === 'time_point_0001').items.characters, 1);
@@ -154,11 +154,10 @@ test('answerFor: keyed by id or bare number; a missing key is an empty answer', 
   assert.equal(answerFor(plain, 'time_point_0007', 1), plain);
 });
 
-test('callModel openai: a 429 is waited out and the same call retried until it answers; headers logged', async () => {
+test('callModel openai: a 429 is waited out and the same call retried (once by default, governor.mjs); headers logged', async () => {
   const h = o => new Headers(o);
   const replies = [
     { status: 429, headers: h({ 'retry-after-ms': '5' }), body: { error: { code: 'rate_limit_exceeded' } } },
-    { status: 429, headers: h({ 'x-ratelimit-reset-requests': '10ms' }), body: { error: { code: 'slow_down' } } },
     { status: 200, headers: h({ 'x-ratelimit-limit-requests': '10000', 'x-ratelimit-remaining-tokens': '999000' }),
       body: { id: 'c1', choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 3, completion_tokens: 2 } } },
   ];
@@ -166,13 +165,13 @@ test('callModel openai: a 429 is waited out and the same call retried until it a
   const config = { ...CONFIG, provider: 'openai', openaiKey: 'k', retryJitterMs: 0, onRateLimit: e => hits.push(e),
     fetch: async (url, init) => { bodies.push(init.body); const r = replies.shift(); return { status: r.status, ok: r.status < 400, headers: r.headers, json: async () => r.body }; } };
   const out = await callModel({ model: 'gpt-6-luna', system: 's', prompt: 'p', maxTokens: 10, config });
-  assert.equal(out.rate_limited, 2);
+  assert.equal(out.rate_limited, 1);
   assert.equal(new Set(bodies).size, 1, 'the same request each time');
-  assert.deepEqual(hits.map(x => x.code), ['rate_limit_exceeded', 'slow_down']);
+  assert.deepEqual(hits.map(x => x.code), ['rate_limit_exceeded']);
   assert.deepEqual(out.limits, { 'limit-requests': '10000', 'remaining-tokens': '999000' });
-  // an empty quota is final, not retried forever
+  // an empty quota is final, not retried, and stops the build (incident 2026-10-29)
   const quota = { ...config, fetch: async () => ({ status: 429, ok: false, headers: h({}), json: async () => ({ error: { code: 'insufficient_quota', message: 'quota' } }) }) };
-  await assert.rejects(callModel({ model: 'm', system: 's', prompt: 'p', maxTokens: 1, config: quota }), /http 429/);
+  await assert.rejects(callModel({ model: 'gpt-6-luna', system: 's', prompt: 'p', maxTokens: 1, config: quota }), { code: 'quota_exhausted' });
 });
 
 test('resetMs and retryWaitMs read OpenAI spellings', () => {

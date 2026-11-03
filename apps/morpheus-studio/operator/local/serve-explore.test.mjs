@@ -1,3 +1,4 @@
+import '../test-fast-image-gate.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir } from 'node:fs/promises';
@@ -75,7 +76,7 @@ test('the factory refuses a missing origin, token or store', async () => {
   assert.throws(() => createServeExplore({ origin: ORIGIN, token: async () => TOKEN }), /serve_store_required/);
 });
 
-test('happy path: an OpenAI edit and a Replicate picture both go through the cloud proxy with the bearer; saved under the same ids; kinds stripped', async () => {
+test('happy path: a reference picture (Nano Banana 2.1) and a text-only picture (Z-Image Turbo) both go through the cloud proxy with the bearer; saved under the same ids; kinds stripped', async () => {
   const dir = await tempDir();
   const { serve, store, saved, cloudCalls } = setup({ dir });
   const out = await serve({
@@ -88,18 +89,18 @@ test('happy path: an OpenAI edit and a Replicate picture both go through the clo
 
   // Every cloud call is under the serve origin, and carries the bearer; the Replicate picture download is a plain URL.
   const calls = proxiedCalls(cloudCalls);
-  assert.equal(calls.length, 2, 'one OpenAI edit and one Replicate prediction');
+  assert.equal(calls.length, 2, 'one Nano Banana 2.1 prediction and one Z-Image Turbo prediction');
   assert.ok(calls.every(c => c.url.startsWith(SERVE)), 'every provider call goes to the cloud proxy');
   assert.ok(calls.every(c => bearerOf(c) === 'Bearer ' + TOKEN), 'the Connect Morpheus bearer is sent');
   assert.ok(calls.every(c => !new Headers(c.init.headers).has('x-api-key')));
-  const edit = calls.find(c => c.url === SERVE + 'openai/v1/images/edits');
-  assert.ok(edit, 'the references go to the OpenAI edit endpoint through the proxy');
-  assert.ok(edit.init.body instanceof FormData);
-  assert.equal(edit.init.body.get('model'), 'gpt-image-2');
-  assert.equal(edit.init.body.get('quality'), 'low');
-  assert.ok(![...edit.init.body.keys()].includes('kind'), 'kind never leaves this machine');
-  const replicate = calls.find(c => c.url === SERVE + 'replicate/v1/models/prunaai/p-image/predictions');
-  assert.ok(replicate, 'a prompt without references goes to Replicate through the proxy');
+  const edit = calls.find(c => c.url === SERVE + 'replicate/v1/models/google/nano-banana-2.1/predictions');
+  assert.ok(edit, 'the references go to Nano Banana 2.1 on Replicate through the proxy');
+  const editBody = JSON.parse(edit.init.body);
+  assert.deepEqual(Object.keys(editBody), ['input']);
+  assert.equal(editBody.input.image_input.length, 1);
+  assert.ok(!('kind' in editBody.input), 'kind never leaves this machine');
+  const replicate = calls.find(c => c.url === SERVE + 'replicate/v1/models/prunaai/z-image-turbo/predictions');
+  assert.ok(replicate, 'a prompt without references goes to Z-Image Turbo on Replicate through the proxy');
   assert.deepEqual(Object.keys(JSON.parse(replicate.init.body)), ['input']);
   assert.ok(cloudCalls.some(c => c.url === DELIVERY), 'the Replicate picture is downloaded from its delivery URL');
 
@@ -114,9 +115,9 @@ test('happy path: an OpenAI edit and a Replicate picture both go through the clo
 
   // The local store holds both PNGs under the ids made here, so GET /studio-api/explore/:id still works.
   const julie = await store.read({ person: 'local', id: out[0].id });
-  assert.deepEqual(await readFile(julie.path), PNG_OPENAI);
+  assert.equal((await readFile(julie.path)).subarray(0, 4).toString('hex'), '89504e47', 'the Nano Banana picture is a PNG');
   const cover = await store.read({ person: 'local', id: out[1].id });
-  assert.equal((await readFile(cover.path)).subarray(0, 4).toString('hex'), '89504e47', 'the Replicate picture is a PNG');
+  assert.equal((await readFile(cover.path)).subarray(0, 4).toString('hex'), '89504e47', 'the Z-Image picture is a PNG');
 
   // The project copy: kinds from the callers, readable names, the same ids.
   const julieSaved = saved.find(s => s.id === out[0].id);
@@ -127,7 +128,7 @@ test('happy path: an OpenAI edit and a Replicate picture both go through the clo
   assert.equal(coverSaved.kind, 'cover');
   assert.equal(coverSaved.name, `cover-look-${out[1].id.replace(/_/g, '-')}.png`);
   assert.ok(saved.every(s => s.project === 'julie-opening'));
-  assert.deepEqual(julieSaved.png, PNG_OPENAI);
+  assert.equal(julieSaved.png.subarray(0, 4).toString('hex'), '89504e47');
 });
 
 test('a prompt without a kind gets cover for look/style/cover words and exports otherwise', async () => {
@@ -302,7 +303,7 @@ test('saveToProject throwing does not fail the call: both pictures come back, th
   assert.equal(logs[0].error, 'disk full');
 });
 
-test('usage stays local: the usd computed here reaches store.save and cost.log; a Replicate picture is 0.001; no usage is null', async () => {
+test('usage stays local: the usd computed here reaches store.save and cost.log; Nano Banana 1K is 0.0336 and Z-Image up to 1 MP is 0.005', async () => {
   const dir = await tempDir();
   const saves = [];
   const base = createFileExploreStore(dir);
@@ -313,28 +314,28 @@ test('usage stays local: the usd computed here reaches store.save and cost.log; 
   const out = await serve({
     person: 'local', project: 'p',
     prompts: [
-      { label: 'Julie', prompt: 'a', references: [{ bytes: Buffer.from([1]) }] }, // OpenAI, 1000 output tokens
-      { label: 'Warehouse', prompt: 'b' },                                        // Replicate
+      { label: 'Julie', prompt: 'a', references: [{ bytes: Buffer.from([1]) }] }, // Nano Banana 2.1 1K
+      { label: 'Warehouse', prompt: 'b' },                                        // Z-Image Turbo up to 1 MP
     ],
   });
   assert.equal(out.length, 2);
-  const openai = saves.find(s => s.label === 'Julie');
-  const replicate = saves.find(s => s.label === 'Warehouse');
-  assert.equal(openai.outputTokens, 1000);
-  assert.ok(Math.abs(openai.usd - 0.03) < 1e-12, 'usd = output tokens x $30 per million');
-  assert.equal(replicate.usd, 0.001);
+  const nano = saves.find(s => s.label === 'Julie');
+  const zImage = saves.find(s => s.label === 'Warehouse');
+  assert.equal(nano.outputTokens, null);
+  assert.equal(nano.usd, 0.0336);
+  assert.equal(zImage.usd, 0.005);
   const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.equal(rows.length, 2);
-  assert.ok(rows.some(r => Math.abs(r.usd - 0.03) < 1e-12), 'the OpenAI row is in the local cost.log');
-  assert.ok(rows.some(r => r.usd === 0.001), 'the Replicate row is in the local cost.log');
+  assert.ok(rows.some(r => r.usd === 0.0336), 'the Nano Banana row is in the local cost.log');
+  assert.ok(rows.some(r => r.usd === 0.005), 'the Z-Image row is in the local cost.log');
 });
 
-test('an OpenAI answer without usage gives a null usd in the local store', async () => {
+test('a Z-Image prompt records its published 0.005 usd and null output_tokens in the local store', async () => {
   const dir = await tempDir();
-  const { serve, saved } = setup({ dir, route: () => Response.json({ data: [{ b64_json: PNG_OPENAI.toString('base64') }] }) });
-  await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b', references: [{ bytes: Buffer.from([1]) }] }] });
+  const { serve, saved } = setup({ dir });
+  await serve({ person: 'local', project: 'p', prompts: [{ label: 'a', prompt: 'b' }] });
   const rows = (await readFile(path.join(dir, 'cost.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(rows[0].usd, null);
+  assert.equal(rows[0].usd, 0.005);
   assert.equal(rows[0].output_tokens, null);
   assert.equal(saved.length, 1);
 });
@@ -353,7 +354,7 @@ test('more than six prompts are cut to six and more than four references to four
   const prompts = Array.from({ length: 8 }, (_, i) => ({ label: 'L' + i, prompt: 'p', references: refs }));
   const out = await serve({ person: 'local', project: 'p', prompts });
   assert.equal(out.length, 6);
-  const edits = cloudCalls.filter(c => c.url === SERVE + 'openai/v1/images/edits');
+  const edits = cloudCalls.filter(c => c.url === SERVE + 'replicate/v1/models/google/nano-banana-2.1/predictions');
   assert.equal(edits.length, 6);
-  for (const call of edits) assert.equal(call.init.body.getAll('image[]').length, 4);
+  for (const call of edits) assert.equal(JSON.parse(call.init.body).input.image_input.length, 4);
 });

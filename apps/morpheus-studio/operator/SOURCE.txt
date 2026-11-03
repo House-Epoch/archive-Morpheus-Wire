@@ -1,0 +1,23 @@
+Poured copy of the Morpheus Wire Web Studio operator and UI.
+
+Source repo:   House-Epoch/morpheuswire-homepage (main)
+Commit:        a8edf7698b2374f139f7e9045be72ca1caeb5789
+Subject:       fix(studio): approval gate covers every sketch link path; tests updated
+Poured on:     2026-11-02
+
+Mapped paths:
+  studio/                          -> apps/morpheus-studio/operator/
+  src/studio/                      -> apps/morpheus-studio/src/cloud-studio/studio/
+  src/vendor/                      -> apps/morpheus-studio/src/cloud-studio/vendor/
+  src/brand.ts                     -> apps/morpheus-studio/src/cloud-studio/brand.ts
+  src/hosts.ts                     -> apps/morpheus-studio/src/cloud-studio/hosts.ts
+  src/MediaProviders.tsx           -> apps/morpheus-studio/src/cloud-studio/MediaProviders.tsx
+  src/ConnectorGrid.tsx            -> apps/morpheus-studio/src/cloud-studio/ConnectorGrid.tsx
+  src/styles.css                   -> apps/morpheus-studio/src/cloud-studio/styles.css
+  src/studio-room.css              -> apps/morpheus-studio/src/cloud-studio/studio-room.css
+
+Method:
+  Three-way merge per file (git merge-file ours base theirs) from base commit
+  2d2b053 to upstream main a8edf76, preserving the local layer under
+  apps/morpheus-studio/operator/local/ and local wiring in server.mjs, chat.mjs,
+  tools.mjs, story-atom-build.mjs, sa-root.mjs, and StudioRoom.tsx.

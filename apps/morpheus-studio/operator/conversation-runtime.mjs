@@ -94,25 +94,48 @@ export function conversationInfrastructure({ gate, busy, user, project, id }) {
 /**
  * The first conversation's settings (EJ 2026-10-25): it has no workspace of its own and works on the project's current one, so the
  * header shows that workspace's output, aspect, look and scope ("Whole story" when it holds every time point). Nothing when unset.
+ * The look is the workspace's style node, else the one Story Atom's read names in style_reference (the story's default look, whose
+ * style_ref link is the style reference sheet): a sheet approved after the workspace was made still sets the Style pillar.
  */
 export async function projectWorkspaceFields(current) {
   const ws = current?.workspace;
   if (!workspaceIdOf(ws)) return {};
   const held = Array.isArray(ws.time_points) ? ws.time_points.length : 0;
   const total = Number(current.time_points) || 0;
+  const ref = ws.style_reference ?? {};
+  const look = styleNode(ws.media_style) ? ws.media_style : styleNode(ref.media_style) ? ref.media_style : null;
+  const sheet = ref.style_ref || ws.style_ref || null;
   return {
     workspace_id: workspaceIdOf(ws),
     output: OUTPUTS.includes(ws.output) ? ws.output : null,
     aspect_ratio: aspectOf(ws),
-    media_style: styleNode(ws.media_style) ? ws.media_style : null,
+    media_style: look,
     // A look set from a picture (no look node yet) still reads as set.
-    style_label: !styleNode(ws.media_style) && (ws.style_reference?.style_ref || ws.style_ref) ? 'From your picture' : null,
+    style_label: !look && sheet ? 'From your picture' : null,
+    style_ref: sheet,
+    style_line: typeof ref.style_line === 'string' && ref.style_line.trim() ? ref.style_line.trim() : null,
     scope_label: held && total ? (held >= total ? 'Whole story' : 'Part of the story') : null,
   };
 }
 
-export function createConversationService({ store, workspace, assertProject, currentWorkspace = null, enabled = false }) {
+export function createConversationService({ store, workspace, assertProject, currentWorkspace = null, enabled = false, workspaceTtlMs = 30000, now = Date.now }) {
   const legacy = () => ({ id: LEGACY_CONVERSATION_ID, title: 'Original chat', workspace_id: null });
+  // The project's current workspace, read for the first conversation's header. The page re-reads the list every 10 s, so a read is
+  // kept workspaceTtlMs per person and project; anything that changes the workspace or its look calls forgetWorkspace first.
+  const held = new Map();
+  const heldKey = (person, project) => person.id + ':' + project;
+  async function firstConversation(person, project) {
+    if (typeof currentWorkspace !== 'function') return legacy();
+    const key = heldKey(person, project);
+    let entry = held.get(key);
+    if (!entry || entry.until <= now()) {
+      // A failed read leaves the first conversation unset and is not kept, so the next list tries again.
+      const fields = await projectWorkspaceFields(await currentWorkspace(person, project).catch(() => null));
+      entry = { fields, until: Object.keys(fields).length ? now() + workspaceTtlMs : 0 };
+      held.set(key, entry);
+    }
+    return { ...legacy(), ...entry.fields };
+  }
   async function resolve(person, project, raw) {
     const id = conversationId(raw);
     if (!enabled) {
@@ -214,9 +237,24 @@ export function createConversationService({ store, workspace, assertProject, cur
     });
   }
   return {
-    resolve, configure, deferOrConfigure, refresh,
+    resolve, configure, deferOrConfigure, refresh, firstConversation,
+    forgetWorkspace: (person, project) => { held.delete(heldKey(person, project)); },
+    /**
+     * The style reference sheet behind a conversation's Style pillar: { media_id, style_line }, both null when none is set. A bound
+     * conversation reads its own workspace (Story Atom's style_reference: the style_ref link on its look node); the first one, the project's.
+     */
+    async styleReference(person, project, raw) {
+      const row = await resolve(person, project, raw);
+      if (row.id === LEGACY_CONVERSATION_ID || !row.workspace_id) {
+        const first = await firstConversation(person, project);
+        return { media_id: first.style_ref ?? null, style_line: first.style_line ?? null };
+      }
+      const ref = (await workspace(person, { action: 'read', project_id: project, workspace_id: row.workspace_id }))?.style_reference ?? {};
+      return { media_id: ref.style_ref || null, style_line: typeof ref.style_line === 'string' && ref.style_line.trim() ? ref.style_line.trim() : null };
+    },
     async list(person, project) {
-      if (!enabled) return { conversations: [legacy()], default_conversation_id: LEGACY_CONVERSATION_ID, available: false };
+      // Without the conversation migration the first conversation is the only one, and its header still shows the project's workspace.
+      if (!enabled) return { conversations: [await firstConversation(person, project)], default_conversation_id: LEGACY_CONVERSATION_ID, available: false };
       await assertProject(person, project);
       const rows = await store.listConversations(person.id, project);
       // Auto-continue: the conversation the person used last (its updated_at moves on every stored message).
@@ -227,7 +265,7 @@ export function createConversationService({ store, workspace, assertProject, cur
       // The first conversation shows the project's current workspace (read only; a failed read leaves it unset).
       const first = rows.findIndex(row => row.id === LEGACY_CONVERSATION_ID);
       if (first >= 0 && typeof currentWorkspace === 'function') {
-        const fields = await projectWorkspaceFields(await currentWorkspace(person, project).catch(() => null));
+        const { id: _id, title: _title, ...fields } = await firstConversation(person, project);
         rows[first] = { ...rows[first], ...fields };
       }
       return {

@@ -1,6 +1,7 @@
-// Studio image generation (GPT Image 2.5 Flare). Billed by the person's saved payer: the dev wallet, on the Studio's business
-// key (held, then settled), or the person's own Higgsfield account through Morpheus Wire's provider JOB path (no wallet debit,
-// no business key). See payerRoute in higgsfield.mjs.
+// Studio image generation. Billed by the person's saved payer: the dev wallet, on the Studio's business key (held, then settled;
+// GPT Image 2.5 Flare, the only image endpoint the business key's platform API documents), or the person's own Higgsfield account
+// through Morpheus Wire's provider JOB path (no wallet debit, no business key; Nano Banana 2.1 at high thinking, HF_IMAGE_PARAMS).
+// See payerRoute in higgsfield.mjs.
 // Higgsfield job path (lead ruling): request freezes the job with prepare_provider_job (no spend); the person's Approve press
 // runs execute_provider_job; then the job is polled with collect/read_provider_job until ingested; the stored media is
 // downloaded from get_media_delivery and kept as the image. Decline cancels the frozen job (cancel_provider_job).
@@ -14,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FLARE_ENDPOINT, payerRoute } from './higgsfield.mjs';
+import { imageGate } from './image-gate.mjs';
 
 export function sendImageFile(res, file) {
   res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
@@ -30,6 +32,7 @@ export function sendImageFile(res, file) {
 const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const IMAGE_ID = /^img_[0-9a-f]{32}$/;
 const MEDIA_ID = /^media_[0-9a-f]{32}$/;
+const NODE = /^[A-Za-z0-9_.:-]{1,160}$/;
 const ASPECTS = ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'];
 const EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -122,9 +125,28 @@ const deliveryUrl = result => {
   return typeof direct === 'string' && direct.startsWith('https://') ? direct : null;
 };
 
-/** The free-form image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default image_free). */
+/**
+ * The Higgsfield payer's model (Nik 2026-10-29 22:45 MST: every image except exploration on Nano Banana 2.1, high thinking;
+ * 2026-10-30: "1k high thinking"). Higgsfield's nano_banana_2_1 takes thinking_level and resolution; it has no quality field
+ * (models_explore, checked 2026-10-29), so the card's quality is not sent on this path and its resolution is always 1k.
+ */
+export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinking_level: 'high', resolution: '1k' });
+
+/**
+ * The paid image route the Higgsfield payer's card is frozen on (STUDIO_HF_IMAGE_ROUTE; default studio_image, Morpheus Wire's
+ * Studio card route: Nano Banana 2.1 at 1k, high thinking, no fallback, approved only by the card's press). Nik 2026-10-30:
+ * "the image isnt free" and "we dont peg it as free we just arent charging right now". The old default image_free was never a
+ * Morpheus Wire route, so no card could be prepared. The Studio charges the person nothing for it today (credits 0, no wallet
+ * hold); the route's real price is recorded beside it as cost_credits, so charging can be switched on without a new route.
+ */
+/**
+ * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking,
+ * always paid on the person's own Higgsfield account whatever their saved payer, and approved by the card's "Make this change" press.
+ */
+export const CAST_EDIT = Object.freeze({ route: 'cast_edit', tool: 'generate_image', aspect_ratio: '1:1' });
+
 export function jobRouteFrom(env = {}) {
-  return { route: env.STUDIO_HF_IMAGE_ROUTE || 'image_free', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
+  return { route: env.STUDIO_HF_IMAGE_ROUTE || 'studio_image', tool: env.STUDIO_HF_IMAGE_TOOL || 'generate_image' };
 }
 
 /** A coded refusal from Morpheus Wire's press route, only when it is a plain code (never a token or a message body). */
@@ -135,14 +157,18 @@ const pressCode = body => {
 
 /**
  * The person's one-job Approve press on Morpheus Wire: POST {origin}/internal/job_approve with the Studio's service token
- * (server env, never logged or returned) and the card owner as X-User-Id. Resolves { version }, the version execute uses.
- * Morpheus Wire approves only the card's frozen job at the hash shown; a repeat of the same press answers the same result.
+ * (server env, never logged or returned) and the person's own session token as X-Person-Authorization (tokenOf: the cloud token
+ * the Studio uses for their Morpheus Wire calls), from which Morpheus Wire reads the owner (live 2026-10-30: X-User-Id alone
+ * carried the Studio's uuid, which Morpheus Wire does not know, and every press was refused). Resolves { version }, the version
+ * execute uses. Morpheus Wire approves only the card's frozen job at the hash shown; a repeat of the same press answers the same.
  */
-export function makeJobPress({ origin, serviceToken, fetchImpl = fetch }) {
-  return async ({ owner, project_id, job_id, manifest_hash, expected_version }) => {
+export function makeJobPress({ origin, serviceToken, tokenOf = null, fetchImpl = fetch }) {
+  return async ({ owner, person, project_id, job_id, manifest_hash, expected_version }) => {
+    const personToken = typeof tokenOf === 'function' && person ? await tokenOf(person) : null;
     const r = await fetchImpl(String(origin).replace(/\/+$/, '') + '/internal/job_approve', {
       method: 'POST', signal: AbortSignal.timeout(30000),
-      headers: { Authorization: 'Bearer ' + serviceToken, 'X-User-Id': owner, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + serviceToken, 'X-User-Id': owner, 'Content-Type': 'application/json',
+        ...(personToken ? { 'X-Person-Authorization': 'Bearer ' + personToken } : {}) },
       body: JSON.stringify({ project_id, job_id, manifest_hash, expected_version }),
     });
     const body = await r.json().catch(() => null);
@@ -161,7 +187,7 @@ export function createImages({
 }) {
   // higgsfield: the business key, for the wallet payer only. mw(person, name, args) -> raw Morpheus Wire tool result, for the
   // Higgsfield payer only: the person's own grant, used through the provider job tools. jobRoute: { route, tool } the job is
-  // frozen on (a free-form image route; null refuses the Higgsfield payer before any card). The two never stand in for each other.
+  // frozen on (the paid card route; null refuses the Higgsfield payer before any card). The two never stand in for each other.
   const mwCall = async (person, name, args) => {
     if (typeof mw !== 'function') throw Object.assign(new Error('higgsfield_unavailable'), { status: 503 });
     return dataOfResult(await mw(person, name, args));
@@ -182,11 +208,13 @@ export function createImages({
 
   const view = r => ({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
-    aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
+    aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality, route: r.route || null,
     // The Higgsfield card shows Morpheus Wire's estimate for its frozen job, and the manifest hash the person's press must carry.
     estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
     manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
     credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
+    // The Higgsfield card's real price (Morpheus Wire's estimate for the job that ran), recorded although the Studio charged nothing.
+    cost_credits: typeof r.cost_credits === 'number' ? r.cost_credits : null,
     error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
     media_id: r.media_id || null, media_error: r.media_error || null,
   });
@@ -255,16 +283,16 @@ export function createImages({
   async function runJob(rec) {
     const person = people.get(rec.id);
     let pressed;
-    try { pressed = await press({ owner: rec.user, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
-    catch (error) { return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
+    try { pressed = await press({ owner: rec.user, person, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
     const ref = { project_id: rec.project_id, job_id: rec.job_id };
     let job;
     try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: pressed.version }); }
-    catch (error) { return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
     await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: 'morpheus:execute_provider_job', image_id: rec.id, job_id: rec.job_id, quality: rec.quality, resolution: rec.resolution });
     const deadline = Date.now() + timeoutMs;
     while (job.state !== 'ingested') {
-      if (job.state === 'provider_failed') return finish(rec, 'failed', MSG.jobFailed);
+      if (job.state === 'provider_failed') { await releaseHold(rec); return finish(rec, 'failed', MSG.jobFailed); }
       if (job.state === 'cancelled' || job.state === 'needs_reconciliation' || Date.now() > deadline) return finish(rec, 'unconfirmed', MSG.unconfirmed);
       try {
         job = job.state === 'response_received'
@@ -282,15 +310,19 @@ export function createImages({
       await store.saveFile(rec.user, rec.id, got.ext, got.bytes, got.type);
       saved = got;
     } catch { saved = null; }
-    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, payer: 'higgsfield' });
+    // credits: what the Studio charged (nothing, for now); cost_credits: the job's real price, kept for when charging is switched on.
+    const cost_credits = typeof rec.job_estimate === 'number' ? rec.job_estimate : null;
+    const spent = rec.hold_id ? (cost_credits ?? imagePrice(rec)) : null;
+    if (rec.hold_id) await wallet.settle(rec.user, rec.hold_id, spent);
+    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, cost_credits, payer: 'higgsfield' });
     return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
-      credits_spent: null, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
+      credits_spent: spent, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
       file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
     });
   }
 
   async function run(rec) {
-    if (rec.payer === 'higgsfield') return runJob(rec);
+    if (rec.payer === 'higgsfield' || rec.job_id) return runJob(rec);
     const client = higgsfield;
     // b) references
     rec.image_urls = [];
@@ -352,34 +384,45 @@ export function createImages({
   return {
     async request(user, opts = {}, { person } = {}) {
       okUser(user);
-      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [] } = opts;
-      const { payer, usable } = await payerOf(user, person);
+      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [], route: cardRoute = null } = opts;
+      if (cardRoute !== null && cardRoute !== CAST_EDIT.route) throw bad('invalid_route');
+      // A cast edit is paid on the person's own Higgsfield account, never the wallet (CAST_EDIT).
+      const castEdit = cardRoute === CAST_EDIT.route;
+      if (castEdit && aspect_ratio !== CAST_EDIT.aspect_ratio) throw bad('invalid_aspect_ratio');
+      const { payer, usable } = await payerOf(user, person, castEdit ? { payer: 'higgsfield' } : {});
       payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
       if (resolution !== '1k' && resolution !== '2k') throw bad('invalid_resolution');
       if (quality !== 'medium' && quality !== 'high') throw bad('invalid_quality');
-      if (!Array.isArray(reference_media_ids) || reference_media_ids.length > 4 || !reference_media_ids.every(m => typeof m === 'string' && MEDIA_ID.test(m))) throw bad('invalid_references');
+      // A reference is a media id, or { media_id, node }: a picture already linked to a story node in a tag role (a character's
+      // picture, the style reference sheet) must name that node, or Morpheus Wire refuses the job (input_node_required) and tags the
+      // copy it sends (the name, or the STYLE REFERENCE ONLY band).
+      const refs = Array.isArray(reference_media_ids) ? reference_media_ids.map(m => (typeof m === 'string' ? { media_id: m } : m)) : null;
+      if (!refs || refs.length > 4 || !refs.every(r => r && MEDIA_ID.test(String(r.media_id)) && (r.node === undefined || NODE.test(String(r.node))))) throw bad('invalid_references');
       const id = 'img_' + randomUUID().replace(/-/g, '');
       const rec = {
         id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality, payer,
-        reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null,
+        reference_media_ids: refs.map(r => r.media_id), credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
-      if (payer === 'higgsfield') {
+      if (payer === 'higgsfield' || (!higgsfield && typeof mw === 'function')) {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
-        // Quality high at 1k and 2k are priced at 2.75 credits on Morpheus Wire's PRICE_TABLE.
-        if (!jobRoute?.route) throw fail(503, 'higgsfield_job_route_unset');
+        // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
+        const frozenOn = castEdit ? CAST_EDIT : jobRoute;
+        if (!frozenOn?.route) throw fail(503, 'higgsfield_job_route_unset');
         if (typeof press !== 'function') throw fail(503, 'higgsfield_press_unset');
         if (!person) throw fail(409, 'payer_not_connected');
+        rec.resolution = HF_IMAGE_PARAMS.resolution;
         let job;
         try {
           job = await mwCall(person, 'prepare_provider_job', {
-            project_id, provider: 'higgsfield', route: jobRoute.route, tool: jobRoute.tool || 'generate_image', prompt,
-            arguments: { params: { aspect_ratio, resolution, quality } },
-            inputs: reference_media_ids.map(media_id => ({ role: 'image_references', media_id })),
+            project_id, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
+            // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
+            arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
+            inputs: refs.map(r => ({ role: 'image_references', media_id: r.media_id, ...(r.node ? { node: r.node } : {}) })),
             idempotency_key: 'studio-' + id,
           });
         } catch (error) {
@@ -416,7 +459,7 @@ export function createImages({
       // Only the card's owner presses it: the session person must be the person the card belongs to.
       if (person && typeof person === 'object' && person.id !== rec.user) throw fail(404, 'not_found');
       // The payer is read before the status check below, which then runs synchronously with the status change.
-      const { payer, usable } = await payerOf(user, person);
+      const { payer, usable } = await payerOf(user, person, rec.route === CAST_EDIT.route ? { payer: 'higgsfield' } : {});
       const route = payerRoute(payer, { usable });
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
       // The card the person approved named one payer; a changed choice needs a new card, not this approval.
@@ -436,7 +479,7 @@ export function createImages({
         throw error;
       }
       await persist(rec);
-      const job = run(rec).catch(async () => {
+      const job = imageGate.run(() => run(rec)).catch(async () => {
         try { await finish(rec, 'unconfirmed', MSG.unconfirmed); } catch { /* nothing more to do */ }
       }).finally(() => { people.delete(id); });
       jobs.set(id, job);

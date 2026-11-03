@@ -115,11 +115,11 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
-  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
-  assert.match(media.params.properties.role.description, /icon = base picture, in its dot \(never a state\)/);
+  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground']);
+  assert.match(media.params.properties.role.description, /icon = base picture \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
-  assert.match(media.params.properties.role.description, /frame = a time point frame\./);
-  assert.match(media.description, /Never say ids\./);
+  assert.match(media.params.properties.role.description, /frame = time point frame\./);
+  assert.match(media.description, /never say ids/i);
 });
 
 test('link: node and workspace_id accept live-schema ids; node pattern rejects capitals and spaces', async () => {
@@ -166,7 +166,7 @@ test('link: rebase is sent only when true', async () => {
   assert.equal('rebase' in calls[2][1], false);
   const media = TOOLS.find(t => t.name === 'media');
   assert.equal(media.params.properties.rebase.type, 'boolean');
-  assert.match(media.params.properties.rebase.description, /pictures made from the old one go stale/);
+  assert.match(media.params.properties.rebase.description, /older pictures go stale/);
 });
 
 test('link: project comes from the open project, or fails with project_id_required', async () => {
@@ -276,10 +276,15 @@ test('link: a style reference goes to the story look node whatever node the chat
   };
   const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA_S, node: 'media_style', role: 'style_ref' }));
   assert.equal(r.ok, true, JSON.stringify(r.data));
-  assert.equal(links.length, 1);
-  assert.equal(links[0][1].node, 'media_style_look');
-  assert.equal(links[0][1].role, 'style_ref');
-  assert.equal(links[0][1].workspace_id, 'workspace_film');
+  // The style reference is composed from the one picture (compose_style_sheet, a single picture), then linked.
+  const composed = links.filter(([name]) => name === 'compose_style_sheet');
+  assert.equal(composed.length, 1);
+  assert.equal(composed[0][1].pictures.length, 1);
+  const linked = links.filter(([name]) => name !== 'compose_style_sheet');
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0][1].node, 'media_style_look');
+  assert.equal(linked[0][1].role, 'style_ref');
+  assert.equal(linked[0][1].workspace_id, 'workspace_film');
 });
 
 test('media list: each picture the person attached carries its file name', async () => {

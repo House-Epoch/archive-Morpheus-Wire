@@ -29,6 +29,20 @@ test('runStoryAtomBuild: starts the build by project, polls story_atom_run, repo
   assert.deepEqual(result, { done: true, time_points: 168, flagged: 0, workflow_done: true, graph_status: 'satisfied', graph_readback: { status: 'saved', counts: { nodes: 12, edges: 20, time_points: 168 } }, run: 'run_1' });
 });
 
+test('runStoryAtomBuild: task retry uses the exact retry tool and polls its run', async () => {
+  const key = 'c'.repeat(64), calls = [];
+  const call = async (name, args) => {
+    calls.push([name, args]);
+    return name === 'story_atom_pregraph_retry' ? { run: 'run_retry', status: 'running' }
+      : { run: 'run_retry', status: 'done', done: true, workflow_graph_status: 'blocked', graph_status: 'blocked',
+        result: { blocked: true, provider_task_failures: [{ task_key: key, state: 'failed', attempts: 2, total_attempts: 3 }] } };
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, retryTaskKey: key, sleep: async () => undefined });
+  assert.deepEqual(calls[0], ['story_atom_pregraph_retry', { project_id: P, task_key: key }]);
+  assert.deepEqual(calls[1], ['story_atom_run', { run: 'run_retry' }]);
+  assert.equal(result.blocked, true);
+});
+
 test('a completed cursor with no canonical rows is reported as missing, not MVG', async () => {
   const events = [];
   const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_empty' } : {
@@ -92,4 +106,79 @@ test('abort during the readback re-poll stops without a graph verdict', async ()
   const { result } = await runStoryAtomBuild({ call, project: P, signal: stop.signal, sleep: async () => { stop.abort(); } });
   assert.deepEqual(result, { done: false, stopped: true, run: 'run_r' });
   assert.equal(n, 1);
+});
+
+test('a build Story Atom stopped on a refused sign-in is not done: blocked with its abort and reason, no mvg', async () => {
+  const events = [];
+  let polls = 0, slept = 0;
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_401' } : (polls++, {
+    run: 'run_401', status: 'done', done: true, workflow_graph_status: 'blocked', graph_status: 'blocked',
+    graph_readback: { status: 'empty', counts: { nodes: 0 } },
+    result: { done: false, blocked: true, abort: 'auth_failed', reason: 'provider answered 401; build stopped (sign in to Connect and start again)', time_points: 0 },
+  });
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async () => { slept++; } });
+  assert.equal(result.done, false);
+  assert.equal(result.blocked, true);
+  assert.equal(result.abort, 'auth_failed');
+  assert.match(result.reason, /401/);
+  assert.equal(result.graph_status, 'blocked');
+  assert.equal(result.run, 'run_401');
+  assert.deepEqual({ polls, slept }, { polls: 1, slept: 0 });
+  assert.equal(events.some(e => e.type === 'mvg'), false);
+});
+
+test('a poll that fails on the way (a Story Atom restart answering 502) is retried, and the build goes on', async () => {
+  const events = [];
+  let polls = 0, clock = 0;
+  const call = async name => {
+    if (name === 'story_atom_pregraph_start') return { run: 'run_502' };
+    polls++;
+    if (polls <= 3) throw Object.assign(new Error('sa: {"status":"error","message":"Application failed to respond"}'), { status: 502 });
+    return { run: 'run_502', status: 'done', done: true, graph_readback: { status: 'saved', counts: { nodes: 4 } } };
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async ms => { clock += ms; }, now: () => clock });
+  assert.equal(result.graph_status, 'satisfied');
+  assert.equal(polls, 4);
+  assert.deepEqual(events.filter(e => e.type.startsWith('story_atom_')).map(e => e.type), ['story_atom_unreachable', 'story_atom_back']);
+});
+
+test('an outage longer than outageMs fails the build; a Story Atom tool error is never retried', async () => {
+  let clock = 0;
+  const down = async name => {
+    if (name === 'story_atom_pregraph_start') return { run: 'run_down' };
+    throw new TypeError('fetch failed');
+  };
+  await assert.rejects(() => runStoryAtomBuild({ call: down, project: P, sleep: async ms => { clock += ms; }, now: () => clock, outageMs: 60000 }), /story_atom_unreachable/);
+  assert.ok(clock >= 60000);
+  let polls = 0;
+  const refused = async name => {
+    if (name === 'story_atom_pregraph_start') return { run: 'run_gone' };
+    polls++;
+    throw Object.assign(new Error('sa: NO_SUCH_RUN'), { status: 502, rpcError: true });
+  };
+  await assert.rejects(() => runStoryAtomBuild({ call: refused, project: P, sleep: async () => undefined }), /NO_SUCH_RUN/);
+  assert.equal(polls, 1);
+});
+
+test('a run Story Atom marks RUN_INTERRUPTED (a deploy) is started again after the grace and followed to its end', async () => {
+  const events = [], calls = [], slept = [];
+  const call = async (name, args) => {
+    calls.push([name, args.run ?? args.project_id]);
+    if (name === 'story_atom_pregraph_start') return { run: calls.filter(c => c[0] === name).length === 1 ? 'run_a' : 'run_b' };
+    if (args.run === 'run_a') return { run: 'run_a', status: 'failed', error: 'RUN_INTERRUPTED', done: true, stage: 'stage1' };
+    return { run: 'run_b', status: 'done', done: true, stage: 'complete', graph_readback: { status: 'saved', counts: { nodes: 9 } } };
+  };
+  const { result } = await runStoryAtomBuild({ call, project: P, report: e => events.push(e), sleep: async ms => { slept.push(ms); }, graceMs: 30000 });
+  assert.equal(result.graph_status, 'satisfied');
+  assert.equal(result.run, 'run_b');
+  assert.deepEqual(calls.filter(c => c[0] === 'story_atom_pregraph_start').map(c => c[1]), [P, P]);
+  assert.ok(slept.includes(30000), 'waits the grace before starting again');
+  assert.deepEqual(events.filter(e => e.type.startsWith('build_')).map(e => e.type), ['build_started', 'build_job', 'build_interrupted', 'build_resumed', 'build_job']);
+});
+
+test('an interruption past maxResumes fails the build with RUN_INTERRUPTED', async () => {
+  let starts = 0;
+  const call = async name => name === 'story_atom_pregraph_start' ? { run: 'run_' + ++starts } : { status: 'failed', error: 'RUN_INTERRUPTED' };
+  await assert.rejects(() => runStoryAtomBuild({ call, project: P, sleep: async () => undefined, maxResumes: 2 }), /RUN_INTERRUPTED/);
+  assert.equal(starts, 3);
 });

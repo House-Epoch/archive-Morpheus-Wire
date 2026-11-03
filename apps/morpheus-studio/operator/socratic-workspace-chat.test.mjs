@@ -11,17 +11,18 @@ import {
 } from './socratic-workspace-chat.mjs';
 import { createConversationService } from './conversation-runtime.mjs';
 
-test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 words = 5 seconds = 1 time point', () => {
+test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 words = 8 seconds = 1 time point', () => {
   assert.equal(parseRuntimeSeconds('2:30'), 150);
   assert.equal(parseRuntimeSeconds('90 seconds'), 90);
   assert.equal(parseRuntimeSeconds('3 minutes'), 180);
   const math = timeMathForRuntime(150);
   assert.deepEqual(math, {
     runtime_seconds: 150,
-    target_time_points: 30,
-    target_beats: 30,
-    target_words: 750,
+    target_time_points: 19,
+    target_beats: 19,
+    target_words: 475,
   });
+  assert.equal(timeMathForRuntime(60).target_time_points, 8);
   assert.equal(timeMathForRuntime(null), null);
 });
 
@@ -51,8 +52,8 @@ test('buildExplorePromptsFromContext synthesizes low-quality concept prompts and
   });
   assert.equal(charExplore.mode, 'character');
   assert.equal(charExplore.subject, 'Julie');
-  assert.equal(charExplore.options.length, 3);
-  assert.deepEqual(charExplore.options.map(o => o.label), ['Full figure', 'Portrait', 'In the story']);
+  assert.equal(charExplore.options.length, 2);
+  assert.deepEqual(charExplore.options.map(o => o.label), ['Close-up face', 'Front full body']);
   assert.match(charExplore.options[0].prompt, /Julie, a character/);
   assert.match(charExplore.options[0].prompt, /Anime/);
   assert.match(charExplore.question, /Julie/);
@@ -129,7 +130,7 @@ test('auditWorkspaceAndGraphGaps computes Horizon 1 (workspace pillars) and Hori
   assert.equal(missingLooks.horizon2.reuseCount, 3);
   assert.ok(missingLooks.visualExplore);
   assert.equal(missingLooks.visualExplore.subject, 'Julie');
-  assert.equal(missingLooks.visualExplore.options.length, 3);
+  assert.equal(missingLooks.visualExplore.options.length, 2);
   assert.match(missingLooks.question, /Julie/);
   assert.match(missingLooks.question, /concept sketch/i);
 });
@@ -139,7 +140,7 @@ test('buildHubAndSpokePrompt mounts 00_HUB.md + active phase spoke with visual-f
     const prompt = buildHubAndSpokePrompt(spoke);
     assert.match(prompt, /ROLE & CORE MISSION/);
     assert.match(prompt, /VISUAL-FIRST SOCRATIC ELICITATION/);
-    assert.match(prompt, /gpt-image-2/);
+    assert.match(prompt, /Nano Banana 2.1/);
     assert.doesNotMatch(prompt, /\bdirector\b/i);
     assert.ok(prompt.length < 4500, `Prompt length ${prompt.length} for ${spoke} stays well under cap`);
   }

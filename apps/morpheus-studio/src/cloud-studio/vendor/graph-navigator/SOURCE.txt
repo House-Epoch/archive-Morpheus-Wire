@@ -1,15 +1,5 @@
-Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 98421fe (EJ-submit/dev-store-persist, on origin/main 960d418), unmodified source.
-EJ 2026-10-25: the graph visuals are exactly the Story Atom build: titles over their nodes (no leader lines; hidden only where they
-would overlap), node frames from linked media (cast and props in larger circles, places and time points in the picture's own shape),
-cast and time point galleries and the Looks panel all come from upstream. The earlier MW hand patches to this file (graph-behavior 2026-10-23,
-viewer-latency 2026-10-24, cast looks 2026-10-24) are dropped; port any of them to storyatom-cloud-mcp first if still wanted.
+Built from House-Epoch/story-atom display/graph-navigator, source commit fe05a83 (branch claude/navigator-rename-pencil, House-Epoch/story-atom#56: the details panel's rename pencil, NavigatorOptions.onRename), on top of main 7be12b3 (whose own build matched the previous vendored bundle byte for byte, line endings aside).
 
-How it was built (no hand edits):
-- graph-navigator.css: `npx vite build` in display/graph-navigator (its own vite.config.ts with Tailwind).
-- graph-navigator.js: the same vite build with a one-line extra entry that also exports castLooksHtml and hiddenProp from
-  src/looks.ts (studio/cast-looks.test.mjs imports them):
-    export * from '<repo>/display/graph-navigator/src/index.ts';
-    export { castLooksHtml, hiddenProp } from '<repo>/display/graph-navigator/src/looks.ts';
-  build.lib { entry: that file, formats: ['es'], fileName: 'graph-navigator' }, rollupOptions.external pixi.js, d3-force, motion.
-- *.d.ts: `npx tsc -p tsconfig.json --emitDeclarationOnly --declaration --noEmit false --rootDir src --outDir <out>`.
-Rebuild the same way to update.
+The graph navigator's blue range window can be dragged to move the visible range; its left and right grips resize the range. The circular center knob is removed. The source package build produced graph-navigator.js and graph-navigator.css. The JavaScript build entry additionally exports castLooksHtml and hiddenProp for Studio's existing cast-looks tests. Declaration files and mw-panel assets are retained from the existing Studio vendor package; navigator.d.ts adds onRename by hand.
+
+To rebuild, run `npm run build` in the Story Atom repository's display/graph-navigator directory. Add `export { castLooksHtml, hiddenProp } from './looks';` to that package's src/index.ts for the build, then remove that temporary export after the build. Copy the resulting graph-navigator.js and graph-navigator.css into this directory.

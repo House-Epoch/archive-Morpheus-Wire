@@ -9,7 +9,7 @@ import { obj } from '../tool-helpers.mjs';
 
 export const SKILL_NAMES = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
   'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
-  'review-references', 'review-storyboard'];
+  'review-references', 'review-storyboard', 'graph-enrichment'];
 
 // The six picture skills: the entry function in their index.mjs, and the existing tool they run through while the folder is missing.
 const PICTURE = {
@@ -20,10 +20,10 @@ const PICTURE = {
   'suggest-states': { fn: 'suggestStates', use: 'states' },
   'build-storyboard': { fn: 'buildStoryboard', use: 'wave storyboards' },
 };
-// What the skill tool can run: the six picture skills, graph-edit (its entry in skills/graph-edit/index.mjs), and the review of a
+// What the skill tool can run: the six picture skills, graph-edit (its entry in skills/graph-edit/index.mjs), graph-enrichment (start or status, entry in skills/graph-enrichment/index.mjs), and the review of a
 // finished wave (the entries beside make-references and build-storyboard; `dir` is the folder that holds them).
 const RUNNABLE = {
-  ...PICTURE, 'graph-edit': { fn: 'graphEdit' },
+  ...PICTURE, 'graph-edit': { fn: 'graphEdit' }, 'graph-enrichment': { fn: 'graphEnrichment' },
   'review-references': { fn: 'reviewReferences', dir: 'make-references' },
   'review-storyboard': { fn: 'reviewStoryboard', dir: 'build-storyboard' },
 };
@@ -66,7 +66,7 @@ const notYet = name => ({ available: false, use: PICTURE[name]?.use ?? null, tel
 export function skillTool(dirs) {
   return {
     name: 'skill',
-    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills, graph-edit, review-references, review-storyboard.',
+    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills, graph-edit, graph-enrichment, review-references, review-storyboard.',
     params: obj({
       action: { type: 'string', enum: ['load', 'run'] },
       name: { type: 'string', maxLength: 60 },

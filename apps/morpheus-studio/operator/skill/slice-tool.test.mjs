@@ -53,11 +53,11 @@ test('sliceText: time point ids and radius are honoured', () => {
   assert.ok(out.endsWith('[time_point_0010] Beat ten is here.'));
 });
 
-test('sliceText: radius is clamped to 0..6', () => {
+test('sliceText: radius has no upper cap (only a floor of 0)', () => {
   const g = fakeGraph();
   const high = sliceText(g, { time_points: ['time_point_0001'], radius: 99 });
-  assert.equal(high.split('\n').length, 7);
-  assert.ok(high.endsWith('[time_point_0007] Beat seven is here.'));
+  assert.equal(high.split('\n').length, g.tps.length);   // the whole story is in reach; the tool description says read narrowly
+  assert.ok(high.split('\n').at(-1).startsWith('[' + g.tps.at(-1).id + ']'));
   const neg = sliceText(g, { time_points: ['time_point_0005'], radius: -4 });
   assert.equal(neg, '[time_point_0005] Tony Stark pays and leaves.');
 });
@@ -150,4 +150,21 @@ test('toolLoop: maxRounds 1 makes a single call without tools', async () => {
   assert.equal(res.rounds, 1);
   assert.equal(res.toolCalls.length, 0);
   assert.equal(res.text, '{"groups":[]}');
+});
+
+test('toolLoop: no round cap, but a stalled read loop (the same read again) gets one ask without tools and ends', async () => {
+  const g = fakeGraph();
+  const asks = [];
+  const ask = async a => { asks.push(a); return a.tools ? { text: '', calls: [{ id: 'c' + asks.length, function: { name: 'read_slices', arguments: '{"time_points":["time_point_0001"]}' } }] } : { text: '{"ok":true}', calls: [] }; };
+  const res = await toolLoop(ask, { callType: 'c', tier1: 'S', tier3: 'U', g });
+  assert.equal(res.rounds, 3, 'read, repeat (stall), answer');
+  assert.equal(asks.at(-1).tools, undefined);
+  assert.equal(res.text, '{"ok":true}');
+});
+test('toolLoop: new reads keep going past the old 8-round cap', async () => {
+  const g = fakeGraph();
+  let n = 0;
+  const ask = async a => (++n <= 12 ? { text: '', calls: [{ id: 'c' + n, function: { name: 'read_slices', arguments: JSON.stringify({ time_points: ['time_point_000' + (1 + (n % 9))], radius: n }) } }] } : { text: '{}', calls: [] });
+  const res = await toolLoop(ask, { callType: 'c', tier1: 'S', tier3: 'U', g });
+  assert.equal(res.rounds, 13);
 });

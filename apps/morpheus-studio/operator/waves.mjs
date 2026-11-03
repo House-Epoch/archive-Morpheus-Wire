@@ -37,6 +37,9 @@ function validate(b) {
   return { project_id: b.project_id, workspace_id: b.workspace_id, wave_id: b.wave_id };
 }
 
+// Story Atom sends the prompt as a string; a direct Morpheus item carries { text }. Either way only the text goes on.
+const vp = i => i?.video_prompt?.text ?? i?.video_prompt;
+
 export function createWaveApprovals({ call, now = Date.now, payerCheck = async () => 'wallet' }) {
   const held = new Map(); // person.id + ':' + wave_id -> { ticket, manifest_hash, expected_version, expires_at, submitted }
   const keyOf = (person, wave_id) => person.id + ':' + wave_id;
@@ -56,7 +59,9 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
 
   function view(saved, h) {
     const items = (Array.isArray(saved.items) ? saved.items : []).slice(0, 50)
-      .map(i => ({ label: String(i?.label ?? ''), credits: Number.isFinite(i?.credits) ? i.credits : null }));
+      .map(i => ({ label: String(i?.label ?? ''), credits: Number.isFinite(i?.credits) ? i.credits : null,
+        // The clip's video prompt, frozen on the item by the media service (Nik 2026-10-31): shown before approval, capped.
+        ...(typeof vp(i) === 'string' ? { video_prompt: vp(i).slice(0, 2400) } : {}) }));
     const can = pending(saved) && priced(saved) && !!h && !!h.ticket && !expired(h) && !h.submitted
       && h.manifest_hash === saved.manifest_hash && h.expected_version === saved.version;
     return {

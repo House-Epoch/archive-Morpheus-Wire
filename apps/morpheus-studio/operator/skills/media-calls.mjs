@@ -71,3 +71,14 @@ export function checkDecisions(decisions) {
 export function reviewArgs({ project_id, action, wave_id, decisions }) {
   return Object.fromEntries(Object.entries({ action, project_id, wave_id, decisions }).filter(([, v]) => v !== undefined));
 }
+
+export const MEDIA = { type: 'string', pattern: '^media_[0-9a-f]{32}$', description: 'An existing media id.' };
+export const GROUNDING_NOTE = 'Grounding media, e.g. from SpatialLang, if applicable.';
+
+/**
+ * Links each grounding media to its slot (role board, through the media tool's ground action) one after another, before the wave is
+ * asked for. `items` are { node, slot, media_id }. A repeat is the same keyed write, so it does not duplicate.
+ */
+export async function linkGrounding(ctx, project_id, items, run = runTool) {
+  for (const it of items) await callTool(ctx, 'media', { action: 'ground', project_id, node: it.node, slot: it.slot, media_id: it.media_id }, run);
+}

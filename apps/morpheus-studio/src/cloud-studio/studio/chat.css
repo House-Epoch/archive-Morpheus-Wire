@@ -114,3 +114,14 @@
 
 /* Approve card: the line with the spinner while a build starts or runs (card styles only). */
 .st-approve .st-approve-wait { display: flex; align-items: center; gap: 8px; }
+/* Card decisions on a reviewable card (ExploreCard): Approve / Not this, the change box, and the stamp. */
+.st-msg .st-approve .st-card-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.st-msg .st-approve .st-card-row .splash-button { height: 34px; padding: 0 16px; font-size: 13px; }
+.st-msg .st-approve .st-card-row .cc-btn-quiet { height: 34px; padding: 0 14px; font-size: 12px; }
+.st-msg .st-approve .st-card-row .st-image-caption { flex: 1 1 160px; margin: 0; }
+.st-msg .st-approve .st-card-ask { display: grid; gap: 6px; margin-top: 10px; }
+.st-msg .st-approve .st-card-ask label { font: 600 12px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #f4f6fa; }
+.st-msg .st-approve .st-card-ask textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(185, 198, 255, 0.35); background: rgba(10, 12, 24, 0.6); color: #f4f6fa; font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+.st-msg .st-approve .st-card-done { margin: 10px 0 0; font: 600 12px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #b5f1d1; }
+.st-msg .st-approve .st-card-done.is-neutral { color: rgba(214, 226, 255, 0.75); }
+.st-msg .st-approve .st-card-error { margin: 8px 0 0; font-size: 12px; color: #ff9f9f; }

@@ -49,3 +49,35 @@ test('a refused wave call keeps the tool error as the code', async () => {
   const s = stub({ ok: false, data: { error: 'invalid_arguments', errors: ['args.wave: must be one of'] } });
   await assert.rejects(generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['house'] }), e => e.code === 'invalid_arguments');
 });
+
+// Grounding media (optional): linked to the location's slots with role board, through the media tool, before the wave call.
+const M1 = 'media_' + '1'.repeat(32);
+const M2 = 'media_' + '2'.repeat(32);
+const SPATIAL = 'Grounding media, e.g. from SpatialLang, if applicable.';
+
+test('grounding: schema exposes the optional field with the SpatialLang sentence, and it is not required', () => {
+  const g = LOCATION_REFERENCES.input_schema.properties.grounding;
+  assert.equal(g.type, 'array');
+  assert.ok(g.description.includes(SPATIAL));
+  assert.deepEqual(Object.keys(g.items.properties), ['node', 'top_down', 'left', 'right']);
+  assert.equal(LOCATION_REFERENCES.input_schema.required.includes('grounding'), false);
+});
+
+test('grounding: each media is linked to its slot before the wave call', async () => {
+  const s = stub();
+  await generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['house', 'bathroom'],
+    grounding: [{ node: 'house', top_down: M1, left: M2 }, { node: 'bathroom', right: M1 }] });
+  assert.deepEqual(s.calls.map(c => c[0]), ['media', 'media', 'media', 'wave']);
+  assert.deepEqual(s.calls.slice(0, 3).map(c => c[1]), [
+    { action: 'ground', project_id: PROJECT, node: 'house', slot: 'grounding_top_down', media_id: M1 },
+    { action: 'ground', project_id: PROJECT, node: 'house', slot: 'grounding_left', media_id: M2 },
+    { action: 'ground', project_id: PROJECT, node: 'bathroom', slot: 'grounding_right', media_id: M1 },
+  ]);
+  assert.equal(s.calls[3][1].wave, 'references');
+});
+
+test('grounding: a node outside locations is invalid and nothing is called', async () => {
+  const s = stub();
+  await assert.rejects(generateLocationReferences({ ctx: {}, run: s.run, project_id: PROJECT, locations: ['house'], grounding: [{ node: 'garage', left: M1 }] }), e => e.code === 'invalid_request');
+  assert.equal(s.calls.length, 0);
+});

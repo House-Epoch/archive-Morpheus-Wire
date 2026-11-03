@@ -1,3 +1,4 @@
+import './test-fast-image-gate.mjs';   // first: no real 10 s image spacing in tests
 // Build notices (N1): the card's Approve and each green ticker step reach the chat as a hidden turn, answered once per run and step.
 import test from 'node:test';
 import assert from 'node:assert/strict';

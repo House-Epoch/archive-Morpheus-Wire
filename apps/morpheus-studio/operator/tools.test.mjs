@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -54,7 +54,7 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   for (const t of TOOLS) {
     assert.equal(t.params.type, 'object', t.name);
     assert.equal(t.params.additionalProperties, false, t.name);
-    assert.ok(t.description.length < 260, t.name);
+    assert.ok(t.description.length < 360, t.name); // 260 + the REVIEW ASSIST: sentence on review
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
@@ -250,12 +250,33 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(foreign.ok, false);
   assert.equal(foreign.data.error, 'not_found');
   assert.equal((await listMerged(ctx))[0].archived, true);
-  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false, added_rank: 0, created_at: null, opened_at: null });
+  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, identity_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false, added_rank: 0, created_at: null, opened_at: null });
   const two = mergeProjects([{ project_id: 'project_x', name: 'X' }, { project_id: P, name: 'N' }], { [P]: { created_at: '2026-01-01T00:00:00.000Z', opened_at: '2026-02-01T00:00:00.000Z' } });
   assert.deepEqual(two.map(p => p.added_rank), [0, 1]);
   assert.equal(two[1].created_at, '2026-01-01T00:00:00.000Z');
   assert.equal(two[1].opened_at, '2026-02-01T00:00:00.000Z');
   assert.equal(two[0].opened_at, null);
+
+  const uuid = 'project_' + 'a'.repeat(32);
+  const legacy = 'project_the_orchids_gambit';
+  const restored = mergeProjects([{
+    project_id: legacy, identity_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit',
+  }], { [legacy]: { name: 'Original display name', created_at: '2026-01-01T00:00:00.000Z' } })[0];
+  assert.equal(restored.project_id, legacy, 'the picked Studio project keeps its existing storage key');
+  assert.equal(restored.identity_id, uuid, 'the UUID remains available as an alias');
+  assert.equal(findMergedProject([restored], uuid), restored, 'a UUID direct link resolves to its saved Studio project');
+  assert.equal(restored.name, 'Original display name', 'existing Studio project metadata joins by storage key');
+  const listedAgain = await listMerged({
+    person: { id: 'u1' },
+    async sa() { return ok({ projects: [{ project_id: legacy, identity_id: uuid, storage_project_id: legacy, legacy_project_id: legacy, name: 'The Orchids Gambit' }] }); },
+    store: { async getProjects(user) { assert.equal(user, 'u1'); return { [legacy]: { name: 'Original display name' } }; } },
+  });
+  assert.equal(listedAgain[0].project_id, legacy, 'the API adapter returns the legacy key used by Studio chat and media records');
+  const newProjectId = 'project_' + 'b'.repeat(32);
+  const newProject = mergeProjects([{
+    project_id: newProjectId, identity_id: newProjectId, storage_project_id: newProjectId, legacy_project_id: 'project_new_story', name: 'New Story',
+  }], {})[0];
+  assert.equal(newProject.project_id, newProjectId, 'new Studio projects keep their actual storage key');
 });
 
 test('skills: each guide is read through its own service tool, never a file', async () => {
@@ -536,6 +557,55 @@ test('wave: storyboards and output waves are blocked until all cast and location
   const sbOk = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(sbOk.ok, true);
   assert.notEqual(sbOk.data.ready, false);
+});
+
+test('wave: workspace-scoped identity gate only requires cast and locations present on the workspace arrangement and satisfies short-name/alias pictures', async () => {
+  const nodesByKind = {
+    characters: [
+      { id: 'character_julie', name: 'Julie', kind: 'characters' },
+      { id: 'character_julie_miller', name: 'Julie Miller', kind: 'characters' },
+      { id: 'character_unused_guard', name: 'Unused Guard', kind: 'characters' },
+    ],
+    locations: [
+      { id: 'location_diner', name: 'Diner', kind: 'locations' },
+      { id: 'location_unused_castle', name: 'Unused Castle', kind: 'locations' },
+    ],
+  };
+  const mediaByNode = {
+    // Picture is linked on the full-name node character_julie_miller while time_point_0001 references character_julie
+    character_julie: [],
+    character_julie_miller: [{ role: 'icon', media_id: 'media_' + '1'.repeat(32) }],
+    character_unused_guard: [], // Not on workspace_trailer, so must NOT block!
+    location_diner: [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }],
+    location_unused_castle: [], // Not on workspace_trailer, so must NOT block!
+  };
+  const ctx = stubCtx({
+    checkIdentities: true,
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_workspace' && args.action === 'read') {
+        return ok({ id: 'workspace_trailer', output: 'trailer', time_points: ['time_point_0001'] });
+      }
+      if (name === 'story_atom_graph') {
+        return ok({
+          parents: { character_julie: ['character_julie_miller'] },
+          time_points: [{ id: 'time_point_0001', location: 'location_diner', cast: ['character_julie'] }],
+          nodes: [...nodesByKind.characters, ...nodesByKind.locations],
+        });
+      }
+      if (name === 'story_atom_find') return ok({ nodes: nodesByKind[args.kind] ?? [] });
+      if (name === 'story_atom_node') {
+        const all = [...nodesByKind.characters, ...nodesByKind.locations];
+        const found = all.find(n => n.id === args.node);
+        return ok({ ...found, media: mediaByNode[args.node] ?? [] });
+      }
+      return ok({ project_id: P, current_workspace_id: 'workspace_trailer' });
+    },
+  });
+
+  const sbRes = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'workspace_trailer' }));
+  assert.equal(sbRes.ok, true);
+  assert.notEqual(sbRes.data.ready, false, 'Unused Guard and Unused Castle do not block trailer workspace, and Julie alias satisfies Julie Miller');
 });
 
 test('workspace song (D-20261028-023): an uploaded track becomes the workspace A1 through set_master_audio', async () => {

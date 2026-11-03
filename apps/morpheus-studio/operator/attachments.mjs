@@ -6,10 +6,11 @@ import { writeFileSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isFdx } from './convert.mjs';
+import { SECONDS_PER_TIME_POINT as TP_SEC } from './time-math.mjs';
 
 /**
  * Inspects a real audio attachment buffer (>= 256 bytes) with ffprobe to extract duration_s,
- * 5-second beat count (ceil(duration_s / 5)), and any embedded ID3 lyrics. Returns null on fake/tiny buffers.
+ * 8-second beat count (ceil(duration_s / 8)), and any embedded ID3 lyrics. Returns null on fake/tiny buffers.
  */
 export function inspectAudio(bytes) {
   if (!bytes || bytes.length < 256) return null;
@@ -21,7 +22,7 @@ export function inspectAudio(bytes) {
     const dur = Number(fmt?.duration);
     if (!Number.isFinite(dur) || dur <= 0) return null;
     const duration_s = Math.round(dur * 10) / 10;
-    const beats = Math.max(1, Math.ceil(dur / 5));
+    const beats = Math.max(1, Math.ceil(dur / TP_SEC));
     const tags = fmt?.tags || {};
     const lyricsKey = Object.keys(tags).find(k => k.toLowerCase().startsWith('lyrics') || k.toLowerCase() === 'uslt');
     const lyrics = lyricsKey && typeof tags[lyricsKey] === 'string' ? tags[lyricsKey].trim().slice(0, 6000) : null;
@@ -117,12 +118,12 @@ export async function turnContent(text, files = [], { inspect = inspectAudio } =
   return images.length ? [{ type: 'text', text: str }, ...images] : str;
 }
 
-// Audio (Nik D-20261028-022): the chat knows the track's length, its 5-second beat count, any lyrics and its transcript, and asks
+// Audio (Nik D-20261028-022): the chat knows the track's length, its 8-second beat count, any lyrics and its transcript, and asks
 // what the track is for before acting on it.
 const AUDIO_TEXT_CHARS = 6000;
 
 /**
- * Aligns lyric or transcript text to 5-second time-point beats (Beat 1 = 0-5s, Beat 2 = 5-10s, ...).
+ * Aligns lyric or transcript text to 8-second time-point beats (Beat 1 = 0-8s, Beat 2 = 8-16s, ...).
  * Supports LRC timestamps ([mm:ss.xx]) or proportional word slicing across the track's beat count.
  */
 export function alignLyricsToBeats(text, beats) {
@@ -134,11 +135,11 @@ export function alignLyricsToBeats(text, beats) {
     const buckets = Array.from({ length: n }, () => []);
     for (const m of lrcMatches) {
       const sec = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0);
-      const idx = Math.min(n - 1, Math.max(0, Math.floor(sec / 5)));
+      const idx = Math.min(n - 1, Math.max(0, Math.floor(sec / TP_SEC)));
       const line = m[4].replace(/\s+/g, ' ').trim();
       if (line) buckets[idx].push(line);
     }
-    return buckets.map((lines, i) => lines.length ? `Beat ${i + 1} (${i * 5}-${(i + 1) * 5}s): "${lines.join(' / ')}"` : null).filter(Boolean).join('; ');
+    return buckets.map((lines, i) => lines.length ? `Beat ${i + 1} (${i * TP_SEC}-${(i + 1) * TP_SEC}s): "${lines.join(' / ')}"` : null).filter(Boolean).join('; ');
   }
   const words = raw.split(/\s+/).filter(Boolean);
   if (words.length < 4) return '';
@@ -147,7 +148,7 @@ export function alignLyricsToBeats(text, beats) {
     const start = Math.floor((i * words.length) / n);
     const end = Math.floor(((i + 1) * words.length) / n);
     const slice = words.slice(start, Math.max(start + 1, end)).join(' ');
-    if (slice) out.push(`Beat ${i + 1} (${i * 5}-${(i + 1) * 5}s): "${slice}"`);
+    if (slice) out.push(`Beat ${i + 1} (${i * TP_SEC}-${(i + 1) * TP_SEC}s): "${slice}"`);
   }
   return out.slice(0, 36).join('; ');
 }
@@ -157,13 +158,13 @@ export function audioNote(f, info = null) {
   const head = `[Attached audio "${f.name}" (id ${f.id}, ${f.type}, ${f.size} bytes). The Studio holds the file.`;
   if (!info && !f.vision_summary) return head + ']';
   const parts = [head];
-  if (info) parts.push(`Length ${info.duration_s} s = ${info.beats} beats of 5 s (one time point each).`);
+  if (info) parts.push(`Length ${info.duration_s} s = ${info.beats} beats of ${TP_SEC} s (one time point each).`);
   if (info?.lyrics) parts.push(`Embedded lyrics: ${info.lyrics.slice(0, AUDIO_TEXT_CHARS)}`);
   if (f.vision_summary) parts.push(String(f.vision_summary).slice(0, AUDIO_TEXT_CHARS));
   const lyricSource = info?.lyrics || f.vision_summary || '';
   if (info?.beats && lyricSource) {
     const aligned = alignLyricsToBeats(lyricSource, info.beats);
-    if (aligned) parts.push(`Per-beat 5s lyric alignment: ${aligned.slice(0, 3000)}`);
+    if (aligned) parts.push(`Per-beat ${TP_SEC}s lyric alignment: ${aligned.slice(0, 3000)}`);
   }
   parts.push('If the person did not say, ask what it is for: a music video soundtrack, narration or voiceover, or a reference. For a soundtrack, offer a story sized to exactly that many beats, synced to the words (build_graph action write)'
     + (f.media_id ? `, and make it the workspace song (workspace action song, media_id ${f.media_id}${info ? `, duration_sec ${info.duration_s}` : ''}): each clip is then made with its own slice of the song.` : '.'));

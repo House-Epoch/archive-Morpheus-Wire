@@ -17,6 +17,7 @@ import { bestName, bestMember, shortFormGroups, nameTier } from './names.mjs';
 import { surnameMerges, placeMerges, joinMerges } from './merge-rules.mjs';
 import { headingOnly, smallestFirst } from './places.mjs';
 import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
+import { efficiencyLine, BINDING_ROOM, MICRO_ROOM } from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -137,7 +138,7 @@ export function tier1For(defs, callType) {
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
     const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt: prompt + '\n\n' + efficiencyLine(BINDING_ROOM), format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
 }
@@ -159,13 +160,14 @@ export const bindingPrompts = defs => bindingTier1s(defs);
 
 // ---------------------------------------------------------------- Tier 2: one snapshot per round
 /** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
+const SNAP_ROSTER_KINDS = Object.freeze(['characters', 'locations', 'props', 'wardrobe', 'time_of_day']);
 function makeSnap(defs, g, { kinds = null } = {}) {
   const nodes = [...g.nodes.values()].filter(n => !kinds || kinds.includes(n.kind)).map(({ id, kind, name }) => ({ id, kind, name }));
   const byKind = new Map();
   for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
   const formats = new Map();
   const snap = {
-    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs }),
+    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs, kinds: kinds ?? SNAP_ROSTER_KINDS }),
     ids: new Set(nodes.map(n => n.id)), names: new Set(nodes.map(n => nameKey(n.name)).filter(Boolean)),
     idsFor: { of: kinds => uniq(kinds.flatMap(k => byKind.get(k) ?? [])), tps: g.tps.map(t => t.id) },
     format: callType => { if (!formats.has(callType)) formats.set(callType, answerFormat(defs, callType, snap.idsFor)); return formats.get(callType); },
@@ -529,9 +531,11 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
         toolRounds += loop.rounds;
         res = { out: loop, fields: usageFields({ ...loop, cache_key: cacheKey(callType, tier1, tier2) }, callType, tier1, tier2) };
       } else res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
-    } catch {
+    } catch (e) {
+      // The provider layer (governor.mjs) already retried what may be retried; a build abort ends Binding.
+      if (e?.buildAbort) throw e;
       outcome = 'failed';
-      continue;
+      break;
     }
     const out = res.out;
     fields = res.fields; cached += res.fields.cached_tokens; uncached += res.fields.uncached_tokens;
@@ -568,11 +572,12 @@ function listEvidence(kind, body) {
     + JSON.stringify(body.nodes);
 }
 /** EXP-008: read_slices rounds of a whole-list call: places 2 (their evidence is already in the body), characters 8. */
-const TOOL_ROUNDS = { locations: 2, characters: 8 };
-const toolRoundsOf = kind => TOOL_ROUNDS[kind] ?? 8;
+// No read-round cap (Nik 2026-11-02): the model reads until it can answer; the read_slices description says to read narrowly.
+const toolRoundsOf = () => Infinity;
 
 async function guard(ctx, label, fn, fallback) {
   try { return await fn(); } catch (error) {
+    if (error?.buildAbort) throw error;
     await ctx.record({ kind: 'binding_error', mode: 'binding', project: ctx.project, label, error: String(error.message).slice(0, 600) });
     return fallback;
   }
@@ -760,8 +765,251 @@ export function isWorldLocation(name, scale = '') {
   return toks.at(-1) === 'planet' || toks.at(-1) === 'dimension' || toks.at(-1) === 'dimensions' || nn === 'outer space';
 }
 
-const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1');
-const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2');
+const CHAR_WAVE1_SYSTEM = loadPrompt('binding_characters_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const CHAR_WAVE2_SYSTEM = loadPrompt('binding_characters_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
+
+/**
+ * Step 3 for Characters: Parallel 2-Wave Micro Character Consolidation (`parallel_2_wave_micro`: Wave 1 Scene Stamp -> Wave 2 Surviving Root Reduce)
+ * Runs sequentially after `inverted_collision_binding` (`prior Row`), resolving local nicknames/titles in Wave 1 and cross-scene strays in Wave 2.
+ */
+export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
+  if (!nodes.length) return { groups: [], personas: [], items: {}, raw: {}, stats: { chunks: 0, step: 'parallel_2_wave_micro', mode: 'two_wave_microcalls' } };
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const nameOf = id => g.nodes.get(id)?.name ?? id;
+
+  // Seed Union-Find from Step 2 (`inverted_collision_binding`) if provided
+  const priorGroups = prior?.groups ?? [];
+  const absorbedByPrior = new Set();
+  for (const grp of priorGroups) {
+    for (const m of (grp.members ?? []).slice(1)) absorbedByPrior.add(m);
+  }
+
+  const activeNodes = nodes.filter(n => !absorbedByPrior.has(n.id));
+  const w1Format = { name: 'char_wave1_stamp', schema: S.obj({
+    role: S.str('short role or descriptor of this character from the prose; empty if unknown'),
+    same_as: S.nstr('id of nearby candidate that is the exact same individual person, or null'),
+    persona_of: S.nstr('id of base candidate if this is an explicit alter-ego or persona disguise, or null'),
+    evidence: S.str('exact quote from the prose window; empty when none'),
+  }) };
+
+  // Wave 1 (parallel_2_wave_micro_char_w1): 1 parallel micro-call per active character node
+  const w1Results = await Promise.all(activeNodes.map(async n => {
+    if (signal?.aborted) return { id: n.id, name: n.name, role: '', same_as: null, persona_of: null, evidence: '' };
+    const centerIdx = n.idx?.[0] ?? 0;
+    const lo = Math.max(0, centerIdx - 3), hi = Math.min(g.tps.length - 1, centerIdx + 2);
+    const prose = g.tps.slice(lo, hi + 1).map(t => `[${t.id}] ${t.text}`).join(' ');
+    const nameEvIds = new Set(nameEvidenceOf(g, n.id).map(e => e.id));
+    const nNorm = normName(n.name);
+    const nearby = activeNodes.filter(other => {
+      if (other.id === n.id) return false;
+      if (nameEvIds.has(other.id)) return true;
+      if ((other.idx ?? []).some(oi => oi >= centerIdx - 6 && oi <= centerIdx + 4)) return true;
+      const oNorm = normName(other.name);
+      return Boolean(oNorm && nNorm && (oNorm.includes(nNorm) || nNorm.includes(oNorm)));
+    }).map(other => ({ id: other.id, name: other.name, at: other.time_points?.[0] }));
+    const validNearby = new Set(nearby.map(x => x.id));
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_characters_wave1', model: config?.repairModel, system: CHAR_WAVE1_SYSTEM, cacheKey: cacheKey('binding_characters_wave1', CHAR_WAVE1_SYSTEM),
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
+        effort, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({
+      kind: 'model', stage: 'binding_1_characters', step: 'parallel_2_wave_micro_char_w1', mode: 'binding', round: 1, job: `char_w1_${n.id}`,
+      callType: 'binding_characters_wave1', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
+      duration_ms: Date.now() - t0, started_at: started.toISOString(), completed_at: new Date().toISOString(),
+      ok: Boolean(parsed), parsed_ok: Boolean(parsed), project,
+      usage: out?.usage ?? {}, cost: out?.cost ?? 0,
+    });
+    const sameAs = parsed?.same_as && validNearby.has(parsed.same_as) ? parsed.same_as : null;
+    const personaOf = parsed?.persona_of && validNearby.has(parsed.persona_of) ? parsed.persona_of : null;
+    return {
+      id: n.id,
+      name: n.name,
+      role: parsed?.role || '',
+      same_as: sameAs,
+      persona_of: personaOf,
+      evidence: parsed?.evidence || '',
+      tp: n.time_points?.[0] ?? '',
+    };
+  }));
+
+  // Intermediate Union-Find to find surviving character roots after Wave 1
+  const uf1 = new Map(nodes.map(n => [n.id, n.id]));
+  const find1 = x => {
+    let r = x;
+    while (uf1.get(r) !== r) r = uf1.get(r);
+    let curr = x;
+    while (curr !== r) { const nxt = uf1.get(curr); uf1.set(curr, r); curr = nxt; }
+    return r;
+  };
+  const union1 = (a, b) => {
+    const ra = find1(a), rb = find1(b);
+    if (ra !== rb) uf1.set(rb, ra);
+  };
+  for (const grp of priorGroups) {
+    const canon = grp.canonical_id || grp.members?.[0];
+    for (const m of (grp.members ?? []).slice(1)) if (uf1.has(m)) union1(canon, m);
+  }
+  for (const r of w1Results) {
+    if (r.same_as && uf1.has(r.id) && uf1.has(r.same_as)) union1(r.same_as, r.id);
+  }
+  const comp1 = new Map();
+  for (const n of nodes) {
+    const root = find1(n.id);
+    if (!comp1.has(root)) comp1.set(root, []);
+    comp1.get(root).push(n.id);
+  }
+  const countTp = id => g.nodes.get(id)?.time_points?.length ?? 0;
+  const survivingRoots = [...comp1.values()].map(members => byId.get(bestMember(members, nameOf, countTp) ?? members[0])).filter(Boolean);
+  const w1RolesById = new Map(w1Results.map(r => [r.id, r.role]));
+
+  // Wave 2 format: cross-scene / surviving character root reduction
+  const w2Format = { name: 'char_wave2_reduce', schema: S.obj({
+    same_as: S.nstr('id of another surviving character root if they are the exact same individual across the story, or null'),
+    persona_of: S.nstr('id of base character root if this is an alter-ego / persona, or null'),
+    evidence: S.str('short quote or reason; empty when none'),
+  }) };
+
+  // Wave 2 (parallel_2_wave_micro_char_w2): 1 parallel micro-call per surviving root
+  const w2Results = await Promise.all(survivingRoots.map(async r => {
+    if (signal?.aborted) return { id: r.id, same_as: null, persona_of: null, evidence: '' };
+    const rRole = w1RolesById.get(r.id) || '';
+    const rName = r.name;
+    const rNorm = normName(rName);
+    const rTokens = new Set(rNorm.split(' ').filter(t => t.length > 2));
+
+    let others = survivingRoots.filter(o => o.id !== r.id);
+    if (others.length > 25) {
+      others = others.filter(o => {
+        const oNorm = normName(o.name);
+        const oTokens = oNorm.split(' ').filter(t => t.length > 2);
+        const sharesToken = oTokens.some(t => rTokens.has(t));
+        const subName = Boolean(oNorm && rNorm && (oNorm.includes(rNorm) || rNorm.includes(oNorm)));
+        return sharesToken || subName;
+      });
+      if (others.length < 5) {
+        others = survivingRoots.filter(o => o.id !== r.id).slice(0, 25);
+      }
+    }
+    const candidatePayload = others.map(o => ({
+      id: o.id,
+      name: o.name,
+      role: w1RolesById.get(o.id) || '',
+      moments: (o.time_points ?? []).slice(0, 3),
+    }));
+    if (!candidatePayload.length) return { id: r.id, same_as: null, persona_of: null, evidence: '' };
+    const validRoots = new Set(candidatePayload.map(x => x.id));
+    const mine = {
+      id: r.id,
+      name: r.name,
+      role: rRole,
+      moments: (r.time_points ?? []).slice(0, 4),
+    };
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_characters_wave2', model: config?.repairModel, system: CHAR_WAVE2_SYSTEM, cacheKey: cacheKey('binding_characters_wave2', CHAR_WAVE2_SYSTEM),
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_char_w2', target: mine, candidate_roots: candidatePayload }),
+        responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
+        effort, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({
+      kind: 'model', stage: 'binding_1_characters', step: 'parallel_2_wave_micro_char_w2', mode: 'binding', round: 1, job: `char_w2_${r.id}`,
+      callType: 'binding_characters_wave2', effort, model: config?.repairModel, provider: config?.provider ?? 'luna',
+      duration_ms: Date.now() - t0, started_at: started.toISOString(), completed_at: new Date().toISOString(),
+      ok: Boolean(parsed), parsed_ok: Boolean(parsed), project,
+      usage: out?.usage ?? {}, cost: out?.cost ?? 0,
+    });
+    const sameAs = parsed?.same_as && validRoots.has(parsed.same_as) ? parsed.same_as : null;
+    const personaOf = parsed?.persona_of && validRoots.has(parsed.persona_of) ? parsed.persona_of : null;
+    return {
+      id: r.id,
+      same_as: sameAs,
+      persona_of: personaOf,
+      evidence: parsed?.evidence || '',
+    };
+  }));
+
+  // Final Union-Find: combine prior collision groups + Wave 1 + Wave 2
+  const uf = new Map(nodes.map(n => [n.id, n.id]));
+  const find = x => {
+    let r = x;
+    while (uf.get(r) !== r) r = uf.get(r);
+    let curr = x;
+    while (curr !== r) { const nxt = uf.get(curr); uf.set(curr, r); curr = nxt; }
+    return r;
+  };
+  const union = (a, b) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) uf.set(rb, ra);
+  };
+  for (const grp of priorGroups) {
+    const canon = grp.canonical_id || grp.members?.[0];
+    for (const m of (grp.members ?? []).slice(1)) if (uf.has(m)) union(canon, m);
+  }
+  for (const r of [...w1Results, ...w2Results]) {
+    if (r.same_as && uf.has(r.id) && uf.has(r.same_as)) union(r.same_as, r.id);
+  }
+  const compMap = new Map();
+  for (const n of nodes) {
+    const root = find(n.id);
+    if (!compMap.has(root)) compMap.set(root, []);
+    compMap.get(root).push(n.id);
+  }
+  const groups = [];
+  for (const [root, rawMembers] of compMap.entries()) {
+    if (rawMembers.length < 2) continue;
+    const canonId = bestMember(rawMembers, nameOf, id => g.nodes.get(id)?.time_points?.length ?? 0) ?? root;
+    const sorted = [...rawMembers].sort((a, b) => {
+      if (a === canonId && b !== canonId) return -1;
+      if (b === canonId && a !== canonId) return 1;
+      if (a === root && b !== root) return -1;
+      if (b === root && a !== root) return 1;
+      return nameOf(b).length - nameOf(a).length;
+    });
+    groups.push({
+      canonical: String(nameOf(canonId)).trim(),
+      members: sorted,
+      evidence: uniq(sorted.flatMap(m => g.nodes.get(m)?.time_points ?? [])).slice(0, 4),
+      why: prior ? 'inverted_collision_binding + parallel_2_wave_micro_char' : 'parallel_2_wave_micro_char',
+    });
+  }
+
+  // Collect personas from prior + Wave 1 + Wave 2
+  const personas = [...(prior?.personas ?? [])];
+  for (const r of [...w1Results, ...w2Results]) {
+    if (r.persona_of && r.persona_of !== r.id && !r.same_as) {
+      personas.push({ a: r.id, b: r.persona_of, notes: r.evidence || 'persona of' });
+    }
+  }
+
+  const priorChunks = prior?.stats?.chunks ?? 0;
+  const stats = {
+    step: 'parallel_2_wave_micro',
+    step_sequence: prior ? ['inverted_collision_binding', 'parallel_2_wave_micro'] : ['parallel_2_wave_micro'],
+    collision_chunks: priorChunks,
+    chunks: priorChunks + activeNodes.length + survivingRoots.length,
+    wave1_calls: activeNodes.length,
+    wave2_calls: survivingRoots.length,
+    surviving_roots: survivingRoots.length,
+    mode: prior ? 'inverted_collision_then_two_wave_micro' : 'two_wave_microcalls',
+  };
+  return { groups, personas, items: {}, raw: {}, stats };
+}
+
+const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
 
 /**
  * Step 3: Parallel 2-Wave Micro Location Consolidation (`parallel_2_wave_micro`: Wave 1 Local Stamp -> Wave 2 Surviving Container Reduce)
@@ -814,13 +1062,13 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM,
+        callType: 'binding_locations_wave1', model: config?.repairModel, system: LOC_WAVE1_SYSTEM, cacheKey: cacheKey('binding_locations_wave1', LOC_WAVE1_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w1', target: { id: n.id, name: n.name, at: n.time_points?.[0] }, nearby_candidates: nearby, prose_window: prose }),
         responseFormat: { type: 'json_schema', json_schema: { name: w1Format.name, strict: true, schema: w1Format.schema } },
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w1', mode: 'binding', round: 1, job: `loc_w1_${n.id}`,
       provider: config?.provider, model: config?.repairModel, effort, project,
@@ -865,13 +1113,13 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
     let parsed = null, out = null;
     try {
       out = await ask({
-        callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM,
+        callType: 'binding_locations_wave2', model: config?.repairModel, system: LOC_WAVE2_SYSTEM, cacheKey: cacheKey('binding_locations_wave2', LOC_WAVE2_SYSTEM),
         prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w2', target: mine, candidate_roots: others }),
         responseFormat: { type: 'json_schema', json_schema: { name: w2Format.name, strict: true, schema: w2Format.schema } },
-        effort, maxTokens: 400, signal, config,
+        effort, signal, config,
       });
       parsed = answerOf(String(out?.text ?? ''));
-    } catch {}
+    } catch (e) { if (e?.buildAbort) throw e; }
     await record({
       kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w2', mode: 'binding', round: 1, job: `loc_w2_${r.id}`,
       provider: config?.provider, model: config?.repairModel, effort, project,
@@ -907,12 +1155,14 @@ export async function runTwoWaveLocations(ctx, g, ev, nodes, prior = null) {
   const groups = [];
   for (const [root, rawMembers] of compMap.entries()) {
     if (rawMembers.length < 2) continue;
+    const canonId = bestMember(rawMembers, nameOf, id => g.nodes.get(id)?.time_points?.length ?? 0) ?? root;
     const sorted = [...rawMembers].sort((a, b) => {
+      if (a === canonId && b !== canonId) return -1;
+      if (b === canonId && a !== canonId) return 1;
       if (a === root && b !== root) return -1;
       if (b === root && a !== root) return 1;
       return nameOf(b).length - nameOf(a).length;
     });
-    const canonId = sorted[0];
     groups.push({
       canonical: String(nameOf(canonId)).trim(),
       members: sorted,
@@ -971,6 +1221,13 @@ const kindRow = async (ctx, g, ev, kind) => {
     const microRow = await runTwoWaveLocations(ctx, g, ev, orderedNodes, collisionRow);
     if (fam.stats) microRow.stats = { ...microRow.stats, code_merges: fam.stats };
     return { ...microRow, groups: [...fam.groups, ...microRow.groups] };
+  }
+  // Step 3 for characters: Parallel 2-Wave Micro (`parallel_2_wave_micro`) runs after Inverted Collision Binding for characters when enabled!
+  if (kind === 'characters' && ctx.config?.twoWaveCharacters) {
+    const microRow = await runTwoWaveCharacters(ctx, g, ev, orderedNodes, collisionRow);
+    if (fam.stats) microRow.stats = { ...microRow.stats, code_merges: fam.stats };
+    const combinedGroups = [...fam.groups, ...microRow.groups];
+    return { ...microRow, groups: splitPersonas(combinedGroups, microRow.personas ?? []) };
   }
   const groups = [...fam.groups, ...collisionRow.groups];
   if (fam.stats) collisionRow.stats = { ...collisionRow.stats, code_merges: fam.stats };
@@ -1627,7 +1884,7 @@ export async function writeLocationParents(ctx, cands) {
       const w = plan.winners.find(x => x.parent.name === name), child = g.nodes.get(w.place);
       const bornFrom = (g.parents[w.place] ?? []).filter(x => allowed.includes(g.nodes.get(x)?.kind));
       return {
-        name, description: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): "${quoteOf(w.cand.evidence)}"`,
+        name, notes: `Named in the source as a place (Binding Round 1, parent of ${child?.name ?? w.place}): "${quoteOf(w.cand.evidence)}"`,
         time_points: [w.tp], ...(bornFrom.length ? { born_from: bornFrom } : {}),
       };
     });

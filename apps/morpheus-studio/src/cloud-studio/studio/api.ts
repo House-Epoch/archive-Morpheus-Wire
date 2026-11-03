@@ -14,13 +14,14 @@ export const isJsonAnswer = (r: Response) => (r.headers.get('content-type') || '
 
 /**
  * Reads a Studio API answer. Anything that is not JSON (the site's HTML shell, a proxy page) or a 503 saying the Studio
- * is unavailable throws StudioUnavailable, never data; any other failed answer throws its JSON error message.
+ * is unavailable throws StudioUnavailable, never data; any other failed answer throws its JSON error message (and its detail, when
+ * the answer has one: the words a refusal tells the person).
  */
 export async function studioAnswer<T>(r: Response, fallback: string): Promise<T> {
   if (!isJsonAnswer(r)) throw new StudioUnavailable();
-  const body = await r.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+  const body = await r.json().catch(() => ({})) as { error?: string; detail?: unknown } & Record<string, unknown>;
   if (body.error === 'studio_unavailable') throw new StudioUnavailable();
-  if (!r.ok) throw Error(body.error || fallback);
+  if (!r.ok) throw Object.assign(Error(body.error || fallback), typeof body.detail === 'string' ? { detail: body.detail } : {});
   return body as T;
 }
 
@@ -79,13 +80,15 @@ async function readFrames(url: string, init: RequestInit & { token: string }, on
   }
 }
 
-export type StudioProject = { project_id: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean; added_rank?: number; created_at?: string | null; opened_at?: string | null };
+export type StudioProject = { project_id: string; identity_id?: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean; added_rank?: number; created_at?: string | null; opened_at?: string | null };
 /** `args` is the call's JSON arguments as sent (the chip reads its action, e.g. projects "making" is a save; N45). */
 export type ChatTool = { id: string; name: string; state: 'ok' | 'failed' | 'skipped'; text?: string; structured?: Record<string, unknown> | null; args?: string };
 export type ChatSegment = { text: string; tools?: undefined } | { tools: string[]; text?: undefined };
 /** An uploaded chat file (POST /studio-api/attachments); the id is what the chat call sends. */
 export type ChatFile = { id: string; name: string; type: string; size: number; kind: string };
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; segments?: ChatSegment[]; attachment?: { name: string; words: number }; files?: ChatFile[] };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; segments?: ChatSegment[]; attachment?: { name: string; words: number }; files?: ChatFile[];
+  /** The person's press on a picture card this message records (Approve, or Not this with what to change). */
+  decision?: { card: string; decision: 'approve' | 'reject' } };
 
 /** A JSON call to the Studio's own API as the signed-in person; a failed answer throws its error message. */
 export async function studio<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {

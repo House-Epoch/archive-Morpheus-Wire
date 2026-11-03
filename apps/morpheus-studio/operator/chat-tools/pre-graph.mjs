@@ -29,6 +29,15 @@ const TELL = {
   declined: () => 'The build was declined, so nothing was built.',
 };
 
+/** A build the engine aborted (result.abort): why it stopped and what to do, in place of the generic failed tell. */
+const ABORT_TELL = {
+  // In the cloud the engine calls the provider with the service's own key: a refusal is ours to fix, not the person's sign-in.
+  auth_failed: () => 'The build stopped because the model provider refused our service key, so nothing more was spent. This is on our side; please try again later.',
+  quota_exhausted: () => 'The build stopped because the provider has no credit left, so nothing more was spent.',
+  budget_exhausted: () => 'The build stopped at its spending limit, so nothing more was spent.',
+  model_not_allowed: () => 'The build stopped because it asked for a model that is not allowed, so nothing was spent on it.',
+};
+
 /** Counts the status carries, shown only when present: scenes from the run's time points, characters and places when reported. */
 function countsOf(view) {
   const c = view.counts ?? {};
@@ -121,9 +130,18 @@ function tellOf(status, name) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve. from_message: true for a script pasted in this message.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
+    description: 'Builds graph; run_id resumes. retry_task_key retries a failed task from build_graph_status. Approved on the card or via studio_action. from_message: true for a script pasted in this message.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, from_message: { type: 'boolean' }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID,
+      retry_task_key: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Exact failed task key from build_graph_status; requires project_id.' } }),
     async handler(ctx, input) {
+      if (input.retry_task_key !== undefined) {
+        if (!input.project_id || input.run_id !== undefined || input.text !== undefined || input.name !== undefined || input.attached !== undefined || input.attachment_id !== undefined || input.from_message !== undefined) throw new Error('retry_task_requires_project_only');
+        const active = ctx.activeBuild?.() ?? null;
+        if (active) return alreadyBuilding(ctx, input, active);
+        const r = await ctx.startPregraph({ project_id: input.project_id, retry_task_key: input.retry_task_key });
+        return { run_id: r.run_id, project_id: r.project_id, status: 'awaiting_approval', retry_task_key: input.retry_task_key,
+          tell: 'That failed model task is ready for a manual retry. Press Approve to try it once.' };
+      }
       // A run_id offers to resume that run under the same id (no new project). Nothing launches here: the card's press does.
       if (input.run_id !== undefined) {
         const active = ctx.activeBuild?.() ?? null;
@@ -179,12 +197,19 @@ export const TOOLS = [
       const name = v.name ?? 'your project';
       const counts = countsOf(v);
       const project_id = v.project_id ?? v.project;
+      const abort = status === 'failed' && ABORT_TELL[v.result?.abort] ? v.result.abort : null;
+      const failedTasks = Array.isArray(v.result?.provider_task_failures) ? v.result.provider_task_failures
+        .filter(task => /^[0-9a-f]{64}$/.test(task?.task_key ?? '') && ['failed', 'in_flight'].includes(task.state))
+        .map(({ task_key, state, attempts, total_attempts }) => ({ task_key, state, attempts, total_attempts })) : [];
       return {
         run_id: v.run_id ?? v.id,
         project_id,
         status,
         counts,
-        tell: status === 'expired' ? await expiredTell(ctx, project_id)
+        ...(failedTasks.length ? { failed_tasks: failedTasks } : {}),
+        ...(abort ? { reason: abort } : {}),
+        tell: abort ? ABORT_TELL[abort]()
+          : status === 'expired' ? await expiredTell(ctx, project_id)
           : v.awaiting_resume && status === 'awaiting_approval' ? TELL.resumeReady() : tellOf(status, name),
       };
     },

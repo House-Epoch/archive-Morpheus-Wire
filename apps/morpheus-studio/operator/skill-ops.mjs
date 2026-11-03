@@ -6,6 +6,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { graphNote } from './skills/graph-note/index.mjs';
 import { suggestPlacement, submitPlacement } from './skills/add-source/index.mjs';
+import { startEnrichment } from './skills/graph-enrichment/index.mjs';
+import { unwrap } from './tool-helpers.mjs';
 import { GraphNoteLoop, fileStateStore } from './skill/graph-note.mjs';
 import { GraphNoteMesh } from './skill/graph-note-mesh.mjs';
 import { Investigator } from './skill/investigator.mjs';
@@ -18,10 +20,11 @@ export const projectParam = value => { if (typeof value !== 'string' || !PROJECT
 /**
  * deps: env, dataDir (the Studio's data folder), users (Set of allowed emails), maxWords, maxChars, pregraphActive (Set, shared
  * with the pregraph), mcp(person, service), livePerson(person), callWithSession(fn, opts), recordCost(entry), providerReady(),
- * callModel, config (the pregraph CONFIG), db (a service-role Supabase client: state goes to studio_skill_state and
+ * callModel, config (the pregraph CONFIG), notify(person, project, result) (queues a chat notice; optional), invalidateStoryCache(project),
+ * log(line) (errors are logged loudly, never swallowed), enrichPollMs, db (a service-role Supabase client: state goes to studio_skill_state and
  * studio_investigator_log; without it the state stays in FILE_DIR files).
  */
-export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config, db = null }) {
+export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, pregraphActive, mcp, livePerson, callWithSession, recordCost, providerReady, callModel, config, db = null, notify = null, invalidateStoryCache = () => undefined, log = line => console.error(JSON.stringify(line)), enrichPollMs = 5000 }) {
   // Graph Note (directive 55): one per project, grows the graph after the minimum viable graph. Default: GraphNoteMesh
   // (studio/skill/graph-note-mesh.mjs), a postman plus six parallel level specialists, medium effort, no cost rows (55g); state in
   // FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level,
@@ -41,7 +44,8 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
     if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
     const opened = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id: project }))?.structuredContent ?? {};
     if (!opened.project_id) throw fail(404, 'not_found');
-    if ((Number(opened.time_points) || 0) * 25 > maxWords) throw fail(413, 'source_too_long');
+    const openedWords = Number(opened.words) > 0 ? Number(opened.words) : (Number(opened.time_points) || 0) * 25;
+    if (openedWords > maxWords) throw fail(413, 'source_too_long');
     const live = livePerson(person);
     const events = [];
     const keep = mode === 'mesh' ? 400 : 60;
@@ -187,7 +191,81 @@ export function createSkillOps({ env = {}, dataDir, users, maxWords, maxChars, p
     return { id: state.id, cancelling: state.status === 'running' };
   }
 
+  // Graph enrichment (Story Atom builds it; the Studio triggers and follows it): one live run per project. A second start while one
+  // is live returns the first. The run goes on in the background; the story cache is dropped when it ends and the chat gets a notice.
+  const enrichRuns = new Map();
+  const enrichView = st => st && ({ project: st.project, status: st.status, run: st.run ?? null, started: st.started, finished: st.finished ?? null,
+    enrichment: st.enrichment ?? null, error: st.error ?? null, events: st.events.slice(-10) });
+  const tellChat = (person, project, st, outcome, text) => {
+    if (typeof notify !== 'function') return;
+    try {
+      notify(person, project, { tool_call_id: `enrich_${st.id}_${outcome}`, started_at: st.started, completed_at: new Date().toISOString(), outcome,
+        requires_input: false, tool_result: { ok: outcome !== 'skill-failure', content: text } });
+    } catch (e) { log({ kind: 'enrichment_notice_failed', project, error: String(e?.message ?? e).slice(0, 300) }); }
+  };
+  // Plain words for what enrichment wrote: characters are cast looks, wardrobe outfits, state condition continuity, action motion.
+  const writtenText = w => {
+    const n = k => Number(w?.[k]) || 0, many = (c, one, more) => c === 1 ? one : more;
+    const parts = [
+      [n('characters'), c => `looks for ${c} ${many(c, 'cast member', 'cast members')}`],
+      [n('wardrobe'), c => `${c} ${many(c, 'outfit', 'outfits')}`],
+      [n('state'), c => `${c} condition ${many(c, 'state', 'states')}`],
+      [n('action'), c => `motion for ${c} scene ${many(c, 'span', 'spans')}`],
+      [n('locations'), c => `looks for ${c} ${many(c, 'place', 'places')}`],
+    ].filter(([c]) => c > 0).map(([c, f]) => f(c));
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
+  };
+  const finishedText = w => { const t = writtenText(w); return t ? `Story enrichment finished, adding ${t}; details not stated in the source are marked inferred.` : 'Story enrichment finished; nothing new was added.'; };
+  function enrichment(person, project) {
+    project = projectParam(project);
+    return {
+      status: () => {
+        const st = enrichRuns.get(project);
+        if (st && st.user !== person.id) throw fail(404, 'not_found');
+        return enrichView(st) ?? { project, status: 'none' };
+      },
+      async start({ force = false } = {}) {
+        if (!users.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+        const held = enrichRuns.get(project);
+        if (held?.status === 'running') {
+          if (held.user !== person.id) throw fail(404, 'not_found');
+          return { ...enrichView(held), already_running: true };
+        }
+        const st = { id: randomUUID(), user: person.id, project, status: 'running', started: new Date().toISOString(), events: [], run: null };
+        enrichRuns.set(project, st);
+        const stop = new AbortController();
+        st.stop = stop;
+        const live = livePerson(person);
+        const report = e => { st.events.push({ at: new Date().toISOString(), ...e }); if (st.events.length > 60) st.events.shift(); if (e?.run) st.run = e.run;
+          // An already finished enrichment (start answered done, no force) is not announced again.
+          if (e?.type === 'enrich_started' && e.status !== 'done') tellChat(person, project, st, 'skill-pending', 'Story enrichment started in the background: looks, outfits, condition changes, places and movement are being filled in from the source. It is not finished yet.');
+        };
+        const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }).then(unwrap) };
+        startEnrichment({ client, project_id: project, force, report, signal: stop.signal, pollMs: enrichPollMs })
+          .then(out => {
+            st.status = out.status; st.run = out.run; st.enrichment = out.enrichment ?? null;
+            log({ kind: 'enrichment_finished', project, run: out.run, status: out.status, written: out.enrichment?.written ?? null });
+            if (out.status === 'done' && !out.already_done) tellChat(person, project, st, 'skill-success', finishedText(out.enrichment?.written));
+            else if (out.status === 'blocked') tellChat(person, project, st, 'skill-failure', 'Story enrichment was blocked and did not finish.');
+          })
+          .catch(e => {
+            st.status = 'failed'; st.error = String(e?.code ?? e?.message ?? e).slice(0, 300);
+            log({ kind: 'enrichment_failed', project, run: st.run, error: st.error });
+            tellChat(person, project, st, 'skill-failure', 'Story enrichment did not finish: ' + st.error);
+          })
+          .finally(() => {
+            st.finished = new Date().toISOString(); delete st.stop;
+            try { invalidateStoryCache(project); } catch (e) { log({ kind: 'enrichment_cache_failed', project, error: String(e?.message ?? e).slice(0, 300) }); }
+          });
+        return enrichView(st);
+      },
+    };
+  }
+
   return {
+    enrichment,
+    /** The person's enrichment run for a project as a view, or null (never throws: the pregraph run view reads it). */
+    enrichmentSnapshot: (person, project) => { const st = enrichRuns.get(project); return st && st.user === person.id ? enrichView(st) : null; },
     graphNoteLoop, graphNoteStatus, graphNoteStart, graphNoteInbox, graphNoteReceipt, investigatorStatus,
     addSourceSuggest, addSourceView, addSourceSubmit, addSourceCancel,
     /** True while the person has an add-source run in flight (the pregraph shares the one-run-per-person slot). */
@@ -209,6 +287,10 @@ export function skillToolCtx(ops, person) {
         return ops.graphNoteInbox(person, project, { kind, text, name });
       },
       receipt: (project, id) => ops.graphNoteReceipt(person, project, id),
+    },
+    enrichment: {
+      start: (project, { force = false } = {}) => ops.enrichment(person, project).start({ force }),
+      status: project => ops.enrichment(person, project).status(),
     },
     addSource: {
       suggest: (project, { text, name } = {}) => ops.addSourceSuggest(person, project, { text, name }),

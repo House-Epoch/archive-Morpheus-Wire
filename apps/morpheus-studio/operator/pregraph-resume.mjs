@@ -19,9 +19,10 @@ export function resumeBlock({ busy, active, project }) {
  * The refusal for a project with nothing to resume (no time points yet: a first build goes through build_graph), or
  * { ok: true }. Held to the same cost cap as an existing project in startPregraph: about 25 words per time point, at most maxWords.
  */
-export function resumeDecision({ timePoints, maxWords }) {
+export function resumeDecision({ timePoints, words, maxWords }) {
   if (!(Number(timePoints) > 0)) return { error: 'no_graph' };
-  if (Number(timePoints) * 25 > maxWords) return { error: 'source_too_long' };
+  const actualWords = Number(words) > 0 ? Number(words) : Number(timePoints) * 25;
+  if (actualWords > maxWords) return { error: 'source_too_long' };
   return { ok: true };
 }
 
@@ -42,11 +43,11 @@ export function primedSeen(timePoints) {
  * The new run's state, as launchPregraph expects it: the same shape startPregraph builds for an existing project.
  * approved: false (the chat's offer) leaves it awaiting the person's press; the approve route then launches it.
  */
-export function resumeState({ id, user, project, name, timePoints, approved = true, now = new Date().toISOString() }) {
+export function resumeState({ id, user, project, name, timePoints, words, approved = true, now = new Date().toISOString() }) {
   const seen = primedSeen(timePoints);
   return {
     id, user, project, source: null, source_hash: null, stage1_only: false, name: name ?? null, sample: null,
-    words: (Number(timePoints) || 0) * 25, status: approved ? 'running' : 'awaiting_approval', requested: now, started: null, events: [], seen, eventCount: Object.keys(seen).length,
+    words: Number(words) > 0 ? Number(words) : (Number(timePoints) || 0) * 25, status: approved ? 'running' : 'awaiting_approval', requested: now, started: null, events: [], seen, eventCount: Object.keys(seen).length,
     result: null, stage1: null, resumed: true,
   };
 }

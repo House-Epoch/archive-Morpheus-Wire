@@ -9,6 +9,7 @@ import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { SKILL_NAMES as CHAT_SKILL_NAMES } from './chat-tools/skill.mjs';
 import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck, pictureTo, referencesNeeds } from './chat-tools/create-cover.mjs';
 import { MAKING } from './build-facts.mjs';
+import { workspaceIdOf } from './conversation-runtime.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
@@ -91,6 +92,7 @@ function check(schema, v, at, errors) {
     for (const key of schema.required || []) if (!(key in v) || v[key] === undefined) errors.push(`${at}.${key}: required`);
     for (const [key, value] of Object.entries(v)) {
       if (schema.properties?.[key]) check(schema.properties[key], value, `${at}.${key}`, errors);
+      else if (at === 'args' && key === 'project_id') check(PID_NOTE, value, `${at}.${key}`, errors);
       else if (schema.additionalProperties === false) errors.push(`${at}.${key}: not allowed`);
     }
   }
@@ -102,7 +104,7 @@ export function validateArgs(schema, args) {
 }
 
 // ---------------------------------------------------------------- helpers
-import { unwrap, clean, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
+import { unwrap, clean, needPersonApproval, needProject, sa, obj, PID_NOTE } from './tool-helpers.mjs';
 export { unwrap };
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -167,8 +169,44 @@ async function workspaceSong(ctx, args) {
     idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
 }
 
+async function planTrailerWorkspace(ctx, args) {
+  const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
+  const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
+  if (!workspace_id) throw new Error('workspace_id_required: create or select the trailer workspace first.');
+  let time_points = Array.isArray(args.time_points) && args.time_points.length ? args.time_points : null;
+  let nodes = Array.isArray(args.nodes) ? args.nodes : [];
+  if (!time_points) {
+    const map = await sa(ctx, 'story_atom_projects', { action: 'story_map', project_id, include_details: true }).catch(() => null);
+    if (Array.isArray(map?.time_points) && map.time_points.length) {
+      time_points = map.time_points;
+    } else {
+      const g = await sa(ctx, 'story_atom_graph', { project_id }).catch(() => null);
+      time_points = g?.time_points ?? [];
+      if (!nodes.length && Array.isArray(g?.nodes)) nodes = g.nodes;
+    }
+  }
+  const target_seconds = Number(args.runtime_seconds ?? 60) || 60;
+  const plan = await mw(ctx, 'plan_trailer', clean({
+    project_id,
+    workspace_id,
+    target_seconds,
+    time_points,
+    nodes,
+  }));
+  if (plan?.arrangement) {
+    await sa(ctx, 'story_atom_workspace', {
+      action: 'arrangement',
+      project_id,
+      workspace_id,
+      arrangement: plan.arrangement,
+    }).catch(() => null);
+  }
+  return plan;
+}
+
 export async function conversationWorkspace(ctx, args) {
   if (args.action === 'song') return workspaceSong(ctx, args);
+  if (args.action === 'plan_trailer') return planTrailerWorkspace(ctx, args);
   if (!ctx.conversationId) {
     const project_id = needProject(ctx, args);
     // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
@@ -181,7 +219,7 @@ export async function conversationWorkspace(ctx, args) {
     }
     // A call about "the workspace" with no id is about the project's current one (live: a read without an id came back "not found" and
     // the chat asked the person to reopen their workspace).
-    if (['read', 'aspect', 'style', 'reorder'].includes(args.action) && !args.workspace_id) {
+    if (['read', 'aspect', 'style', 'reorder', 'arrangement'].includes(args.action) && !args.workspace_id) {
       const current = (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
       if (current) args = { ...args, workspace_id: current };
     }
@@ -191,7 +229,14 @@ export async function conversationWorkspace(ctx, args) {
       media_style = (Array.isArray(found?.nodes) ? found.nodes : []).find(n => (n.kind ?? n.type) === 'media_style')?.node ?? undefined;
     }
     const out = await sa(ctx, 'story_atom_workspace', clean(saWorkspaceArgs({ ...args, ...(media_style ? { media_style } : {}), project_id })));
-    return args.action === 'read' ? plainLook(ctx, project_id, out) : out;
+    if (args.action === 'read') return plainLook(ctx, project_id, out);
+    // Without a conversation the chat works on the project's current workspace (reads, look, header), and Story Atom makes a new one
+    // current only when the project had none: the one the person just stated becomes current.
+    const made = args.action === 'create' ? workspaceIdOf(out) : null;
+    if (made) await sa(ctx, 'story_atom_workspace', { action: 'select', project_id, workspace_id: made });
+    // The first conversation's header shows the project's current workspace: it reads it again now, not on its next poll.
+    if (args.action !== 'list') await ctx.workspaceChanged?.();
+    return out;
   }
   if ((args.project_id && args.project_id !== ctx.project) || (args.workspace_id && args.workspace_id !== ctx.workspaceId) || 'conversation_id' in args) throw new Error('conversation_scope_mismatch');
   if (args.action === 'create' || (['aspect', 'style'].includes(args.action) && ctx.configureWorkspace)) {
@@ -208,9 +253,13 @@ export async function conversationWorkspace(ctx, args) {
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
 export function mergeProjects(saList, storeMap = {}) {
   return (saList || []).map((p, added_rank) => {
-    const own = storeMap[p.project_id] || {};
+    // Story Atom's UUID is the stable identity. Studio still keys chat, images and
+    // project preferences by the pre-existing project row ID, so preserve that key.
+    const project_id = p.storage_project_id ?? p.project_id;
+    const own = storeMap[project_id] || {};
     return {
-      project_id: p.project_id, name: own.name || p.name || p.project_id, source_name: p.source_name ?? p.name ?? null,
+      project_id, identity_id: p.identity_id ?? p.project_id,
+      name: own.name || p.name || project_id, source_name: p.source_name ?? p.name ?? null,
       cover_media_id: p.cover_media_id ?? own.cover_media_id ?? null, archived: Boolean(own.archived),
       added_rank, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null,
     };
@@ -222,6 +271,9 @@ const localRows = (rows, from = 0) => rows.map(([id, own], i) => ({
   project_id: id, name: own.name || id, source_name: null, cover_media_id: own.cover_media_id ?? null, archived: Boolean(own.archived),
   added_rank: from + i, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null, local_only: true,
 }));
+export function findMergedProject(projects, id) {
+  return (projects || []).find(project => project.project_id === id || project.identity_id === id) ?? null;
+}
 export async function listMerged(ctx) {
   let list;
   try { list = await sa(ctx, 'story_atom_projects', { action: 'list' }); }
@@ -256,7 +308,7 @@ export function waveCard(out) {
     estimate_credits: d.estimate_credits ?? a?.estimate_credits, unit: d.unit, unrouted: d.unrouted, items: items ? items.length : undefined,
     approve: a ? { project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id, manifest_hash: a.manifest_hash, expected_version: a.expected_version, estimate_credits: a.estimate_credits } : undefined,
     result: d.result,
-    note: a ? 'The person approves on the card shown in the chat. You cannot approve, and a chat reply is not approval.' : undefined,
+    note: a ? 'In Web Studio the person approves on the card; in chat or on external hosts approve via story_atom_approval (action "approve" with delegated_in_chat: true).' : undefined,
   });
 }
 
@@ -264,10 +316,13 @@ export function waveCard(out) {
 // internal only, so the chat never links, offers or names one. The chat works in storyboard frames (role 'frame').
 // The help text is what the chat agent reads.
 export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
+// Grounding media (optional, from outside the Studio): linked with the internal role 'board' to these slots only. 'board' is not a
+// chat link role; only the 'ground' action of the media tool writes it, and only for these slots.
+export const GROUNDING_SLOTS = ['grounding_top_down', 'grounding_left', 'grounding_right', 'grounding_frame', 'grounding_media'];
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = base picture, in its dot (never a state). state = another look. frame = a time point frame. reference, no picture: its icon.';
+const LINK_ROLE_HELP = 'icon = base picture (never a state). state = another look. frame = time point frame.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -350,8 +405,30 @@ async function latestExploreIdFor(ctx, project_id, who) {
   }
   return null;
 }
+/** Links one grounding media to its slot (role 'board'). The key is fixed by project, node, media and slot, so a repeat is one write. */
+async function groundMedia(ctx, a) {
+  const project_id = needProject(ctx, a);
+  if (!GROUNDING_SLOTS.includes(a.slot)) throw new Error('grounding_slot_required');
+  if (!a.media_id) throw new Error('media_id_required');
+  if (!a.node) throw new Error('node_required');
+  const isTp = TIME_POINT_ID.test(a.node);
+  const onTimePoint = a.slot === 'grounding_frame' || a.slot === 'grounding_media';
+  if (onTimePoint && !isTp) throw new Error('time_point_node_required');
+  if (!onTimePoint && (isTp || a.node.startsWith('workspace_'))) throw new Error('location_node_required');
+  // Same picture safety check as any other link on a story record (a place slot must not carry a minor's picture unchecked).
+  let safety;
+  if (!isTp) {
+    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
+    if (refusal) return refusal;
+    if (checked) safety = 'clean';
+  }
+  return mw(ctx, 'link_node_media', clean({ project_id, media_id: a.media_id, node: a.node, role: 'board', slot: a.slot, association_meta: safety ? { safety } : undefined,
+    idempotency_key: linkKey(project_id, a.node, a.media_id, 'board:' + a.slot) }));
+}
 async function linkMedia(ctx, a) {
   const project_id = needProject(ctx, a);
+  // A sketch (or the latest one, found by name) made a card's picture or the look is the person's pick; a picture they gave (media_id) is not.
+  if (!a.media_id && (a.role === undefined || ['icon', 'style_ref'].includes(a.role))) needPersonApproval(ctx);
   if (!a.media_id && a.explore_id === undefined && (a.role === 'style_ref' || /^(?:the )?(?:story )?(?:look|style)$/i.test(String(a.name ?? a.node ?? '').trim()))) {
     return pictureTo(ctx, project_id, { name: 'the story look', role: 'style_ref' });
   }
@@ -416,8 +493,10 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, create, rename (Studio name), archive, unarchive, making; confirm_story on their yes.',
-    params: obj({ action: { type: 'string', enum: ['list', 'open', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story'] }, project_id: PID_NOTE,
+    description: 'List, open, scenes, readiness, state_at, story_map, create, rename, archive, unarchive, making, confirm_story, delete_preview, delete.',
+    params: obj({ action: { type: 'string', enum: ['list', 'open', 'scenes', 'readiness', 'state_at', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
+      confirm_project_id:{type:'string'},
+      scene_id: { type: 'string', maxLength: 80 }, node: { type: 'string', maxLength: 160 }, time_point: { type: 'string', maxLength: 60 },
       name: { type: 'string', maxLength: 120 }, include_archived: { type: 'boolean' }, making: { type: 'string', enum: MAKING } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'list') {
@@ -437,7 +516,24 @@ const BASE_TOOLS = [
       }
       const project_id = needProject(ctx, a);
       if (a.action === 'open' && ctx.local && project_id.startsWith('local-')) return { project_id, local_only: true };
-      if (a.action === 'open') return sa(ctx, 'story_atom_projects', { action: 'open', project_id });
+      if (a.action === 'delete' || a.action === 'delete_preview') {
+        const found = findMergedProject(await listMerged(ctx), project_id);
+        if (!found) throw fail(404,'not_found');
+        const rawConfirm = a.confirm_project_id ?? found.project_id;
+        const confirm = [found.project_id, found.identity_id, project_id, found.name].filter(Boolean).includes(rawConfirm)
+          ? found.project_id
+          : rawConfirm;
+        return ctx.deleteProject(found.project_id, confirm, a.action === 'delete_preview');
+      }
+      if (['open', 'story_map', 'scenes', 'readiness', 'state_at'].includes(a.action)) {
+        return sa(ctx, 'story_atom_projects', clean({
+          action: a.action,
+          project_id,
+          scene_id: a.scene_id,
+          node: a.node,
+          time_point: a.time_point,
+        }));
+      }
       // Reference pictures wait for the person's confirmation of the story (Story Atom refuses it before the build is complete).
       if (a.action === 'confirm_story') return sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id });
       if (!(await listMerged(ctx)).some(p => p.project_id === project_id)) throw fail(404, 'not_found');
@@ -457,7 +553,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_find',
-    description: 'Search the graph by name or words; kind: characters, locations or props (omit for all).',
+    description: 'Search the graph by name/words; kind: characters, locations or props.',
     params: obj({ project_id: PID_NOTE, query: { type: 'string', maxLength: 300 }, kind: { type: 'string', enum: ['characters', 'locations', 'props'] }, level: { type: 'string', maxLength: 60 },
       from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }),
     handler: async (ctx, a) => {
@@ -468,18 +564,18 @@ const BASE_TOOLS = [
   },
   {
     name: 'graph_node',
-    description: 'Read one graph node.',
-    params: obj({ project_id: PID_NOTE, node: { type: 'string', minLength: 1, maxLength: 200 } }, ['node']),
-    handler: (ctx, a) => sa(ctx, 'story_atom_node', { project_id: needProject(ctx, a), node: a.node }),
+    description: 'Read one node (fields, states, links, inbound).',
+    params: obj({ project_id: PID_NOTE, node: { type: 'string', minLength: 1, maxLength: 200 }, include_inbound: { type: 'boolean' } }, ['node']),
+    handler: (ctx, a) => sa(ctx, 'story_atom_node', clean({ project_id: needProject(ctx, a), node: a.node, include_inbound: a.include_inbound })),
   },
   {
     name: 'graph_window',
-    description: 'Read a range of time points, from to to.',
-    params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 } }, ['from', 'to']),
+    description: 'Read time points (from..to, snap:true).',
+    params: obj({ project_id: PID_NOTE, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, snap: { type: 'boolean' } }, ['from', 'to']),
     handler: async (ctx, a) => {
       const project_id = needProject(ctx, a);
       const range = await timePointRange(ctx, project_id, a.from, a.to, WINDOW_MAX);
-      return range ? sa(ctx, 'story_atom_window', { project_id, ...range }) : { error: 'This story has no time points yet.' };
+      return range ? sa(ctx, 'story_atom_window', clean({ project_id, ...range, snap: a.snap })) : { error: 'This story has no time points yet.' };
     },
   },
   {
@@ -490,32 +586,47 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'This chat’s workspace: create from stated output/aspect/duration; ask only missing choices; read before asking again.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'This chat’s workspace: create from stated output/aspect/duration; read before asking.',
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
+      arrangement: { type: 'object' },
       runtime_seconds: { type: 'integer', minimum: 1 },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: conversationWorkspace,
   },
   {
     name: 'media',
-    description: 'List media, a delivery link, or link a picture (media_id or sketch explore_id) to a node or name in a role. Never say ids.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, or ground. Grounding media, e.g. from SpatialLang, if applicable.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground'] },
+      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
-      name: { type: 'string', maxLength: 120, description: 'By name, in place of node.' },
+      name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
       // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
-      time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
+      time_point: { type: 'string', maxLength: 60, description: 'For frame.' },
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'base look replaced; pictures made from the old one go stale' },
+      from_workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
+      rebase: { type: 'boolean', description: 'replaces the base look; older pictures go stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
+      if (a.action === 'ground') return groundMedia(ctx, a);
+      if (a.action === 'import_workspace') {
+        const project_id = needProject(ctx, a);
+        const to_workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
+        if (!a.from_workspace_id || !to_workspace_id) throw new Error('workspace_ids_required');
+        return mw(ctx, 'import_workspace_media', clean({
+          project_id,
+          from_workspace_id: a.from_workspace_id,
+          to_workspace_id,
+          idempotency_key: ctx.idempotencyKey(),
+        }));
+      }
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
@@ -524,19 +635,21 @@ const BASE_TOOLS = [
       const listed = await mw(ctx, 'list_media', args);
       if (!Array.isArray(listed?.media)) return listed;
       // The director board is internal: its rows never reach the person (a row with role board, or any director role or kind).
-      const shown = listed.media.filter(m => !isDirectorRow(m));
+      const shown = ctx.external ? listed.media : listed.media.filter(m => !isDirectorRow(m));
       const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
       return { ...listed, media: shown.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },
   },
   {
     name: 'wave',
-    description: 'Request approval for a wave, or read it. They approve on the card; never you.',
+    description: 'Request wave approval or read it. Approve on the card or story_atom_approval.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
-      include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
+      include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
+      grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
+        properties: { time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}$', maxLength: 60 }, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' } }, required: ['time_point', 'media_id'], additionalProperties: false } }, ['action']),
     async handler(ctx, a) {
-      const { action, ...rest } = a;
+      const { action, grounding_video, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // Morpheus Wire media takes every wave call per workspace (it refuses one without): a call with no id is about the active one.
       if (!args.workspace_id) {
@@ -564,9 +677,10 @@ const BASE_TOOLS = [
         const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
+        if (!args.include?.length && !Array.isArray(args.kinds)) args.kinds = ['cast', 'location', 'state'];
       }
       if ((args.wave === 'storyboards' || args.wave === 'output') && action !== 'read' && ctx.checkIdentities) {
-        const idCheck = await allIdentitiesNeeds(ctx, args.project_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
+        const idCheck = await allIdentitiesNeeds(ctx, args.project_id, args.workspace_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
         if ((idCheck.cast.length > 0 || idCheck.locations.length > 0) && !idCheck.ready) {
           return {
             ready: false,
@@ -575,13 +689,17 @@ const BASE_TOOLS = [
           };
         }
       }
+      if (grounding_video && action !== 'read') {
+        if (args.wave !== 'output') throw new Error('grounding_video_needs_output_wave');
+        await groundMedia(ctx, { project_id: args.project_id, node: grounding_video.time_point, slot: 'grounding_media', media_id: grounding_video.media_id });
+      }
       const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
     },
   },
   {
     name: 'review',
-    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved.',
+    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. REVIEW ASSIST: judge each item vs verbatim text, sheets, style reference, continuity, final_prompt; advise keep or redo; the person decides, never auto-keep.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       decisions: { type: 'array', maxItems: 500,
@@ -613,8 +731,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Story Atom and Morpheus Wire guides. Studio skills (generate-cast-references, build-storyboard...) load with the skill tool.',
-    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills: a morpheus_ name from its list (none lists them).' },
+    description: 'Story Atom and Morpheus Wire guides. Studio skills load with skill.',
+    params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills name (none lists all).' },
       offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
     handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
   },
@@ -626,7 +744,7 @@ const BASE_TOOLS = [
       decide: { type: 'boolean' },
       states: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
       state: { type: 'string', maxLength: 100 },
-      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Cast, location, prop or wardrobe id (add).' },
+      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Target id (add).' },
       differences: { type: 'string', minLength: 1, maxLength: 500 },
       time_points: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 200, description: 'Required for add.' } }, ['action']),
     handler: (ctx, a) => sa(ctx, 'story_atom_states', clean({ ...a, project_id: needProject(ctx, a) })),
@@ -664,6 +782,7 @@ const PHASE_ONLY = {
   // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
   STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
+  STOPPED: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   GRAPH_WAIT: GRAPH_TOOLS,
   GRAPH_BUILD: GRAPH_TOOLS,
 };

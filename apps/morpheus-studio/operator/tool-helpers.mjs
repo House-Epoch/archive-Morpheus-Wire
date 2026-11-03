@@ -13,6 +13,49 @@ export const needProject = (ctx, args) => {
   return id;
 };
 export const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
+/**
+ * Only the person approves a picture (Nik 2026-10-29): a turn the Studio started on its own (a build notice or a late tool result,
+ * ctx.noticeTurn) never locks the style reference or a card's picture. The person's own message, or their Approve press on the card
+ * (card-decision.mjs, ctx.personApproved), does.
+ */
+export function needPersonApproval(ctx) {
+  if (ctx?.noticeTurn === true && ctx?.personApproved !== true) {
+    throw new Error('needs_person_approval: only the person approves a picture. Ask them to press Yes on the card, or wait for their answer.');
+  }
+}
+
+/**
+ * Identity folding. A character merged into another keeps its own node and a resolved born_from edge to the canonical character, so
+ * `parents` (story_atom_graph) maps alias id -> [canonical id]. Returns only the canonical characters, in list order, each with `aliases`
+ * (the names folded into it). A parent outside the list is ignored; a cycle folds into its earliest-listed member.
+ * Callers pass `parents` from the same story_atom_graph read; when that read is unavailable they skip this call and keep the plain list.
+ */
+export function foldCharacters(nodes, parents = {}) {
+  const list = (Array.isArray(nodes) ? nodes : []).filter(n => n && (n.node ?? n.id) != null);
+  const idOf = n => n.node ?? n.id;
+  const order = new Map(list.map((n, i) => [idOf(n), i]));
+  const parentOf = id => (Array.isArray(parents?.[id]) ? parents[id] : []).find(p => order.has(p));
+  const rootOf = id => {
+    const path = [], at = new Map();
+    let cur = id;
+    while (cur !== undefined && !at.has(cur)) { at.set(cur, path.length); path.push(cur); cur = parentOf(cur); }
+    if (cur === undefined) return path[path.length - 1];
+    return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
+  };
+  const rootById = new Map(list.map(n => [idOf(n), rootOf(idOf(n))]));
+  return list.filter(n => rootById.get(idOf(n)) === idOf(n)).map(n => ({
+    ...n,
+    aliases: [...new Set(list.filter(a => idOf(a) !== idOf(n) && rootById.get(idOf(a)) === idOf(n)).map(a => a.name).filter(Boolean))],
+  }));
+}
+/**
+ * The places the story graph shows on their own: a location inside another (its `fields.parent` names that place) is drawn under its
+ * parent, so it is not asked for a picture of its own (Nik 2026-10-30: "not the nested only the parent"). `fullOf(node)` is the node
+ * read with story_atom_node (or null when that read failed, which keeps the place). Returns the list in order, without nested places.
+ */
+export function parentPlaces(nodes, fullOf) {
+  return (Array.isArray(nodes) ? nodes : []).filter(n => n && !String(fullOf(n)?.fields?.parent ?? '').trim());
+}
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 // No id pattern for the model: Story Atom checks its own ids, and the schema stays within the chat cap.

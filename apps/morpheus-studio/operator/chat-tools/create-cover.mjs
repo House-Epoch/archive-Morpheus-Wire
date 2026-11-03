@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
 import { FIELDS, TOOLS as FILL_TOOLS, ageIn, normName, sketchContext, storyWorld } from './fill-fields.mjs';
-import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
+import { foldCharacters, needPersonApproval, needProject, obj, parentPlaces, sa, unwrap } from '../tool-helpers.mjs';
 
 const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'sketch', 'set', 'style_ref'];
 const HELD_MAX = 100;
@@ -59,9 +59,21 @@ async function fillableOf(ctx, project) {
   return out.filter(n => TYPE_OF_KIND[n.kind]);
 }
 
+/** The graph's parents map (child id -> parent ids) from story_atom_graph; null when that read fails (the cast then stays unfolded). */
+async function parentsOf(ctx, project) {
+  const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
+  return graph && typeof graph.parents === 'object' && graph.parents !== null ? graph.parents : null;
+}
+
+/** The characters, one per identity: aliases folded into their canonical character (foldCharacters). */
+async function castOf(ctx, project) {
+  const [list, parents] = await Promise.all([nodesOf(ctx, project, 'characters'), parentsOf(ctx, project)]);
+  return parents ? foldCharacters(list, parents) : list;
+}
+
 /** The main characters: the most time points (top 3) when the search carries a count, else the first three. */
 async function mainCast(ctx, project) {
-  const cast = await nodesOf(ctx, project, 'characters');
+  const cast = await castOf(ctx, project);
   const counted = cast.filter(n => Number.isFinite(n.count));
   const pool = counted.length ? [...counted].sort((a, b) => b.count - a.count) : cast;
   return pool.slice(0, MAIN);
@@ -147,7 +159,7 @@ async function plan(ctx, project) {
     ? await ctx.store.getProjects(ctx.person.id).catch(() => ({}))
     : {};
   const title = txt(storedProjects?.[project]?.name) || txt(ov.name) || txt(ov.title) || 'Untitled';
-  const allCastList = await nodesOf(ctx, project, 'characters').catch(() => []);
+  const allCastList = await castOf(ctx, project).catch(() => []);
   const mainList = await mainCast(ctx, project);
   const mainIds = new Set(mainList.map(c => c.id));
   const main_cast = [];
@@ -173,9 +185,10 @@ async function plan(ctx, project) {
   const toned = ((hasText(ov.genre) || hasText(lf.genre)) && (hasText(ov.tone) || hasText(lf.tone))) || /\btone\b/i.test(txt(lf.style_line)) || toneNode;
   // All places, the most used first, with what they look like.
   const allPlacesList = [...await nodesOf(ctx, project, 'locations').catch(() => [])].sort((a, b) => (b.count || 0) - (a.count || 0));
-  const allPlaceNodes = await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) })));
+  // Only the places the graph shows on their own (a room inside another place needs no picture of its own).
+  const allPlaceNodes = parentPlaces(await Promise.all(allPlacesList.map(async p => ({ id: p.id, name: p.name, node: await readFull(ctx, project, p.id) }))), p => p.node);
   const placeNodes = allPlaceNodes.slice(0, 6);
-  // The cover CANNOT be made without the Style Reference Sheet AND every main character's identity picture set (by showing & iterating images).
+  // The cover CANNOT be made without the Style Reference AND every main character's identity picture set (by showing & iterating images).
   const castLocked = main_cast.length > 0 && main_cast.every(c => c.pictured);
   // A place's words may sit in its own description (where a written look lands), not only in its fields (loop 7: a place's saved look
   // was asked for again).
@@ -208,12 +221,12 @@ async function plan(ctx, project) {
   const coverPlace = cover_place ? placeOf(cover_place) : null;
   const nextUnsetCast = main_cast.find(c => !c.pictured);
   const next_step = !styled
-    ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, fall back to ChatGPT Image 2 with sample input via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen 6-cell Style Reference Sheet with cover(action: "style_ref") plus genre and tone.'
+    ? 'Step 1 (Style Reference Bootstrap): If the person gave an image, ask if they want to reuse that styling; if so, analyze its core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading) and practice replicating it with fill_fields(action: "explore", node: "the story look", candidate_style: "...") on Z-Image first. If it fails to get close enough, redo it with the sample as input (Nano Banana 2.1) via fill_fields(action: "explore", node: "the story look", candidate_style: "...", use_sample_input: true). Lock the chosen look picture as the Style Reference with cover(action: "style_ref") plus genre and tone.'
     : nextUnsetCast
-      ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover.`
+      ? `Step 2 (Main Character Identity — ${nextUnsetCast.name}): Focus ONLY on ${nextUnsetCast.name} right now. Confirm/save ${nextUnsetCast.name}'s details with fill_fields(action: "write"), show concept images with fill_fields(action: "explore", node: "${nextUnsetCast.name}"), iterate on the image until approved, and lock ${nextUnsetCast.name}'s identity picture with media(action: "link", name: "${nextUnsetCast.name}", explore_id: "...", role: "icon") before moving to the next character or the cover. If the person names another character or place, make that one's picture first and come back to ${nextUnsetCast.name} after.`
       : !placeLocked
         ? `Step 3 (Main Place — ${placeNodes[0]?.name ?? 'the main place'}): Confirm how ${placeNodes[0]?.name ?? 'the main place'} looks and save with fill_fields(action: "write") before making the cover.`
-        : `Step 4 (Cover): Style Reference Sheet, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
+        : `Step 4 (Cover): Style Reference, all main character identities, and main place are locked. Call cover(action: "sketch") now to show portrait movie cover options with the project title "${title}" written on the cover, then cover(action: "set") once picked. Remember: ALL cast and location nodes must have an identity picture locked before talking about final output or movement.`;
   const tell = ready
     ? `Ready for cover options: cover sketch now (portrait, from the look, the cast and ${coverPlace?.name ?? 'the main place'}); the person picks one${needs.length ? `; still open: ${words(needs.slice(0, 2))}` : ''}.`
     // Worded as the next thing to propose, not a status (loop 7: relayed as "<place>'s look hasn't been saved yet").
@@ -236,20 +249,133 @@ async function plan(ctx, project) {
 }
 
 /**
- * Checks that EVERY cast node and EVERY location node in the project has a locked identity picture (icon/reference/sheet)
- * before the chat agent is allowed to move to storyboards or final output movement.
+ * Checks that EVERY cast node and EVERY location node in the project (or in the workspace's arrangement when workspace_id is scoped)
+ * has a locked identity picture (icon/reference/sheet) before the chat agent is allowed to move to storyboards or final output movement.
  */
-export async function allIdentitiesNeeds(ctx, project) {
-  const [castList, locList] = await Promise.all([
+export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
+  const [allCastNodes, parents, locList] = await Promise.all([
     nodesOf(ctx, project, 'characters').catch(() => []),
+    parentsOf(ctx, project),
     nodesOf(ctx, project, 'locations').catch(() => []),
   ]);
+  const castList = parents ? foldCharacters(allCastNodes, parents) : allCastNodes;
+  const castNodeByName = new Map(allCastNodes.map(n => [normName(n.name), n.id]));
+
+  let wsTps = null;
+  const wsId = workspace_id || ctx?.workspaceId || null;
+  if (wsId) {
+    const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id: project, workspace_id: wsId }).catch(() => null);
+    const tps = Array.isArray(ws?.time_points) ? ws.time_points : Array.isArray(ws?.arrangement?.picks) ? ws.arrangement.picks.flatMap(p => p?.time_points || []) : null;
+    if (Array.isArray(tps) && tps.length > 0) wsTps = new Set(tps);
+  }
+
+  let usedCastIds = null, usedLocIds = null;
+  if (wsTps) {
+    usedCastIds = new Set();
+    usedLocIds = new Set();
+    const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
+    const gTps = Array.isArray(graph?.time_points) ? graph.time_points : [];
+    const gNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+    const hasTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length)))
+      || gNodes.some(n => Array.isArray(n.time_points) && n.time_points.some(tp => wsTps.has(tp)));
+    const gScenes = Array.isArray(graph?.scenes) ? graph.scenes : [];
+    const hasSceneTpDetails = hasTpDetails
+      || gScenes.some(s => (s.location || (Array.isArray(s.cast) && s.cast.length)) && ((Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point))));
+    if (hasSceneTpDetails) {
+      for (const s of gScenes) {
+        const inScene = (Array.isArray(s.time_points) && s.time_points.some(tp => wsTps.has(tp))) || (s.start_time_point && wsTps.has(s.start_time_point)) || (s.end_time_point && wsTps.has(s.end_time_point));
+        if (!inScene) continue;
+        if (s.location) usedLocIds.add(s.location);
+        for (const sub of s.sublocations || []) usedLocIds.add(sub);
+        for (const c of s.cast || []) usedCastIds.add(c);
+      }
+      for (const t of gTps) {
+        const tid = t.id ?? t.time_point;
+        if (!wsTps.has(tid)) continue;
+        if (t.location) usedLocIds.add(t.location);
+        for (const c of t.cast || []) usedCastIds.add(c);
+      }
+      for (const n of gNodes) {
+        const nid = n.id ?? n.node;
+        if (!Array.isArray(n.time_points) || !n.time_points.some(tp => wsTps.has(tp))) continue;
+        if (n.kind === 'characters') usedCastIds.add(nid);
+        if (n.kind === 'locations') usedLocIds.add(nid);
+      }
+    } else {
+      usedCastIds = null;
+      usedLocIds = null;
+    }
+  }
+
   const [castFulls, locFulls] = await Promise.all([
-    Promise.all(castList.map(c => readFull(ctx, project, c.id))),
+    Promise.all(castList.map(async c => {
+      const full = await readFull(ctx, project, c.id);
+      const aliasIds = (c.aliases || []).map(a => castNodeByName.get(normName(a))).filter(id => id && id !== c.id);
+      // Also fold unambiguous short-name / full-name character nodes (e.g. character_julie <-> character_julie_miller)
+      const tokens = normName(c.name).split(/\s+/).filter(Boolean);
+      for (const other of allCastNodes) {
+        if (other.id === c.id || aliasIds.includes(other.id)) continue;
+        const oTokens = normName(other.name).split(/\s+/).filter(Boolean);
+        if ((tokens.length === 1 && oTokens[0] === tokens[0]) || (oTokens.length === 1 && tokens[0] === oTokens[0])) aliasIds.push(other.id);
+      }
+      const aliasFulls = aliasIds.length ? await Promise.all(aliasIds.map(id => readFull(ctx, project, id))) : [];
+      return { full, aliasIds, aliasFulls };
+    })),
     Promise.all(locList.map(l => readFull(ctx, project, l.id))),
   ]);
-  const cast = castList.map((c, i) => ({ id: c.id, name: c.name, pictured: Boolean(pictureOf(castFulls[i])) }));
-  const locations = locList.map((l, i) => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(locFulls[i])) }));
+
+  // When wsTps is present and graph didn't give per-node time_points, check full.time_points if present on readFull nodes
+  if (wsTps && !usedCastIds) {
+    const anyNodeHasTps = castFulls.some(x => Array.isArray(x.full?.time_points)) || locFulls.some(f => Array.isArray(f?.time_points));
+    const nodeTpsOf = f => Array.isArray(f?.time_points) ? f.time_points : (Array.isArray(f?.time_point_ids) ? f.time_point_ids : (Array.isArray(f?.node?.time_points) ? f.node.time_points : []));
+    const anyNodeHasTpIds = anyNodeHasTps || castFulls.some(x => nodeTpsOf(x.full).length > 0) || locFulls.some(f => nodeTpsOf(f).length > 0);
+    if (anyNodeHasTpIds) {
+      if (!usedCastIds) usedCastIds = new Set();
+      if (!usedLocIds) usedLocIds = new Set();
+      castList.forEach((c, i) => {
+        const tps = [...nodeTpsOf(castFulls[i].full), ...castFulls[i].aliasFulls.flatMap(af => nodeTpsOf(af))];
+        if (tps.some(tp => wsTps.has(tp))) usedCastIds.add(c.id);
+      });
+      locList.forEach((l, i) => {
+        if (nodeTpsOf(locFulls[i]).some(tp => wsTps.has(tp))) usedLocIds.add(l.id);
+      });
+    }
+    if (false) {
+      usedCastIds = new Set();
+      usedLocIds = new Set();
+      castList.forEach((c, i) => {
+        const tps = [...(castFulls[i].full?.time_points || []), ...castFulls[i].aliasFulls.flatMap(af => af?.time_points || [])];
+        if (tps.some(tp => wsTps.has(tp))) usedCastIds.add(c.id);
+      });
+      locList.forEach((l, i) => {
+        if ((locFulls[i]?.time_points || []).some(tp => wsTps.has(tp))) usedLocIds.add(l.id);
+      });
+    }
+  }
+
+  // Resolve sub-locations to their parent places for workspace scoping
+  if (usedLocIds) {
+    const locById = new Map(locList.map((l, i) => [l.id, locFulls[i]]));
+    for (const lid of [...usedLocIds]) {
+      let cur = locById.get(lid)?.fields?.parent;
+      const seen = new Set([lid]);
+      while (cur && !seen.has(cur)) { seen.add(cur); usedLocIds.add(cur); cur = locById.get(cur)?.fields?.parent; }
+    }
+  }
+
+  const filteredCast = castList.map((c, i) => ({ c, ...castFulls[i] }))
+    .filter(({ c, aliasIds }) => !usedCastIds || !usedCastIds.size || usedCastIds.has(c.id) || aliasIds.some(id => usedCastIds.has(id)));
+  const cast = filteredCast.map(({ c, full, aliasFulls }) => ({
+    id: c.id,
+    name: c.name,
+    pictured: Boolean(pictureOf(full) || aliasFulls.some(af => pictureOf(af))),
+  }));
+
+  const allParentLocations = parentPlaces(locList.map((l, i) => ({ id: l.id, name: l.name, full: locFulls[i] })), l => l.full);
+  const locations = allParentLocations
+    .filter(l => !usedLocIds || !usedLocIds.size || usedLocIds.has(l.id))
+    .map(l => ({ id: l.id, name: l.name, pictured: Boolean(pictureOf(l.full)) }));
+
   const missing_cast = cast.filter(c => !c.pictured).map(c => c.name);
   const missing_locations = locations.filter(l => !l.pictured).map(l => l.name);
   const needs = [
@@ -268,8 +394,14 @@ export async function referencesNeeds(ctx, project, nodeIds = []) {
   const byId = new Map(fillable.map(n => [n.id, n]));
   let chosen = nodeIds.map(id => byId.get(id)).filter(Boolean);
   if (!nodeIds.length) {
-    const places = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 1);
-    chosen = [...await mainCast(ctx, project), ...places];
+    // The most used place the graph shows on its own: a room inside another place is never the main place (live 2026-10-30: the
+    // references wave waited on "how Lu Xian Pavilion - Grand Hall looks", a room of the pavilion).
+    const ranked = fillable.filter(n => TYPE_OF_KIND[n.kind] === 'location').sort((a, b) => (b.count || 0) - (a.count || 0));
+    let place = null;
+    for (const n of ranked) {
+      if (!String((await readFull(ctx, project, n.id))?.fields?.parent ?? '').trim()) { place = n; break; }
+    }
+    chosen = [...await mainCast(ctx, project), ...(place ? [place] : [])];
   }
   const needs = [];
   for (const n of chosen) {
@@ -316,7 +448,7 @@ async function coverSketch(ctx, project) {
     references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
     if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
   }
-  const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the 6-cell reference grid or header band, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
+  const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the reference's banner text, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
   let got;
   try {
     got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, kind: 'cover', ...(references.length ? { references } : {}) })));
@@ -722,6 +854,7 @@ export function cleanStylePresetPrompt(text) {
     .trim();
 }
 async function styleRef(ctx, project, a) {
+  needPersonApproval(ctx);
   const ids = await trialIdsOf(ctx, project).catch(() => []);
   const givenIds = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
   const effectiveExploreId = givenIds[0] ?? (!a.media_id ? ids[0] : null) ?? null;
@@ -748,7 +881,12 @@ async function styleRefOnce(ctx, project, a) {
   // look's own clean picture (its reference, else its style reference) is made into the sheet again (loop 7: "set my picture as the
   // style reference" was answered with the newest upload, a place's picture).
   const before = await currentLookPicture(ctx, project).catch(() => null);
-  const media_id = (await mediaOf(ctx, a)) ?? before;
+  let media_id = (await mediaOf(ctx, a)) ?? before;
+  if (!media_id && a.explore_id === undefined && ctx.person?.id && typeof ctx.store?.readChat === 'function') {
+    const chatEntries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
+    const chatImgs = (chatEntries ?? []).filter(e => e?.role === 'user' && Array.isArray(e.files)).flatMap(e => e.files.filter(f => f?.kind === 'image' && MEDIA_ID.test(String(f?.media_id ?? ''))));
+    if (chatImgs.length) media_id = chatImgs.at(-1).media_id;
+  }
   if (!media_id) throw new Error('picture_required: the sketch the person picked (explore_id) or the picture they gave (media_id)');
   const building = Boolean(await buildFor(ctx, project));
   let style = building ? null : (await nodesOf(ctx, project, 'media_style')).find(n => n.kind === 'media_style');
@@ -781,14 +919,14 @@ async function styleRefOnce(ctx, project, a) {
     await ctx.store.writeHeld(ctx.person.id, project, next);
     return { held: true, approved: accumulatedExploreIds.length, tell: 'That picture is noted as the look of the story; it is set when your story is ready.' };
   }
-  // EJ: the style reference is a composed sheet (six cells, 16:9, the STYLE REFERENCE band); the clean pick stays on the look node
+  // The style reference is the ONE chosen picture, locked by Morpheus Wire (which stamps the STYLE REFERENCE ONLY band on its generation copy); the clean pick stays on the look node
   // as a plain reference. When the sheet cannot be made, the clean picture is the style reference, as before.
   const enrichedArgs = accumulatedExploreIds.length ? { ...a, explore_ids: accumulatedExploreIds } : a;
   const sheet = await styleSheet(ctx, project, enrichedArgs, media_id).catch(() => null);
   await linkStyleRef(ctx, project, style.id, sheet ?? media_id);
   // The clean pick stays beside the sheet (Story Atom keeps a look's pictures current when its words change; the newest one counts).
   if (sheet) unwrap(await ctx.morpheus('link_node_media', { project_id: project, media_id, node: style.id, role: 'reference', idempotency_key: linkKey(project, style.id, media_id, 'reference') }));
-  // The look's words: given with the pick (or logged fluidly during the 6-image style trial), they are locked in now upon user confirmation.
+  // The look's words: given with the pick (or logged fluidly during the style trial), they are locked in now upon user confirmation.
   const said = styleLineCandidate;
   if (said) await fill().handler(ctx, { action: 'write', node: style.id, fields: { style_line: said.slice(0, 500) }, project_id: project }).catch(() => null);
   const lineNow = txt((await readFull(ctx, project, style.id))?.fields?.style_line);
@@ -800,7 +938,7 @@ async function styleRefOnce(ctx, project, a) {
   }
   const approvedCount = accumulatedExploreIds.length;
   return { linked: true, roles: ['style_ref'], media_id: sheet ?? media_id, ...(sheet ? { style_sheet_media_id: sheet } : {}), approved: approvedCount,
-    tell: 'That picture is now the look of the story.' + (approvedCount && approvedCount < 6 ? ` Only ${approvedCount} of 6 images were approved: show more in this look until six are approved, then set the look again with all six (explore_ids).` : '') };
+    tell: 'That picture is now the look of the story.' };
 }
 /** The look's clean picture: its plain reference (kept beside the sheet), else its style reference; null when the story has none. */
 async function currentLookPicture(ctx, project) {
@@ -815,27 +953,19 @@ const sheetPicture = bytes => {
   return { data_base64: b.toString('base64'), mime_type };
 };
 /**
- * The style reference sheet, composed by Morpheus Wire (compose_style_sheet, EJ Q5): the chosen picture first (the picked sketch's bytes,
- * else the stored picture by id), then the other cells of the latest look trial in this chat. The clean sheet's media id; null when the
- * project has no workspace yet (Morpheus Wire composes per workspace).
+ * The style reference, locked by Morpheus Wire (compose_style_sheet) from ONE picture: the one the person chose (the picked sketch's
+ * bytes, else the first approved explore id, else the stored picture by id). Morpheus Wire keeps it whole and stamps the STYLE REFERENCE
+ * ONLY banner on its generation copy. The clean picture's media id; null when the project has no workspace yet (Morpheus Wire composes
+ * per workspace).
  */
 async function styleSheet(ctx, project, a, media_id) {
   const workspace_id = await workspaceOf(ctx, project);
-  const picked = EXPLORE_ID.test(String(a.explore_id ?? '')) ? a.explore_id : null;
+  const given = [a.explore_id, ...(Array.isArray(a.explore_ids) ? a.explore_ids : [])].filter(id => EXPLORE_ID.test(String(id ?? '')));
+  const picked = given[0] ?? null;
   const first = picked && typeof ctx.exploreBytes === 'function' ? await ctx.exploreBytes(picked) : null;
-  const chat = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
-  const trial = [...chat].reverse().find(e => e?.role === 'tool' && e.structured?.type === 'style' && Array.isArray(e.structured?.explore) && e.structured.explore.length);
-  // The approved images (Nik D-20261028-022): the six the person said yes to become the sheet; else the latest trial's other cells.
-  const approved = (Array.isArray(a.explore_ids) ? a.explore_ids : []).filter(id => EXPLORE_ID.test(String(id)) && id !== picked);
-  const ids = (approved.length ? [...new Set(approved)] : (trial?.structured.explore ?? []).map(x => x?.id).filter(id => EXPLORE_ID.test(String(id)) && id !== picked)).slice(0, 5);
-  const rest = typeof ctx.exploreBytes === 'function' ? (await Promise.all(ids.map(id => ctx.exploreBytes(id).catch(() => null)))).filter(Boolean) : [];
-  const sampleMediaIds = [...chat].reverse()
-    .flatMap(e => (e?.role === 'user' && Array.isArray(e.files) ? [...e.files].reverse() : []))
-    .filter(f => f?.kind === 'image' && MEDIA_ID.test(String(f.media_id ?? '')) && f.media_id !== media_id)
-    .map(f => ({ media_id: f.media_id }));
-  const pictures = [first ? sheetPicture(first) : { media_id }, ...rest.map(sheetPicture), ...sampleMediaIds].slice(0, 6);
-  // Same pick, same trial, same workspace: the same sheet (Morpheus Wire answers a repeated key with the sheet it made).
-  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? '', ...ids].join('|')).digest('hex').slice(0, 32);
+  const pictures = [first ? sheetPicture(first) : { media_id }];
+  // Same pick, same workspace: the same style reference (Morpheus Wire answers a repeated key with the picture it made).
+  const key = 'style-sheet-' + createHash('sha256').update([project, workspace_id ?? 'project_style', media_id, picked ?? ''].join('|')).digest('hex').slice(0, 32);
   const out = unwrap(await ctx.morpheus('compose_style_sheet', { project_id: project, ...(workspace_id ? { workspace_id } : {}), pictures, selected_by_person: true, idempotency_key: key }));
   return MEDIA_ID.test(String(out?.media_id ?? '')) ? out.media_id : null;
 }
@@ -874,7 +1004,11 @@ async function linkStyleRef(ctx, project, node, media_id) {
   if (!workspace_id) return null;
   // The workspace's look goes the way the workspace tool sends it: a conversation's through its own configure path and scope checks.
   if (ctx.conversationId && typeof ctx.configureWorkspace === 'function') await ctx.configureWorkspace({ action: 'style', media_style: node });
-  else await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+  else {
+    await sa(ctx, 'story_atom_workspace', { project_id: project, action: 'style', workspace_id, media_style: node });
+    // The first conversation's header reads the project's workspace: its Style pillar now shows this sheet.
+    await ctx.workspaceChanged?.();
+  }
   return workspace_id;
 }
 
@@ -916,7 +1050,7 @@ async function setCover(ctx, project, a) {
 export const TOOLS = [
   {
     name: 'cover',
-    description: 'Look and cover. plan: gaps. hold: answer mid-build. held: list. progress: new names. match: held answers. sketch: cover options; set: picked one. style_ref: look (explore_ids: 6 approved).',
+    description: 'Look and cover. plan: gaps. hold: answer mid-build. held: list. progress: new names. match: held answers. sketch: cover options; set: picked one. style_ref: look (explore_id).',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
       name: { type: 'string', maxLength: 120 },

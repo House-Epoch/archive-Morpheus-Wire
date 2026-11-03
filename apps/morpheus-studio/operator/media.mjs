@@ -114,7 +114,7 @@ export async function deliveryLink(tools, project, media_id) {
   const d = data(result);
   const url = d.url || result?._meta?.delivery_url || result?._meta?.url;
   if (!url) throw Object.assign(new Error('delivery_unavailable'), { status: 502 });
-  return { url, mime_type: d.mime_type ?? null, expires_at: Date.now() + (Number(d.expires_in) || 300) * 1000 };
+  return { url, mime_type: d.mime_type ?? null, expires_at: Date.now() + (Number(d.expires_in) || 604800) * 1000 };
 }
 
 const coded = (code, status, cause) => Object.assign(new Error(code), { status, ...(cause ? { cause } : {}) });

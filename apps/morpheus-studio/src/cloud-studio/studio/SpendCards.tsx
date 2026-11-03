@@ -7,7 +7,7 @@ import { PAYER_NAMES, type PayerId } from './payer-status';
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
   state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null; payer?: PayerId;
-  items: { label: string; credits: number }[]; can_approve: boolean; expires_at: number | null;
+  items: { label: string; credits: number; video_prompt?: string }[]; can_approve: boolean; expires_at: number | null;
   outcome?: 'approved' | 'unconfirmed' | 'stale' | 'not_pending';
 };
 
@@ -85,7 +85,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
     <div className="st-approve" role="group" aria-label="Approve spending" data-testid="wave-card">
       <div className="st-card-head"><strong>{view?.title || 'Approve spending'}</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(waveBadge(view, failed, !!local))}</div>
       {!view && !failed ? <p role="status">Loading the estimate…</p> : null}
-      {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label} · {credits(it.credits)}</li>)}</ul> : null}
+      {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label} · {credits(it.credits)}{it.video_prompt ? <details className="st-video-prompt" data-testid="wave-video-prompt"><summary>Video plan</summary><p>{it.video_prompt}</p></details> : null}</li>)}</ul> : null}
       {view && typeof view.estimate_credits === 'number' ? <p>Estimate: {credits(view.estimate_credits)}</p> : null}
       {view?.payer ? <p data-testid="wave-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
       {showButtons ? (
