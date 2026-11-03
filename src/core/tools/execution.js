@@ -177,12 +177,15 @@ export async function storyboardPlan(bi, slotsOf) {
     ...(bi.media_style ? { media_style: bi.media_style } : {}),
     ...(bi.style_line ? { style_line: bi.style_line } : {}),
   };
-  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), dialogue: t.dialogue ?? [] })),
+  const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(boardCell),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
   return { compose, dissect, omitted };
 }
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
 // graph is refused (board_changed) rather than prepared from a board the person did not approve.
+// One cell of a storyboard's plan: its source, action and dialogue, and Story Atom's staging line as the shot.
+export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), dialogue: t.dialogue ?? [] });
+
 async function prepareStoryboardItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const now = (bi.time_points ?? []).map(t => t.time_point);
