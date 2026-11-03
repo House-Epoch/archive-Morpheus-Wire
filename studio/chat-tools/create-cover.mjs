@@ -261,23 +261,30 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
   const castList = parents ? foldCharacters(allCastNodes, parents) : allCastNodes;
   const castNodeByName = new Map(allCastNodes.map(n => [normName(n.name), n.id]));
 
-  let wsTps = null;
+  let wsTps = null, wsReadback = [];
   const wsId = workspace_id || ctx?.workspaceId || (!ctx?.conversationId ? (await overviewOf(ctx, project).catch(() => null))?.current_workspace_id : null) || null;
   if (wsId) {
     const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id: project, workspace_id: wsId }).catch(() => null);
     const tps = Array.isArray(ws?.time_points) ? ws.time_points : Array.isArray(ws?.arrangement?.picks) ? ws.arrangement.picks.flatMap(p => p?.time_points || []) : null;
     if (Array.isArray(tps) && tps.length > 0) wsTps = new Set(tps);
+    if (Array.isArray(ws?.time_point_readback)) wsReadback = ws.time_point_readback;
+    else if (Array.isArray(ws?.readback?.first_moments)) wsReadback = ws.readback.first_moments;
   }
 
   let usedCastIds = null, usedLocIds = null;
   if (wsTps) {
     usedCastIds = new Set();
     usedLocIds = new Set();
-    const graph = await sa(ctx, 'story_atom_graph', { project_id: project, mode: 'full' }).catch(() => null);
+    for (const r of wsReadback) {
+      if (r?.location) usedLocIds.add(r.location);
+      for (const c of r?.cast || []) usedCastIds.add(c);
+    }
+    const graph = await sa(ctx, 'story_atom_graph', { project_id: project }).catch(() => null);
     const gTps = Array.isArray(graph?.time_points) ? graph.time_points : [];
     const gNodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
     const hasDirectTpDetails = gTps.some(t => wsTps.has(t.id ?? t.time_point) && (t.location || (Array.isArray(t.cast) && t.cast.length) || (Array.isArray(t.visible_cast) && t.visible_cast.length)));
     const hasTpDetails = hasDirectTpDetails
+      || wsReadback.length > 0
       || gNodes.some(n => Array.isArray(n.time_points) && n.time_points.some(tp => wsTps.has(tp)));
     const gScenes = Array.isArray(graph?.scenes) ? graph.scenes : [];
     const hasSceneTpDetails = hasTpDetails
@@ -307,7 +314,7 @@ export async function allIdentitiesNeeds(ctx, project, workspace_id = null) {
         if (n.kind === 'characters') usedCastIds.add(nid);
         if (n.kind === 'locations') usedLocIds.add(nid);
       }
-    } else {
+    } else if (usedCastIds.size === 0 && usedLocIds.size === 0) {
       usedCastIds = null;
       usedLocIds = null;
     }

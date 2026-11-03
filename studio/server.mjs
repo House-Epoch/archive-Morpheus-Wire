@@ -934,7 +934,20 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     ]);
     overview = ovRes?.structuredContent ?? null;
     try { const rd = (await saClient.call('story_atom_projects', { action: 'readiness', project_id: project }).catch(() => null))?.structuredContent; if (rd) { const noLookChars = (rd.characters || []).filter(c => !c.has_look && !c.is_extra).map(c => c.name); const noLookLocs = (rd.locations || []).filter(l => !l.has_look).map(l => l.name); if (noLookChars.length || noLookLocs.length) readinessSummary = `Missing look descriptions (ask about these): Characters=[${noLookChars.slice(0, 6).join(', ') || 'none'}], Locations=[${noLookLocs.slice(0, 6).join(', ') || 'none'}]`; } } catch {}
-    try { const wsList = await saClient.call('story_atom_workspace', { action: 'list', project_id: project }).then(r => r?.structuredContent?.workspaces ?? []).catch(() => []); const activeWs = wsList[0] ?? null; const enrichSnap = await skillOps.enrichmentSnapshot(person, project).catch(() => null); const wsBits = [activeWs ? `workspace=${activeWs.name || activeWs.workspace_id || activeWs.id} (output=${activeWs.output || 'video'}, aspect=${activeWs.aspect_ratio || '16:9'})` : 'workspace=none yet', enrichSnap?.status ? `enrichment=${enrichSnap.status}` : ''].filter(Boolean); workspaceSummary = wsBits.join(', '); } catch {}
+    let activeWs = null, wsReadback = [];
+    try {
+      const wsList = await saClient.call('story_atom_workspace', { action: 'list', project_id: project }).then(r => r?.structuredContent?.workspaces ?? []).catch(() => []);
+      activeWs = wsList.find(w => (w.id || w.workspace_id) === overview?.current_workspace_id) ?? wsList[0] ?? null;
+      const wsId = activeWs?.id || activeWs?.workspace_id;
+      if (wsId && Array.isArray(activeWs?.time_points) && activeWs.time_points.length > 0) {
+        const wsFull = await saClient.call('story_atom_workspace', { action: 'read', project_id: project, workspace_id: wsId }).then(r => r?.structuredContent ?? null).catch(() => null);
+        if (Array.isArray(wsFull?.time_point_readback)) wsReadback = wsFull.time_point_readback;
+        else if (Array.isArray(wsFull?.readback?.first_moments)) wsReadback = wsFull.readback.first_moments;
+      }
+      const enrichSnap = await skillOps.enrichmentSnapshot(person, project).catch(() => null);
+      const wsBits = [activeWs ? `workspace=${activeWs.name || activeWs.workspace_id || activeWs.id} (output=${activeWs.output || 'video'}, aspect=${activeWs.aspect_ratio || '16:9'})` : 'workspace=none yet', enrichSnap?.status ? `enrichment=${enrichSnap.status}` : ''].filter(Boolean);
+      workspaceSummary = wsBits.join(', ');
+    } catch {}
     // One entry per identity: aliases folded into their canonical character (parents from the same graph read). Without the graph's
     // parents map the list stays unfolded, as before.
     const storyChars = Array.isArray(charRes?.structuredContent?.nodes) ? charRes.structuredContent.nodes : [];
@@ -944,9 +957,27 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
     props = Array.isArray(propRes?.structuredContent?.nodes) ? propRes.structuredContent.nodes : [];
     styles = Array.isArray(styleRes?.structuredContent?.nodes) ? styleRes.structuredContent.nodes : [];
 
+    const scopedCastIds = new Set();
+    const scopedLocIds = new Set();
+    for (const r of wsReadback) {
+      if (r?.location) {
+        let cur = r.location;
+        for (let depth = 0; cur && depth < 8; depth++) {
+          scopedLocIds.add(cur);
+          cur = parentsMap?.[cur] ?? null;
+        }
+      }
+      for (const c of r?.cast || []) {
+        scopedCastIds.add(c);
+        if (parentsMap?.[c]) scopedCastIds.add(parentsMap[c]);
+      }
+    }
+    const scopedCharacters = scopedCastIds.size > 0 ? characters.filter(c => scopedCastIds.has(c?.node ?? c?.id)) : characters;
+    const scopedLocations = scopedLocIds.size > 0 ? locations.filter(l => scopedLocIds.has(l?.node ?? l?.id)) : locations;
+
     const rankOf = n => Number(n?.count ?? n?.time_points ?? 0);
-    const topChars = [...characters].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 3);
-    const topPlace = [...locations].sort((a, b) => rankOf(b) - rankOf(a))[0] ?? null;
+    const topChars = [...scopedCharacters].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 3);
+    const topPlace = [...scopedLocations].sort((a, b) => rankOf(b) - rankOf(a))[0] ?? null;
     const styleNode = styles[0] ?? null;
     const readNode = id => id ? saClient.call('story_atom_node', { project_id: project, node: id }).then(r => r?.structuredContent ?? null).catch(() => null) : Promise.resolve(null);
     const [styleFull, placeFull, allCharFulls, allLocFulls] = await Promise.all([
@@ -965,25 +996,37 @@ async function getProjectStoryContext(person, project, { force = false } = {}) {
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
-    const allCastStatus = characters.map((c, idx) => {
-      const full = allCharFulls[idx];
+    const allCastStatus = scopedCharacters.map(c => {
+      const full = charById.get(c?.node ?? c?.id);
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(c.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: c.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
     // Only the places the graph shows on their own: a room inside another place is drawn under it and needs no picture of its own.
     const locFullOf = new Map(locations.map((l, idx) => [l, allLocFulls[idx]]));
-    const allLocStatus = parentPlaces(locations, l => locFullOf.get(l)?.node ?? locFullOf.get(l)).map(l => {
+    const locFullById = new Map(locations.map((l, idx) => [l?.node ?? l?.id, allLocFulls[idx]]));
+    for (const locId of [...scopedLocIds]) {
+      let cur = locId;
+      for (let depth = 0; cur && depth < 8; depth++) {
+        scopedLocIds.add(cur);
+        const f = locFullById.get(cur);
+        const p = (f?.node ?? f)?.parent ?? (f?.node ?? f)?.fields?.parent_location ?? null;
+        cur = typeof p === 'string' && p ? p : null;
+      }
+    }
+    const topLevelLocs = parentPlaces(locations, l => locFullOf.get(l)?.node ?? locFullOf.get(l));
+    const scopedTopLevelLocs = scopedLocIds.size > 0 ? topLevelLocs.filter(l => scopedLocIds.has(l?.node ?? l?.id)) : topLevelLocs;
+    const allLocStatus = scopedTopLevelLocs.map(l => {
       const full = locFullOf.get(l);
       const heldPic = heldList.some(h => String(h?.name ?? '').toLowerCase() === String(l.name ?? '').toLowerCase() && Array.isArray(h?.pictures) && h.pictures.length > 0);
       return { name: l.name, pictured: hasRole(full, ['icon', 'reference', 'sheet']) || heldPic };
     });
     const placeNodeObj = placeFull?.node ?? placeFull ?? topPlace;
     placeLocked = !topPlace || hasRole(placeFull, ['icon', 'reference', 'sheet']) || Boolean((placeNodeObj?.description || placeNodeObj?.fields?.appearance || placeNodeObj?.fields?.lighting || '').trim());
-    coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']);
     const nextUnsetChar = castStatus.find(c => !c.pictured);
     nextUnsetCharName = nextUnsetChar?.name ?? null;
     missingCastIdentities = allCastStatus.filter(c => !c.pictured).map(c => c.name);
     missingLocIdentities = allLocStatus.filter(l => !l.pictured).map(l => l.name);
+    coverLocked = Boolean(overview?.cover?.media_id || overview?.cover_media_id) || hasRole(styleFull, ['cover']) || (scopedCastIds.size > 0 && missingCastIdentities.length === 0 && missingLocIdentities.length === 0);
     const projectTitle = overview?.name || overview?.title || project;
 
     if (!styleSheetLocked) {
@@ -1118,6 +1161,7 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     // The project's workspace or its look changed (a chat turn, or a card's Approve press): the first conversation's header reads it
     // again, and a turn the page is streaming shows it at once (conversation_updated, as a bound conversation's change does).
     workspaceChanged: async () => {
+      invalidateStoryCache(project);
       conversations.forgetWorkspace(person, project);
       if (sendEvent && !context.conversationId) sendEvent('conversation_updated', { conversation: await conversations.firstConversation(person, project) });
     },
@@ -1747,6 +1791,7 @@ app.post('/studio-api/cards/approve', route(async (req, res) => {
   const runtime = runtimeFor(person, project, conversation);
   try {
     const out = await approveOnCard({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, runTool });
+    invalidateStoryCache(project);
     logLine({ kind: 'card_decision', project, decision: out.decision, card: out.card, already: Boolean(out.already) });
     res.json(out);
   } catch (error) {
