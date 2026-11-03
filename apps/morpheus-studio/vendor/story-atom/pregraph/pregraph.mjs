@@ -1,5 +1,5 @@
 // The Studio's pregraph: builds a project's graph in Story Atom from its source. The chat (studio/skills/pre-graph)
-// launches it. Story Atom owns segmentation (25-word time points), job order, ids, graph writes, validator and cursor.
+// launches it. Story Atom owns segmentation (~25-token time points), job order, ids, graph writes, validator and cursor.
 //   Stage 1 (Time Graph): every time point is answered by a small model call (stage1Batch points per call, all in one
 //   parallel wave); the answers are saved to Story Atom in story order as batches (batch_time_points), or per extract
 //   job on an older Story Atom. Values go through exactly as the model wrote them (Nik 20:56, 21:00). Owners and
@@ -9,16 +9,21 @@
 // No validator gating and no repair rounds: a failed call or a refused write is logged, a refused submit blocks the run,
 // and Story Atom's validator report at the end is information only (Nik 21:01). Every model call is recorded with its
 // measured tokens.
+import { createHash } from 'node:crypto';
 import { contextBlock } from './skill/context-block.mjs';
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
 import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S, castMention } from './skill/schema.mjs';
 import { headingOnly } from './skill/places.mjs';
+import { createGovernor, GovernorGaveUp, GOVERNOR_DEFAULTS } from './governor.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 export const PREGRAPH_STEPS = Object.freeze(['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro']);
 
+// The build's call budget grows to this many calls per time point (a 6,334-word script used ~600 calls, ~1.8 per time point):
+// the budget is the runaway guard, never a limit on a real script (Nik 2026-11-02).
+export const CALLS_PER_TIME_POINT = 10;
 export const CONFIG = {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
@@ -35,18 +40,24 @@ export const CONFIG = {
   collisionBuckets: env.PREGRAPH_COLLISION_BUCKETS !== '0',
   collisionBucketMax: num(env.PREGRAPH_COLLISION_BUCKET_MAX, 18),
   twoWaveLocations: env.PREGRAPH_TWO_WAVE_LOCATIONS !== '0',
-  // Time Graph: a failed call goes again alone, up to this many times, inside the wave.
-  stage1Retries: num(env.PREGRAPH_STAGE1_RETRIES, 2),
+  twoWaveCharacters: env.PREGRAPH_TWO_WAVE_CHARACTERS !== '0',
+  // Time Graph: a failed call goes again alone, up to this many times, inside the wave. 0 by default: callModel already
+  // retries 429/5xx/network (governor.mjs, max 3); a second retry layer multiplied the calls (incident 2026-10-29).
+  stage1Retries: 0,
   // Time Graph batch save: the most time points one Story Atom write carries.
   stage1SaveMax: num(env.PREGRAPH_STAGE1_SAVE_MAX, 32),
-  // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
+  // Calls in flight per build (incident 2026-10-29: 0 used to mean every Stage 1 call at once). The build's governor caps
+  // every model call of the build at maxInFlight whatever this says; 0 or unset = that cap.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
+  // Per-build governor (governor.mjs): in-flight cap, call budget, retry policy and the one model each role may use.
+  maxInFlight: GOVERNOR_DEFAULTS.maxInFlight,
+  callBudget: GOVERNOR_DEFAULTS.budget,
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
   stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
-  // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
-  // Per time point; a batched call gets stage1MaxTokens x its time points.
-  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),
-  repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 32768),
+  // No output cap by default (Nik 2026-11-02: limits are instructions, not code). At a 400 cap, 10 of 184 calls once spent it all
+  // on reasoning and answered nothing. PREGRAPH_STAGE1_MAX_TOKENS / PREGRAPH_REPAIR_MAX_TOKENS set one only if ever wanted.
+  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 0),
+  repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 0),
   replicateToken: env.REPLICATE_API_TOKEN || '',
   openaiKey: env.OPENAI_API_KEY || '',
   openaiBase: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
@@ -117,7 +128,32 @@ async function defsFor(config, given) {
   try { return await loadDefs(); } catch (e) { console.warn('time graph: Story Atom definitions unavailable, using the legacy prompt: ' + e.message); return null; }
 }
 
-class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
+class TransportError extends Error { constructor(m, retryWait = 0) { super(m); this.transport = true; this.retryWaitMs = retryWait; } }
+/** The models a build may call: one per role (stage1Model, repairModel), nothing else. */
+/** A config without its own role models (a partial test or caller config) falls back to CONFIG's, never to "none allowed". */
+export const allowedModels = config => [...new Set([config.stage1Model ?? CONFIG.stage1Model, config.repairModel ?? CONFIG.repairModel].filter(Boolean).map(m => String(m).replace(/^openai\//, '')))];
+/** A build's governor (config.governor); a call outside a build gets its own, so the retry policy holds there too. */
+const governorOf = config => config.governor ?? createGovernor({ budget: GOVERNOR_DEFAULTS.maxRetries + 1, models: allowedModels(config), jitterMs: config.retryJitterMs,
+  ...(config.providerTaskLedger ? { maxRetries: 0 } : {}) });
+/**
+ * One provider attempt through the governor. Returns the Response (ok or not); a build abort or a network failure throws.
+ * `rate` counts this call's 429 waits (rate_limited, rate_wait_ms) and tells config.onRateLimit about each, as before the governor.
+ */
+async function governed(config, model, signal, request, rate) {
+  const onRetry = e => {
+    if (e.status !== 429) return;
+    rate.limited++; rate.waited += e.wait_ms;
+    config.onRateLimit?.({ attempt: rate.limited, wait_ms: e.wait_ms, code: e.code, limits: e.headers ? limitsOf(e.headers) : null });
+  };
+  try { return await governorOf(config).send(model, s => request(signal ? AbortSignal.any([signal, s]) : s), onRetry); }
+  catch (e) {
+    if (e instanceof GovernorGaveUp) return e.response;
+    if (e?.buildAbort || signal?.aborted) throw e;
+    throw new TransportError('network: ' + e.message, retryWaitMs(undefined, 0, config));
+  }
+}
+/** A non-retryable provider answer: the governor already retried what may be retried, so nothing above it tries again. */
+const httpFailure = (status, message, extra) => Object.assign(new Error(`http ${status}: ${String(message || '').slice(0, 300)}`), { transport: false, status }, extra);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // OpenAI's rate-limit headers, without the "x-ratelimit-" prefix (limit/remaining/reset for requests and tokens).
@@ -173,7 +209,7 @@ const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.
  * Directive C1 (correction.wadd.5): the Responses API. chat/completions refuses function tools together with a reasoning effort,
  * so any openai call that carries tools goes here. Messages are converted to Responses input items (assistant tool calls echoed as
  * function_call, tool results as function_call_output). Returns the same shape callModel returns on the chat path, so the caller's
- * loop is unchanged. A 429 is waited out and the same call retried, as on the chat path.
+ * loop is unchanged. A 429 is waited out and the same call retried (at most 3 times, governor.mjs), as on the chat path.
  */
 export async function responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config = CONFIG }) {
   const input = [];
@@ -195,33 +231,26 @@ export async function responsesCall({ callType, model, system, prompt, messages,
     ...(responseFormat ? { text: { format: { type: 'json_schema', ...responseFormat.json_schema } } } : {}),
     ...(cacheKey ? { prompt_cache_key: cacheKey } : {}) });
   const doFetch = config.fetch ?? fetch;
-  let limited = 0, waited = 0;
-  for (;;) {
-    let res;
-    try { res = await doFetch(`${config.openaiBase}/responses`, { method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' }, body, signal }); }
-    catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+  const rate = { limited: 0, waited: 0 };
+  {
+    // 429/5xx/network are retried inside the governor (max 3, backoff + jitter, Retry-After); 401/403 stop the build.
+    const res = await governed(config, model, signal, sig => doFetch(`${config.openaiBase}/responses`, { method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' }, body, signal: sig }), rate);
+    const { limited, waited } = rate;
     const data = await res.json().catch(() => ({}));
     const limits = limitsOf(res.headers);
-    if (res.status === 429 && data.error?.code !== 'insufficient_quota') {
-      const ms = retryWaitMs(res.headers, limited++, config);
-      config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: data.error?.code ?? data.error?.type ?? null, limits });
-      waited += ms; await sleep(ms);
-      if (signal?.aborted) throw new Error('aborted');
-      continue;
-    }
-    if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(data.error?.message || data.error || '').slice(0, 300)}`), { limited, waited });
+    if (!res.ok) throw httpFailure(res.status, data.error?.message || data.error, { limited, waited, retryWaitMs: retryWaitMs(res.headers, 0, config) });
     const out = Array.isArray(data.output) ? data.output : [];
     const text = out.filter(i => i.type === 'message').flatMap(i => i.content ?? []).filter(c => c.type === 'output_text').map(c => c.text).join('');
     const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
     const u = data.usage || {};
     const cached = nz(u.input_tokens_details?.cached_tokens);
-    return answerLogged(config, callType, model, { api: 'responses', text, calls, input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
+    return answerLogged(config, callType, model, { api: 'responses', text, calls, ...(data.status === 'incomplete' ? { incomplete: data.incomplete_details?.reason || 'incomplete' } : {}), input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
       cached: cached ?? 0, uncached: nz(u.input_tokens) !== undefined ? nz(u.input_tokens) - (cached ?? 0) : undefined,
       format: responseFormat ? 'json_schema' : 'none', cache_key: cacheKey ?? null, id: data.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited });
   }
 }
 
-export async function callModel({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+async function callModelRaw({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
   if (config.provider === 'openai' && tools?.length) return responsesCall({ callType, model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config });
   if (config.provider === 'openai') {
     const state = config.formatState ?? FORMAT_STATE;
@@ -229,34 +258,27 @@ export async function callModel({ callType, model, system, prompt, messages, too
       const fmt = !responseFormat ? null : state.jsonSchema ? responseFormat : { type: 'json_object' };
       return JSON.stringify({ model: model.replace(/^openai\//, ''), messages: messages ?? [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         ...(tools?.length ? { tools } : {}),
-        ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}),
+        ...(effort ? { reasoning_effort: effort } : {}), ...(maxTokens ? { max_completion_tokens: maxTokens } : {}), ...(verbosity ? { verbosity } : {}),
         ...(fmt ? { response_format: fmt } : {}), ...(cacheKey && state.cacheKey ? { prompt_cache_key: cacheKey } : {}) });
     };
     const headers = { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' };
-    // Directive 20: a 429 (rate limit or slow_down) is waited out and the SAME call retried until it goes through; it is
-    // never dropped. Only an empty quota (insufficient_quota) is final. Rate-limit headers come back with every answer.
+    // Incident 2026-10-29 (was directive 20's "a 429 is retried until it goes through"): every attempt goes through the build's
+    // governor (governor.mjs): at most 3 retries on 429/5xx/network with backoff + jitter and Retry-After honored, none on
+    // 400/404, and a 401/403 or an empty quota stops the whole build. Rate-limit headers come back with every answer.
     const doFetch = config.fetch ?? fetch;
-    let limited = 0, waited = 0;
+    const rate = { limited: 0, waited: 0 };
     for (;;) {
-      let res;
-      try { res = await doFetch(`${config.openaiBase}/chat/completions`, { method: 'POST', headers, body: bodyFor(), signal }); }
-      catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+      const res = await governed(config, model, signal, sig => doFetch(`${config.openaiBase}/chat/completions`, { method: 'POST', headers, body: bodyFor(), signal: sig }), rate);
+      const { limited, waited } = rate;
       const body = await res.json().catch(() => ({}));
       const limits = limitsOf(res.headers);
-      if (res.status === 429 && body.error?.code !== 'insufficient_quota') {
-        const ms = retryWaitMs(res.headers, limited++, config);
-        config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: body.error?.code ?? body.error?.type ?? null, limits });
-        waited += ms; await sleep(ms);
-        if (signal?.aborted) throw new Error('aborted');
-        continue;
-      }
       if (responseFormat && state.jsonSchema && formatRefused(res.status, body)) {
         state.jsonSchema = false; state.fallbackReason = String(body.error?.message ?? 'refused').slice(0, 300);
         config.onFormatFallback?.({ from: 'json_schema', to: 'json_object', reason: state.fallbackReason });
         continue;
       }
       if (cacheKey && state.cacheKey && cacheKeyRefused(res.status, body)) { state.cacheKey = false; config.onFormatFallback?.({ dropped: 'prompt_cache_key', reason: String(body.error?.message ?? '').slice(0, 300) }); continue; }
-      if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
+      if (!res.ok) throw httpFailure(res.status, body.error?.message || body.error, { limited, waited, retryWaitMs: retryWaitMs(res.headers, 0, config) });
       const u = body.usage || {};
       const cached = nz(u.prompt_tokens_details?.cached_tokens);
       return answerLogged(config, callType, model, { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
@@ -270,7 +292,7 @@ export async function callModel({ callType, model, system, prompt, messages, too
   const auth = { Authorization: 'Bearer ' + config.replicateToken };
   let p = await http(`${REPLICATE}/models/${model}/predictions`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' },
-    body: JSON.stringify({ input: { system_prompt: system, prompt, ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}) } }),
+    body: JSON.stringify({ input: { system_prompt: system, prompt, ...(effort ? { reasoning_effort: effort } : {}), ...(maxTokens ? { max_completion_tokens: maxTokens } : {}), ...(verbosity ? { verbosity } : {}) } }),
   }, signal);
   while (p.status && !['succeeded', 'failed', 'canceled'].includes(p.status)) {
     await sleep(1000);
@@ -280,6 +302,17 @@ export async function callModel({ callType, model, system, prompt, messages, too
   const text = Array.isArray(p.output) ? p.output.join('') : typeof p.output === 'string' ? p.output : '';
   const { input, output } = usageFromMetrics(p.metrics);
   return { text, input, output, id: p.id, metrics: p.metrics || {} };
+}
+
+export async function callModel(args) {
+  const config = args.config ?? CONFIG;
+  const invoke = () => typeof config.callModel === 'function' ? config.callModel(args) : callModelRaw(args);
+  if (!config.providerTaskLedger) return invoke();
+  const identity = JSON.stringify({ callType: args.callType, model: args.model, system: args.system, prompt: args.prompt,
+    messages: args.messages, tools: args.tools, responseFormat: args.responseFormat, cacheKey: args.cacheKey,
+    effort: args.effort, maxTokens: args.maxTokens, verbosity: args.verbosity, provider: config.provider, base: config.openaiBase });
+  const key = createHash('sha256').update(identity).digest('hex');
+  return config.providerTaskLedger.runTask(key, key, invoke, { callType: args.callType });
 }
 
 /** Runs `work` over `items`, at most `limit` at a time. */
@@ -356,6 +389,29 @@ export function notesForMisfits(entry, fields) {
 const KINDS = ['characters', 'wardrobe', 'locations', 'props', 'action', 'dialogue', 'time_of_day'];
 const NAMED = ['characters', 'wardrobe', 'locations', 'props'];
 const text1 = v => typeof v === 'string' ? v.trim() : '';
+
+export function cleanPropName(raw) {
+  const s = text1(raw);
+  const stripped = s.replace(/^(?:a|an|another|the)\s+/i, '').trim();
+  return stripped.length >= 2 ? stripped : s;
+}
+
+export function isQuoteOnlyProp(propName, sliceText = '', dialogueLines = [], actionText = '') {
+  if (!sliceText) return false;
+  const target = cleanPropName(propName).toLowerCase();
+  if (!target) return false;
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRe = new RegExp(`\\b${escaped}\\b`, 'i');
+  if (actionText && wordRe.test(String(actionText))) return false;
+  const narrationOnly = String(sliceText)
+    .replace(/“[^”]*”|"[^"]*"/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (wordRe.test(narrationOnly)) return false;
+  const quoteSpans = [...String(sliceText).matchAll(/“([^”]*)”|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '');
+  const allQuoted = [...quoteSpans, ...listOf(dialogueLines).map(text1)].join(' ');
+  return wordRe.test(allQuoted);
+}
+
 // An item the model gave as a plain string or an object with a name: [name, rest-of-the-object-as-given].
 const itemOf = it => {
   if (typeof it === 'string') return [text1(it), {}];
@@ -372,7 +428,7 @@ const countsOf = a => Object.fromEntries(KINDS.map(k => [k, k === 'action' || k 
  * is not created again, it is only referenced by name. `offered` (optional array) limits the form kinds emitted. `fieldsOf` (optional,
  * {kind: the job form's fields}): a key or enum value the form does not take is sent as text in the entry's notes, never dropped.
  */
-export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = null) {
+export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = null, sliceText = '') {
   const a = answer && typeof answer === 'object' ? answer : {};
   const has = kind => !offered || offered.includes(kind);
   const knownKeys = kind => new Set((known[kind] || []).map(n => normName(n.name)));
@@ -386,12 +442,20 @@ export function stage1Forms(answer, tp, known = {}, offered = null, fieldsOf = n
   for (const kind of NAMED) {
     const seen = new Set(), have = knownKeys(kind);
     for (const raw of listOf(a[kind])) {
-      const [name, rest] = itemOf(raw), key = normName(name);
+      const [rawName, rest] = itemOf(raw);
+      const name = kind === 'props' ? cleanPropName(rawName) : rawName;
+      const key = normName(name);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       if (kind === 'characters' && castMention(name)) { mention(name); continue; }
       // a scene heading word alone (EXT., INT./EXT.) names no place: never a location node (the place written after it is)
       if (kind === 'locations' && headingOnly(name)) continue;
+      // Quote-only props ("golden peaches", "silk crane", "fireflies") that are not already known scene props
+      // become a prop_mention on the time point rather than a physical stage prop node.
+      if (kind === 'props' && !have.has(key) && isQuoteOnlyProp(name, sliceText, a.dialogue, a.action)) {
+        mention(`prop_mention: ${name}`);
+        continue;
+      }
       if (names[kind]) names[kind].push(name);
       if (!have.has(key)) create(kind, { name, ...rest, time_points: [tp] });
     }
@@ -466,7 +530,7 @@ export function answerFor(answer, tp, n) {
  * Returns {time_points, tokens, ms, started, ended, rate_limited, limits, error?, rows: [{time_point, text, answer}]}.
  */
 export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {}, defs, context = null }) {
-  const ask = config.callModel ?? callModel;
+  const ask = callModel;
   const n = tps.length;
   const prompt = contextBlock(context) + tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
   const d = await defsFor(config, defs);
@@ -475,7 +539,9 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
   const system = tier1;
   const t0 = Date.now();
   let out = null, error = '', limited = 0, waited = 0, fields = { call_type: 'time_graph', response_format: 'none' };
-  for (let attempt = 1; attempt <= 2 && !out; attempt++) {
+  // One attempt: callModel's governor already retried what may be retried (two more layers here made 6 calls per batch).
+  let abort = null;
+  for (let attempt = 1; attempt <= 1 && !out; attempt++) {
     if (signal?.aborted) { error = 'aborted'; break; }
     try {
       const r = d
@@ -483,7 +549,7 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
         : { out: await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }) };
       out = r.out; if (r.fields) fields = r.fields;
     }
-    catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (!e.transport || signal?.aborted) break; }
+    catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (e?.buildAbort) abort = e; if (!e.transport || signal?.aborted) break; }
   }
   if (!d) fields = { ...usageFields(out, 'time_graph', tier1, ''), response_format: 'none' };
   const ended = Date.now(), ms = ended - t0;
@@ -506,13 +572,13 @@ export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, reco
     items: n <= 1 ? countsOf(answer) : Object.fromEntries(rows.map(r => [r.time_point, countsOf(r.answer)])),
     answer, raw: String(out?.text ?? '').slice(0, 2000 * n) });
   return { time_points: tps.map(t => t.time_point), tokens, ms, started: t0, ended, rate_limited: limited, rate_wait_ms: waited, limits: out?.limits ?? null,
-    ...(out ? {} : { error: error || 'failed' }), rows,
+    ...(out ? {} : { error: error || 'failed' }), ...(abort ? { abort } : {}), rows,
     // the one-point shape, kept for callers of a single time point
     ...(n === 1 ? { time_point: tps[0].time_point, text: tps[0].text, answer } : {}) };
 }
 /** Story Atom time points cut into Stage 1 calls of `size` consecutive points. */
 export const batchesOf = (tps, size = 1) => Array.from({ length: Math.ceil(tps.length / size) }, (_, i) => tps.slice(i * size, i * size + size));
-const limitOf = (config, n) => config.parallel > 0 ? config.parallel : n;
+const limitOf = (config, n) => Math.min(n, config.parallel > 0 ? config.parallel : config.maxInFlight ?? GOVERNOR_DEFAULTS.maxInFlight);
 
 /**
  * Offline measurement: the text cut into Story Atom's time points, stage1Batch per call, all calls in one wave
@@ -564,7 +630,7 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
   rows.sort((a, b) => order.indexOf(a.time_point) - order.indexOf(b.time_point));
   const tpEntries = [], newLocs = new Map();
   for (const row of rows) {
-    const f = stage1Forms(row.answer, row.time_point, known, ['time_point', 'locations'], null);
+    const f = stage1Forms(row.answer, row.time_point, known, ['time_point', 'locations'], null, row.text ?? '');
     const hit = (f.time_point ?? []).find(e => e.location);
     if (!hit) continue;
     tpEntries.push({ time_point: row.time_point, location: hit.location });
@@ -599,19 +665,60 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
  * model call for the cost log. Story Atom's validator findings at the end are returned as information (`validator`),
  * never acted on. The time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, replicateToken, config: given, context = null, checkpoint }) {
-  const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
-  const ready = providerReady(config);
-  if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
-  const ask = config.callModel ?? callModel;
+export async function runPregraph(args) {
+  const base = args.config ?? (args.replicateToken ? { ...CONFIG, replicateToken: args.replicateToken } : CONFIG);
+  const ready = providerReady(base);
+  if (!ready.ok && !base.callModel) throw new Error('missing ' + ready.missing_key_name);
+  // Incident 2026-10-29: one governor per build (governor.mjs). Every model call of this build, Stage 1 and Binding, shares
+  // its in-flight cap and call budget; a 401/403, an empty quota, a spent budget or a non-allow-listed model aborts the build.
+  const ctl = new AbortController();
+  if (args.signal) { if (args.signal.aborted) ctl.abort(); else args.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
+  const governor = base.governor ?? createGovernor({ maxInFlight: base.maxInFlight, budget: base.callBudget, models: allowedModels(base), signal: args.signal,
+    ...(base.providerTaskLedger ? { maxRetries: 0 } : {}),
+    onRetry: e => args.report?.({ type: 'model_retry', ...e }) });
+  governor.signal.addEventListener('abort', () => ctl.abort(), { once: true });
+  const config = { ...base, governor };
+  const stopped = () => {
+    const r = governor.reason;
+    // A stopped build is never done, whatever the body returned (2026-10-29: an auth abort ended done and read "graph ready").
+    const reason = r.message, out = { done: false, blocked: true, abort: r.code, reason, calls: governor.stats() };
+    args.report?.({ type: 'blocked', abort: r.code, reason, calls: out.calls });
+    return out;
+  };
+  let result;
+  try { result = await pregraphBody({ ...args, config, signal: ctl.signal }); }
+  catch (e) { if (e?.buildAbort && governor.aborted && governor.reason.code !== 'aborted') return stopped(); throw e; }
+  if (governor.aborted && governor.reason.code !== 'aborted') return { ...result, ...stopped(), time_points: result?.time_points ?? 0 };
+  await args.record?.({ kind: 'model_calls', ...governor.stats() });
+  return { ...result, calls: governor.stats() };
+}
+
+async function pregraphBody({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, scope, config, context = null, checkpoint }) {
+  const ask = callModel;
   const tally = { time_points: 0, flagged: 0, jobs: 0 };
   const result = (extra, summary) => ({ ...extra, stage1: summary ?? null, ...tally });
   const aborted = () => signal?.aborted;
 
+  // A build that can never start does not wait forever (2026-10-30: a retry polled a project with 0 time points for hours).
+  // Only a running ingest is waited on, up to waitMaxMs. No source, a failed ingest or no actionable job stops the build with
+  // that reason once it has held for waitBlockedMs (an ingest that just started may answer once before its run is listed).
+  const STOP = { waiting_for_source: ['PREGRAPH_NO_SOURCE', 'the project has no source text to build from'],
+    ingest_failed: ['PREGRAPH_INGEST_FAILED', 'the source could not be read into time points'] };
   const next = async () => {
+    const t0 = Date.now();
+    let heldSince = null;
     for (;;) {
       const job = jobOf(await client.call('story_atom_next', { project_id: project }));
       if (job.done || job.graph_done || job.stage === 'repair' || (job.job && job.forms)) return job;
+      const ingesting = job.status === 'running';
+      const held = STOP[job.stage] ?? (!ingesting && job.blocked === true ? ['PREGRAPH_NO_JOB', 'Story Atom offered no job to work on'] : null);
+      heldSince = held ? heldSince ?? Date.now() : null;
+      const [code, why] = held && Date.now() - heldSince >= (config.waitBlockedMs ?? 5000) ? held
+        : Date.now() - t0 >= (config.waitMaxMs ?? 600000) ? ['PREGRAPH_WAIT_TIMEOUT', 'the source was still being read after ' + Math.round((Date.now() - t0) / 1000) + ' s'] : [];
+      if (code) {
+        report({ type: 'blocked', stage: job.stage ?? (ingesting ? 'ingest' : null), abort: code, reason: 'The build cannot start: ' + why + '.' });
+        throw new Error(code);
+      }
       // While the source is still being cut, next answers with the run's status.
       report({ type: 'waiting', status: job.loop_status ?? null });
       await sleep(config.waitPollMs ?? 500);   // was 3 s: the cut of a script now lands in a few seconds
@@ -636,9 +743,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200) });
     }
     if (!lost && reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
-    // Story Atom now runs one submit per project at a time and answers a replay from its receipt (a batch replay writes
-    // nothing), so the build never sits idle: a batch goes again at once; any other job gets a short cursor watch (was up
-    // to 15 minutes) and then the one resubmit. An already_applied answer to that resubmit means the first write landed.
+    // Story Atom answers an idempotent replay from its receipt. After one lost receipt, further ambiguity blocks the run.
     const waitMs = extra.batch_time_points ? -1 : lost ? config.recoverLostWaitMs ?? 10000 : config.recoverWaitMs ?? 10000, pollMs = config.recoverPollMs ?? 2000, t0 = Date.now();
     for (; waitMs >= 0;) {
       const moved = await next();
@@ -650,18 +755,26 @@ export async function runPregraph({ client, project, report = () => {}, record =
       await sleep(pollMs);
     }
     if (extra.batch_time_points) {
-      // A batch replay is safe (Story Atom runs one submit per project at a time and writes no time point twice), so a
-      // resubmit whose answer is lost too goes again, up to batchResubmits times, instead of ending the run.
+      // A batch replay is safe and bounded to one resubmit; further ambiguity blocks the run.
       for (let n = 1; ; n++) {
         try { return { reply: await client.call('story_atom_submit', args) }; }
         catch (error) {
-          if (aborted() || n >= (config.batchResubmits ?? 10) || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+          if (aborted() || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+          if (n >= 1) {
+            report({ type: 'submit_outcome_ambiguous', job: job.job, reason: String(error.message).slice(0, 200) });
+            return { reply: { isError: true, content: [{ text: 'submit outcome is still ambiguous after one safe replay' }] } };
+          }
           report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200), resubmit: n });
           await sleep(Math.min(30000, (config.resubmitBaseMs ?? 1000) * 2 ** n));
         }
       }
     }
-    reply = await client.call('story_atom_submit', args);
+    try { reply = await client.call('story_atom_submit', args); }
+    catch (error) {
+      if (aborted() || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+      report({ type: 'submit_outcome_ambiguous', job: job.job, reason: String(error.message).slice(0, 200) });
+      return { reply: { isError: true, content: [{ text: 'submit outcome is still ambiguous after one safe replay' }] } };
+    }
     if (reply?.structuredContent?.already_applied && reply.structuredContent.accepted === false) {
       report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0, replay: true });
       return { reply: { structuredContent: { accepted: true, last_submit: reply.structuredContent.last_submit } }, recovered: true, moved: await next() };
@@ -702,6 +815,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
         const total = Number(jobOf(await client.call('story_atom_projects', { action: 'open', project_id: project })).time_points) || 0;
         ids = Array.from({ length: Math.max(0, total - first + 1) }, (_, i) => pad(first + i));
       }
+      if (config.callBudget === CONFIG.callBudget) config.governor?.raise?.(ids.length * CALLS_PER_TIME_POINT);   // an explicit budget stays as set
       texts = [];
       for (let i = 0; i < ids.length; i += 96) for (const s of jobOf(await client.call('story_atom_source', { project_id: project, time_points: ids.slice(i, i + 96) })).source ?? []) texts.push(s);
       texts.sort((a, b) => a.order - b.order);
@@ -719,17 +833,15 @@ export async function runPregraph({ client, project, report = () => {}, record =
     report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
     // ready: answered rows not saved yet (batch save); wake: the batch saver waiting for the next answers
     const ready = [];
+    let settledBatches = 0;
     let wake = null;
     const fan = pool(batches, limit, async b => {
       let call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
-      // only a failed call goes again, alone (stage1Retries); the rest of the wave never waits on it
-      for (let n = 1; call.error && call.error !== 'aborted' && n <= (config.stage1Retries ?? 2) && !ctl.signal.aborted; n++) {
-        report({ type: 'stage1_retry', time_points: b.map(t => t.time_point), attempt: n });
-        call = await stage1Call({ tps: b, config, signal: ctl.signal, record, context });
-      }
+      // The provider-task ledger owns the only automatic retry and shares its two-attempt cap across layers.
       rows.push(call);
       for (const row of call.rows) waiting.get(row.time_point).resolve(row);
-      ready.push(...call.rows);
+      ready.push(...(call.error ? [] : call.rows));
+      settledBatches++;
       if (wake) { const w = wake; wake = null; w(); }
       if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
     });
@@ -743,10 +855,17 @@ export async function runPregraph({ client, project, report = () => {}, record =
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
       for (const [k, v] of Object.entries(job.forms || {})) if (v?.fields && typeof v.fields === 'object') fieldsOf[k] = v.fields;
       const forms = {};
+      const knownPropKeys = new Set((known.props || []).map(n => normName(n.name)));
       for (const row of answered) {
         if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
-        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name) && !(kind === 'characters' && castMention(name))) presenceSeen.push({ time_point: row.time_point, kind, name }); }
-        const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf);
+        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) {
+          const [rawName] = itemOf(raw);
+          const name = kind === 'props' ? cleanPropName(rawName) : rawName;
+          if (!normName(name) || (kind === 'characters' && castMention(name))) continue;
+          if (kind === 'props' && !knownPropKeys.has(normName(name)) && isQuoteOnlyProp(name, row.text ?? '', row.answer?.dialogue, row.answer?.action)) continue;
+          presenceSeen.push({ time_point: row.time_point, kind, name });
+        }
+        const f = stage1Forms(row.answer, row.time_point, known, offered, fieldsOf, row.text ?? '');
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
           else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];
@@ -772,9 +891,12 @@ export async function runPregraph({ client, project, report = () => {}, record =
     if (!scope && job.windows && config.stage1Batching !== false) {
       const order = new Map(texts.map((t, i) => [t.time_point, i])), total = texts.length;
       let saved = 0;
-      while (saved < total) {
+      while (saved < total && (settledBatches < batches.length || ready.length > 0)) {
         if (aborted()) return bail({ stopped: true });
-        if (!ready.length) await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        if (!ready.length) {
+          if (settledBatches >= batches.length) break;
+          await new Promise(r => { wake = r; signal?.addEventListener('abort', () => r()); });
+        }
         if (aborted()) return bail({ stopped: true });
         if (!ready.length) continue;
         // at most stage1SaveMax time points per write (story order): every saved batch lands whole well inside Story Atom's
@@ -796,17 +918,24 @@ export async function runPregraph({ client, project, report = () => {}, record =
         if (n?.job && n.forms) job = n;   // fresh known_nodes for the next batch, or the job after Stage 1
         else if (saved >= total) job = await next();
       }
-      if (job.stage === 'extract') job = await next();
+      if (job.stage === 'extract' && !rows.some(call => call.error)) job = await next();
     }
 
     // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
     // after every submit, so a name Story Atom already holds is referenced, never created again.
-    while (!done(job) && job.stage === 'extract') {
+    while (!done(job) && job.stage === 'extract' && !rows.some(call => call.error)) {
       if (aborted()) return bail({ stopped: true });
       const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
       if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
       const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
       if (!answered || aborted()) return bail({ stopped: true });
+      const failedAnswers = answered.filter(row => row.error);
+      if (failedAnswers.length) {
+        await fan;
+        const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+        report({ type: 'stage1_blocked', failed_time_points: failedAnswers.map(row => row.time_point), provider_task_failures });
+        return bail({ blocked: true, stage: 'stage1_retry_required', failed_time_points: failedAnswers.map(row => row.time_point), provider_task_failures });
+      }
       const forms = formsOf(job, answered);
       const s0 = Date.now();
       const { reply, recovered, moved } = await submit(job, forms);
@@ -822,6 +951,11 @@ export async function runPregraph({ client, project, report = () => {}, record =
     summary = summarise(rows, config, started, { submits: tally.jobs, submit_ms: submitMs });
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
+    if (summary.failed) {
+      const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+      report({ type: 'stage1_blocked', failed_time_points: rows.filter(call => call.error).flatMap(call => call.time_points), provider_task_failures });
+      return result({ blocked: true, stage: 'stage1_retry_required', failed: summary.failed, provider_task_failures }, summary);
+    }
   }
   try { await writePresence({ client, project, presence: presenceSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
   try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
@@ -829,6 +963,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
 
   // ---- Stage 2: Graph Binding (studio/skill/binding.mjs) --------------------------------------------------------------
   let binding = null;   // runBinding's answer: its per-step stats travel on the result (binding_round1), nothing else changes
+  if (config.governor?.aborted) return result({ stopped: true }, summary);
   if (!done(job)) {
     const { runBinding } = await import('./skill/binding.mjs');
     const t2 = Date.now();
@@ -836,6 +971,11 @@ export async function runPregraph({ client, project, report = () => {}, record =
     report({ type: 'stage2_mode', mode: 'binding' });
     binding = await runBinding({ client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
     await record({ kind: 'stage2_mode_done', mode: 'binding', project, ms: Date.now() - t2 });
+    const provider_task_failures = await config.providerTaskLedger?.failures?.() ?? [];
+    if (provider_task_failures.length) {
+      report({ type: 'binding_blocked', provider_task_failures });
+      return result({ blocked: true, stage: 'binding_retry_required', provider_task_failures }, summary);
+    }
     // Close-out: Binding writes through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
     while (!done(job) && job.stage !== 'repair') {
@@ -850,7 +990,9 @@ export async function runPregraph({ client, project, report = () => {}, record =
   // Story Atom ends either done:true (stage 'satisfied', validation problems as information) or the old 'repair' stop.
   // Story Atom's validator findings after the pass: counted by kind, reported, never repaired here.
   const validator = {};
-  for (const p of job.validation?.problems ?? []) validator[p.kind] = (validator[p.kind] || 0) + 1;
+  // A node with empty born_from whose allowed parent kinds do not exist in the graph at all (Time Graph builds only the lower
+  // levels) is counted apart as `<kind>_no_parent_nodes`: no edge could have been written, so it is not an edge-writing miss.
+  for (const p of job.validation?.problems ?? []) { const k = p.no_candidates ? p.kind + '_no_parent_nodes' : p.kind; validator[k] = (validator[k] || 0) + 1; }
   const info = { story_atom_stage: done(job) ? 'satisfied' : job.stage, validator };
   report({ type: 'done', ...info, ...tally });
   return result({ done: true, ...info, ...placeOf(place), ...(binding?.round1 ? { binding_round1: binding.round1 } : {}) }, summary);

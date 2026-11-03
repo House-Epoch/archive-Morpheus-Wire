@@ -11,6 +11,7 @@ import { nodeId } from './ids.mjs';
 import { noteLine, mergeNotes } from './notes.mjs';
 
 export const TIME_OF_DAY = Object.freeze(['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night']);
+export const DELIVERY_MODES = Object.freeze(['on_camera', 'voiceover', 'off_screen']);
 
 const ref = (kinds, description) => ({ type: 'ref', kinds, description });
 const refs = (kinds, description) => ({ type: 'ref[]', kinds, description });
@@ -19,7 +20,8 @@ export const TIME_POINT_FIELDS = Object.freeze({
   cast: refs(['characters'], 'Every cast member present in this moment.'),
   props: refs(['props'], 'Every prop seen, held or used in this moment.'),
   action: { type: 'text', description: 'What happens on screen in this moment, in plain words.' },
-  dialogue: { type: 'text[]', description: 'Each line spoken or shown in this moment, exact words as written.' },
+  dialogue: { type: 'text[]', description: 'Each line spoken or shown in this moment, exact words as written (strings or {line, speaker?, delivery?} objects).' },
+  delivery: { type: 'enum', enum: DELIVERY_MODES, description: 'Default delivery for lines in this time point when set at the time-point level (on_camera, voiceover, off_screen).' },
   time_of_day: { type: 'enum', enum: TIME_OF_DAY, description: 'Only when the text states or plainly shows it; empty = carries over from the last stated one.' },
 });
 // time_of_day empty is the normal "carries over" case, never an empty-field flag
@@ -38,8 +40,39 @@ export function buildTimePointForm(graph = null) {
   };
 }
 
+function normalizeTimePointDialogueInput(rawDialogue, rawDelivery) {
+  if (rawDialogue === undefined) return { hasDialogue: false, items: undefined, bad: [] };
+  if (rawDialogue === null || rawDialogue === '' || (Array.isArray(rawDialogue) && rawDialogue.length === 0)) {
+    return { hasDialogue: true, items: [], bad: [] };
+  }
+  const list = Array.isArray(rawDialogue) ? rawDialogue : [rawDialogue];
+  const items = [], bad = [];
+  for (const x of list) {
+    if (typeof x === 'string') {
+      const s = x.trim();
+      if (!s) continue;
+      if (rawDelivery && DELIVERY_MODES.includes(rawDelivery)) {
+        items.push({ line: s, delivery: rawDelivery });
+      } else {
+        items.push(s);
+      }
+    } else if (x && typeof x === 'object' && !Array.isArray(x)) {
+      const line = String(x.line ?? x.text ?? x.name ?? '').trim();
+      if (!line) { bad.push(x); continue; }
+      const entry = { line };
+      if (typeof x.speaker === 'string' && x.speaker.trim()) entry.speaker = x.speaker.trim();
+      const del = x.delivery ?? rawDelivery;
+      if (typeof del === 'string' && DELIVERY_MODES.includes(del)) entry.delivery = del;
+      items.push(entry);
+    } else {
+      bad.push(x);
+    }
+  }
+  return { hasDialogue: true, items, bad };
+}
+
 /**
- * Submit TIME POINT FORM entries: [{time_point, location?, cast?, props?, action?, dialogue?, time_of_day?}].
+ * Submit TIME POINT FORM entries: [{time_point, location?, cast?, props?, action?, dialogue?, delivery?, time_of_day?}].
  * Only the fields given are written. Nothing is refused: what fits a field is written to the time point; what does not
  * (unknown field, enum miss, unresolved reference, unknown time point) is kept as text on a notes node for that time
  * point. Fields left out raise a notice. Returns {written, rejected, flags}.
@@ -52,11 +85,34 @@ export async function submitTimePointForm(store, { project_id, entries }) {
     const { entry: e0 } = asEntry(raw);
     const tp = e0.time_point;
     const known = typeof tp === 'string' && graph.timePoints.has(tp);
-    const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip: ['time_point'] });
+    const dNorm = normalizeTimePointDialogueInput(e0.dialogue, e0.delivery);
+    const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip: ['time_point', ...(dNorm.hasDialogue ? ['dialogue'] : [])] });
+    if (dNorm.bad.length) lines.push(noteLine('dialogue', dNorm.bad));
+    if (dNorm.hasDialogue) values.dialogue = dNorm.items;
     if (e0.time_point !== undefined && !known) lines.push(noteLine('time_point', tp));
     if (known) {
       const patch = {};
-      for (const [k, v] of Object.entries(values)) patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
+      for (const [k, v] of Object.entries(values)) {
+        if (k === 'delivery') continue; // folded onto dialogue entries below
+        patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
+      }
+      // If delivery was provided without dialogue, apply delivery to existing dialogue entries on this time point
+      if (values.delivery && !dNorm.hasDialogue) {
+        const curTp = await store.get('sa_time_points', { project_id, id: tp });
+        if (curTp && Array.isArray(curTp.dialogue) && curTp.dialogue.length) {
+          patch.dialogue = curTp.dialogue.map(item => (typeof item === 'string' ? { line: item, delivery: values.delivery } : { ...item, delivery: values.delivery }));
+        }
+        // Also update any dialogue nodes anchored at this time point
+        for (const n of graph.nodes.values()) {
+          if (n.kind === 'dialogue' && (n.time_points || []).includes(tp)) {
+            const r = await updateNodeMerged(store, {
+              project_id, id: n.id, reason: 'time point delivery updated',
+              build: cur => ({ fields: { ...cur.fields, delivery: values.delivery, _user_edited: true } }),
+            });
+            if (!r.missing) graph.nodes.set(n.id, r.node);
+          }
+        }
+      }
       const row = await store.update('sa_time_points', { project_id, id: tp }, patch);
       await resolveRepairedRejections(store, project_id, tp, Object.keys(values));
       const missing = FLAGGED_WHEN_MISSING.filter(f => !(f in values) && isEmpty(row[f]));

@@ -9,7 +9,8 @@
 // everything built on the old base stale (rule 11, along born_from).
 import { isTimePoint } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
-import { getWorkspace, MEDIA_ID_RE } from './workspaces.mjs';
+import { getWorkspace, setWorkspaceStyle, MEDIA_ID_RE } from './workspaces.mjs';
+import { changeGraph } from './pass.mjs';
 import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
@@ -37,7 +38,7 @@ export function locationSlot(row, role) {
   return ['location_draft', 'location_final'].find(s => cur.some(l => l.slot === s && l.stale))
     ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
 }
-export const BOARD_SIZE = 6;
+export const BOARD_SIZE = 4;
 
 // THE SHEET FIELD (EJ 2026-10-26): a cast member either has its full sheet or is explicitly skipped. fields.sheet holds the media id
 // of the sheet's front piece (written here when that piece is linked) or "skip" (the person's choice, written through the form). Any
@@ -48,11 +49,27 @@ const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra)
 
 // The style reference lives on the L6 media_style node (one current style_ref link per node). A workspace id, as Morpheus
 // Wire sends it, resolves to the media style that workspace uses (or the core default); any other node must be a media_style.
+// A workspace with no media style yet (a fresh story) gets "The story look" filed through the same forms the Studio uses
+// (story_atom_change media_style), and the workspace is told to use it: the first style reference never fails for a missing node.
+const STORY_LOOK = 'The story look';
+const PLAIN_LOOK_LINE = "The look of the person's style reference picture.";
+async function ensureStyleNode(store, project_id, workspace_id) {
+  const first = async () => (await store.list('sa_nodes', { project_id, kind: 'media_style' }))[0]?.id ?? null;
+  let id = await first();
+  if (!id) {
+    await changeGraph(store, { project_id, forms: { media_style: [{ name: STORY_LOOK, style_line: PLAIN_LOOK_LINE, description: PLAIN_LOOK_LINE }] } });
+    id = await first();
+  }
+  if (!id) fail('NO_STYLE_NODE');
+  await setWorkspaceStyle(store, { project_id, workspace_id, media_style: id });
+  return id;
+}
 async function styleNodeOf(store, project_id, node, workspace_id) {
   let id = node;
   if (node === workspace_id || (typeof node === 'string' && node.startsWith('workspace_'))) {
     const ws = await getWorkspace(store, project_id, node);
     id = ws.media_style || (await getProject(store, project_id)).default_media_style || null;
+    if (!id) id = await ensureStyleNode(store, project_id, node);
   }
   const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
   if (row?.kind !== 'media_style') fail('NO_STYLE_NODE');
@@ -89,7 +106,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   }
   const at = new Date().toISOString();
   const link = { link_id, node, media_id, role, ...(slot ? { slot } : {}), workspace_id, time_point, rebase, at, stale: false };
-  const result = { ok: true, node, media_id, snap_back: null, stale: [] };
+  const result = { ok: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
   if (target.table === 'sa_projects') {
     // the project cover (2:3) hangs on the project node
     if (role === 'cover') await store.update('sa_projects', { id: project_id }, { cover_media_id: media_id });
@@ -107,12 +124,12 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
         const others = target.row.media.filter(l => l !== same).map(l => (same.superseded && replaces(l) ? { ...l, superseded: true } : l));
         // Handed again as the base, it becomes the base (a re-hand never drops it back), so its own words no longer make it stale.
         await store.update(target.table, { project_id, id: target.row.id }, { media: [...others, { ...same, rebase: Boolean(same.rebase || rebase), stale: false, stale_reason: null, superseded: false, at }] });
-        return { ok: true, duplicate: true, refreshed: true, node, media_id, snap_back: null, stale: [] };
+        return { ok: true, duplicate: true, refreshed: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
       }
       const patch = { ...(rebase && !same.rebase ? { rebase: true } : {}), ...(slot && same.slot !== slot ? { slot } : {}) };
       if (Object.keys(patch).length) await store.update(target.table, { project_id, id: target.row.id }, { media: target.row.media.map(l => (l === same ? { ...l, ...patch } : l)) });
       if (patch.slot) await fillSheet(store, project_id, target, slot, media_id, same.stale);
-      return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
+      return { ok: true, duplicate: true, node, resolved_node: node, media_id, snap_back: null, stale: [] };
     }
     const older = (target.row.media || []).map(l => (replaces(l) ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
@@ -165,18 +182,32 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 6 consecutive workspace time points, split at a location change (one location per board, rule 16).
+ * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
-export function boardsOf(order, timePoints, locations) {
+export function boardsOf(order, timePoints, locations, arrangement = null) {
   const tp = new Map(timePoints.map(t => [t.id, t])), loc = new Map(locations.map(n => [n.id, n]));
+  const pickOfTp = new Map();
+  if (Array.isArray(arrangement?.picks)) {
+    for (const [idx, p] of arrangement.picks.entries()) {
+      const pid = p?.pick_id || `pick_${idx + 1}`;
+      for (const id of p?.time_points || []) if (!pickOfTp.has(id)) pickOfTp.set(id, pid);
+    }
+  }
   const boards = [];
-  let cur = [], curPlace = null;
+  let cur = [], curPlace = null, curPickId = null;
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
-    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace))) { boards.push(cur); cur = []; curPlace = null; }
+    const pickId = pickOfTp.get(id) || null;
+    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+      boards.push(cur);
+      cur = [];
+      curPlace = null;
+      curPickId = null;
+    }
     cur.push(id);
     curPlace = place || curPlace;
+    curPickId = pickId || curPickId;
   }
   if (cur.length) boards.push(cur);
   return boards;
@@ -197,52 +228,98 @@ const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes
 export async function requiredMedia(store, project_id, workspace_id) {
   const ws = await getWorkspace(store, project_id, workspace_id);
   const inWs = new Set(ws.time_points);
-  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const [rawNodes, rawTps, edges, allWorkspaces, project] = await Promise.all([
+    store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
+    store.list('sa_time_points', { project_id }),
+    store.list('sa_edges', { project_id }),
+    store.list('sa_workspaces', { project_id }),
+    getProject(store, project_id),
+  ]);
+  const wsById = new Map((allWorkspaces || []).map(w => [w.id, w]));
+  const defaultStyle = project?.default_media_style ?? null;
+  const targetStyle = ws.media_style || defaultStyle;
+  const inStylePool = l => {
+    if (!l.workspace_id || l.workspace_id === workspace_id) return true;
+    const otherWs = wsById.get(l.workspace_id);
+    if (!otherWs) return false;
+    const otherStyle = otherWs.media_style || defaultStyle;
+    return !targetStyle || !otherStyle || otherStyle === targetStyle;
+  };
+  const has = (links, roles, tp = undefined) =>
+    links.some(l => roles.includes(l.role) && inStylePool(l) && (tp === undefined || !l.time_point || l.time_point === tp));
   // one item per same_as group (same-as.mjs): a place written twice is made once, on its canonical node
-  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
+  // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. Graph Binding writes an alias as a born_from edge from one
+  // character to another (the Studio's foldCharacters reads the same): follow it to the root; a cycle folds into its earliest-listed member.
+  const isCast = id => byId.get(id)?.kind === 'characters';
+  const order = new Map(nodes.map((n, i) => [n.id, i]));
+  const aliasOf = new Map();
+  for (const e of edges) {
+    if (e.relation && e.relation !== 'born_from') continue;
+    const child = canonOf(e.child_id), parent = canonOf(e.parent_id);
+    if (child !== parent && isCast(child) && isCast(parent) && !aliasOf.has(child)) aliasOf.set(child, parent);
+  }
+  const rootOf = id => {
+    const path = [], at = new Map();
+    let cur = id;
+    while (cur !== undefined && !at.has(cur)) { at.set(cur, path.length); path.push(cur); cur = aliasOf.get(cur); }
+    if (cur === undefined) return path[path.length - 1];
+    return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
+  };
   const present = new Set();
   for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant on the workspace brings its base identity, whose one sheet covers it
+  // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. An alias on the workspace brings its root identity
+  for (const id of [...present]) {
+    if (!isCast(id)) continue;
+    const base = byId.get(id).fields?.identity_of;
+    present.add(rootOf(isCast(base) ? base : id));
+  }
 
   const items = [];
-  const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
+  const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
   // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
   // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
   // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
   const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
-    has_media: has(currentLinks(s.media), ['state', 'reference'], workspace_id), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
-      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference'], workspace_id) })) });
+    has_media: has(currentLinks(s.media), ['state', 'reference']), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference']) })) });
   // a location step is filled only by a link of that very slot (one draft never fills the final; Morpheus Wire links location_final under slot location_topdown)
   const needSlot = (n, slot) => {
     const matchSlot = l => l.slot === slot || (slot === 'location_final' && l.slot === 'location_topdown');
-    if (!currentLinks(n.media).some(l => matchSlot(l) && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' });
+    if (!currentLinks(n.media).some(l => matchSlot(l) && inStylePool(l))) items.push({ node: n.id, slot, kind: 'reference' });
   };
   // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
   // route prop_grid) over the base and every CONFIRMED, not-dropped state, required only while a confirmed state has no cell
   // image. Never prop_mode: a prop state is a cell of its grid. states = the ordered state ids, n = how many states (the base is cell 1).
   const propItems = n => {
-    if (!currentLinks(n.media).some(l => (l.slot === 'prop_base' || l.role === 'icon') && (!l.workspace_id || l.workspace_id === workspace_id)))
+    if (!currentLinks(n.media).some(l => (l.slot === 'prop_base' || l.role === 'icon') && inStylePool(l)))
       items.push({ node: n.id, slot: 'prop_base', kind: 'reference', route: 'prop_base' });
     const confirmed = nodes.filter(s => stateConfirmed(s) && s.fields?.of_node === n.id);
-    if (confirmed.some(s => !has(currentLinks(s.media), ['state', 'reference'], workspace_id)))
+    if (confirmed.some(s => !has(currentLinks(s.media), ['state', 'reference'])))
       items.push({ node: n.id, slot: 'prop_grid', kind: 'reference', route: 'prop_grid', states: confirmed.map(s => s.id), n: confirmed.length });
   };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') {
-      // an age variant is its own sheet, requested as an edit of its base identity (route identity_variant)
-      const base = n.fields?.identity_of ? byId.get(n.fields.identity_of) : null;
+      // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant (identity_of another character) gets no item of its own
+      if (byId.get(n.fields?.identity_of)?.kind === 'characters') continue;
+      // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. Only the root asks; an alias's own sheet never fills the root's
+      if (rootOf(n.id) !== n.id) continue;
       // Done only once its turnaround sheet is made: the sheet's FRONT crop (slot cast_turnaround_front, Morpheus Wire's dissect) or a
       // whole sheet. A plain portrait (a person's photo or a picked picture) is the sheet's source, image 3, not the sheet (EJ 2026-10-26).
       // A whole finished sheet the person linked counts too: role sheet, or a reference whose slot or label names it a turnaround.
       // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
       const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
-        && (!l.workspace_id || l.workspace_id === workspace_id));
-      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...(base?.kind === 'characters' ? { route: 'identity_variant', parent: base.id } : {}) });
+        && inStylePool(l));
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
     }
     else if (n.kind === 'props') propItems(n);
-    else if (n.kind === 'wardrobe') need(n, 'wardrobe', ['reference', 'sheet']);
-    else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
+    // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
+    else if (n.kind === 'locations' && n.fields?.parent) {
+      // Nik 2026-10-30: places are the top-level 3 steps only; rooms reuse their parent's pictures. A sub-location gets no item
+    }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down
       for (const slot of LOCATION_SLOTS) needSlot(n, slot);
@@ -256,13 +333,34 @@ export async function requiredMedia(store, project_id, workspace_id) {
     }
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));
-  const boards = boardsOf(ws.time_points, tps, nodes.filter(n => n.kind === 'locations'));
+  const locNodes = nodes.filter(n => n.kind === 'locations');
+  const boards = boardsOf(ws.time_points, tps, locNodes, ws.arrangement ?? null);
+  const boardsByWs = new Map();
+  const getWsBoards = wId => {
+    if (!wId) return null;
+    if (boardsByWs.has(wId)) return boardsByWs.get(wId);
+    const other = wsById.get(wId);
+    const list = other ? boardsOf(other.time_points || [], tps, locNodes, other.arrangement ?? null) : [];
+    boardsByWs.set(wId, list);
+    return list;
+  };
+  const sameBoardTps = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, idx) => v === b[idx]);
+  const hasBoardOutput = (links, slot, board) => {
+    const first = board[0];
+    return links.some(l => {
+      if (l.role !== slot || !inStylePool(l)) return false;
+      if (l.time_point && l.time_point !== first) return false;
+      if (!l.workspace_id || l.workspace_id === workspace_id) return true;
+      const otherBoards = getWsBoards(l.workspace_id) || [];
+      return otherBoards.some(ob => sameBoardTps(ob, board));
+    });
+  };
   for (const board of boards) {
     const first = board[0];
-    const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], workspace_id, id));
+    const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], id));
     if (!framed) items.push({ node: first, slot: 'storyboard', kind: 'board', time_point: first, time_points: board });
     const slot = OUTPUT_SLOT[ws.output];
-    if (!has(currentLinks(tpRow.get(first)?.media), [slot], workspace_id, first))
+    if (!hasBoardOutput(currentLinks(tpRow.get(first)?.media), slot, board))
       items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board });
   }
   return items;

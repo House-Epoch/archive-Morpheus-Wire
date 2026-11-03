@@ -47,7 +47,8 @@ export function loadDefs(root = process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT) {
 
 // Fields every kind shares (Story Atom LEVEL FORM); the rest of fieldsOf(kind) are the kind's own.
 export const LEVEL_FIELD_NAMES = ['name', 'description', 'born_from', 'time_points', 'confidence', 'notes'];   // notes: free text, appended on update (Story Atom LEVEL FORM)
-export const kindFieldNames = (defs, kind) => Object.keys(defs.fieldsOf(kind)).filter(f => !LEVEL_FIELD_NAMES.includes(f));
+// enrichment fields (service/sa/forms.mjs) are filled by the enrichment run, never asked of the extraction calls
+export const kindFieldNames = (defs, kind) => Object.keys(defs.fieldsOf(kind)).filter(f => !LEVEL_FIELD_NAMES.includes(f) && !defs.fieldsOf(kind)[f].enrichment);
 
 // ---------------------------------------------------------------- Tier 1: the schema block
 const fieldText = (name, f) => {
@@ -203,11 +204,12 @@ export function renderShape(schema) {
  * Returns {out, fields} where fields are the cost-log fields every model row carries: call_type, cached_tokens,
  * uncached_tokens, response_format (json_schema | json_object | none), cache_key, tier1_hash, tier2_hash.
  */
-export async function tieredCall(ask, { callType, tier1, tier2 = '', tier3, format = null, model, effort, maxTokens, verbosity, signal, config }) {
+// json: true asks the API for JSON mode when a call has no schema of its own (the API then guarantees parseable JSON).
+export async function tieredCall(ask, { callType, cacheType = callType, tier1, tier2 = '', tier3, format = null, json = false, model, effort, maxTokens, verbosity, signal, config }) {
   const messages = tieredMessages({ tier1, tier2, tier3 });
-  const key = cacheKey(callType, tier1, tier2);
+  const key = cacheKey(cacheType, tier1, tier2);
   const out = await ask({ callType, model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages,
-    responseFormat: format ? responseFormat(callType, format) : undefined, cacheKey: key, effort, maxTokens, verbosity, signal, config });
+    responseFormat: format ? responseFormat(callType, format) : json ? { type: 'json_object' } : undefined, cacheKey: key, effort, maxTokens, verbosity, signal, config });
   return { out, fields: usageFields(out, callType, tier1, tier2) };
 }
 /** Cost-log fields of one model answer (cached vs uncached input tokens per call type). */
@@ -317,6 +319,16 @@ export function prevalidate(defs, read, forms) {
 export const reasonKey = r => String(r).replace(/\b(?:time_point|character|location|prop|wardrobe|dialogue|action)[a-z0-9_]*\b/g, '<id>').replace(/"[^"]*"/g, '"..."').replace(/\d+/g, 'N').slice(0, 160);
 
 // ---------------------------------------------------------------- prompt files + Tier 1 text
+/**
+ * Nik 2026-11-02: no code caps on a model's answer. Binding and enrichment calls carry this instruction instead: be efficient,
+ * with the old cap stated as the most a call should spend. The time graph carries none.
+ */
+export const BINDING_ROOM = 32768;   // a binding call (whole list, bucket, reconcile, mentions, merge check)
+export const MICRO_ROOM = 400;       // one two-wave micro-call (one target)
+export const ENRICH_ROOM = 32768;    // one enrichment call
+export const efficiencyLine = upTo => 'EFFICIENCY: Be efficient. Spend only what this answer needs: think briefly, answer only in the requested JSON with no commentary, ' +
+  'keep each quote to the few words that show it and each reason to one line. This call has room for up to about ' + upTo.toLocaleString('en-US') +
+  ' tokens, thinking included; most answers need far less.';
 const promptCache = new Map();
 /** The call type's instructions: pregraph/skill/prompts/<name>.md, LF line endings (checkout-independent Tier 1), trimmed, read once. */
 export function loadPrompt(name) {
@@ -367,7 +379,16 @@ export function castMention(name) {
 }
 /** {descriptor, tokens}: descriptor = a role/description ("older woman", "the bartender"), not a personal name; tokens = the name words without titles. */
 export function personalName(name) {
-  const base = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/['’]s\b/g, '');
+  const norm = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ');
+  const possMatch = norm.match(/^(.+?)[’']s\s+(.+)$/);
+  if (possMatch) {
+    const possessor = words(possMatch[1]).filter(t => !ARTICLES.has(t) && !TITLES.has(t));
+    const head = words(possMatch[2]).filter(t => !ARTICLES.has(t));
+    if (head.length && head.every(t => GENERIC.has(t) || TITLES.has(t))) {
+      return { descriptor: true, tokens: head, possessor };
+    }
+  }
+  const base = norm.replace(/['’]s\b/g, '');
   const raw = words(base);
   let tokens = raw.filter(t => !ARTICLES.has(t));
   while (tokens.length && TITLES.has(tokens[0])) tokens = tokens.slice(1);   // leading titles; a lone title leaves nothing
@@ -378,6 +399,8 @@ const tokenMatch = (a, b, loose) => a === b || (loose && Math.min(a.length, b.le
 /** True when two names are different personas (so neither may descend from, or be an age variant of, the other). */
 export function identityConflict(nameA, nameB) {
   const a = personalName(nameA), b = personalName(nameB);
+  if (a.possessor?.length && !b.descriptor && a.possessor.every(t => b.tokens.some(u => tokenMatch(t, u, a.possessor.length === 1)))) return true;
+  if (b.possessor?.length && !a.descriptor && b.possessor.every(t => a.tokens.some(u => tokenMatch(t, u, b.possessor.length === 1)))) return true;
   if (a.descriptor || b.descriptor) return false;
   const [s, l] = a.tokens.length <= b.tokens.length ? [a.tokens, b.tokens] : [b.tokens, a.tokens];
   return !s.every(t => l.some(u => tokenMatch(t, u, s.length === 1)));

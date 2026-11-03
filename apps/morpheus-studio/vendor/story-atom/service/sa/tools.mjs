@@ -4,27 +4,30 @@
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
-import { createProject, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
-import { startIngest, readRun, listRuns } from './runs.mjs';
+import { createProject, deleteProject, projectDeletionPhase, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
+import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
 import { graphReadback } from './graph_readback.mjs';
-import { startPregraphRun } from './pregraph_runs.mjs';
+import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { setCover } from './cover.mjs';
 import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
 import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
 import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
+import { startEnrichment } from '../../skills/sa-enrich/run/enrich.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
-import { placementAnchor } from './sources.mjs';
+import { placementAnchor, reserveSourceUpload, getReservedSource } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
-import { find, readNode, readWindow, readGraph, readSource, overview } from './reads.mjs';
+import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
+import { compileStoryMap } from './story-map.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
-import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
-  buildWorkspaceForm, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
+  buildWorkspaceForm, submitWorkspaceForm, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import { styleReference } from './media-inputs.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 import { statesAction } from './states.mjs';
+import { completeAnnotations } from './annotations.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
@@ -80,7 +83,7 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
 
 export const TOOLS = [
   { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
-    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
+    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to start; list the saved projects with story_atom_projects first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Ingest only: converts the upload to plain text and cuts it into time points (about 25 tokens, 8 seconds each) in the background. Returns {project_id, run}; poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} to build the graph.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
       anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
   { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
@@ -89,28 +92,34 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, job: s('The job id from story_atom_next.'), forms: formsSchema,
       all_windows: { type: 'boolean', description: 'Extract only: these forms answer EVERY pending extract time point. One bulk write; the pass moves on to cleanup.' },
       batch_time_points: { type: 'array', items: { type: 'string' }, description: 'Extract only: the time point ids these forms answer (any set, any order). Written now as one batch; the pass moves on once every time point is in. A replayed batch writes nothing.' } }, ['project_id', 'job', 'forms']) },
-  { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node; the change is applied to its current version, and anything that does not fit a field is kept as text in notes. Notes are appended by default; to replace a known node\'s notes text give node, replace_notes: true and notes (the full new text; "" removes the notes). Earlier versions stay readable.',
+  { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node; the change is applied to its current version, and anything that does not fit a field is kept as text in notes. Notes are appended by default; to replace a known node\'s notes text give node, replace_notes: true and notes (the full new text; "" removes the notes). Earlier versions stay readable. GRAPH EDITS (same forms the web Studio uses; ids come from story_atom_find / story_atom_node, never invented): RENAME {forms:{<kind>:[{node:"character_ren",name:"Ren Okada"}]}}. MERGE two characters into one person (alias; born_from is the node full parent list: give its current parents plus the target): {forms:{characters:[{node:"character_ren",born_from:["character_ren_okada"]}]}}. UNMERGE (unalias): write the same node with its born_from without that character, [] when none is left. RETIRE an erroneous node nothing references: {forms:{node_retire:[{node,expected_version,reason,time_points:["time_point_0001"]}]}}; a refusal lists the blockers. SEMANTIC RELATION (done_by, spoken_by, held_by, involves, positioned_at, same_as): {forms:{semantic_relation:[{node,relation:"held_by",target,time_points:[...]}]}} (operation:"remove" takes one away). TIME POINT: {forms:{time_point:[{time_point:"time_point_0001",location,cast,props,action,dialogue}]}}. Read the answer: rejected lists what was refused and why.',
     inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
-  { name: 'story_atom_find', annotations: READ, description: 'Search the graph: query matches id / name / description; filter by kind, level (1-6) or a time point range (from/to). Returns the verbatim source slices of the time points it touches.',
-    inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id']) },
-  { name: 'story_atom_node', annotations: READ, description: 'Read one node: fields, born_from parents, children, current media and its verbatim source slices.',
-    inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
-  { name: 'story_atom_window', annotations: READ, description: 'Read the time points from..to with verbatim source text, their TIME POINT fields and the nodes touching them.',
-    inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
-  { name: 'story_atom_graph', annotations: READ, description: 'Read the whole active graph: time points with verbatim text, nodes, born_from parents, semantic facts and counts.',
-    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: whole-word ranked search over id / name / folded aliases / description / notes; filter by kind, level (1-6), co-occurring with_nodes, or a time point range (from/to). Returns matching canonical nodes with summary cards and scenes, plus up to 8 verbatim source slices (pass with_source: true for up to 24).',
+    inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.'), with_nodes: { type: 'array', items: { type: 'string' }, description: 'Optional list of node ids that must co-occur on the same time points.' }, with_source: { type: 'boolean', description: 'Include up to 24 source slices instead of the default 8.' } }, ['project_id']) },
+  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, inbound relation counts + 5 most recent (pass include_inbound: true for the full list), current media links, and exact verbatim source slices.',
+    inputSchema: obj({ project_id: project, node: s('Node id.'), include_inbound: { type: 'boolean', description: 'Include the full inbound_relations.items list instead of only counts per relation and the 5 most recent.' } }, ['project_id', 'node']) },
+  { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, 1-line card summaries, unified dialogue, actions, cast, props, and location. Pass snap: true to expand outward so split sentences and multi-TP dialogue stay whole.',
+    inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
+  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (scenes, cast_roster, location_roster, story_compass, entity node_cards without line-level noise or raw indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "scenes" or "story_map" for navigation).',
+    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'cards'], description: 'Use "cards" for compact entity & scene summary cards, rosters, and story_compass.' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards.' } }, ['project_id']) },
   { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
-  { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
+  { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps, after_time_point: s('Optional time point id (time_point_0140) to insert the new source after. Its time points land strictly between that one and the next existing time point; existing time points are not changed. Omit to append at the end of the story.') }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
-  { name: 'story_atom_run', annotations: READ, description: 'Status of an owned background run: job / jobs, done, result or error code. Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback.',
+  { name: 'story_atom_run', title: 'Check status / poll progress of a background run (job)', annotations: READ, description: 'Check status / poll progress of a background run (a job): ingest, graph build (pregraph), enrichment, add-source or graph-note runs. Give the run id returned by the tool that started it; call again every few seconds until done is true. Returns job / jobs progress, done, result or an error code (check run status here, not in the graph). Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
   { name: 'story_atom_pregraph_start', annotations: WRITE,
-    description: 'Start Story Atom’s graph build for an owned project. The build runs in the background and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
+    description: 'Start Story Atom’s graph build for an owned project. The build runs in the background (Stage 1 Time Graph throws each 8-second time point into its own raw mini-graph; Stage 2 Graph Binding then merges identities, locations, pronouns and dialogue/action/wardrobe owners into one unified graph—do not flag or manually fix raw unmerged nodes during Stage 1) and returns a durable run id. Poll story_atom_run {run}; graph_status is confirmed from Story Atom’s canonical next-job readback.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_pregraph_recover', annotations: WRITE,
+    description: 'Recover a graph_missing run in the same owned project using only succeeded durable provider-task results. Optional source_text imports the exact owner-held Studio source when Story Atom has no source rows. It never calls a provider and refuses if receipts or empty-graph preconditions are missing. Poll story_atom_run {run}.',
+    inputSchema: obj({ project_id: project, source_run_id: s('The existing Studio graph_missing run id being recovered.'), source_text: s('Exact source text already stored for this same owner and project; used only when canonical Story Atom source rows are missing.'), source_name: s('Original source filename, when available.') }, ['project_id', 'source_run_id']) },
+  { name: 'story_atom_pregraph_retry', annotations: WRITE,
+    description: 'Manually retry one failed model task from an owned project graph build. Supply the exact task_key shown in the failed run. Only that failed task receives a new attempt generation; completed model tasks are reused from the durable ledger.',
+    inputSchema: obj({ project_id: project, task_key: s('Exact 64-character task key shown in provider_task_failures.') }, ['project_id', 'task_key']) },
   { name: 'story_atom_timegraph_start', annotations: WRITE,
     description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
@@ -122,21 +131,32 @@ export const TOOLS = [
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps,
       after_time_point: s('Time point id the person confirmed; the new time points land right after it. Omit to append at the end.'),
       context: s('Optional context block for the scoped build: who and where, from the placement the person confirmed.') }, required: ['project_id'] } },
+  { name: 'story_atom_enrich_start', annotations: WRITE,
+    description: 'sa-enrich: enrich a built graph for an owned project, as one background run: looks, wardrobe, condition states, place looks and motion, each tagged provenance evidence or inferred. One live run per project: a call while it runs returns the same run (already_running); once done it returns the finished run (done) until force: true starts a new one. Poll story_atom_run {run}; result.enrichment = {windows, calls, counts_before, counts_after, written}.',
+    inputSchema: obj({ project_id: project, force: { type: 'boolean', description: 'Run again after a finished run.' } }, ['project_id']) },
   { name: 'story_atom_graph_note_write', annotations: WRITE, inputSchema: GRAPH_NOTE_WRITE_INPUT,
     description: 'Graph note, path (a) DIRECT WRITE, for a small, simple note you can already express: give the note (the person’s words) and, when you can, the change as Story Atom forms (story_atom_change shape). The forms are written exactly as given and the note is kept as a notes line on every node in about. You choose this path; for anything moderate, larger or complex use story_atom_graph_note_inbox.' },
   { name: 'story_atom_graph_note_inbox', annotations: WRITE, inputSchema: GRAPH_NOTE_INBOX_INPUT,
     description: 'Graph note, path (b) INBOX HANDOFF, for a moderate, larger or complex request: the item goes to the inbox, Postman splits it per level and each level specialist writes its part. Returns inbox_id / run at once; poll story_atom_run {run} for the receipt (deliveries, what each level wrote, changed). You choose this path; small simple notes can use story_atom_graph_note_write.' },
   { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
     description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
-  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces). ' +
+  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS & TIER 1 MACRO STRUCTURE: list projects, create, open (overview with scenes, cast_roster, location_roster, and start_here), story_map (scenes, 4-cell board_candidates with shot_packet, time_point_cards, cast_roster, location_roster, deterministic indexes: name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report), scenes (scene list or single scene), state_at (point-in-time character look, wardrobe, active states, co-present cast, and dialogue in a scene or time_point), readiness (pre-generation readiness check), or reserve_source_upload (get a signed upload_url/upload_token to PUT/POST a local script file). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
-      'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'confirm_story', 'cover'] }, name: s('Name for create.'), project_id: project,
+      'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id. delete_preview checks readiness; delete permanently erases story data after exact confirm_project_id. For a complete project deletion, use studio_projects delete to clean chats and media before the story.',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'story_map', 'scenes', 'state_at', 'readiness', 'reserve_source_upload', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create or file_name for reserve_source_upload.'), project_id: project,
+      scene_id: s('For scenes or state_at: scene id (e.g. scene_01).'),
+      node: s('For state_at: character node id or name.'),
+      time_point: s('For state_at: time point id.'),
+      include_cards: { type: 'boolean', description: 'For scenes or story_map: include time_point_cards.' },
+      include_details: { type: 'boolean', description: 'For scenes or story_map: include full arrays (full time_points/props on scenes, or full board_candidates/time_points/indexes on story_map).' },
+      confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
-    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, aspect_ratio?} / select / reorder {time_points} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
-    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
+    description: 'Workspaces: list / read / form (the settings form + story_map 4-cell board_candidates) / submit_form {entries: [{workspace?, name, output, time_points?, media_style?, aspect_ratio?, arrangement?}]} (applies workspace settings: an entry without workspace creates one, with workspace changes that one; rejections come back in rejected and as flags; style_ref is not a field) / create {name, output, time_points?, media_style?, aspect_ratio?, arrangement?} / select / reorder {time_points, arrangement?} / arrangement {arrangement} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. Set the style reference before cast images. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
+    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'submit_form', 'create', 'select', 'reorder', 'arrangement', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
       name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'),
+      arrangement: { type: 'object', description: 'Optional cut arrangement ({target_seconds, picks, narration_script}) scoping picks and board splits on this workspace.' },
+      entries: { type: 'array', items: { type: 'object' }, description: 'For submit_form: workspace form entries (fields of the form action).' },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS, description: 'The shape the person chose in conversation. Returned on read/create/aspect as aspect_ratio (null = 16:9).' } }, ['project_id', 'action']) },
   { name: 'story_atom_states', annotations: WRITE,
     description: 'CONFIRM STATES: the gate before any state picture is generated. list: each cast\'s suggested, confirmed and dropped states. ' +
@@ -158,30 +178,42 @@ export const TOOLS = [
       time_points: { type: 'array', items: { type: 'string' }, description: 'Time point ids where the state shows. Required for add.' } }, ['project_id', 'action']) },
   { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
     inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
-  { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
+  { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid by this call; a rebuild is a priced wave approved through story_atom_approval.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), rebase: { type: 'array', items: obj({ node: s('Changed node id.'), choice: { type: 'string', enum: ['rebase', 'edit_only', 'keep_old'] } }, ['node', 'choice']) } }, ['project_id', 'workspace_id']) },
   {name:'story_atom_approval',annotations:WRITE,
-    description:'Present a canonical saved wave estimate in chat or voice, record the person’s explicit current contextual yes/no, or read its outcome. No widget click is needed. Present first and wait for the actual answer; confirmation evidence is agent-attested, not independently authenticated speech. Never invent a quote or treat general permission, silence, unrelated yes or a preview as approval. The first decision wins; after uncertain delivery use status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery explicitly forward that unchanged decision again; ambiguous delivery and consumed grants cannot be retried. This tool approves only the frozen wave and never submits provider work.',
-    inputSchema:obj({action:{type:'string',enum:['present','confirm','status','retry_delivery']},project_id:project,workspace_id:s('Owned workspace id.'),wave_id:s('Existing frozen wave_<32 hex>.'),
+    description:'APPROVE (conversational / agent-delegated): when the person approves or asks you to run/approve in the chat, call action "approve" with delegated_in_chat:true: one call reviews and approves the exact frozen wave (references, cover, storyboards, output/clip, rebuild, or a generate_all handle) and returns its frozen price, item list and approval result. Nothing about the delegation is stored; no separate present/confirm round-trip is needed. You can also present a saved wave estimate (action "present"), record the person’s response (action "confirm"), or check status (action "status"). After uncertain delivery use status with the same presentation_id; when status returns retry_allowed:true after a definitive unused-grant rejection, retry_delivery forwards that unchanged decision again. A prepared single job (the Studio Make this change cast edit on route cast_edit, or one image on route studio_image) is approved with action "approve", job_id and delegated_in_chat:true instead of wave_id; the answer gives job_id, route, status and credits.',
+    inputSchema:obj({action:{type:'string',enum:['present','confirm','status','retry_delivery','approve']},project_id:project,workspace_id:s('Owned workspace id.'),wave_id:s('Existing frozen wave_<32 hex>.'),
+      job_id:s('For approve only, instead of wave_id: a prepared single job_<32 hex> on route cast_edit or studio_image.'),
+      manifest_hash:s('For approve with job_id: the prepared job manifest_hash (64 hex). Optional: read from the job when left out.'),
+      expected_version:{type:'integer',minimum:1,description:'For approve with job_id: the prepared job version. Optional: read from the job when left out.'},
       presentation_id:s('Exact model-visible presentation_id returned by present; required for confirm/status/retry_delivery. Recovery reuses the saved decision and does not request or replace person evidence.'),
       channel:{type:'string',enum:['chat','voice']},person_quote:s('Exact current person response, never invented or paraphrased.'),
       in_reply_to_presented_estimate:{type:'boolean',description:'True only when this exact person response answers the estimate/question just presented in this conversation.'},
-      person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id','wave_id'])},
-  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing. The person may use the APPROVE button, or the separate story_atom_approval present/confirm chat/voice path for a saved wave.',
+      delegated_in_chat:{type:'boolean',description:'For approve only: true when the person delegated this approval to you in the chat. Not stored.'},
+      person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id'])},
+  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: a text summary of the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing. Approve with story_atom_approval (present then confirm, or approve when the person delegated it in chat).',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
       manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
       estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },
-  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to six time points and their decisions. With decisions it only RECORDS them; a regenerate is approved only by the person pressing it in the widget.',
-    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 6 },
-      decisions: { type: 'array', maxItems: 6, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
+  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to four time points and their decisions. With decisions it only RECORDS keep/edit/regenerate intent; a regenerate is a separately priced job approved through story_atom_approval. REVIEW ASSIST: review each frame against the time-point verbatim text, sheets and states, style reference, continuity and final_prompt; tell the person per item what matches and what contradicts, propose keep or redo with a note; advisory, the person decides, never auto-keep or spend on your own.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 4 },
+      decisions: { type: 'array', maxItems: 4, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
   // PERSON-ONLY widget action (shared press contract): hidden from the model (MCP Apps visibility app, ChatGPT private),
   // callable by the widget only, and it needs the widget ticket the model never sees.
   { name: 'story_atom_press', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
     description: 'Widget only: the person pressed APPROVE, a frame regenerate / CONFIRM DECISIONS, or REBASE.',
     inputSchema: obj({ ticket: s('The widget ticket from the preview _meta.'), payload: { type: 'object', description: 'What the person pressed.' } }, ['ticket']) },
-];
+].map(completeAnnotations);
 export const PERSON_ONLY = new Set(['story_atom_press']);
+
+// The window loop (next/submit) belongs to the graph-build engine and the Studio. Outside hosts build the graph with
+// story_atom_pregraph_start and never window the script themselves, so their tools/list omits these and their calls are refused.
+export const STUDIO_HOST = 'morpheuswire-studio';
+export const HOST_HIDDEN = new Set(['story_atom_next', 'story_atom_submit']);
+export const hostTools = host => host === STUDIO_HOST ? TOOLS : TOOLS.filter(t => !HOST_HIDDEN.has(t.name));
+// A host that is known and is not the Studio may not call a hidden tool; an unknown host (a lost session) passes.
+export const hostRefuses = (host, name) => !!host && host !== STUDIO_HOST && HOST_HIDDEN.has(name);
 
 // one source argument → the ingest input (file object, URL, local path when allowed, or text)
 async function sourceInput(a, { textOnly, readFile }) {
@@ -191,6 +223,11 @@ async function sourceInput(a, { textOnly, readFile }) {
   if (a.source_path !== undefined) {
     const src = String(a.source_path || '').trim();
     if (!src) fail('MISSING_SOURCE');
+    const reserved = await getReservedSource(src);
+    if (reserved) {
+      if (reserved.text) return { text: reserved.text, file_name: reserved.file_name };
+      if (reserved.bytes) return { bytes: reserved.bytes, file_name: reserved.file_name, mime_type: reserved.mime_type };
+    }
     if (/^https?:\/\//i.test(src)) {
       let file_name = null;
       try { file_name = decodeURIComponent(new URL(src).pathname.split('/').filter(Boolean).at(-1) || '') || null; } catch { fail('INVALID_FILE_URL'); }
@@ -212,8 +249,10 @@ async function callToolCore(ctx, user, name, a = {}) {
   const deps = { getDocument: getUploadedDocument, textOnly: process.env.SA_TEXT_ONLY === 'true', readFile: readFileSync, ...(ctx.deps || {}) };
   if (!user) fail('UNAUTHORIZED');
   if (typeof a.project_id === 'string') {
-    const project = await ownedProject(store, user, a.project_id);
-    a = { ...a, project_id: project.id };
+    const allowDeleting = name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(a.action);
+    const project = await ownedProject(store, user, a.project_id, {allowDeleting});
+    const confirmMatches = typeof a.confirm_project_id === 'string' && [a.project_id, project.id, project.identity_id, project.legacy_id].filter(Boolean).includes(a.confirm_project_id);
+    a = { ...a, project_id: project.id, ...(confirmMatches ? { confirm_project_id: project.id } : {}) };
   }
   const owned = () => ownedProject(store, user, a.project_id);
   const ingest = async (project_id, after_time_point = null) => {
@@ -228,6 +267,17 @@ async function callToolCore(ctx, user, name, a = {}) {
       await owned();
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     }
+    case 'story_atom_pregraph_recover': {
+      await owned();
+      return startPregraphRecoveryRun(store, user, a.project_id, { config: deps.pregraphConfig, source_run_id: a.source_run_id, source_text: a.source_text, source_name: a.source_name });
+    }
+    case 'story_atom_pregraph_retry': {
+      await owned();
+      if (!/^[0-9a-f]{64}$/.test(a.task_key || '')) fail('TASK_NOT_RETRYABLE');
+      const task = await store.get('sa_provider_tasks', { project_id: a.project_id, task_key: a.task_key });
+      if (!task || !['failed', 'in_flight'].includes(task.state)) fail('TASK_NOT_RETRYABLE');
+      return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig, retryTaskKey: a.task_key })) };
+    }
     case 'story_atom_timegraph_start': await owned(); return { project_id: a.project_id, ...(await startTimeGraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     case 'story_atom_graphbinding_start': await owned(); return { project_id: a.project_id, ...(await startGraphBindingRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     case 'story_atom_addsource_build': {
@@ -235,6 +285,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before starting
       return { project_id: a.project_id, ...(await startAddSourceBuild(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps })) };
     }
+    case 'story_atom_enrich_start': await owned(); return { project_id: a.project_id, ...(await startEnrichment(store, { project_id: a.project_id, force: a.force === true }, { config: deps.pregraphConfig })) };
     case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
     case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
     case 'story_atom_graph_note_investigate': await owned(); return { project_id: a.project_id, ...(await startInvestigation(store, user, a, { config: deps.pregraphConfig })) };
@@ -242,17 +293,22 @@ async function callToolCore(ctx, user, name, a = {}) {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
       const run = await ingest(p.id);
-      return withContinuation({ project_id: p.id, ...run, next: 'Poll story_atom_next {project_id} until it returns a job, then fill its forms and story_atom_submit.' });
+      return withContinuation({ project_id: p.id, ...run, next: 'Ingest only. Poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} and poll its run.' }, { then: 'story_atom_pregraph_start' });
     }
     case 'story_atom_add_source': {
       await owned();
       const run = await ingest(a.project_id, a.after_time_point ?? null);
-      return withContinuation({ project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' });
+      return withContinuation({ project_id: a.project_id, ...run, next: 'Ingest only. Poll story_atom_run {run} until the ingest is done, then call story_atom_pregraph_start {project_id} (or use story_atom_addsource_build, which adds the source and builds only the new part in one run).' }, { then: 'story_atom_pregraph_start' });
     }
     case 'story_atom_next': {
       await owned();
-      const runs = await listRuns(store, a.project_id);
-      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_'));   // graph notes run beside the loop
+      let runs = await listRuns(store, a.project_id);
+      // A 'running' row this process is not running (a restart cut it off) never holds the loop: it is marked interrupted,
+      // so a build asking next gets the project's real state instead of "running" forever.
+      let swept = false;
+      for (const r of runs) if (r.status === 'running' && !isLive(r.run) && await interruptRun(store, r)) swept = true;
+      if (swept) runs = await listRuns(store, a.project_id);
+      const running = runs.find(r => r.status === 'running' && r.run !== ctx.pregraphRunId && !r.kind.startsWith('graph_note_') && r.kind !== 'enrichment');   // graph notes and enrichment run beside the loop
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       const latestIngest = runs.find(r => r.kind === 'ingest_source');
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
@@ -271,9 +327,9 @@ async function callToolCore(ctx, user, name, a = {}) {
     }
     case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
-    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
-    case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);
-    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id);
+    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true });
+    case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
+    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode, include_cards: a.include_cards === true });
     case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
@@ -294,6 +350,9 @@ async function callToolCore(ctx, user, name, a = {}) {
       return r;
     }
     case 'story_atom_projects': {
+      if(['delete_begin','delete_commit','delete_abort'].includes(a.action))return projectDeletionPhase(store,user,a.project_id,a.confirm_project_id,a.action);
+      if (a.action === 'delete' || a.action === 'delete_preview') return deleteProject(store, user, a.project_id, a.confirm_project_id, a.action === 'delete_preview');
+      if (a.action === 'reserve_source_upload') return await reserveSourceUpload({ store, user, file_name: a.name || 'script.md' });
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
@@ -302,6 +361,10 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
         story_confirmed: storyConfirmed(await getProject(store, a.project_id)) }; }
+      if (a.action === 'story_map') { await owned(); return readStoryMap(store, a.project_id, { include_details: a.include_details === true, include_cards: a.include_cards === true }); }
+      if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true, include_details: a.include_details === true }); }
+      if (a.action === 'state_at') { await owned(); return readStateAt(store, a.project_id, { node: a.node, scene_id: a.scene_id, time_point: a.time_point }); }
+      if (a.action === 'readiness') { await owned(); return readReadiness(store, a.project_id); }
       if (a.action === 'confirm_story') {
         const p = await markStoryConfirmed(store, user, a.project_id);
         return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };
@@ -316,11 +379,14 @@ async function callToolCore(ctx, user, name, a = {}) {
         case 'list': return { workspaces: await listWorkspaces(store, project_id) };
         case 'read': return { ...(await getWorkspace(store, project_id, workspace_id)), style_reference: await styleReference(store, project_id, workspace_id) };
         case 'form': return buildWorkspaceForm({ timePoints: (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id),
-          mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id) });
-        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, aspect_ratio: a.aspect_ratio });
+          mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id),
+          storyMap: await compileStoryMap(store, project_id) });
+        case 'submit_form': return submitWorkspaceForm(store, { project_id, entries: a.entries });
+        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, aspect_ratio: a.aspect_ratio, arrangement: a.arrangement });
         case 'select': return selectWorkspace(store, { project_id, workspace_id });
-        case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points });
-        case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style, style_ref: a.style_ref });
+        case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points, arrangement: a.arrangement });
+        case 'arrangement': return setWorkspaceArrangement(store, { project_id, workspace_id, arrangement: a.arrangement });
+        case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style });
         case 'aspect': return setWorkspaceAspect(store, { project_id, workspace_id, aspect_ratio: a.aspect_ratio });
         case 'delete': return deleteWorkspace(store, { project_id, workspace_id });
         default: fail('UNKNOWN_ACTION');
@@ -348,6 +414,7 @@ async function callToolCore(ctx, user, name, a = {}) {
 }
 
 export async function callTool(ctx, user, name, args = {}) {
+  if (ctx.store.lifecycle && name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(args.action))
+    return ctx.store.lifecycle(args.project_id, base => callTool({...ctx,store:base}, user, name, args));
   return publicizeProjectReferences(ctx.store, user, await callToolCore(ctx, user, name, args));
 }
-

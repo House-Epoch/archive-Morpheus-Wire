@@ -31,7 +31,7 @@ function approvalOf(a) {
 }
 
 function decisionsOf(ws, decisions) {
-  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 6) fail('INVALID_FRAME_DECISIONS', ['1 to 6 decisions, one per frame']);
+  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 4) fail('INVALID_FRAME_DECISIONS', ['1 to 4 decisions, one per frame']);
   if(new Set(decisions.map(d=>d?.time_point)).size!==decisions.length)fail('DUPLICATE_TIME_POINT');
   return decisions.map(d => {
     if (!d || !isTimePoint(d.time_point) || !FRAME_VALUES.includes(d.value) || (d.job_id !== undefined && !JOB_RE.test(String(d.job_id)))) fail('INVALID_FRAME_DECISIONS', ['each decision: {time_point, value: regenerate|edit|keep, job_id?}']);
@@ -77,7 +77,7 @@ export async function previewApprove(ctx, user, a) {
   const approval = approvalOf(a);
   return { widget: 'approve', project_id: a.project_id, workspace_id: a.workspace_id, ...approval,
     estimate_credits: Number.isFinite(a.estimate_credits) ? a.estimate_credits : null, buttons: ['not_yet', 'approve'],
-    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. Use the APPROVE button or, for a saved wave, the separate story_atom_approval present/confirm path for an explicit contextual person chat/voice response.',
+    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. The person approves by default: the APPROVE button or, for a saved wave, story_atom_approval present then confirm with their words. If the person told you in chat you may approve on their behalf, call story_atom_approval action approve yourself; every approval returns the price and items.',
     _meta: widgetMeta(ctx, user, a.project_id, a.workspace_id, 'approve') };
 }
 

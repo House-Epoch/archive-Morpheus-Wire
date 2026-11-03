@@ -1,7 +1,8 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
-// 25-word time points (rule 17: 25 words = 1 time point = 5 s), numbered after any existing ones.
-import { createHash } from 'node:crypto';
+// Legacy 25-word cut kept for old fixtures. Live ingest and recovery use token-slicer.mjs (~25 tokens = 1 time point = 8 s).
+import { createHash, randomUUID } from 'node:crypto';
+
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
 import { sourceId, timePointId, isTimePoint } from './ids.mjs';
 
@@ -38,7 +39,7 @@ export async function addUpload(store, { project_id, file, bytes, file_name, mim
 
 // one segmentation at a time per project in this process: numbering is max(order)+1, so two at once would collide
 const locks = new Map();
-function withProjectLock(project_id, fn) {
+export function withProjectLock(project_id, fn) {
   const prev = locks.get(project_id) || Promise.resolve();
   const run = prev.catch(() => {}).then(fn);
   const tail = run.catch(() => {});
@@ -80,7 +81,7 @@ export function insertPlan(existing, anchor, m) {
 }
 
 /**
- * Cut a source into 25-word time points (rule 17). Default: numbered after the project's last time point.
+ * LEGACY word cut (old fixtures only; live paths use segmentSourceIntoTokenSlices). Numbered after the project's last time point.
  * after_time_point (a time point id): the new time points sit strictly between that time point and the next existing
  * one; existing rows are never touched. Unknown id -> NO_SUCH_TIME_POINT.
  * Idempotent: a source that already has time points returns those ids and adds nothing (each source word maps to
@@ -119,4 +120,178 @@ export function segmentSource(store, project_id, source_id, { after_time_point =
     }
     throw new Error('TIME_POINT_ID_EXHAUSTED');
   });
+}
+
+
+// Signed upload reservations so external agents can upload a local script file via HTTP PUT/POST without pasting 50 KB into chat.
+// Persisted in Supabase Storage (`studio-attachments/reserved-uploads/<token>.json`) when SUPABASE_URL + SUPABASE_SECRET_KEY are set,
+// so reservations survive redeployments and multi-replica routing, with no silent catch blocks.
+const UPLOAD_TTL_MS = 15 * 60 * 1000;
+const UPLOAD_BUCKET = 'studio-attachments';
+const _uploadReservations = new Map();
+
+function supabaseStorageConfig(env = process.env) {
+  const url = String(env?.SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = String(env?.SUPABASE_SECRET_KEY || env?.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !key) return null;
+  const auth = { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) };
+  return { url, auth };
+}
+
+async function saveReservationToStorage(rec, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const cfg = supabaseStorageConfig(env);
+  if (!cfg) return;
+  const serialized = JSON.stringify({
+    upload_token: rec.upload_token,
+    user: rec.user,
+    file_name: rec.file_name,
+    expires_at: rec.expires_at,
+    bytes_b64: rec.bytes ? Buffer.from(rec.bytes).toString('base64') : null,
+    text: rec.text ?? null,
+    mime_type: rec.mime_type ?? null,
+  });
+  const objectUrl = `${cfg.url}/storage/v1/object/${UPLOAD_BUCKET}/reserved-uploads/${rec.upload_token}.json`;
+  const putObject = () => fetchImpl(objectUrl, {
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+    headers: { ...cfg.auth, 'Content-Type': 'application/json', 'x-upsert': 'true' },
+    body: serialized,
+  });
+  let res = await putObject();
+  if (!res.ok && (res.status === 404 || res.status === 400)) {
+    const bodyText = await res.text();
+    if (/bucket.*not.*found/i.test(bodyText)) {
+      const createRes = await fetchImpl(`${cfg.url}/storage/v1/bucket`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+        headers: { ...cfg.auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: UPLOAD_BUCKET, name: UPLOAD_BUCKET, public: false }),
+      });
+      if (!createRes.ok && createRes.status !== 409) {
+        throw new Error(`UPLOAD_STORAGE_BUCKET_FAILED:${createRes.status}`);
+      }
+      res = await putObject();
+    } else {
+      throw new Error(`UPLOAD_STORAGE_WRITE_FAILED:${res.status}`);
+    }
+  }
+  if (!res.ok) {
+    throw new Error(`UPLOAD_STORAGE_WRITE_FAILED:${res.status}`);
+  }
+}
+
+async function removeReservationFromStorage(token, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const cfg = supabaseStorageConfig(env);
+  if (!cfg) return;
+  const objectUrl = `${cfg.url}/storage/v1/object/${UPLOAD_BUCKET}/reserved-uploads/${token}.json`;
+  const res = await fetchImpl(objectUrl, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(10000),
+    headers: cfg.auth,
+  });
+  if (!res.ok && res.status !== 404 && res.status !== 400) {
+    throw new Error(`UPLOAD_STORAGE_DELETE_FAILED:${res.status}`);
+  }
+}
+
+async function loadReservationFromStorage(token, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const cfg = supabaseStorageConfig(env);
+  if (!cfg) return null;
+  const objectUrl = `${cfg.url}/storage/v1/object/${UPLOAD_BUCKET}/reserved-uploads/${token}.json`;
+  const res = await fetchImpl(objectUrl, {
+    method: 'GET',
+    signal: AbortSignal.timeout(15000),
+    headers: cfg.auth,
+  });
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) {
+    throw new Error(`UPLOAD_STORAGE_READ_FAILED:${res.status}`);
+  }
+  const parsed = JSON.parse(await res.text());
+  if (!parsed || parsed.expires_at <= Date.now()) {
+    await removeReservationFromStorage(token, { fetchImpl, env });
+    return null;
+  }
+  const rec = {
+    upload_token: parsed.upload_token,
+    user: parsed.user,
+    file_name: parsed.file_name,
+    expires_at: parsed.expires_at,
+    bytes: parsed.bytes_b64 ? Buffer.from(parsed.bytes_b64, 'base64') : null,
+    text: parsed.text ?? null,
+    mime_type: parsed.mime_type ?? null,
+  };
+  _uploadReservations.set(token, rec);
+  return rec;
+}
+
+function sweepExpiredReservations() {
+  const now = Date.now();
+  for (const [k, v] of _uploadReservations.entries()) {
+    if (v.expires_at <= now) _uploadReservations.delete(k);
+  }
+}
+
+export async function reserveSourceUpload({ user, file_name = 'script.md', publicUrl = '', fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  sweepExpiredReservations();
+  const upload_token = `upload_${randomUUID().replace(/-/g, '')}`;
+  const base = String(publicUrl || env?.SA_PUBLIC_URL || process.env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
+  const upload_url = `${base}/upload/${upload_token}`;
+  const rec = {
+    upload_token,
+    user,
+    file_name: file_name || 'script.md',
+    expires_at: Date.now() + UPLOAD_TTL_MS,
+    bytes: null,
+    text: null,
+    mime_type: null,
+  };
+  _uploadReservations.set(upload_token, rec);
+  await saveReservationToStorage(rec, { fetchImpl, env });
+  return {
+    upload_token,
+    upload_url,
+    file_name: file_name || 'script.md',
+    expires_in_seconds: UPLOAD_TTL_MS / 1000,
+    how: 'PUT or POST the raw file bytes (or JSON {text, file_name}) to upload_url, then pass source_path: upload_token (or upload_url) to story_atom_start or story_atom_add_source.',
+  };
+}
+
+export async function putReservedSource(tokenInput, { bytes = null, text = null, file_name = null, mime_type = null } = {}, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  sweepExpiredReservations();
+  const match = String(tokenInput || '').match(/upload_[0-9a-f]{32}/i);
+  const token = match ? match[0].toLowerCase() : null;
+  const rec = token ? (_uploadReservations.get(token) || await loadReservationFromStorage(token, { fetchImpl, env })) : null;
+  if (!rec || rec.expires_at <= Date.now()) throw new Error('NO_SUCH_UPLOAD_RESERVATION');
+  if (file_name) rec.file_name = file_name;
+  if (mime_type) rec.mime_type = mime_type;
+  if (typeof text === 'string' && text.trim()) {
+    rec.text = text;
+    rec.bytes = null;
+  } else if (bytes && bytes.length > 0) {
+    rec.bytes = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+    rec.text = null;
+  } else {
+    throw new Error('EMPTY_SOURCE');
+  }
+  _uploadReservations.set(token, rec);
+  await saveReservationToStorage(rec, { fetchImpl, env });
+  return {
+    ok: true,
+    upload_token: rec.upload_token,
+    file_name: rec.file_name,
+    bytes_received: rec.bytes ? rec.bytes.length : Buffer.byteLength(rec.text || '', 'utf8'),
+  };
+}
+
+export async function getReservedSource(tokenOrUrl, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  sweepExpiredReservations();
+  const match = String(tokenOrUrl || '').match(/upload_[0-9a-f]{32}/i);
+  if (!match) return null;
+  const token = match[0].toLowerCase();
+  const cached = _uploadReservations.get(token);
+  const rec = (cached && (cached.text || cached.bytes)) ? cached : (await loadReservationFromStorage(token, { fetchImpl, env }) || cached);
+  if (!rec || rec.expires_at <= Date.now()) return null;
+  if (!rec.text && !rec.bytes) return null;
+  return rec;
 }

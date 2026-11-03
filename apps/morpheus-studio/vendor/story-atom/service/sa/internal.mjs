@@ -40,7 +40,9 @@ const bad = code => new HttpError(400, code);
 const STATUS = { NO_SUCH_PROJECT: 404, NO_SUCH_WORKSPACE: 404, NO_SUCH_NODE: 404, NO_SUCH_TIME_POINT: 404, NO_SUCH_USER: 404, NO_SUCH_RUN: 404,
   INVALID_GRANT: 400, CONFLICT: 409, AMBIGUOUS_AUTH_USER_MAPPING: 409, AMBIGUOUS_AUTH_SUBJECT_MAPPING: 409, AMBIGUOUS_USER_EMAIL_MAPPING: 409 };
 export const statusOf = e => e instanceof HttpError ? e.status : STATUS[e?.message] ?? (/^[A-Z][A-Z0-9_]*$/.test(e?.message || '') && e.message !== 'STORE_ERROR' && e.message !== 'INTERNAL_ERROR' ? 400 : 500);
-export const errorBody = e => ({ error: statusOf(e) >= 500 ? 'unavailable' : String(e.message).toLowerCase() });
+// A refusal says why: the code, plus the plain-language problems the graph code attached (never on a 5xx).
+export const errorBody = e => statusOf(e) >= 500 ? { error: 'unavailable' }
+  : { error: String(e.message).toLowerCase(), ...(Array.isArray(e.problems) && e.problems.length ? { problems: e.problems.filter(x => typeof x === 'string').slice(0, 5).map(x => x.slice(0, 240)) } : {}) };
 
 const str = v => (typeof v === 'string' ? v : null);
 const need = (cond, code) => { if (!cond) throw bad(code); };

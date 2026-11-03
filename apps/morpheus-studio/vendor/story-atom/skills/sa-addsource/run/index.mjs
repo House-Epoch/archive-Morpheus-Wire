@@ -7,7 +7,7 @@ import { settled } from '../../../service/sa/runs.mjs';
 
 export async function startAddSourceBuild(store, user, { project_id, context = null, ...source }, { config = CONFIG, deps } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: 'addsource_build', steps: PREGRAPH_STEPS,
-    work: async ({ client, report }) => {
+    work: async ({ client, report, config: runConfig }) => {
       const before = new Set((await store.list('sa_time_points', { project_id })).map(t => t.id));
       // The ingest goes through Story Atom's own tool handler, with the caller's upload dependencies.
       const { callTool } = await import('../../../service/sa/tools.mjs');
@@ -16,7 +16,7 @@ export async function startAddSourceBuild(store, user, { project_id, context = n
       const scope = (await store.list('sa_time_points', { project_id })).filter(t => !before.has(t.id)).sort((a, b) => a.order - b.order).map(t => t.id);
       if (!scope.length) return { added_time_points: [], ingest_run: added.run, blocked: true, reason: 'NO_NEW_TIME_POINTS' };
       // The engine reads the scope as a Set of time point ids (binding: ctx.scope.has).
-      const result = await runPregraph({ client, project: project_id, config, report, scope: new Set(scope), ...(context ? { context } : {}) });
+      const result = await runPregraph({ client, project: project_id, config: runConfig, report, scope: new Set(scope), ...(context ? { context } : {}) });
       return { ...result, added_time_points: scope, ingest_run: added.run };
     } });
 }

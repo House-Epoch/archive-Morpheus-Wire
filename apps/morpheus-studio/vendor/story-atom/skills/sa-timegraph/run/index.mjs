@@ -5,5 +5,5 @@ import { startEngineRun } from '../../../service/sa/pregraph_runs.mjs';
 
 export async function startTimeGraphRun(store, user, project_id, { config = CONFIG } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: 'timegraph_build', steps: ['time_graph'],
-    work: ({ client, report }) => runPregraph({ client, project: project_id, config, report, stage1Only: true }) });
+    work: ({ client, report, config: runConfig }) => runPregraph({ client, project: project_id, config: runConfig, report, stage1Only: true }) });
 }

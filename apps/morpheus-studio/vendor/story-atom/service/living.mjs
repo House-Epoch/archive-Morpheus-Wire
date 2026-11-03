@@ -108,7 +108,7 @@ export function change(run, a = {}) {
   const snap = id => { if (L.nodes[id]) before.nodes[id] = JSON.parse(JSON.stringify(L.nodes[id])); };
   const arr = x => (Array.isArray(x) ? x : []).filter(Boolean);
 
-  // 1) new source text -> fresh 25-word time points (existing ids never change)
+  // 1) new source text -> fresh ~25-token time points (existing ids never change)
   for (const item of arr(a.add_time_points)) {
     const text = typeof item === 'string' ? item : item?.text; if (!text || !String(text).trim()) continue;
     const words = String(text).split(/\s+/).filter(Boolean); let max = 0;

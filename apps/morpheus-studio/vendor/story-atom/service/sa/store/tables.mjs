@@ -10,6 +10,7 @@
 export const TABLES = Object.freeze({
   sa_users: ['id'],
   sa_projects: ['id'],
+  sa_project_deletions: ['project_id'],
   sa_sources: ['project_id', 'id'],
   sa_time_points: ['project_id', 'id'],
   sa_nodes: ['project_id', 'id'],
@@ -18,6 +19,7 @@ export const TABLES = Object.freeze({
   sa_workspaces: ['project_id', 'id'],
   sa_flags: ['project_id', 'id'],
   sa_runs: ['id'],
+  sa_provider_tasks: ['project_id', 'task_key'],
   sa_tokens: ['id'],
   sa_presses: ['id'],
   sh_observations: ['id'],

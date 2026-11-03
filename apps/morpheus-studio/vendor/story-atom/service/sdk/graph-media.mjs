@@ -30,8 +30,6 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
  const pointsById=new Map(timeRows.map(t=>[t.id,t]));
  for(const link of links){
    if(!isCurrent(link))continue;
-   // the director board is INTERNAL (the video input): users see only frames, so a board never reaches a gallery, thumbnail or time point
-   if(link.role==='board'||link.slot==='director_board')continue;
    const asset=assets.get(link.media_id),url=previews[link.media_id];
    if(!asset||!previewUrlOk(url,{localPreviews}))continue;
    // The SDK only consumes Morpheus-signed image thumbnails, never arbitrary graph text.

@@ -7,6 +7,7 @@ import { createStore } from './sa/store/index.mjs';
 import { sweepInterruptedRuns } from './sa/runs.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { createApp, withDevDefaults } from './app.mjs';
+import { callModel } from '../pregraph/pregraph.mjs';
 import { devInternalToken, withDevInternalToken } from './sa/dev-link.mjs';
 import { DEV_HOSTS, devOpen } from './sa/dev-local.mjs';
 
@@ -43,7 +44,7 @@ try {
   console.error(JSON.stringify({ event: 'run_sweep_failed' }));   // the store may be down at boot; the sweep runs again on the next start
 }
 
-const app = createApp({ store, env });
+const app = createApp({ store, env, deps: { callModel } });
 // Tokenless local dev listens on the loopback addresses only (both, since "localhost" may resolve to either); a hosted service on all.
 if (devOpen(env)) for (const host of DEV_HOSTS) createServer(app).listen(PORT, host, () => console.log(`story-atom service (local dev, ${host} only) on port ${PORT}  (MCP: /mcp, store: ${store.kind})`));
 else createServer(app).listen(PORT, () => console.log(`story-atom service on http://localhost:${PORT}  (MCP: /mcp, store: ${store.kind})`));

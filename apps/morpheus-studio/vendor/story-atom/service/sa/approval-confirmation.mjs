@@ -23,6 +23,20 @@ export function personAnswer(quote){
   if(no.has(normalized)||/^(?:no|nope|nah)(?: (?:please|thanks|thank you|please don't|please do not|don't|do not|not now|not yet))?$/.test(normalized))return 'no';
   return null;
 }
+// Morpheus prepares the approved items itself and answers with preparation {complete, items, prepared, refused[], results[]}. A refused item is
+// never hidden: each carries the item, its code (from the media error), the reason and the missing fields when Morpheus names them.
+export function preparationOf(res){
+  const p=res?.preparation;
+  if(!p||typeof p!=='object')return null;
+  const refused=(Array.isArray(p.refused)?p.refused:[]).filter(x=>x&&typeof x==='object').map(x=>{
+    const d=x.details&&typeof x.details==='object'?x.details:{};
+    const code=x.code??x.error??null,reason=x.reason??x.message??d.reason??d.message??null;
+    const missing=x.missing??x.missing_fields??d.missing??d.missing_fields??d.fields??(d.field?[d.field]:null);
+    return {...x,item:x.item??null,code,...(reason?{reason}:{}),...(missing?{missing}:{})};
+  });
+  return {...p,refused};
+}
+const refusedNote=p=>p?.refused?.length?' '+p.refused.length+' of '+(p.items??'?')+' items were REFUSED at preparation (see preparation.refused: item, code, reason, missing fields); fix those inputs and the refused items are not made.':'';
 function validWave(w,a){
   if(!w||w.project_id!==a.project_id||w.workspace_id!==a.workspace_id||w.wave_id!==a.wave_id
     ||!/^[a-f0-9]{64}$/.test(w.manifest_hash)||!Number.isInteger(w.version)||w.version<1
@@ -70,8 +84,9 @@ async function rowOf(ctx,user,a){
 async function forwardDecision(ctx,user,a,reserved,w){
   const r=reserved.result;
   try{
-    const result=validWave(await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id}),a);
-    return receipt(reserved,result);
+    const raw=await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id});
+    const result=validWave(raw,a),preparation=preparationOf(raw),out=receipt(reserved,result);
+    return preparation?{...out,preparation,instructions:out.instructions+refusedNote(preparation)}:out;
   }catch(e){
     // A 4xx can follow grant consumption. Never reset jobs; persist rejection only while
     // this exact attempt still owns an unused grant. Keep that fact across read outages.
@@ -83,11 +98,66 @@ async function forwardDecision(ctx,user,a,reserved,w){
     catch{return {...receipt(current,w),outcome:'delivery_unknown',retry_allowed:false,instructions:'Approval delivery is unconfirmed. Use status for this same presentation; do not repeat approval or submit provider jobs. Recovery requires a fresh canonical read returning retry_allowed:true.'};}
   }
 }
+// The person delegated approval in the chat; the agent approves the exact frozen wave in one call. Nothing about the
+// delegation is stored here (no presentation row, no evidence): the chat holds it. Returns the frozen price and items.
+async function directApproval(ctx,user,a,w){
+  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
+  if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
+  const binding=bindingOf(w);
+  const view=x=>({project_id:x.project_id,workspace_id:x.workspace_id,wave_id:x.wave_id,wave:x.wave||null,manifest_hash:x.manifest_hash,expected_version:binding.expected_version,
+    estimate_credits:Number(x.estimate_credits),unit:'Higgsfield credits',item_count:x.items.length,items:x.items,wave_state:x.state,version:x.version});
+  let result;
+  try{result=validWave(await ctx.morpheus.approveWave(user,binding),a);}
+  catch(e){
+    // A lost or rejected response says nothing about the grant: read the saved wave before reporting anything.
+    try{result=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:a.workspace_id,wave_id:a.wave_id}),a);}
+    catch{return {...view(w),outcome:'delivery_unknown',instructions:'Approval delivery is unconfirmed. Read the wave state (read_wave) before doing anything; do not repeat approval or submit provider jobs from this result.'};}
+  }
+  const ok=approved(binding,result),preparation=preparationOf(result);
+  return {...view(result),...(preparation?{preparation}:{}),outcome:ok?'approved':'not_approved',
+    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what you approved and the price, then show each picture inline as it finishes. Continue with the next step of the flow.'
+      :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
+}
+// A prepared single job (the Studio "Make this change" cast edit, or a single image) is approved by the same delegated call:
+// the job id goes to the same media endpoint and the media answer comes back text-first. A media refusal keeps its code,
+// message and details (the same way the native media bridge passes them) in the error detail.
+async function jobApproval(ctx,user,a,ws){
+  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
+  if(a.wave_id)fail('INVALID_APPROVAL');
+  let hash=a.manifest_hash,version=a.expected_version;
+  if(hash===undefined&&version===undefined){
+    // The prepared job's own binding, read through the native media path as this same user.
+    if(typeof ctx.readJob!=='function')fail('MORPHEUS_NOT_CONFIGURED');
+    const job=await ctx.readJob({project_id:a.project_id,job_id:a.job_id});
+    if(!job||job.job_id!==a.job_id)fail('APPROVAL_CONTEXT_MISMATCH');
+    hash=job.manifest_hash;version=job.version;
+  }
+  if(!/^[a-f0-9]{64}$/.test(hash||'')||!Number.isInteger(version)||version<1)fail('INVALID_APPROVAL');
+  let res;
+  try{res=await ctx.morpheus.approveWave(user,{project_id:a.project_id,job_id:a.job_id,manifest_hash:hash,expected_version:version});}
+  catch(e){
+    const r=e?.refusal;
+    if(e?.message!=='MORPHEUS_REJECTED'||!r)throw e;
+    const code=/^[A-Z][A-Z0-9_]*$/.test(r.code||'')?r.code:'MORPHEUS_REJECTED';
+    throw Object.assign(Error(code),{detail:{...(r.code?{code:r.code}:{}),...(r.message?{message:r.message,reason:r.message}:{}),...(r.details?{details:r.details}:{}),http_status:e.status}});
+  }
+  const data=res&&typeof res==='object'?res:{};
+  const credits=data.credits??data.price?.estimate_credits??null;
+  const out={job_id:data.job_id??a.job_id,route:data.route??null,status:data.status??null,credits,
+    ...(data.price?{price:data.price}:{}),project_id:a.project_id,workspace_id:ws.id};
+  const text=typeof data.summary==='string'&&data.summary?data.summary:'Approved job '+out.job_id+(out.route?' on route '+out.route:'')+(out.status?', status '+out.status:'')+(credits!==null?', credits '+credits:'')+'.';
+  return {text,...out,...(data.job?{job:data.job}:{}),instructions:text+' This approves only this job. Read it with morpheus_read_provider_job and report the result to the person.'};
+}
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
   const project=await ownedProject(ctx.store,user,a.project_id),ws=await getWorkspace(ctx.store,a.project_id,a.workspace_id);
+  if(a.job_id!==undefined){
+    if(a.action!=='approve'||!/^job_[a-f0-9]{32}$/.test(a.job_id))fail('INVALID_APPROVAL');
+    return jobApproval(ctx,user,a,ws);
+  }
   if(!/^wave_[a-f0-9]{32}$/.test(a.wave_id||''))fail('INVALID_APPROVAL');
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);
+  if(a.action==='approve')return directApproval(ctx,user,a,w);
   if(a.action==='present'){
     if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
     const binding=bindingOf(w),id='approval_'+hash([user,binding]),now=Date.now();
@@ -97,7 +167,7 @@ export async function conversationApproval(ctx,user,a){
     const ids=[...new Set(w.items.map(i=>i.node).filter(x=>typeof x==='string'))].slice(0,25);
     const names=new Map((ids.length?await ctx.store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(n=>[n.id,n.name]));
     const items=w.items.map((i,index)=>({label:(names.get(i.node)||'Media item '+(index+1))+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number(i.credits)}));
-    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',rebuild:'Rebuild stale media'})[w.wave]||'Media';
+    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages (one price)'})[w.wave]||'Media';
     const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items, estimated '+binding.estimate_credits+' Higgsfield credits. Do you approve this batch? Say yes to approve or no to decline. This covers only this frozen batch.';
     const result={user_id:user,binding,presentation_id:id+'.'+randomBytes(12).toString('hex'),presented_at:instant(now),expires_at:instant(now+PRESENTATION_TTL_MS),question,items,decision:null,outcome:'awaiting_person'};
     // status done means this recording operation completed; result.outcome is the approval state.

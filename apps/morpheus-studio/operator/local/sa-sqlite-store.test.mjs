@@ -240,3 +240,16 @@ test('posix: the directory is 0700 and the database file is 0600',{ skip: proces
     assert.equal((await stat(file)).mode & 0o777, 0o600);
   });
 });
+
+test('store: new upstream tables sa_project_deletions and sa_provider_tasks persist across reopen', async () => {
+  await tmp(async file => {
+    let s = createSqliteStore({ file });
+    await s.insert('sa_project_deletions', { project_id: P, owner_id: 'user_local', phase: 'preparing' });
+    await s.insert('sa_provider_tasks', { project_id: P, task_key: 'a'.repeat(64), state: 'succeeded' });
+    s.close();
+    s = createSqliteStore({ file });
+    assert.equal((await s.get('sa_project_deletions', { project_id: P })).phase, 'preparing');
+    assert.equal((await s.get('sa_provider_tasks', { project_id: P, task_key: 'a'.repeat(64) })).state, 'succeeded');
+    s.close();
+  });
+});

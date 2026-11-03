@@ -1,10 +1,12 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
+import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
+import {bootstrapUI} from './ui-bootstrap.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
 import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
+import { TOOLS, callTool, SKILL, hostTools, HOST_HIDDEN } from '../sa/tools.mjs';
 import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
 import { linkToken } from '../sa/dev-link.mjs';
@@ -15,6 +17,9 @@ import { getWorkspace } from '../sa/workspaces.mjs';
 import { TICKET_TTL_MS,readTicket } from '../sa/presses.mjs';
 import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
+import { createHostInstructions } from './host-instructions.mjs';
+import { completeAnnotations } from '../sa/annotations.mjs';
+import { createStudioOperations } from './studio-operations.mjs';
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
@@ -27,7 +32,7 @@ const aliases = [
     _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true}},
   {name:'list_media',description:'List clean media for the owned Story Atom project.',inputSchema:obj({project_id:project},['project_id'])},
   {name:'list_node_media',description:'List current clean media linked to a node in the owned project.',inputSchema:obj({project_id:project,node:{type:'string'},cid:{type:'string'}},['project_id'])},
-  {name:'get_media_delivery',description:'Get a short-lived delivery URL for a ready clean asset owned by this project.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
+  {name:'get_media_delivery',description:'Deliver a ready clean media item from the owned project, including its inline preview and private original download link.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
   {name:'list_media_providers',description:'Read the existing signed-in media-provider connections.',inputSchema:obj()},
 
   { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
@@ -39,10 +44,12 @@ const aliases = [
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
   { name:'verify_workspace', description:'Read-only compatibility alias for get_connection_status. No graph or media changes.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_skill', description:'Read the active Story Atom skill.', inputSchema:obj({skill:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}}) },
-  { name:'get_workflow_contract', description:'The canonical connection contract and the deployed Story Atom skill.', inputSchema:obj() },
+  { name:'get_workflow_contract', description:'The canonical connection contract, full current Studio instructions and exact available MCP tool bindings.', inputSchema:obj() },
+  { name:'get_studio_skill', description:'Read one current Studio specialist skill without executing it. Use the Studio skill catalog from get_workflow_contract; MCP tool bindings still govern execution.', inputSchema:obj({name:{type:'string'}},['name']) },
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
-].map(t => ({...t,annotations:read}));
+].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','studio_fill_fields','studio_cover','studio_media','studio_review']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
@@ -55,9 +62,33 @@ const jsonResult = out => {
   return { content:[{type:'text',text:typeof out==='string'?out:out?.content_text||JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
 };
 
+// Picture/link blocks from Morpheus Wire ride after the text block, unchanged.
+const withBlocks=(direct,blocks)=>blocks.length?{[DIRECT_RESULT]:{...direct[DIRECT_RESULT],content:[...direct[DIRECT_RESULT].content,...blocks]}}:direct;
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
+  const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
+  const studioOperations=createStudioOperations({instructionsUrl:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
+  async function instructionState(who) {
+    let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'not_configured'};
+    try{media=await nativeMedia.catalog(who);}catch{/* Media discovery failure stays explicit. */}
+    try{
+      const c=await studioOperations.catalog();studio=await studioOperations.toolCatalog();
+      studioState={status:'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
+    }catch{/* Original graph/media calls stay available if Studio is down. */}
+    const policy=await hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media,...studio]});
+    // Native media discovery is authoritative even when the optional Studio instruction source is not configured.
+    policy.media_tool_name_map=Object.fromEntries(media.filter(t=>t.name.startsWith('morpheus_')).map(t=>[t.name.slice(9),t.name]));
+    policy.text=policy.text.replace(/^Native media name map:.*$/m,'Native media name map: '+JSON.stringify(policy.media_tool_name_map));
+    if(studio.length){
+      const names=new Set(studio.map(t=>t.name));
+      for(const name of Object.keys(policy.studio_tool_map)) if(names.has('studio_'+name))policy.studio_tool_map[name]={status:'available',tools:['studio_'+name],authority:'same_studio_handler'};
+      policy.text=policy.text.replace(/^Studio operation map:.*$/m,'Studio operation map: '+JSON.stringify(policy.studio_tool_map)).replace(/^Do not substitute ordinary graph writes[^\n]*/m,'Studio operations now use the live studio_<name> tools, each with its original Studio arguments schema and the same backend execution context. Load skills with studio_skill action=load; execute only supported actions from its live schema. Use studio_get_capabilities for exact UI API operations, then studio_read_api or studio_write_api. Graph edits, pictures, field filling, review, editor and comic operations run the existing Studio handlers. Do not invent identifiers, person responses or completed results. Provider credentials remain in the account connection UI.')
+        .replace('Single-job and frame/rebase gates retain their own requirements.','Native single-job and frame/rebase gates retain their own requirements. Studio saved-image approvals use studio_action present/confirm/status with the exact canonical review and current person response.');
+      policy.text+='\n\nExternal Studio operator: tools prefixed studio_ run Web Studio operations without calling its chat model. The host supplies the conversation agent. studio_get_capabilities returns the current schemas and UI API operation catalog. Use project_id outside arguments to select the owned project, conversation_id for its saved workspace, and arguments for the unchanged Studio tool input. A tool result is not evidence that a later approval or render completed. Binary results include an expiring delivery_url. Approval/build/resume calls never pass through studio_write_api; use a supported frozen studio_action or the canonical Story Atom approval flow. Read status after an uncertain response; never repeat paid submission blindly.';
+    }
+    return {...policy,studio_operations:studioState};
+  }
   // The token Story Atom sends to Morpheus Wire's /internal/*: SERVICE_TOKEN, or the local dev internal token (sa/dev-link.mjs).
   const mwToken=linkToken(env);
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
@@ -71,12 +102,13 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   // and resources/read, with a placeholder page; it is not cached, so a widget built while the service runs is served.
   const html = () => {
     if(widget!=null)return widget;
-    if(deps.widgetHtml!=null)return widget=deps.widgetHtml;
-    try{return widget=readFileSync(widgetFile,'utf8');}
+    if(deps.widgetHtml!=null)return widget=bootstrapUI(deps.widgetHtml);
+    try{return widget=bootstrapUI(readFileSync(widgetFile,'utf8'));}
     catch(e){if(!devMode||e?.code!=='ENOENT')throw e;return DEV_WIDGET_PLACEHOLDER;}
   };
-  const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
+  const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update('mcp-app-v1:'+html()).digest('hex').slice(0,12)+'.html';
   const widgetMeta = () => ({
+    ui:{prefersBorder:true,csp:{connectDomains:streamUrl?[new URL(streamUrl).origin]:[],resourceDomains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]}},
     'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',
     'openai/widgetPrefersBorder':true,
     'openai/widgetCSP':{connect_domains:streamUrl?[new URL(streamUrl).origin]:[],resource_domains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]},
@@ -226,7 +258,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       title:wave?String(saved.wave||'Media').replaceAll('_',' '):'Media job',
       items:savedItems.map((item,index)=>({label:item.node
         ? (names.get(item.node)||'Media item '+(index+1))+' · '+String(item.slot||'reference').replaceAll('_',' ')
-        : String(item.label||'Media item '+(index+1)),credits:Number(item.credits)})),
+        : String(item.label||'Media item '+(index+1)),credits:Number(item.credits),
+        // The clip's video prompt frozen by Morpheus Wire (Nik 2026-10-31): text only, shown before approval.
+        ...(typeof item.video_prompt?.text==='string'?{video_prompt:item.video_prompt.text.slice(0,2400)}:{})})),
       expires_at:saved.expires_at||saved.approval_expires_at||null};
   }
   async function frameView(who,ticket){
@@ -245,29 +279,55 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     const publicState={...view,frames:frames.map(({url,...f})=>f)};
     return {...publicState,_meta:{'story_atom/frame_review':view,'story_atom/press_ticket':ticket}};
   }
-  async function invoke(who,name,a) {
+  async function invoke(who,name,a,token) {
+    if(HOST_HIDDEN.has(name)) throw error('WINDOW_FLOW_RETIRED');   // the SDK bridge serves outside hosts only: the graph is built with story_atom_pregraph_start
     if (typeof a?.project_id === 'string') {
-      const project = await ownedProject(store, who.user_id, a.project_id);
-      a = { ...a, project_id: project.id };
+      const lifecycle=(name==='story_atom_projects' && String(a.action).startsWith('delete'))
+        || (name==='studio_projects' && String(a.arguments?.action).startsWith('delete'))
+        || name==='morpheus_delete_project_media';
+      const project = await ownedProject(store, who.user_id, a.project_id,{allowDeleting:lifecycle});
+      const matchesProject = v => typeof v === 'string' && [a.project_id, project.id, project.identity_id, project.legacy_id].filter(Boolean).includes(v);
+      const nextArgs = a.arguments && typeof a.arguments === 'object'
+        ? {
+            ...a.arguments,
+            ...(matchesProject(a.arguments.project_id) ? { project_id: project.id } : {}),
+            ...(matchesProject(a.arguments.confirm_project_id) ? { confirm_project_id: project.id } : {}),
+          }
+        : a.arguments;
+      a = {
+        ...a,
+        project_id: project.id,
+        ...(matchesProject(a.confirm_project_id) ? { confirm_project_id: project.id } : {}),
+        ...(nextArgs !== undefined ? { arguments: nextArgs } : {}),
+      };
+    }
+    if(name.startsWith('studio_')){
+      const out=await studioOperations.invoke(who,name,a,token);
+      if(out&&typeof out==='object'&&Array.isArray(out._blocks)&&out._blocks.length){
+        const {_blocks,...rest}=out;
+        return withBlocks({[DIRECT_RESULT]:jsonResult(rest)},_blocks);
+      }
+      return out;
     }
     if(name.startsWith('morpheus_')){
-      const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
+      const {result,tool,nativeData,blocks}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
       if(tool.outputSchema){
         // A native output schema governs only its original data. Keep that data
         // byte-for-byte equivalent as structuredContent, including strict or $ref
         // schemas; SDK receipt/continuation guidance remains model-visible text.
-        const guidance={summary:result.summary,media_operation:result.media_operation,...(result.next_action?{next_action:result.next_action}:{})};
-        return {[DIRECT_RESULT]:{structuredContent:nativeData,
+        const guidance={summary:result.summary,media_operation:result.media_operation,...(result.display?{display:result.display}:{}),...(result.next_action?{next_action:result.next_action}:{})};
+        return withBlocks({[DIRECT_RESULT]:{structuredContent:nativeData,
           content:[{type:'text',text:JSON.stringify({native_result:nativeData,sdk_continuation:guidance,note:'Use the SDK continuation tool names below; native structuredContent is unchanged.'})}],
-          ...(result._meta?{_meta:result._meta}:{})}};
+          ...(result._meta?{_meta:result._meta}:{})}},blocks);
       }
-      return result;
+      return blocks.length?withBlocks({[DIRECT_RESULT]:jsonResult(await publicizeProjectReferences(store,who.user_id,result))},blocks):result;
     }
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
     if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
+    if(name==='story_atom_skill'){const policy=await instructionState(who);return {text:policy.text,studio_policy:policy.studio_policy};}
     if(name.startsWith('story_atom_')){
       if(name==='story_atom_frame_review'&&Array.isArray(a.decisions)&&a.decisions.some(d=>d?.job_id!==undefined))throw error('INVALID_FRAME_REVIEW');
       if(name==='story_atom_press'){
@@ -278,7 +338,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           if(!state.all_ready)throw error('FRAME_REVIEW_NOT_READY');
         }
       }
-      const out=await callTool({store,morpheus,deps,pressSecret,scopes:who.scopes,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,a);
+      const toolArgs=name==='story_atom_graph'&&!a?.mode?{...a,mode:'cards'}:a;
+      const out=await callTool({store,morpheus,deps,readJob:async x=>(await nativeMedia.invoke(who,'morpheus_read_provider_job',{project_id:x.project_id,job_id:x.job_id})).nativeData,pressSecret,scopes:who.scopes,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,toolArgs);
       if(name==='story_atom_frame_review'){
         const state=await frameView(who,out._meta['story_atom/press_ticket']);
         return {...out,how:'Review each clean frame and confirm Keep, Edit or Regenerate intent. Regenerate records a request for preparation; no job is approved or paid.',
@@ -295,17 +356,26 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'get_approval_state':return approvalState(who,a);
       case 'get_frame_review_state':return frameView(who,a.ticket);
       case 'list_media_providers':return mediaRead(who.user_id,'/internal/providers');
-      case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
-      case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
+      case 'list_media':{
+        const m=await projectMedia(who.user_id,a.project_id);
+        const items=m.media.filter(x=>x.status==='ready'&&!x.metadata?.internal&&typeof m.previews[x.media_id]==='string'&&m.previews[x.media_id].startsWith('https://')).slice(0,8).map(x=>({label:x.metadata?.label||x.media_id,url:m.previews[x.media_id],mime_type:x.mime_type||'image/png'}));
+        return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews,...(items.length?{'morpheus/media_delivery':{url:items[0].url,label:items[0].label,mime_type:items[0].mime_type,...(items.length>1?{items}:{})}}:{})}};
+      }
+      case 'list_node_media':{
+        const m=await projectMedia(who.user_id,a.project_id);
+        const links=m.links.filter(l=>l.node===(a.node||a.cid));
+        const byId=new Map(m.media.map(x=>[x.media_id,x]));
+        const items=links.filter(l=>l.is_current!==false&&!l.stale&&!l.is_stale&&typeof m.previews[l.media_id]==='string'&&m.previews[l.media_id].startsWith('https://')).slice(0,8).map(l=>({label:(l.node||'')+(l.role?' · '+l.role:'')||l.media_id,url:m.previews[l.media_id],mime_type:byId.get(l.media_id)?.mime_type||'image/png'}));
+        return {project_id:a.project_id,links,_meta:{previews:m.previews,...(items.length?{'morpheus/media_delivery':{url:items[0].url,label:items[0].label,mime_type:items[0].mime_type,...(items.length>1?{items}:{})}}:{})}};
+      }
       case 'get_media_delivery':{
-        const m=await projectMedia(who.user_id,a.project_id),id=a.media_id||a.asset_id,item=m.media.find(x=>x.media_id===id&&x.status==='ready');
-        if(!item||!m.previews[id])throw error('NO_SUCH_MEDIA');
-        return {project_id:a.project_id,media_id:id,mime_type:item.mime_type,expires_in:300,_meta:{delivery_url:m.previews[id]}};
+        return invoke(who,'morpheus_get_media_delivery',{project_id:a.project_id,media_id:a.media_id||a.asset_id},token);
       }
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
-      case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
-      case 'get_workflow_contract':return {...build(env),skill:SKILL(),media_operations:nativeMedia.contract(),approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};
+      case 'get_skill': { if(a.skill==='studio:capabilities')return studioOperations.catalog(); if(a.skill==='studio:connection-check'){ const checks=[]; for(const operation of ['GET /studio-api/projects','GET /studio-api/providers','GET /studio-api/wallet']){try{const value=await studioOperations.invoke(who,'studio_read_api',{operation},token);checks.push({operation,status:'ok',result:value});}catch(e){checks.push({operation,status:'error',code:e.code||'STUDIO_CHECK_FAILED'});}}return {checks,mutations:false,generation:false};} if(typeof a.skill==='string'&&a.skill.startsWith('studio:'))return hostInstructions.readSkill(a.skill.slice(7));const policy=await instructionState(who),text=policy.text,offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length,studio_policy:policy.studio_policy};}
+      case 'get_studio_skill':return hostInstructions.readSkill(a.name);
+      case 'get_workflow_contract':{ const policy=await instructionState(who);return {...build(env),skill:policy.text,studio_policy:policy.studio_policy,studio_skills:policy.studio_skills,available_tools:policy.available_tools,studio_tool_map:policy.studio_tool_map,studio_operations:policy.studio_operations,media_operations:{...nativeMedia.contract(),tool_name_map:policy.media_tool_name_map},approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery','approve'],delegated_approve:'approve = one call that approves the exact frozen wave when the person delegated approval in the chat (delegated_in_chat:true); nothing about the delegation is stored.',channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};}
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
@@ -335,27 +405,42 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       if(!m||m.id===undefined)continue;
       const result=(value)=>out.push({jsonrpc:'2.0',id:m.id,result:value});
       try {
-        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
+        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:(await instructionState(who)).text+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
-          let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
-          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          let media=[],studio=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
+          try{studio=await studioOperations.toolCatalog();}catch{/* Studio outage never hides the graph tools. */}
+          const dupMorpheus=new Set(['morpheus_get_agent_policy','morpheus_get_skill','morpheus_get_stage_doctrine','morpheus_list_workflow_instructions','morpheus_read_workflow_instruction','morpheus_list_media_providers','morpheus_list_media','morpheus_list_node_media','morpheus_get_media_delivery']);
+          const dupStudio=new Set(['studio_graph_find','studio_graph_node','studio_graph_window','studio_workspace','studio_states','studio_build_graph','studio_build_graph_status','studio_graph_note','studio_graph_edit','studio_add_source','studio_read_skill','studio_suggest_states','studio_make_references','studio_build_storyboard']);
+          const cleanMedia=media.filter(t=>!dupMorpheus.has(t.name));
+          const cleanStudio=studio.filter(t=>!dupStudio.has(t.name));
+          result({tools:[...hostTools(null),...aliases,...cleanMedia,...cleanStudio].map(completeAnnotations).map(t=>MEDIA_WIDGET_TOOLS.has(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
-        else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
+        else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html;profile=mcp-app'},{uri:MEDIA_URI,name:'Saved project media',mimeType:'text/html;profile=mcp-app'}]});
         else if(m.method==='resources/read'){
+          if(m.params?.uri===MEDIA_URI){result({contents:[{uri:MEDIA_URI,mimeType:'text/html;profile=mcp-app',text:MEDIA_HTML,_meta:{...widgetMeta(),'openai/widgetDescription':'The owned saved project image and its private original download link.'}}]});continue;}
           if(!/^ui:\/\/morpheus-wire\/workspace(?:-[a-f0-9]+)?\.html$/.test(m.params?.uri||''))throw error('NO_SUCH_RESOURCE');
-          result({contents:[{uri:m.params.uri,mimeType:'text/html+skybridge',text:html(),_meta:widgetMeta()}]});
+          result({contents:[{uri:m.params.uri,mimeType:'text/html;profile=mcp-app',text:html(),_meta:widgetMeta()}]});
         }else if(m.method==='tools/call'){
           const a=m.params?.arguments||{},name=m.params?.name,t0=Date.now();
           try {
-            const value=await invoke(who,name,a);
+            const value=await invoke(who,name,a,bearerOf(headers['x-storyatom-authorization']));
             if(known.get(name)?.annotations?.readOnlyHint===false)stream.notify();
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:true,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
             result(jsonResult(value?.[DIRECT_RESULT] ? value : await publicizeProjectReferences(store, who.user_id, value)));
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
+            const nextSteps={
+              NO_SUCH_PROJECT:'Call story_atom_projects {action:"list"} to see owned project IDs.',
+              NO_SUCH_NODE:'Call story_atom_find {project_id, query} or story_atom_projects {project_id, action:"story_map"} to look up canonical node IDs.',
+              NO_SUCH_SCENE:'Call story_atom_projects {project_id, action:"scenes"} to list valid scene IDs (scene_01, scene_02, ...).',
+              NO_SUCH_WORKSPACE:'Call story_atom_workspace {project_id, action:"list"} to list workspaces.',
+              GRAPH_NOT_MATURE:'Run story_atom_pregraph_start {project_id} and poll story_atom_run {run} until done before confirming the story.',
+              APPROVAL_DELEGATION_REQUIRED:'Pass action:"approve", delegated_in_chat:true to approve a frozen wave or prepared job in chat.',
+              WINDOW_FLOW_RETIRED:'Call story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.',
+            };
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
+            result({isError:true,...jsonResult({code,message:code==='WINDOW_FLOW_RETIRED'?'The window loop is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.':code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(nextSteps[code]?{next_step:nextSteps[code]}:{}),...(e.detail&&typeof e.detail==='object'?{detail:e.detail}:{}),...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
       }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}
@@ -364,4 +449,3 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   };
   return Object.assign(bridge,{stream});
 }
-

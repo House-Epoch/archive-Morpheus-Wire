@@ -1,7 +1,7 @@
 // IN-MEMORY STORE - same contract as the Supabase store (see tables.mjs); used by tests and local runs.
 import { keyCols, pickKey, visibleRow } from './tables.mjs';
 
-const UPDATED_AT = new Set(['sa_projects', 'sa_nodes', 'sa_workspaces', 'sa_runs']);   // tables with an updated_at column
+const UPDATED_AT = new Set(['sa_projects', 'sa_nodes', 'sa_workspaces', 'sa_runs', 'sa_provider_tasks']);   // tables with an updated_at column
 const clone = v => (v === undefined ? v : structuredClone(v));
 const matches = (row, where = {}) => Object.entries(where).every(([c, v]) => Array.isArray(v) ? v.includes(row[c]) : row[c] === v);
 

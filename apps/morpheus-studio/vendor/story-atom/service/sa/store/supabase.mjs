@@ -56,11 +56,18 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
     }
   }
   const keyWhere = (table, key) => Object.fromEntries(keyCols(table).map(c => [c, key[c]]));
+  const sanitizeRow = (table, row) => {
+    if (table === 'sa_time_points' && row && typeof row === 'object' && 'token_count' in row) {
+      const { token_count, ...rest } = row;
+      return rest;
+    }
+    return row;
+  };
 
   return {
     kind: 'supabase',
     async insert(table, row) {
-      const rows = await call('POST', table, new URLSearchParams(), row, 'return=representation');
+      const rows = await call('POST', table, new URLSearchParams(), sanitizeRow(table, row), 'return=representation');
       return rows[0];
     },
     async get(table, key, {includeRetired=false}={}) {
@@ -121,7 +128,7 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
       if (!rows.length) return 0;
       const onConflict = keyCols(table).join(',');
       for (let i = 0; i < rows.length; i += 500) {
-        const chunk = rows.slice(i, i + 500);
+        const chunk = rows.slice(i, i + 500).map(r => sanitizeRow(table, r));
         const columns = [...new Set(chunk.flatMap(r => Object.keys(r)))].sort();
         const p = new URLSearchParams({ on_conflict: onConflict, columns: columns.join(',') });
         await call('POST', table, p, chunk, 'resolution=merge-duplicates,missing=default,return=minimal');
@@ -150,4 +157,3 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
     },
   };
 }
-

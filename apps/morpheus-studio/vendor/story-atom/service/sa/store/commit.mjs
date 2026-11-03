@@ -15,6 +15,7 @@ const LOAD_TABLES = APPLY_ORDER.filter(t => t !== 'sa_projects');
 const PROJECT_TABLES = new Set([...APPLY_ORDER, REVISION]);
 const ALL = Symbol('all');
 const als = new AsyncLocalStorage();
+const isCurrentTransaction = (ctx, projectId) => ctx?.project_id === projectId && ctx.entry?.active === ctx.tx;
 
 const idCol = t => (t === 'sa_projects' ? 'id' : 'project_id');
 const keyString = (t, row) => JSON.stringify(keyCols(t).map(c => row[c]));
@@ -315,7 +316,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       let ops;
       entry.active = tx;
       try {
-        result = await als.run({ project_id: p, entry }, fn);
+        result = await als.run({ project_id: p, entry, tx }, fn);
         ops = await delta(entry, tx);
       } catch (error) {
         undo(entry, tx);
@@ -344,13 +345,13 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
   async function writeProject(p, op) {
     const ctx = als.getStore();
-    if (ctx?.project_id === p) return op(ctx.entry);
+    if (isCurrentTransaction(ctx, p)) return op(ctx.entry);
     return runTx(p, () => op(als.getStore().entry));
   }
 
   async function readProject(p, fn) {
     const ctx = als.getStore();
-    if (ctx?.project_id === p) return fn(ctx.entry);
+    if (isCurrentTransaction(ctx, p)) return fn(ctx.entry);
     const release = await acquire(p);
     try { return await fn(await ensureLoaded(p)); }
     finally { release(); }
@@ -401,12 +402,12 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   }
 
   // Owner of project p without loading it: from the memory copy when one is loaded, else from the base row.
-  async function ownerOf(p) {
+  async function projectMetadata(p) {
     if (typeof p !== 'string') return null;
     const entry = await loadedCopy(p);
-    const row = entry ? await entry.store.get('sa_projects', { id: p }) : await base.get('sa_projects', { id: p });
-    return row?.owner_id ?? null;
+    return entry ? entry.store.get('sa_projects', { id: p }) : base.get('sa_projects', { id: p });
   }
+  const ownerOf = async p => (await projectMetadata(p))?.owner_id ?? null;
 
   // Bulk upsert / remove: rows of enabled projects go to memory transactions, the rest to base.
   async function bulkWrite(table, rows, method) {
@@ -431,6 +432,20 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     commit: true,
     onCommit: null,
 
+    // agent: Roxy. Lifecycle operations must not journal into the graph they erase.
+    async lifecycle(p, fn) {
+      if (isCurrentTransaction(als.getStore(), p)) throw new Error('LIFECYCLE_IN_GRAPH_TRANSACTION');
+      const release = await acquire(p);
+      try {
+        await settle(p);
+        return await fn(base);
+      } finally {
+        copies.delete(p);
+        inBase.delete(p);
+        release();
+      }
+    },
+
     // True while a durable write of project p is queued or its records are still being applied to the base tables.
     busy(p) {
       const st = proj.get(p);
@@ -439,7 +454,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
     async transaction(p, fn) {
       if (!isOn(p)) return fn();
-      if (als.getStore()?.project_id === p) return fn();
+      if (isCurrentTransaction(als.getStore(), p)) return fn();
       return runTx(p, fn);
     },
 
@@ -565,6 +580,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     },
 
     ownerOf,
+    projectMetadata,
 
     stats() {
       return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };

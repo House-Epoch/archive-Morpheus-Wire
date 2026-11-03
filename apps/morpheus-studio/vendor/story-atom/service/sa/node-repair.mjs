@@ -122,12 +122,13 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
     }
     if(!problems.length){
       const [edges,tps,workspaces,project]=await Promise.all([store.list('sa_edges',{project_id,parent_id:node.id}),store.list('sa_time_points',{project_id}),store.list('sa_workspaces',{project_id}),store.get('sa_projects',{id:project_id})]);
+      const { story_map: _sm, graph_pass: _gp, ...projectRefs } = project || {};
       const refs=[
         ...edges.filter(x=>graph.nodes.has(x.child_id)).map(x=>'born_from:'+x.child_id),
         ...[...graph.nodes.values()].filter(n=>n.id!==node.id&&contains(n.fields,node.id)).map(n=>'node:'+n.id),
         ...tps.filter(t=>contains({location:t.location,cast:t.cast,props:t.props,media:t.media,frame_review:t.frame_review},node.id)).map(t=>'time_point:'+t.id),
         ...workspaces.filter(w=>contains(w,node.id)).map(w=>'workspace:'+w.id),
-        ...(contains(project,node.id)?['project']:[]),
+        ...(contains(projectRefs,node.id)?['project']:[]),
       ];
       if(refs.length)problems.push('Incoming references remain: '+refs.join(', '));
       if((node.media||[]).length)problems.push('Linked media remains; retirement cannot detach or orphan assets');
@@ -136,7 +137,21 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
     const retired={at:new Date().toISOString(),reason:e.reason.trim(),time_points:[...new Set(e.time_points)].sort(),written_by,...(e.replacement?{replacement:e.replacement}:{})};
     const r=await updateNode(store,{project_id,id:node.id,expected_version:e.expected_version,patch:{fields:{...node.fields,_retired:retired}},written_by,reason:'erroneous node retired'});
     if(r.conflict!==undefined){const x=await reject(store,project_id,index,node.id,['Node version changed; re-read before retiring.'],'write_conflict');rejected.push(x.entry);flags.push(...x.flags);continue;}
-    written.push({index,node:node.id,version:r.node.version,retired:true,history_preserved:true});
+    if (node.kind === 'dialogue' && node.name) {
+      const targetLine = node.name.trim();
+      for (const tpId of node.time_points || []) {
+        const tpRow = await store.get('sa_time_points', { project_id, id: tpId });
+        if (!tpRow || !Array.isArray(tpRow.dialogue)) continue;
+        const filtered = tpRow.dialogue.filter(item => {
+          const line = typeof item === 'string' ? item.trim() : String(item?.line ?? item?.text ?? '').trim();
+          return line !== targetLine;
+        });
+        if (filtered.length !== tpRow.dialogue.length) {
+          await store.update('sa_time_points', { project_id, id: tpId }, { dialogue: filtered });
+        }
+      }
+    }
+    written.push({index,node:node.id,version:r.node.version,retired:true,history_preserved:true,notes_added:[]});
   }
   return {written,rejected,flags};
 }

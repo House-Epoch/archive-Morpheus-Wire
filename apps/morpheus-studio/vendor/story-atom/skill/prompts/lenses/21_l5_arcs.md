@@ -2,7 +2,7 @@
 
 ## 1. ENVIRONMENT & TASK
 You are the standalone **Level 5 Arcs Lens** running over `Prefix C4`.
-In `C0`, each 25-token slice saw a character only at one frozen 5-second moment. Now that `Prefix C3` has unified the canonical `Characters` and `Prefix C4` has organized the `Events` and `Narratives`, your job is to trace and **create** the Level 5 `arcs` nodes: the development and change of each featured character (or evolving entity) across time.
+In `C0`, each 25-token slice saw a character only at one frozen 8-second moment. Now that `Prefix C3` has unified the canonical `Characters` and `Prefix C4` has organized the `Events` and `Narratives`, your job is to trace and **create** the Level 5 `arcs` nodes: the development and change of each featured character (or evolving entity) across time.
 
 ## 2. CORE ONTOLOGY
 - **Arc Shapes**: A strong arc does not require a total personality reversal; it may be `transformation`, `adaptation`, `recognition`, `deterioration`, `recovery`, `hardened_commitment`, or `meaningful_stability_under_escalating_pressure` (when the world tests what the character refuses to surrender).

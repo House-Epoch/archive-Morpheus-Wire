@@ -78,7 +78,11 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
   if (isState && bornFrom.length !== 1)
     problems.push({ kind: 'missing_born_from', message: `${id}: a state is born from exactly one base node (of_node)` });
   else if (!isState && !pendingAllowed && !dag.isRootKind(kind) && bornFrom.length === 0)
-    problems.push({ kind: 'missing_born_from', message: `${id}: born_from is empty; a ${kind} node needs parents from: ${allowed.join(', ')}` });
+    // no_candidates: the graph holds no active node of any allowed parent kind other than its own (same-kind parents are identity links, not the hierarchy), so nothing could have been linked (a graph
+    // built only from the lower levels, e.g. a Time Graph of cast / places / props). Still reported, but told apart from a
+    // node that skipped parents which exist.
+    problems.push({ kind: 'missing_born_from', no_candidates: ![...graph.nodes.values()].some(n => n.kind !== kind && allowed.includes(n.kind)),
+      message: `${id}: born_from is empty; a ${kind} node needs parents from: ${allowed.join(', ')}` });
 
   const others = new Map(graph.parents); others.delete(id);
   if (closesCycle(id, edges.map(e => e.parent_id), others))
@@ -97,7 +101,17 @@ export async function validateProject(store, project_id, { raiseFlags = true } =
   const graph = await loadGraph(store, project_id);
   const problems = [], flags = [];
   for (const node of [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const v = validateNode({ id: node.id, kind: node.kind, born_from: graph.parents.get(node.id) || [], time_points: node.time_points || [] },
+    const baseParents = graph.parents.get(node.id) || [];
+    const semParents = Array.isArray(node.fields?._semantic_relations)
+      ? node.fields._semantic_relations
+          .map(r => r?.target)
+          .filter(tid => typeof tid === 'string' && graph.nodes.has(tid) && LEVEL_DAG.isAllowedEdge(node.kind, graph.nodes.get(tid).kind))
+      : [];
+    const fieldParents = ['worn_by', 'parent', 'location', 'character', 'speaker']
+      .flatMap(k => Array.isArray(node.fields?.[k]) ? node.fields[k] : (typeof node.fields?.[k] === 'string' ? [node.fields[k]] : []))
+      .filter(tid => typeof tid === 'string' && graph.nodes.has(tid) && LEVEL_DAG.isAllowedEdge(node.kind, graph.nodes.get(tid).kind));
+    const effectiveBornFrom = [...new Set([...baseParents, ...semParents, ...fieldParents])];
+    const v = validateNode({ id: node.id, kind: node.kind, born_from: effectiveBornFrom, time_points: node.time_points || [] },
       graph, { pendingAllowed: false });
     if(node.fields?._semantic_relations!==undefined) {
       if(!Array.isArray(node.fields._semantic_relations))v.problems.push({kind:'invalid_form',message:node.id+': semantic relations must be a list'});

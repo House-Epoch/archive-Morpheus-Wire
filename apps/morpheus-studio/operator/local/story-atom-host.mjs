@@ -81,11 +81,12 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
     restoreEnv();
     throw new Error(`STORY_ATOM_DATA_DIR_MISMATCH: this process already loaded Story Atom with ${core.DATA}`);
   }
-  const [{ createApp }, { createCommitStore }, { sweepInterruptedRuns }, { morpheusClient }] = await Promise.all([
+  const [{ createApp }, { createCommitStore }, { sweepInterruptedRuns }, { morpheusClient }, { callModel }] = await Promise.all([
     import(new URL('service/app.mjs', VENDOR).href),
     import(new URL('service/sa/store/commit.mjs', VENDOR).href),
     import(new URL('service/sa/runs.mjs', VENDOR).href),
     import(new URL('service/sa/morpheus.mjs', VENDOR).href),
+    import(new URL('pregraph/pregraph.mjs', VENDOR).href),
   ]);
 
   const base = createSqliteStore({ file });
@@ -145,7 +146,7 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
   // Dev mode: SA_DEV_USER with no SERVICE_TOKEN (tokenless calls act as DEV_USER). SA_PUBLIC_URL is this host, so open_workspace
   // issues a Graph stream on this loopback origin (sa/dev-local.mjs, sdk/bridge.mjs streamUrl).
   const env = { SA_DEV_USER: DEV_USER, SA_PUBLIC_URL: origin };
-  app = createApp({ store, env, morpheus: morpheusClient({ url: null, serviceToken: null }), log });
+  app = createApp({ store, env, morpheus: morpheusClient({ url: null, serviceToken: null }), deps: { callModel }, log });
 
   // The project row the vendored createProject writes (sa/projects.mjs), keyed by a project id minted elsewhere.
   const ensureProject = async ({ project_id, name } = {}) => {

@@ -77,7 +77,7 @@ test('boot: loopback origin, the MCP and SDK paths, and a SQLite-backed commit s
 });
 
 test('MCP over HTTP (tokenless dev mode): initialize, then tools/list shows the story_atom_* tools', async () => {
-  const init = await mcp(host, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'local-studio-test', version: '0' }, capabilities: {} } });
+  const init = await mcp(host, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'morpheuswire-studio', version: '0' }, capabilities: {} } });
   assert.equal(init.status, 200);
   assert.equal(init.json.result.protocolVersion, '2025-06-18');
   assert.equal(init.json.result.serverInfo.name, 'story-atom');
@@ -87,9 +87,13 @@ test('MCP over HTTP (tokenless dev mode): initialize, then tools/list shows the 
   const list = await mcp(host, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, sid);
   assert.equal(list.status, 200);
   const names = list.json.result.tools.map(t => t.name);
-  for (const required of ['story_atom_start', 'story_atom_projects', 'story_atom_next', 'story_atom_submit', 'story_atom_find', 'story_atom_pregraph_start']) {
+  for (const required of ['story_atom_start', 'story_atom_projects', 'story_atom_next', 'story_atom_submit', 'story_atom_find', 'story_atom_pregraph_start', 'story_atom_enrich_start']) {
     assert.ok(names.includes(required), `tools/list includes ${required}`);
   }
+  const extInit = await mcp(host, { jsonrpc: '2.0', id: 10, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'external-host', version: '0' }, capabilities: {} } });
+  const extList = await mcp(host, { jsonrpc: '2.0', id: 11, method: 'tools/list' }, extInit.headers['mcp-session-id']);
+  const extNames = extList.json.result.tools.map(t => t.name);
+  assert.ok(!extNames.includes('story_atom_next') && !extNames.includes('story_atom_submit'), 'external hosts do not see window-loop tools');
   assert.ok(names.every(n => n.startsWith('story_atom_')), 'every tool is story_atom_*');
 });
 
