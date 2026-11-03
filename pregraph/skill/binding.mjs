@@ -1182,13 +1182,14 @@ export async function runPresenceWave(ctx, g) {
     const t0 = Date.now(), started = new Date();
     let out = null, parsed = null;
     for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      const cut = new AbortController();
+      const timer = setTimeout(() => cut.abort(new Error('micro call timed out')), config?.microCallMs ?? MICRO_CALL_MS);
       try {
-        const cut = AbortSignal.timeout(config?.microCallMs ?? MICRO_CALL_MS);
         out = await ask({ callType: 'binding_presence', model: config?.repairModel, system: PRESENCE_SYSTEM, prompt: JSON.stringify(presenceContext(tps, i, places, people)),
           responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
-          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal: signal ? AbortSignal.any([signal, cut]) : cut, config });
+          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal: signal ? AbortSignal.any([signal, cut.signal]) : cut.signal, config });
         parsed = answerOf(String(out?.text ?? ''));
-      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; }
+      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; } finally { clearTimeout(timer); }
     }
     await record({ kind: 'model', stage: 'binding_3_presence', step: 'time_point_presence', mode: 'binding', round: 3, job: 'presence_' + tp.id,
       provider: config?.provider, model: config?.repairModel, effort, project,
