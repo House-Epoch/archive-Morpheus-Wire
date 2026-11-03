@@ -34,3 +34,11 @@ test('SYSTEM sends a picture change to edit_image', async () => {
   const { SYSTEM } = await import('./chat-instructions.mjs');
   assert.match(SYSTEM({ id: 'p' }, [], '', { now: '' }), /Fix any picture: media edit_image/);
 });
+
+test('edit_image: a media id alone finds its place through the workspace', () => {
+  const media = { 'time_point_0025:storyboard_frame:time_point_0025': 'media_f', 'character_ada:cast_turnaround_front': 'media_c' };
+  const base = { project_id: 'p', workspace_id: 'w', media };
+  assert.equal(editImageArgs({ media_id: 'media_f', change: 'x y z' }, base).time_point, 'time_point_0025');
+  assert.equal(editImageArgs({ media_id: 'media_c', change: 'x y z' }, base).node, 'character_ada');
+  assert.equal('media' in editImageArgs({ media_id: 'media_c', change: 'x y z' }, base), false);
+});

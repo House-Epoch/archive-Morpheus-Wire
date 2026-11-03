@@ -18,9 +18,12 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 export const waveReadArgs = ({ wave: _wave, ...args }) => args;
 
 /** One image regenerated: the original image plus what to change. The price card comes back on the result. */
-export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key }) {
+export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key, media = {} }) {
   if (!String(a.change ?? '').trim()) throw new Error('change_required');
-  return clean({ project_id, workspace_id, time_point: a.time_point, node: a.node, media_id: a.media_id, change: a.change.trim(), aspect_ratio, idempotency_key });
+  // A media id alone: the workspace's media map (node:slot[:time point]) says where the image lives.
+  const [node, slot, at] = !a.time_point && !a.node && a.media_id ? (Object.entries(media).find(([, id]) => id === a.media_id)?.[0] ?? '').split(':') : [];
+  const place = slot === 'storyboard_frame' ? { time_point: at } : { node: a.node ?? (node || undefined), time_point: a.time_point };
+  return clean({ project_id, workspace_id, ...place, media_id: a.media_id, change: a.change.trim(), aspect_ratio, idempotency_key });
 }
 
 /** A director board is named by its first moment; with none given, the workspace's first. */
@@ -626,7 +629,7 @@ const BASE_TOOLS = [
       if (a.action === 'edit_image') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
         const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);
-        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, idempotency_key: ctx.idempotencyKey() }));
+        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, idempotency_key: ctx.idempotencyKey() }));
       }
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {
