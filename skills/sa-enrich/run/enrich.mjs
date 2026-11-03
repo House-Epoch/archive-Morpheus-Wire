@@ -13,6 +13,7 @@ import { compileStoryMap } from '../../../service/sa/story-map.mjs';
 import { startBackgroundRun, isLive } from '../../../service/sa/runs.mjs';
 import { setChoice } from '../../../service/sa/states.mjs';
 
+export const OUTFIT_MIN_TIME_POINTS = 3;
 export const ENRICH_KIND = 'enrichment';
 export const ENRICH_WRITER = 'enrichment';
 export const ENRICH_KINDS = Object.freeze(['characters', 'locations', 'wardrobe', 'state', 'action']);
@@ -163,6 +164,74 @@ export async function consolidateExtrasBatch({ config, settings, batch, alsoCall
     });
   }
   return out;
+}
+
+/** Every time point a person is in: their own node's, their other names', and any time point whose cast lists them, in story order. */
+export function timePointsOfPerson(graph, target, alsoCalled = new Map()) {
+  const names = new Set(alsoCalled.get(target.id) ?? []);
+  const ids = new Set([target.id, ...graph.nodes.filter(n => n.kind === 'characters' && names.has(n.name)).map(n => n.id)]);
+  const on = new Set(graph.nodes.filter(n => ids.has(n.id)).flatMap(n => arr(n.time_points)));
+  return graph.time_points.filter(t => on.has(t.id) || arr(t.cast).some(c => ids.has(c)));
+}
+
+/** One person's outfit timeline: all their time points in, every outfit with its time points out (as the model gave them). */
+export async function outfitTimeline({ config, settings, target, graph, alsoCalled }) {
+  const known = graph.nodes.filter(n => n.kind === 'wardrobe' && arr(n.fields?.worn_by).includes(target.id)).map(n => n.name);
+  const body = { person: { id: target.id, name: target.name, also_called: alsoCalled.get(target.id) ?? [] },
+    known_outfits: known, time_points: timePointsOfPerson(graph, target, alsoCalled).map(t => ({ id: t.id, text: t.text })) };
+  const answer = await ask(config, settings, { callType: `enrich_outfits_${target.id}`.slice(0, 64), cacheType: 'enrich_outfits', tier1: prompt('enrich_outfits'), body });
+  return arr(answer.outfits);
+}
+
+const MOMENTS_PER_NODE = 12;
+const openingOf = graph => graph.time_points.slice(0, 12).map(t => t.text).join(' ');
+const momentsOf = (graph, ids) => { const on = new Set(ids); return graph.time_points.filter(t => on.has(t.id)).slice(0, MOMENTS_PER_NODE).map(t => t.text); };
+
+/** The casting pass: everyone at once, so looks differ; each person's look fields out (as the model gave them). */
+export async function castWhole({ config, settings, graph, people, alsoCalled }) {
+  const body = { story_opening: openingOf(graph), people: people.map(p => {
+    const tps = timePointsOfPerson(graph, p, alsoCalled);
+    return { id: p.id, name: p.name, also_called: alsoCalled.get(p.id) ?? [], moments_total: tps.length, known: targetView(p, alsoCalled).known, moments: tps.slice(0, MOMENTS_PER_NODE).map(t => t.text) };
+  }) };
+  const answer = await ask(config, settings, { callType: 'enrich_casting', cacheType: 'enrich_casting', tier1: prompt('enrich_casting'), body });
+  return arr(answer.cast);
+}
+
+/** The places pass: every top-level place at once, in one world; era, architecture, look and same_place_as out (as the model gave them). */
+export async function placesWhole({ config, settings, graph, places }) {
+  const body = { story_opening: openingOf(graph), places: places.map(p => {
+    const kids = graph.nodes.filter(n => n.kind === 'locations' && n.fields?.parent === p.id).map(n => n.id);
+    const own = [...arr(p.time_points), ...graph.nodes.filter(n => kids.includes(n.id)).flatMap(n => arr(n.time_points)), ...graph.time_points.filter(t => t.location === p.id || kids.includes(t.location)).map(t => t.id)];
+    return { id: p.id, name: p.name, known: targetView(p).known, moments: momentsOf(graph, own) };
+  }) };
+  const answer = await ask(config, settings, { callType: 'enrich_places', cacheType: 'enrich_places', tier1: prompt('enrich_places'), body });
+  return arr(answer.places);
+}
+
+/** A person's or place's whole-story answer laid over its consolidated fields: the keys it sends win, the id and link keys are not fields. */
+export const overlayFields = (fields, { id: _id, same_place_as: _same, ...rest }) => ({ ...fields, ...rest });
+
+/** Places the pass found to be one physical place, as same_as links. */
+export const sameAsEntries = (answers, nodes) => answers.filter(p => p.same_place_as && p.same_place_as !== p.id && nodes.has(p.id) && nodes.has(p.same_place_as))
+  .map(p => ({ node: p.id, expected_version: nodes.get(p.id).version, operation: 'add', relation: 'same_as', target: p.same_place_as }));
+
+/** The story props: every prop and the story in, the few props worth a picture out (as the model gave them). All props are optional (Nik 2026-11-03). */
+export async function storyProps({ config, settings, graph }) {
+  const props = graph.nodes.filter(n => n.kind === 'props' && !n.retired).map(n => ({ id: n.id, name: n.name, time_points: arr(n.time_points) }));
+  if (!props.length) return [];
+  const body = { props, time_points: graph.time_points.map(t => ({ id: t.id, text: t.text })) };
+  const answer = await ask(config, settings, { callType: 'enrich_props', cacheType: 'enrich_props', tier1: prompt('enrich_props'), body });
+  return arr(answer.props);
+}
+
+/** A story prop as Story Atom forms: its look, its states, and its place on every time point it is in; the props already there stay. */
+export function propForms(chosen, graph) {
+  const onTp = new Map();
+  for (const p of chosen) for (const t of arr(p.time_points)) { if (!onTp.has(t)) onTp.set(t, []); onTp.get(t).push(p.node); }
+  const time_point = graph.time_points.filter(t => onTp.has(t.id)).map(t => ({ time_point: t.id, props: [...new Set([...arr(t.props), ...onTp.get(t.id)])] }));
+  return { props: chosen.map(p => ({ node: p.node, appearance: p.appearance, provenance: p.provenance, evidence: p.evidence })),
+    state: chosen.flatMap(p => arr(p.states).map(st => ({ condition: 'other', differences: st.differences, time_points: st.time_points, provenance: st.provenance, evidence: st.evidence, of_node: p.node }))),
+    time_point };
 }
 
 /** 5-call parallel Macro Compass wave (L1 Roots, L2 Foundations, L3 World, L5 Character Arcs/Goals/Conflicts/Relationships, L5 Plot/Perspective/Motifs). */
@@ -347,6 +416,23 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     }),
   ]);
 
+  // 2b. outfits: each person in 3 or more time points gets one call over all of them; the timeline is their wardrobe (Nik 2026-11-03)
+  const dressed = targets.filter(t => t.kind === 'characters' && timePointsOfPerson(graph, t, alsoCalled).length >= OUTFIT_MIN_TIME_POINTS && consolidated.has(t.id));
+  await pool(dressed, settings.parallel, async target => {
+    calls++;
+    try { consolidated.get(target.id).wardrobe = await outfitTimeline({ config, settings, target, graph, alsoCalled }); }
+    catch (e) { errors.push({ stage: 'outfits', target: target.id, error: String(e?.message ?? e) }); }
+  });
+
+  // 2c. whole-story passes: everyone cast together, every place in one world. Their answers replace the per-target look fields.
+  const overlay = list => { for (const a of list) if (consolidated.has(a?.id)) consolidated.get(a.id).fields = overlayFields(consolidated.get(a.id).fields, a); };
+  let placeAnswers = [];
+  const people = targets.filter(t => t.kind === 'characters'), places = targets.filter(t => t.kind === 'locations');
+  await Promise.all([
+    people.length ? (async () => { calls++; try { overlay(await castWhole({ config, settings, graph, people, alsoCalled })); } catch (e) { errors.push({ stage: 'casting', error: String(e?.message ?? e) }); } })() : null,
+    places.length ? (async () => { calls++; try { placeAnswers = await placesWhole({ config, settings, graph, places }); overlay(placeAnswers); } catch (e) { errors.push({ stage: 'places', error: String(e?.message ?? e) }); } })() : null,
+  ]);
+
   // 3. write: one batched changeGraph transaction across all consolidated targets
   await progress(2, 'write');
   const written = Object.fromEntries(ENRICH_KINDS.map(k => [k, 0]));
@@ -373,6 +459,22 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
     }
   }
 
+  const merges = sameAsEntries(placeAnswers, new Map(existing.map(n => [n.id, n])));
+  if (merges.length) rejected.push(...(await changeGraph(store, { project_id, forms: { semantic_relation: merges }, written_by: ENRICH_WRITER })).rejected);
+
+  // 3b. the story props, after the people and places
+  let props_chosen = 0;
+  try {
+    if (graph.nodes.some(n => n.kind === 'props' && !n.retired)) calls++;
+    const chosen = await storyProps({ config, settings, graph });
+    props_chosen = chosen.length;
+    if (chosen.length) {
+      const result = await changeGraph(store, { project_id, forms: propForms(chosen, graph), written_by: ENRICH_WRITER });
+      rejected.push(...result.rejected);
+      for (const p of chosen) await confirmEvidenceStates(store, project_id, { id: p.node }, arr(p.states));
+    }
+  } catch (e) { errors.push({ stage: 'props', error: String(e?.message ?? e) }); }
+
   let story_map = await compileStoryMap(store, project_id);
   const shouldRunMacroCompass = config.macroCompass === true || (config.macroCompass !== false && graph.time_points.length >= 8);
   if (shouldRunMacroCompass) {
@@ -392,7 +494,7 @@ export async function enrichProject({ store, project_id, config = CONFIG, progre
   } catch { /* live DB without story_map column still completes enrichment */ }
 
   const counts_after = countsOf(await readGraph(store, project_id));
-  return { enrichment: { windows: windows.length, calls, targets: targets.length, counts_before, counts_after, written,
+  return { enrichment: { windows: windows.length, calls, targets: targets.length, props_chosen, counts_before, counts_after, written,
     story_map_scenes: story_map.scenes.length, story_map_boards: story_map.board_candidates.length,
     ...(rejected.length ? { rejected } : {}), ...(errors.length ? { errors } : {}) } };
 }

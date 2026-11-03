@@ -285,7 +285,7 @@ test('Upgrade 6: enrichSettings defaults to low effort + 16 parallel, consolidat
   };
 
   const res = await enrichProject({ store, project_id, config });
-  assert.equal(res.enrichment.calls, 7, '1 window + 1 target + 5 macro compass calls');
+  assert.equal(res.enrichment.calls, 8, '1 window + 1 target + places + 5 macro compass calls');
   const nodes = await store.list('sa_nodes', { project_id });
   assert.ok(nodes.some(n => n.kind === 'genre' && n.name === 'Animated Fantasy'));
   assert.ok(nodes.some(n => n.kind === 'theme' && n.name === 'Courage'));

@@ -5,7 +5,7 @@ import { settled } from '../../service/sa/runs.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
-import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow } from '../../skills/sa-enrich/run/enrich.mjs';
+import { windowsOf, targetsOf, tokensOf, alsoCalledOf, observeWindow, timePointsOfPerson, outfitTimeline, propForms, storyProps, overlayFields, sameAsEntries, castWhole } from '../../skills/sa-enrich/run/enrich.mjs';
 import { boardInputs, graphFields, locationSlice } from '../../service/sa/media-inputs.mjs';
 
 const TPS = [
@@ -71,7 +71,9 @@ const CONSOLIDATE = {
   },
 };
 const answersFor = () => ({ enrich_window: WINDOW_ANSWER,
-  enrich_consolidate: ({ callType }) => CONSOLIDATE[callType.replace('enrich_consolidate_', '')] ?? { fields: {} } });
+  enrich_consolidate: ({ callType }) => CONSOLIDATE[callType.replace('enrich_consolidate_', '')] ?? { fields: {} },
+  enrich_outfits: ({ callType }) => ({ outfits: CONSOLIDATE[callType.replace('enrich_outfits_', '')]?.wardrobe ?? [] }),
+  enrich_props: { props: [] }, enrich_casting: { cast: [] }, enrich_places: { places: [] } });
 const nodeOf = (graph, id) => graph.nodes.find(n => n.id === id);
 const runEnrich = async (ctx, user, project_id, args = {}) => {
   const started = await callTool(ctx, user, 'story_atom_enrich_start', { project_id, ...args });
@@ -110,7 +112,7 @@ test('enrichment runs end to end: real fields, wardrobe, motion, confirmed and s
   assert.equal(run.completion_scope, 'enrichment');
   const e = run.result.enrichment;
   assert.equal(e.windows, 2);
-  assert.equal(e.calls, 4, 'two windows and two parent targets');
+  assert.equal(e.calls, 7, 'two windows, two parent targets, one outfit timeline, casting and places; no props, so no prop call');
   assert.equal(e.counts_before.wardrobe, 0);
   assert.equal(e.counts_after.wardrobe, 2);
   assert.equal(e.counts_after.state, 2);
@@ -287,4 +289,50 @@ test('every enrichment call asks the API for JSON mode (Julie window 10 came bac
   const enrichCalls = calls.filter(c => c.callType.startsWith('enrich_'));
   assert.ok(enrichCalls.length > 0);
   assert.ok(enrichCalls.every(c => c.responseFormat?.type === 'json_object'), JSON.stringify(enrichCalls.map(c => [c.callType, c.responseFormat])));
+});
+
+test('a person in many time points gets one outfit call over all of them, under any of their names', async () => {
+  const graph = { nodes: [{ id: 'c_mei', kind: 'characters', name: 'Mei', time_points: ['t1'] }, { id: 'c_alias', kind: 'characters', name: 'Little Mei', time_points: ['t2'] }],
+    time_points: [{ id: 't1', text: 'one' }, { id: 't2', text: 'two' }, { id: 't3', text: 'three', cast: ['c_mei'] }, { id: 't4', text: 'four' }] };
+  const also = new Map([['c_mei', ['Little Mei']]]);
+  assert.deepEqual(timePointsOfPerson(graph, graph.nodes[0], also).map(t => t.id), ['t1', 't2', 't3']);
+  const seen = [];
+  const config = { callModel: async a => { seen.push(a); return { text: JSON.stringify({ outfits: [{ name: 'writing robe', appearance: 'plain blue cotton robe', time_points: ['t1', 't2', 't3'] }] }) }; } };
+  const out = await outfitTimeline({ config, settings: { model: 'm', effort: 'low' }, target: graph.nodes[0], graph, alsoCalled: also });
+  assert.equal(out[0].name, 'writing robe');
+  assert.match(seen[0].callType, /^enrich_outfits_/);
+});
+
+test('a chosen story prop keeps the props already on a time point and carries its states; an unchosen prop gets nothing', () => {
+  const graph = { nodes: [], time_points: [{ id: 't1', props: ['p_cup'] }, { id: 't2' }, { id: 't3' }] };
+  const forms = propForms([{ node: 'p_board', appearance: 'wooden Go board', provenance: 'inferred', evidence: '', time_points: ['t1', 't2'],
+    states: [{ differences: 'empty', time_points: ['t1'], provenance: 'evidence', evidence: 'x' }, { differences: 'white clearly ahead', time_points: ['t2'], provenance: 'inferred', evidence: '' }] }], graph);
+  assert.deepEqual(forms.time_point, [{ time_point: 't1', props: ['p_cup', 'p_board'] }, { time_point: 't2', props: ['p_board'] }]);
+  assert.deepEqual(forms.props.map(p => p.node), ['p_board']);
+  assert.deepEqual(forms.state.map(s => [s.of_node, s.differences]), [['p_board', 'empty'], ['p_board', 'white clearly ahead']]);
+});
+
+test('a story with no props makes no prop call', async () => {
+  const config = { callModel: async () => { throw new Error('no call expected'); } };
+  assert.deepEqual(await storyProps({ config, settings: {}, graph: { nodes: [], time_points: [] } }), []);
+});
+
+test('the whole-story answer replaces the look fields it sends and keeps the rest', () => {
+  assert.deepEqual(overlayFields({ age: 'adult', skin: 'light', provenance: 'evidence' }, { id: 'c', age: '40', appearance: 'tall and lean', same_place_as: null }),
+    { age: '40', skin: 'light', provenance: 'evidence', appearance: 'tall and lean' });
+});
+
+test('casting sends everyone in one call', async () => {
+  const seen = [];
+  const config = { callModel: async a => { seen.push(a); return { text: JSON.stringify({ cast: [{ id: 'a', age: '16' }] }) }; } };
+  const graph = { nodes: [{ id: 'a', kind: 'characters', name: 'A', time_points: ['t1'] }, { id: 'b', kind: 'characters', name: 'B', time_points: ['t1'] }], time_points: [{ id: 't1', text: 'A meets B.' }] };
+  const out = await castWhole({ config, settings: { model: 'm' }, graph, people: graph.nodes, alsoCalled: new Map() });
+  assert.deepEqual(out, [{ id: 'a', age: '16' }]);
+  assert.equal(seen.length, 1);
+});
+
+test('places found to be one place become same_as links; a self link or an unknown id does not', () => {
+  const nodes = new Map([['p1', { id: 'p1', version: 3 }], ['p2', { id: 'p2', version: 1 }]]);
+  assert.deepEqual(sameAsEntries([{ id: 'p1', same_place_as: 'p2' }, { id: 'p2', same_place_as: 'p2' }, { id: 'p2', same_place_as: 'gone' }, { id: 'p2', same_place_as: null }], nodes),
+    [{ node: 'p1', expected_version: 3, operation: 'add', relation: 'same_as', target: 'p2' }]);
 });
