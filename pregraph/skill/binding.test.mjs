@@ -1594,3 +1594,38 @@ test('runTwoWaveCharacters wave 2 fallback: 32 roots with no shared tokens send 
   assert.ok(captured.includes('c28'), 'far same-role root reaches the list (not the arbitrary first 25)');
   assert.ok(!captured.includes('c26'), 'arbitrary-first-25 tail is not sent');
 });
+
+test('runLocationlessWave: one micro call per stretch with no location; the model places it among the bound locations, and what it leaves out stays out', async () => {
+  const { runLocationlessWave, indexGraph } = await import('./binding.mjs');
+  const tp = n => 'time_point_000' + n;
+  const g = indexGraph({
+    time_points: [
+      { id: tp(1), order: 1, text: 'Inside the house, Mei sits.', location: 'location_house' },
+      { id: tp(2), order: 2, text: 'He closes the lid.', location: null },
+      { id: tp(3), order: 3, text: 'The game begins.', location: null },
+      { id: tp(4), order: 4, text: 'At the quay, boats rock.', location: 'location_quay' },
+      { id: tp(5), order: 5, text: 'Nothing here says where.', location: null },
+    ],
+    nodes: [
+      { id: 'location_house', kind: 'locations', name: 'the house', time_points: [tp(1)] },
+      { id: 'location_the_house', kind: 'locations', name: 'house', time_points: [] },
+      { id: 'location_quay', kind: 'locations', name: 'quay', time_points: [tp(4)] },
+      { id: 'location_earth', kind: 'locations', name: 'Earth', time_points: [] },
+    ],
+  });
+  const seen = [];
+  const ask = async ({ callType, prompt }) => {
+    const body = JSON.parse(prompt);
+    seen.push({ callType, body });
+    const placements = body.time_points.map(t => ({ time_point: t.id, location: t.id === tp(5) ? null : 'location_house', evidence: 'He closes the lid.' }));
+    return { text: JSON.stringify({ placements }) };
+  };
+  const ctx = { config: { bindingEffort: 'low', repairModel: 'm', provider: 'luna' }, ask, record: async () => {}, project: 'p', signal: null };
+  const groups = [{ canonical: 'the house', members: ['location_house', 'location_the_house'] }];
+  const out = await runLocationlessWave(ctx, g, groups);
+  assert.deepEqual(seen.map(s => s.body.time_points.map(t => t.id)), [[tp(2), tp(3)], [tp(5)]], 'one call per stretch');
+  assert.equal(seen[0].callType, 'binding_locations_wave3');
+  assert.deepEqual(seen[0].body.candidates.map(c => c.id).sort(), ['location_house', 'location_quay'], 'canonical places only, no merged member and no planet');
+  assert.deepEqual(out.entries, [{ time_point: tp(2), location: 'location_house' }, { time_point: tp(3), location: 'location_house' }]);
+  assert.equal((await runLocationlessWave({ ...ctx, ask: async () => { throw new Error('no call'); } }, indexGraph({ time_points: [{ id: tp(1), order: 1, text: 'x', location: 'location_house' }], nodes: [{ id: 'location_house', kind: 'locations', name: 'the house', time_points: [] }] }), [])).entries.length, 0, 'no stretch, no call');
+});
