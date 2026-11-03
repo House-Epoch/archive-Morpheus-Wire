@@ -716,7 +716,7 @@ function madeHere(name, args, project) {
 
 // Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
 export const SHORT_SCRIPT_CHARS = 20000;
-const ATTACHED_RULE = 'Pass attached: true to add_source or build_graph for the pasted script, or attachment_id (the att_ id of the file) for an attached file, only when the person asks to add it to the story or build the graph.';
+const ATTACHED_RULE = 'Pass attached: true to add_source or build_graph, only when the person asks to add it to the story or build the graph.';
 
 /** The note the model reads about an attached file: short text inline, a long one held by the Studio. */
 function attachedNote(attachment, text) {
