@@ -57,7 +57,9 @@ There are two generations, not three. The legend of what each tag is goes into t
 2. Answer in `reply` with one jsx block holding the whole place, and send the `session` you were given. You get the lint report to fix, or once it is clean, two tagged pictures, a legend, and any objects still drawn as plain blocks. Every answer returns a new session: send the newest one.
 3. Revise with a new jsx block, stand the inside camera elsewhere with a line `CAMERA x y`, or answer DONE. The world is stored as the place's world, and regular runs then use it.
 
-Use a built-in type when one is close, and otherwise a form and material from the guide. A generally right map is enough: the painter fills in surface detail. A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten. To replace a finished world, unlink it first.
+Use a built-in type when one is close, and otherwise a form and material from the guide. A generally right map is enough: the painter fills in surface detail. A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten.
+
+To change a finished world, Luna's or anyone's, call it with `edit: true`. You get the stored place and two pictures of it. Send the whole changed place or a `CAMERA x y` line, then DONE: it replaces the old world, and the location pictures painted from it and the frames and clips at that place go stale, so a `rebuild` wave remakes them (that wave is paid and approved as usual). Exploration pictures stay. DONE with no change stores nothing. If the world changed while you worked, yours is refused: start again from the new version.
 
 ## Run
 

@@ -141,8 +141,13 @@ export async function worldTurn({ client, jobId, scope, state, text }) {
   state.lookRounds++;
   const shots = await worldShots(client, jobId, scope, state.camera);
   state.looked = true;
+  return { shots, content: worldLook(shots) };
+}
+
+// What the writer is told with a look at the place.
+export function worldLook(shots) {
   const plain = shots.plain.length ? `\nThese objects still draw as plain blocks, so give each a form: ${shots.plain.join(', ')}` : '';
-  return { shots, content: [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}\n${shots.extent}${plain}`), imagePart(shots.look.top), imagePart(shots.look.view)] };
+  return [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}\n${shots.extent}${plain}`), imagePart(shots.look.top), imagePart(shots.look.view)];
 }
 
 export async function runWorldLoop({ client, luna, location, scope, reference, stopAfterRounds = WORLD_ROUNDS, log = () => {} }) {

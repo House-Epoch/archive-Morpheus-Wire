@@ -30,7 +30,9 @@ Regular runs need nothing from you: this happens in the background when the item
 2. Answer in `reply` with one jsx block holding the whole scene, and send the `session` you were given. You get one tagged snapshot per moment and what is in each. Every answer returns a new session: send the newest one.
 3. Fix what would mislead the painter about who is where and what the camera sees, then answer DONE. The snapshots become the board's guide frames, and the wave then paints from them.
 
-A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten. To replace a finished scene, unlink it first.
+A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten.
+
+To change a finished scene, call it with `edit: true`. You get the stored scene and its snapshots. Send the whole changed scene, then DONE: it replaces the old one, and the frames and clips on its time points go stale, so a `rebuild` wave remakes them (that wave is paid and approved as usual). DONE with no change stores nothing. If the scene changed while you worked, yours is refused: start again from the new version. Editing a world also makes the scenes staged in it out of date: they are staged again when next needed.
 
 ## Without worlds: the 4-cell grid
 

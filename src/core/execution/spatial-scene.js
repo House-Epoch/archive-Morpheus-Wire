@@ -109,6 +109,13 @@ export function momentsOf(bi) {
 
 export const runningScenes = new Map();
 
+// A scene is staged in a world. One older than the place's current world was staged in a version that is gone.
+export const sceneIsCurrent = (scene, world) => !scene.created_at || !world?.created_at || scene.created_at >= world.created_at;
+export async function worldLinkOf(ctx, project_id, place) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
+  return links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale) ?? null;
+}
+
 export const boardPlace = (bi) => bi.location?.node ?? bi.time_points?.[0]?.sublocation ?? bi.time_points?.[0]?.location;
 export const castOf = (bi) => (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => ({ id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: c.outfits?.[0]?.name ?? c.wardrobe ?? null }));
 
@@ -145,7 +152,7 @@ export async function ensureBoardScene(ctx, { project_id, workspace_id, bi }) {
   const run = (async () => {
     const own = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: bi.node })).links ?? [];
     const done = own.find((l) => l.slot === SCENE_SLOT && !l.is_stale);
-    if (done) return legendLines(done.association_meta?.legend);
+    if (done && sceneIsCurrent(done, await worldLinkOf(ctx, project_id, place))) return legendLines(done.association_meta?.legend);
     await ensureLocationWorld(ctx, { project_id, workspace_id, node: place });
     const bundle = await storedWorldOf(ctx, project_id, place);
     if (!bundle) throw coded('world_missing', `No stored world for ${place}.`);

@@ -101,7 +101,7 @@ A board is 4 cells (one time point per cell), and one clip comes from one full b
   never writes the graph itself.
 - Custom world and custom scene: `custom_world` and `custom_scene` let you, the outside agent, build a location's 3D world or stage a board's
   scene yourself, in the same loop the service's own writer runs. Call with the node or time point to start, then keep sending the session it returns with your reply.
-  Free to make. Regular runs do not need this: the service's writer builds them on its own.
+  Pass edit true to open a finished one and change it; what was made from the old version then goes stale for a rebuild wave. Free to make. Regular runs do not need this: the service's writer builds them on its own.
 - Handoffs: `raise_flag`, `frame_flag`, `rebase_choices`. Audio: `set_master_audio`, `set_clip_audio`.
 - Providers and status: `list_media_providers`, `list_provider_tools`, `get_provider_tool_schema`, `service_status`.
   Leave provider out: native routes are the default and bill to the person's Morpheus Wire usage. Pass higgsfield only
