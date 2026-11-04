@@ -17,7 +17,7 @@ const bodyOf=req=>new Promise((resolve,reject)=>{
 // production; Story Atom waits up to 300 s on Morpheus Wire for it), so they get longer than that; studio calls 120 s; the rest 30 s.
 export const LONG_TOOLS=Object.freeze(new Set(['morpheus_generate_all','morpheus_plan_boards','morpheus_compose_board_sheets','morpheus_compose_director_board',
   'morpheus_compose_style_sheet','morpheus_prepare_style_transfer','morpheus_generate_style_reference','morpheus_request_wave_approval',
-  'morpheus_prepare_wave_item','morpheus_prepare_provider_job','morpheus_explore_image','story_atom_approval','story_atom_press']));
+  'morpheus_prepare_wave_item','morpheus_prepare_provider_job','morpheus_explore_image','morpheus_custom_world','morpheus_custom_scene','story_atom_approval','story_atom_press']));
 export const upstreamTimeoutMs=messages=>{
   const names=messages.filter(x=>x?.method==='tools/call').map(x=>String(x.params?.name||''));
   if(names.some(n=>LONG_TOOLS.has(n)))return 330000;

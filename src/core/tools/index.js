@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { audioTools } from './audio.js';
+import { CUSTOM_TOOLS } from './custom-spatial.js';
 import { assemblyJobTools } from '../compose/jobs.js';
 import { composeTools } from './compose.js';
 import { executionTools } from './execution.js';
@@ -16,7 +17,7 @@ export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
 // Morpheus Wire is the media layer (docs/samo 08 §4): required media waves, media and links, the provider job loop, flags
 // audio and the compositors (sheets, director board, style transfer, assembly). The graph, projects, workspaces, documents and node writes are Story Atom's tools.
-const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...reviewTools, ...flagTools, ...graphNoteTools, ...audioTools, ...composeTools, ...assemblyJobTools, ...trailerTools];
+const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...CUSTOM_TOOLS, ...reviewTools, ...flagTools, ...graphNoteTools, ...audioTools, ...composeTools, ...assemblyJobTools, ...trailerTools];
 export const TOOLS = BASE.map(t => {
   if (!t.input && !schemas[t.name]) throw Error('Missing schema for ' + t.name);
   return { ...t, input: t.input || schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };

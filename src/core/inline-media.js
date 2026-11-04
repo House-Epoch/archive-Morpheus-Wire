@@ -100,6 +100,8 @@ async function contentOf(ctx, project_id, media_id, budget) {
 
 // The extra MCP content for one tool result: media blocks, then at most one text note. [] when the tool is out of scope.
 export async function inlineMedia(ctx, tool, args, result) {
+  // Pictures a tool made for this reply and did not store.
+  if (Array.isArray(result.blocks)) return result.blocks;
   if (!INLINE_TOOLS.has(tool.name)) return [];
   const project_id = result.data?.project_id ?? args?.project_id;
   const ids = [...mediaIdsIn(result.data)];

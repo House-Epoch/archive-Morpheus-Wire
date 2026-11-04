@@ -54,7 +54,9 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "compose_style_sheet",
   "generate_style_reference",
   "explore_image",
-  "generate_all"
+  "generate_all",
+  "custom_world",
+  "custom_scene"
 ]);
 const allowed = new Set(NATIVE_MEDIA_TOOLS);
 const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_loop',reasoning:'read_write'});
@@ -85,9 +87,10 @@ export async function callNativeMedia(deps,{owner,scopes},name,args={}){
   // Original handlers retain their owner-scoped repositories, Story Atom
   // handoffs, schema checks and mandatory approved-job/one-time press gates.
   const ctx={...deps,owner,identity:{owner,scopes},profile};
-  const result=await tool.run(ctx,input);
+  const {blocks,...ran}=await tool.run(ctx,input);
+  const result=ran;
   // Story Atom's bridge forwards a top-level content array (image blocks) next to data, summary and meta.
-  const content=await inlineMedia(ctx,tool,input,result);
+  const content=await inlineMedia(ctx,tool,input,blocks?{...result,blocks}:result);
   const deliveries=content.length?await inlineDeliveries(ctx,tool,input,result):[];
   return content.length?{...result,content,...(deliveries.length?{deliveries}:{})}:result;
 }
