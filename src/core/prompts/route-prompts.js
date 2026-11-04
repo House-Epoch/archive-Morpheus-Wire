@@ -1,4 +1,4 @@
-import { LOCATION_FINAL_INPUTS, boardEditPrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
+import { LOCATION_FINAL_INPUTS, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
 // below and never a prompt; a prompt sent with one is refused with preset_route_prompt. The other routes keep caller prompts.
@@ -87,8 +87,10 @@ export function presetPrompt(route, f) {
     case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
-    case 'location_draft': return withLegend(f, locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 }));
-    case 'location_icon': return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true, grounded: f.grounding > 0 }));
+    case 'location_draft': if (f.groundingLegend) return worldTopDownPrompt(worldFields(f));
+      return withLegend(f, locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 }));
+    case 'location_icon': if (f.groundingLegend) return worldPerspectivePrompt({ ...worldFields(f), lighting: f.lighting });
+      return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true, grounded: f.grounding > 0 }));
     // A sub-location's own step 2: the same perspective sentence, its input the parent's step 1 draft (no top-down of its own).
     case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
     case 'location_final': return locationFinalPrompt();
@@ -106,6 +108,14 @@ export function presetPrompt(route, f) {
 // as image 1, then up to three grounding images. cast_turnaround: image 2 = the STYLE REFERENCE
 // (required), image 3 = the person's own photo (optional); image 1, the template, is added by the service. Other routes
 // take their inputs as given.
+// A world's render has no labels in it: the legend, without its codes, says what each shape is.
+const worldFields = f => ({
+  name: f.name,
+  style_line: f.style_line,
+  description: (f.contents ?? []).map(c => String(c)).find(c => c.length > 40 && !/^(refers_to|parent|Surrounding)/.test(c)) ?? '',
+  items: String(f.groundingLegend).split('\n').map(l => l.replace(/^[A-Z]\d{3}(?:\S*[A-Z]\d{3})?\s*=\s*/, '').split(' — ')[0].trim()).filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(', '),
+});
+
 // The numbers on a grounding picture, told as text: they place things, and are never drawn.
 const withLegend = (f, prompt) => (f.groundingLegend
   ? prompt + '\nThe grounding picture has a small number label on each item. They mean:\n' + f.groundingLegend + '\nDo not draw these labels.'

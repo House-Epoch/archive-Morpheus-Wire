@@ -45,6 +45,29 @@ export function locationDraftPrompt({ style_line, name, contents = [], parent_co
 // Round 2: image 2 is the STYLE REFERENCE, so the step 2 prompt ends with the match line (styleMatch). Used by the location
 // icon and by a sub-location's own step 2 (its input is the parent's step 1 draft).
 export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of image 2 exactly.';
+// A location with a world: its render is edited, alone, into the real place. Found on the bench (logs/location-bench): any
+// second image, a style picture or the painted draft, costs the geometry, so style goes in as words.
+const WORLD_KEEP = 'every wall, opening, pillar, stair, bed, table and other object, with its same outline, size and position';
+const WORLD_ONLY = 'Each shape in the blockout becomes the real thing in the same place, and the only large objects in the place are the ones in the blockout.';
+const WORLD_DETAIL = 'real materials on every surface, plants growing inside any beds, small things resting on the tabletops. Open floor stays open floor: put nothing new standing on it, and add no new pillar, furniture, bed, plant, wall or opening.';
+const worldItems = items => (clean(items) ? 'The things in it: ' + clean(items) + '.' : '');
+
+export function worldTopDownPrompt({ name, description, items, style_line }) {
+  return join(style_line, `Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${clean(description) ? ': ' + clean(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`,
+    `Keep exactly: the camera, framing and straight-down view; ${WORLD_KEEP}. ${WORLD_ONLY}`,
+    `Detail goes on and in what is already there: ${WORLD_DETAIL} Outside the walls, plain ground only.`,
+    worldItems(items),
+    'No people, no text.');
+}
+
+export function worldPerspectivePrompt({ name, description, items, lighting, style_line }) {
+  return join(style_line, `Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${clean(description) ? ': ' + clean(description) : ''}${clean(lighting) ? ', ' + clean(lighting) : ''}. Repaint it as a real photographed place.`,
+    `Keep exactly: the camera position, lens and perspective; ${WORLD_KEEP} and distance from the camera. ${WORLD_ONLY}`,
+    `Detail goes on and in what is already there: ${WORLD_DETAIL}`,
+    worldItems(items),
+    'No people, no text.');
+}
+
 // A grounding render is the space's real geometry, so the painter is told to hold to it, not take it as inspiration.
 const HOLD_GEOMETRY = 'Treat that render as exact geometry, not inspiration: the same walls, openings, objects, sizes and positions, from the same viewpoint. Add, remove, move or resize nothing; paint only surfaces, materials and light onto what is already there.';
 

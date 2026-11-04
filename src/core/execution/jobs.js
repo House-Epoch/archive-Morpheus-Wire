@@ -303,6 +303,10 @@ async function requestedInputs(ctx, p, answer) {
   if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer);
   const steps = CHAINED_STEPS[p.route];
   if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  // A location with a world: its render alone is edited. Any second image costs the geometry.
+  if ((p.route === 'location_draft' || p.route === 'location_icon') && await groundingLegendOf(ctx, p)) {
+    return { requested: await groundingPictures(ctx, p), waiting: [] };
+  }
   const filled = [...given], waiting = [];
   for (const step of steps) {
     if (given.some(i => i.step === step)) continue;
