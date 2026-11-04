@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
+import { worldsOn } from './spatial-client.js';
 import { boardVideoPrompt } from './video-prompt.js';
 
 // Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
@@ -71,6 +72,11 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
     ...(entry.media_id ? { stale_media_id: entry.media_id, reason: entry.reason ?? null } : {}),
   };
 }
+
+// A board staged in a world has no grid: one item per time point, each priced and kept or redone on its own.
+export const boardFrameEntries = entry => (Array.isArray(entry.time_points) && entry.time_points.length
+  ? entry.time_points.map(time_point => ({ ...entry, route: 'board_frame', slot: 'board_frame', time_point, time_points: [time_point] }))
+  : [entry]);
 
 // The kinds a make-references scope can name (Story Atom's required_media kind): all · by kind · chosen (see selected).
 export const KINDS = Object.freeze(['cast', 'location', 'prop', 'identity', 'state']);
@@ -163,7 +169,10 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       if (link?.role === 'frame' && link.slot === 'storyboard_frame') {
         const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
         const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
-        const item = board && time_points.length ? priceSlot(workspace_id, { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
+        const whole = { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason };
+        const own = link.time_point ?? link.association_meta?.time_point;
+        const entry = worldsOn(ctx, project_id) && time_points.includes(own) ? { ...whole, route: 'board_frame', slot: 'board_frame', time_point: own, time_points: [own] } : whole;
+        const item = board && time_points.length ? priceSlot(workspace_id, entry, { extendEnabled }) : null;
         if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
         else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
         continue;
@@ -180,6 +189,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
       if (route.wave === wave && notReady.has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry(routeName(r)) }); continue; }
+      if (route.wave === wave && routeName(r) === 'storyboard' && worldsOn(ctx, project_id)) { for (const e of boardFrameEntries(r)) items.push(priceSlot(workspace_id, e, { extendEnabled })); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r, { extendEnabled }), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }

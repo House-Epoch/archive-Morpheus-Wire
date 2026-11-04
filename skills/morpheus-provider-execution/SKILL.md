@@ -60,6 +60,7 @@ MCP catalog ids.
 | `tour` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `storyboard` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
+| `board_frame` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
 | `frame_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `frame_regenerate` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 | `comic_page` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=high, resolution=2k, aspect_ratio=2:3 |
@@ -107,7 +108,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|
 | `references` | identities, states, locations, props and the workspace's style transfer | Nano Banana 2.1 image routes |
-| `storyboards` | one board per four time points of one location | `storyboard` |
+| `storyboards` | one board per four time points of one location; a board staged in a world is one image per time point | `storyboard`, or `board_frame` with a world |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
 | `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's confirmation through Story Atom | any |
 

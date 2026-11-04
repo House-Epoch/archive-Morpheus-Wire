@@ -90,6 +90,8 @@ export const ROUTES = Object.freeze({
   cast_edit: text('1:1', { wave: null, size: SQUARE, max_jobs: 1 }),
   // One 16:9 generation per board, 2016×1134 (2×2 cells of 1008×567), then dissected into four frames (04 Storyboard; Nik 2026-10-31).
   storyboard: edit('16:9', { wave: 'storyboards', size: '2016x1134', max_jobs: 2 }, SHEET),
+  // A board staged in a world (Nik 2026-11-04): no grid, one image per time point. Image 1 its render, image 2 the cast sheet, image 3 the location sheet.
+  board_frame: edit('16:9', { wave: 'storyboards', size: '1376x768', max_jobs: 2 }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9. Storyboards keep their 16:9 2×2 template.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),

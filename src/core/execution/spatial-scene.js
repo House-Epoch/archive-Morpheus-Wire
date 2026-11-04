@@ -29,6 +29,15 @@ If something is wrong, answer with a new \`\`\`jsx block. When each moment reads
 GUIDES
 ${guides}`;
 
+// The legend lines one frame shows, from the codes its tags list. A collapsed range stays when any of it is in view.
+export function frameLegend(legend, codes) {
+  const inView = (line) => {
+    const m = /^([A-Z]\d{3})(?:–([A-Z]\d{3}))?\s*=/.exec(line);
+    return m && codes.some((c) => c >= m[1] && c <= (m[2] ?? m[1]));
+  };
+  return String(legend).split('\n').filter(inView).join('\n');
+}
+
 export async function runSceneLoop({ client, luna, bundle, scope, cast, moments, stopAfterRounds = STOP_AFTER_ROUNDS, log = () => {} }) {
   const jobId = await client.create(bundle);
   try {
@@ -55,7 +64,9 @@ export async function runSceneLoop({ client, luna, bundle, scope, cast, moments,
         panels.push((await client.file(jobId, `storyboard_${SCENE}/panel_${String(i).padStart(2, '0')}.jpg`)).bytes);
       }
       const legend = (await client.file(jobId, `video_${SCENE}/legend.txt`)).bytes.toString();
-      shots = { panels, legend };
+      const tags = await client.file(jobId, `video_${SCENE}/tags.json`).then((f) => JSON.parse(f.bytes.toString())).catch(() => null);
+      const frameLegends = panels.map((_, i) => (tags?.frames?.[i]?.codes ? frameLegend(legend, tags.frames[i].codes) : legend));
+      shots = { panels, legend, frameLegends };
       jsxUsed = jsx;
       content = [textPart(`One snapshot per moment, in order. What is in each frame:\n${shot.text}`), ...panels.map(imagePart)];
     }
@@ -101,7 +112,7 @@ export async function ensureBoardScene(ctx, { project_id, workspace_id, bi }) {
     const legend = legendLines(made.legend);
     for (const [i, t] of (bi.time_points ?? []).entries()) {
       const media_id = await storeDerived(ctx, project_id, { bytes: await sharp(made.panels[i]).png().toBuffer(), filename: `snapshot_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
-      await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
+      await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
     }
     const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
     await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
