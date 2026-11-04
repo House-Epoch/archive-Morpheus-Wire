@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "8394be055654eee0241ef5a784de824422457d4e",
+  "commit": "10e04a7e5081426613245ad9afa15c82ff9dac4d",
   "files": {
     "src/core/app.js": "3e3df39efa40537c163e6b372e0fb2cb803afc3d73b3512c1eadd520b66f008b",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -33,7 +33,7 @@
     "src/core/execution/host-audio-import.js": "88961cc16e4716de1474ca422f2d216ecbd062d11fffb9df28f566e49365002c",
     "src/core/execution/host-style-import.js": "3898fd0dd61e16960da4291d38b25511e1f5a67b033be11662f9e2a73326ac0c",
     "src/core/execution/image-preparation.js": "f35f603285d21a6abed25520c86091d03c9af89def28af26cf68d4b0c7fddc24",
-    "src/core/execution/jobs.js": "4735215b30c3f286195f24475b9fd66e96d8f8c39eabc6e05947e3b95d383692",
+    "src/core/execution/jobs.js": "96af5547bc49b9aafa729c7f4c4462f4cc0054cc6023844ee947e4ea68b9af0b",
     "src/core/execution/links.js": "2ba11a5975910ddef3249e48ba52edacbfe2a6363a19c78b8e9816d5d6ca9e48",
     "src/core/execution/native-higgsfield.js": "531983aa2e415daf5e62eb93d5b3bddcc75d05efe0180efebb8dcf1e1136db9d",
     "src/core/execution/native.js": "d2f39bd42439c386d7349835eb2612f7160770f433e2cac58a684b7a4d6783d4",
