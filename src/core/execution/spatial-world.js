@@ -10,12 +10,12 @@ import { EXPLORATION_SLOT } from './exploration-import.js';
 
 // 1K: about a storyboard cell. Pictures carry number labels only; the legend goes into prompts as text.
 const SIZE = { width: 1024, height: 576 };
-const SQUARE = { width: 1024, height: 1024 };
 const TOP_RIG = 'top_view';
 const TOP_FOV = 40;
 const EYE_HEIGHT = 1.6;
 const LOOK_HEIGHT = 1;
 const FROM_CORNER = 0.08;
+const FROM_END = 0.07;
 const STOP_AFTER_ROUNDS = 14;
 const RIG = 'room_view';
 const GUIDES = ['worlds', 'jsx', 'stickers', 'materials'];
@@ -33,10 +33,35 @@ const lintErrors = (text) => Number(text.match(/Lint Status:\s*(\d+) Errors/)?.[
 const lintLines = (text) => text.split('\n').filter((l) => /Lint Status|\[ERROR|\[WARN/.test(l)).join('\n');
 
 // A camera at eye height inside the room, looking at its middle. Yaw 0 looks north and positive turns left.
-export function insideView({ w, d }, at) {
-  const x = at?.x ?? w * FROM_CORNER;
-  const y = at?.y ?? d * FROM_CORNER;
-  const dx = w / 2 - x, dy = d / 2 - y;
+// The room a place is seen from: the largest inner frame holding objects, or the place itself. Geometry only, never what the room means.
+function roomOf({ frames = [], stickers = [] }) {
+  const things = stickers.filter((s) => !s.stackedOn);
+  const holds = (f, t) => t.x >= f.x && t.x <= f.x + f.w && t.y >= f.y && t.y <= f.y + f.d;
+  const encloses = (f) => frames.some((o) => o !== f && o.x >= f.x && o.y >= f.y && o.x + o.w <= f.x + f.w && o.y + o.d <= f.y + f.d);
+  const rooms = frames.filter((f) => !encloses(f) && things.some((t) => holds(f, t))).sort((a, b) => b.w * b.d - a.w * a.d);
+  const room = rooms[0] ?? frames.find((f) => things.some((t) => holds(f, t)));
+  return room ? { room, inside: things.filter((t) => holds(room, t)) } : null;
+}
+
+// At the end of the room's length away from its objects, so they are in view, looking along the length.
+function roomEnd({ room, inside }) {
+  const middle = { x: room.x + room.w / 2, y: room.y + room.d / 2 };
+  const alongX = room.w > room.d;
+  const axis = alongX ? 'x' : 'y', start = room[axis], length = alongX ? room.w : room.d;
+  const mean = inside.reduce((sum, t) => sum + t[axis], 0) / inside.length;
+  const margin = Math.max(0.6, length * FROM_END);
+  const at = mean > middle[axis] ? start + margin : start + length - margin;
+  return { from: { ...middle, [axis]: at }, middle };
+}
+
+export function insideView(place, at) {
+  const { w, d } = place;
+  const found = roomOf(place);
+  const end = found ? roomEnd(found) : null;
+  const x = at?.x ?? end?.from.x ?? w * FROM_CORNER;
+  const y = at?.y ?? end?.from.y ?? d * FROM_CORNER;
+  const middle = end?.middle ?? { x: w / 2, y: d / 2 };
+  const dx = middle.x - x, dy = middle.y - y;
   return {
     t: 0, x, y, z: EYE_HEIGHT,
     yaw: Math.atan2(-dx, -dy) * 180 / Math.PI,
@@ -81,8 +106,8 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
         return { tagged: await read(of((n) => /\.png$/.test(n) && !/_clean|contact/.test(n))), clean, legend: legend ? legend.toString() : '' };
       };
       const top = await shoot(TOP_RIG, straightDownView(room), SIZE);
-      const view = await shoot(RIG, insideView(room, camera), SQUARE);
-      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend };
+      const view = await shoot(RIG, insideView(room, camera), SIZE);
+      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend, legends: { top: top.legend, view: view.legend } };
     };
     let previous, shots = null, camera = null, rounds = 0, lintRounds = 0, lookRounds = 0, finished = false;
     let content = [textPart(`THE LOCATION\n${JSON.stringify(location, null, 1)}`)];
@@ -209,7 +234,7 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
       bundle: await storeDerived(ctx, project_id, { bytes: await packJson(made.bundle), filename: 'world_bundle.png', mime_type: 'image/png', kind: 'morpheus.spatial_world/v1', internal: true }),
     };
     for (const [part, media_id] of Object.entries(stored)) {
-      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
     }
     ctx.log?.({ event: 'spatial_world_made', node, rounds: made.rounds, lookRounds: made.lookRounds, finished: made.finished });
     return stored;

@@ -189,6 +189,13 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
       if (route.wave === wave && notReady.has(routeName(r))) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry(routeName(r)) }); continue; }
+      // A place with a world has no draft: its 3D render stands in for it. Its perspective is 16:9.
+      if (route.wave === wave && routeName(r) === 'location_draft' && worldsOn(ctx, project_id)) continue;
+      if (route.wave === wave && routeName(r) === 'location_icon' && worldsOn(ctx, project_id)) {
+        const item = priceSlot(workspace_id, r, { extendEnabled });
+        items.push({ ...item, params: { ...item.params, aspect_ratio: '16:9' }, ...(item.fallback_params ? { fallback_params: { ...item.fallback_params, aspect_ratio: '16:9' } } : {}) });
+        continue;
+      }
       if (route.wave === wave && routeName(r) === 'storyboard' && worldsOn(ctx, project_id)) { for (const e of boardFrameEntries(r)) items.push(priceSlot(workspace_id, e, { extendEnabled })); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r, { extendEnabled }), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }

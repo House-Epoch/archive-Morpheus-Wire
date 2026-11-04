@@ -200,12 +200,14 @@ async function explorationPicture(ctx, p) {
 // right. Role board (internal, untagged); they go to the provider as plain image references with no node. This workspace's link first.
 // A location's step 2 takes one picture from inside its world, when it has one.
 export const GROUNDING_PERSPECTIVE_SLOT = 'grounding_perspective';
+const WORLD_ASPECT = '16:9';
 export const GROUNDING_LOCATION_SLOTS = Object.freeze(['grounding_top_down', 'grounding_left', 'grounding_right']);
 // What each number in a place's grounding pictures is, stored with them when the world was made.
 async function groundingLegendOf(ctx, p) {
   if (!p.node) return '';
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
-  return legendLines(links.find(l => l.slot === 'grounding_top_down' && !l.is_stale)?.association_meta?.legend);
+  const own = p.route === 'location_icon' ? links.find(l => l.slot === GROUNDING_PERSPECTIVE_SLOT && !l.is_stale)?.association_meta?.legend : null;
+  return legendLines(own ?? links.find(l => l.slot === 'grounding_top_down' && !l.is_stale)?.association_meta?.legend);
 }
 async function groundingPictures(ctx, p) {
   if (!p.node) return [];
@@ -307,6 +309,12 @@ async function requestedInputs(ctx, p, answer) {
   if ((p.route === 'location_draft' || p.route === 'location_icon') && await groundingLegendOf(ctx, p)) {
     return { requested: await groundingPictures(ctx, p), waiting: [] };
   }
+  // The top-down of a world comes after its perspective: its overhead render, then the perspective for materials. No draft.
+  if (p.route === 'location_final' && await groundingLegendOf(ctx, p)) {
+    const perspective = await chainedImage(ctx, p, 'perspective', answer);
+    if (perspective.waiting) return { requested: [], waiting: [perspective.waiting] };
+    return { requested: [...await groundingPictures(ctx, p), perspective.image], waiting: [] };
+  }
   const filled = [...given], waiting = [];
   for (const step of steps) {
     if (given.some(i => i.step === step)) continue;
@@ -336,7 +344,7 @@ export async function prepareProviderJob(ctx, p) {
   const tool = (await toolsOf(ctx, selection, providerTools)).find(t => t.name === toolName);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let prompt = p.prompt, route = base, answer = {}, readInputs = null;
+  let prompt = p.prompt, route = base, answer = {}, readInputs = null, frozen = p.arguments;
   if (preset) {
     const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
     const read = await presetFields(ctx, p, style);
@@ -361,8 +369,13 @@ export async function prepareProviderJob(ctx, p) {
     const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
     const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
     prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, ...(grounding ? { grounding, groundingLegend } : {}) });
+    // A world's perspective is 16:9, whatever an older wave froze.
+    if (p.route === 'location_icon' && groundingLegend) {
+      route = { ...base, args: { ...base.args, aspect_ratio: WORLD_ASPECT } };
+      frozen = { ...p.arguments, params: { ...(p.arguments?.params ?? {}), aspect_ratio: WORLD_ASPECT } };
+    }
   }
-  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, frozen, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);
   const inputs = [];
   // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
