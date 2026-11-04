@@ -8,7 +8,7 @@ import sharp from 'sharp';
 
 const SCENE = 'scene_1';
 const SECONDS_PER_MOMENT = 4;
-const STOP_AFTER_ROUNDS = 10;
+export const SCENE_ROUNDS = 10;
 const GUIDE_SLOT = 'grounding_frame';
 export const SCENE_SLOT = 'spatial_scene';
 
@@ -38,41 +38,62 @@ export function frameLegend(legend, codes) {
   return String(legend).split('\n').filter(inView).join('\n');
 }
 
-export async function runSceneLoop({ client, luna, bundle, scope, cast, moments, stopAfterRounds = STOP_AFTER_ROUNDS, log = () => {} }) {
+// What the writer starts from, whoever the writer is: Luna here, or an outside agent (tools/custom-spatial.js).
+export async function openScene(client, jobId, { scope, cast, moments }) {
+  const guides = (await client.tool(jobId, 'spatial_guide', { topic: 'scenes' })).text;
+  const place = (await client.tool(jobId, 'spatial_open', { target: scope })).text;
+  const list = moments.map((m, i) => `${i + 1}. ${m.what}${m.dialogue ? `\n   Said: ${m.dialogue}` : ''}${m.staging ? `\n   Staging notes: ${m.staging}` : ''}`).join('\n');
+  return { instructions: instructionsFor(scope, moments.length * SECONDS_PER_MOMENT, guides), content: [textPart(`THE BUILT PLACE\n${place}\n\nTHE CAST\n${JSON.stringify(cast, null, 1)}\n\nTHE MOMENTS, IN ORDER\n${list}`)] };
+}
+
+// The snapshots of the staged scene as they stand in the job, with the legend of each frame.
+export async function sceneShots(client, jobId, count) {
+  const panels = [];
+  for (let i = 1; i <= count; i++) {
+    panels.push((await client.file(jobId, `storyboard_${SCENE}/panel_${String(i).padStart(2, '0')}.jpg`)).bytes);
+  }
+  const legend = (await client.file(jobId, `video_${SCENE}/legend.txt`)).bytes.toString();
+  const tags = await client.file(jobId, `video_${SCENE}/tags.json`).then((f) => JSON.parse(f.bytes.toString())).catch(() => null);
+  const frameLegends = panels.map((_, i) => (tags?.frames?.[i]?.codes ? frameLegend(legend, tags.frames[i].codes) : legend));
+  return { panels, legend, frameLegends };
+}
+
+export const newSceneState = () => ({ looks: 0, looked: false, jsx: null });
+
+// One turn: the writer's answer goes in, and what it is told next comes out, with the snapshots when it got a look. { finished: true } when it says DONE.
+export async function sceneTurn({ client, jobId, count, state, text }) {
+  const jsx = lastJsx(text);
+  if (!jsx && saysDone(text) && state.looked) return { finished: true };
+  if (!jsx) return { content: [textPart('Answer with a jsx block, or DONE on its own line once you have seen the snapshots and each moment reads.')] };
+  const applied = await client.tool(jobId, 'spatial_scene', { action: 'apply', jsx });
+  if (applied.error) return { content: [textPart(`The scene did not apply. Fix it and send it again.\n${applied.error}`)] };
+  const shot = await client.tool(jobId, 'spatial_scene_snapshots', { scene: SCENE });
+  if (shot.error) return { content: [textPart(`The snapshots failed. Fix the scene and send it again.\n${shot.error}`)] };
+  state.looks++;
+  const shots = await sceneShots(client, jobId, count);
+  state.looked = true;
+  state.jsx = jsx;
+  return { shots, content: [textPart(`One snapshot per moment, in order. What is in each frame:\n${shot.text}`), ...shots.panels.map(imagePart)] };
+}
+
+export async function runSceneLoop({ client, luna, bundle, scope, cast, moments, stopAfterRounds = SCENE_ROUNDS, log = () => {} }) {
   const jobId = await client.create(bundle);
   try {
-    const guides = (await client.tool(jobId, 'spatial_guide', { topic: 'scenes' })).text;
-    const place = (await client.tool(jobId, 'spatial_open', { target: scope })).text;
-    const instructions = instructionsFor(scope, moments.length * SECONDS_PER_MOMENT, guides);
-    const list = moments.map((m, i) => `${i + 1}. ${m.what}${m.dialogue ? `\n   Said: ${m.dialogue}` : ''}${m.staging ? `\n   Staging notes: ${m.staging}` : ''}`).join('\n');
-    let content = [textPart(`THE BUILT PLACE\n${place}\n\nTHE CAST\n${JSON.stringify(cast, null, 1)}\n\nTHE MOMENTS, IN ORDER\n${list}`)];
-    let previous, rounds = 0, looks = 0, finished = false, shots = null, jsxUsed = null;
+    const opened = await openScene(client, jobId, { scope, cast, moments });
+    const state = newSceneState();
+    let previous, rounds = 0, finished = false, shots = null, content = opened.content;
     while (rounds < stopAfterRounds) {
       rounds++;
-      const reply = await luna.write({ instructions, content, previous });
+      const reply = await luna.write({ instructions: opened.instructions, content, previous });
       previous = reply.id;
-      const jsx = lastJsx(reply.text);
-      if (!jsx && saysDone(reply.text) && shots) { finished = true; break; }
-      if (!jsx) { content = [textPart('Answer with a jsx block, or DONE on its own line once you have seen the snapshots and each moment reads.')]; continue; }
-      const applied = await client.tool(jobId, 'spatial_scene', { action: 'apply', jsx });
-      if (applied.error) { content = [textPart(`The scene did not apply. Fix it and send it again.\n${applied.error}`)]; continue; }
-      const shot = await client.tool(jobId, 'spatial_scene_snapshots', { scene: SCENE });
-      if (shot.error) { content = [textPart(`The snapshots failed. Fix the scene and send it again.\n${shot.error}`)]; continue; }
-      looks++;
-      const panels = [];
-      for (let i = 1; i <= moments.length; i++) {
-        panels.push((await client.file(jobId, `storyboard_${SCENE}/panel_${String(i).padStart(2, '0')}.jpg`)).bytes);
-      }
-      const legend = (await client.file(jobId, `video_${SCENE}/legend.txt`)).bytes.toString();
-      const tags = await client.file(jobId, `video_${SCENE}/tags.json`).then((f) => JSON.parse(f.bytes.toString())).catch(() => null);
-      const frameLegends = panels.map((_, i) => (tags?.frames?.[i]?.codes ? frameLegend(legend, tags.frames[i].codes) : legend));
-      shots = { panels, legend, frameLegends };
-      jsxUsed = jsx;
-      content = [textPart(`One snapshot per moment, in order. What is in each frame:\n${shot.text}`), ...panels.map(imagePart)];
+      const turn = await sceneTurn({ client, jobId, count: moments.length, state, text: reply.text });
+      if (turn.finished) { finished = true; break; }
+      if (turn.shots) shots = turn.shots;
+      content = turn.content;
     }
-    log({ event: 'spatial_scene_loop', scope, rounds, looks, finished });
+    log({ event: 'spatial_scene_loop', scope, rounds, looks: state.looks, finished });
     if (!shots) throw coded('scene_not_made', `No staged scene after ${rounds} rounds.`);
-    return { ...shots, jsx: jsxUsed, rounds, looks, finished };
+    return { ...shots, jsx: state.jsx, rounds, looks: state.looks, finished };
   } finally {
     await client.remove(jobId).catch(() => {});
   }
@@ -86,7 +107,30 @@ export function momentsOf(bi) {
   }));
 }
 
-const running = new Map();
+export const runningScenes = new Map();
+
+export const boardPlace = (bi) => bi.location?.node ?? bi.time_points?.[0]?.sublocation ?? bi.time_points?.[0]?.location;
+export const castOf = (bi) => (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => ({ id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: c.outfits?.[0]?.name ?? c.wardrobe ?? null }));
+
+// The stored world of a place, ready to stage in. Null when it has none.
+export async function storedWorldOf(ctx, project_id, place) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
+  const world = links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale);
+  return world ? unpackJson(await bytesOf(ctx, project_id, world.media_id, { tagged: false })) : null;
+}
+
+// Store a finished scene and link one snapshot as each time point's guide frame. The same for every writer.
+export async function storeScene(ctx, { project_id, workspace_id, bi, made }) {
+  const legend = legendLines(made.legend);
+  for (const [i, t] of (bi.time_points ?? []).entries()) {
+    const media_id = await storeDerived(ctx, project_id, { bytes: await sharp(made.panels[i]).png().toBuffer(), filename: `snapshot_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
+    await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
+  }
+  const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
+  await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
+  ctx.log?.({ event: 'spatial_scene_made', board: bi.node, rounds: made.rounds, looks: made.looks, finished: made.finished });
+  return legend;
+}
 
 // Before a board's picture: stage its scene once, store the snapshots, and link one as each time point's guide frame.
 // Returns the legend as text for the prompt. Off, or for another project, it does nothing. A failure is flagged and stops the
@@ -94,35 +138,24 @@ const running = new Map();
 export async function ensureBoardScene(ctx, { project_id, workspace_id, bi }) {
   if (!ctx.spatial || !ctx.worldWriter) return null;
   if (ctx.worldProjects && !ctx.worldProjects.has(project_id)) return null;
-  const place = bi.location?.node ?? bi.time_points?.[0]?.sublocation ?? bi.time_points?.[0]?.location;
+  const place = boardPlace(bi);
   if (!place || !bi.node) return null;
   const key = project_id + '|' + bi.node;
-  if (running.has(key)) return running.get(key);
+  if (runningScenes.has(key)) return runningScenes.get(key);
   const run = (async () => {
     const own = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: bi.node })).links ?? [];
     const done = own.find((l) => l.slot === SCENE_SLOT && !l.is_stale);
     if (done) return legendLines(done.association_meta?.legend);
     await ensureLocationWorld(ctx, { project_id, workspace_id, node: place });
-    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
-    const world = links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale);
-    if (!world) throw coded('world_missing', `No stored world for ${place}.`);
-    const bundle = await unpackJson(await bytesOf(ctx, project_id, world.media_id, { tagged: false }));
-    const cast = (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => ({ id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: c.outfits?.[0]?.name ?? c.wardrobe ?? null }));
-    const made = await runSceneLoop({ client: ctx.spatial, luna: ctx.worldWriter, bundle, scope: '/world/' + place, cast, moments: momentsOf(bi), log: (l) => ctx.log?.({ ...l, board: bi.node }) });
-    const legend = legendLines(made.legend);
-    for (const [i, t] of (bi.time_points ?? []).entries()) {
-      const media_id = await storeDerived(ctx, project_id, { bytes: await sharp(made.panels[i]).png().toBuffer(), filename: `snapshot_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
-      await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
-    }
-    const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
-    await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
-    ctx.log?.({ event: 'spatial_scene_made', board: bi.node, rounds: made.rounds, looks: made.looks, finished: made.finished });
-    return legend;
+    const bundle = await storedWorldOf(ctx, project_id, place);
+    if (!bundle) throw coded('world_missing', `No stored world for ${place}.`);
+    const made = await runSceneLoop({ client: ctx.spatial, luna: ctx.worldWriter, bundle, scope: '/world/' + place, cast: castOf(bi), moments: momentsOf(bi), log: (l) => ctx.log?.({ ...l, board: bi.node }) });
+    return storeScene(ctx, { project_id, workspace_id, bi, made });
   })().catch(async (error) => {
     ctx.log?.({ event: 'spatial_scene_failed', board: bi.node, code: error.code ?? error.message });
     await ctx.storyAtom.raiseFlag(ctx.owner, { project_id, kind: 'provider_failure', node: bi.node, message: 'The staged scene of this board could not be made (' + (error.code ?? 'failed') + '). Try again.' }).catch(() => {});
     throw error;
-  }).finally(() => running.delete(key));
-  running.set(key, run);
+  }).finally(() => runningScenes.delete(key));
+  runningScenes.set(key, run);
   return run;
 }
