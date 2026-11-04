@@ -26,7 +26,7 @@ import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listA
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
 import { graphFields, boardInputs } from './media-inputs.mjs';
 import { mediaIntake } from './media-intake.mjs';
-import { staleSet } from './stale.mjs';
+import { markChangedMedia, staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
 import { verifyPress } from './presses.mjs';
@@ -116,6 +116,11 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
       return { status: 200, body: await boardInputs(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point }) };
     }
     if (path === '/internal/stale_set') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await staleSet(store, project_id, b.workspace_id) } }; }
+    if (path === '/internal/media_changed') {
+      const list = v => (Array.isArray(v) ? v.filter(isId) : []);
+      need(b.node === undefined || isId(b.node), 'invalid_node');
+      return { status: 200, body: await markChangedMedia(store, { project_id, node: b.node, slots: list(b.slots), time_points: list(b.time_points), reason: str(b.reason) || 'media changed' }) };
+    }
     if (path === '/internal/link_media') {
       need(isId(b.node), 'invalid_node');
       return { status: 200, body: await linkMedia(store, { project_id, link_id: b.link_id ?? null, node: b.node, media_id: b.media_id, role: b.role,
