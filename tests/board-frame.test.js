@@ -222,3 +222,15 @@ test('frames land on their time points, and the director board composes once all
   const made = await media(s.db, 'node_links', { project_id: PROJECT, node: 'board_0001' });
   assert.deepEqual(made.links.map(l => [l.role, l.slot]), [['board', 'director_board']]);
 });
+
+test('the world writer is told real shapes come first and hung things take a height', async () => {
+  const seen = [];
+  const client = { create: async () => 'j', remove: async () => {}, bundle: async () => ({ scopes: { '/world/p': { w: 10, d: 8 } } }),
+    files: async (_j, prefix) => [{ path: prefix + 'shot.png' }, { path: prefix + 'shot_clean.png' }, { path: prefix + 'legend.txt' }],
+    file: async (_j, rel) => ({ bytes: Buffer.from(rel.endsWith('.txt') ? 'A001 = X' : 'PNG') }),
+    tool: async (_j, name) => ({ text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }) };
+  const replies = ['```jsx\n<Scope />\n```', 'DONE'];
+  await runWorldLoop({ client, luna: { write: async ({ instructions }) => { seen.push(instructions); return { text: replies.shift(), id: 'r' }; } }, location: {}, scope: '/world/p' });
+  assert.match(seen[0], /A CUSTOM object draws as a plain box/);
+  assert.match(seen[0], /Anything that hangs or is mounted takes z/);
+});
