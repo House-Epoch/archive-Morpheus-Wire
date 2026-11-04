@@ -3,7 +3,8 @@
 // to the prompt as text. Whether the staging is right is Luna's call, never code's. Blind: story content comes from the graph.
 import { bytesOf, storeDerived } from '../compose/service.js';
 import { linkMedia } from './links.js';
-import { ensureLocationWorld, legendLines, WORLD_SLOTS } from './spatial-world.js';
+import { ensureLocationWorld, legendLines, packJson, unpackJson, WORLD_SLOTS } from './spatial-world.js';
+import sharp from 'sharp';
 
 const SCENE = 'scene_1';
 const SECONDS_PER_MOMENT = 4;
@@ -94,15 +95,15 @@ export async function ensureBoardScene(ctx, { project_id, workspace_id, bi }) {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
     const world = links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale);
     if (!world) throw coded('world_missing', `No stored world for ${place}.`);
-    const bundle = JSON.parse((await bytesOf(ctx, project_id, world.media_id, { tagged: false })).toString());
+    const bundle = await unpackJson(await bytesOf(ctx, project_id, world.media_id, { tagged: false }));
     const cast = (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => ({ id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: c.outfits?.[0]?.name ?? c.wardrobe ?? null }));
     const made = await runSceneLoop({ client: ctx.spatial, luna: ctx.worldWriter, bundle, scope: '/world/' + place, cast, moments: momentsOf(bi), log: (l) => ctx.log?.({ ...l, board: bi.node }) });
     const legend = legendLines(made.legend);
     for (const [i, t] of (bi.time_points ?? []).entries()) {
-      const media_id = await storeDerived(ctx, project_id, { bytes: made.panels[i], filename: `snapshot_${i + 1}.jpg`, mime_type: 'image/jpeg', kind: 'morpheus.spatial_render/v1' });
+      const media_id = await storeDerived(ctx, project_id, { bytes: await sharp(made.panels[i]).png().toBuffer(), filename: `snapshot_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
       await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
     }
-    const stored = await storeDerived(ctx, project_id, { bytes: Buffer.from(JSON.stringify({ jsx: made.jsx, legend })), filename: 'scene.json', mime_type: 'application/json', kind: 'morpheus.spatial_scene/v1' });
+    const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
     await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
     ctx.log?.({ event: 'spatial_scene_made', board: bi.node, rounds: made.rounds, looks: made.looks, finished: made.finished });
     return legend;

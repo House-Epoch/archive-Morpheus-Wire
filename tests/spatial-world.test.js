@@ -152,3 +152,12 @@ test('the legend reaches the location prompts as text, and only when there is on
   assert.match(told, /Do not draw these labels/);
   assert.doesNotMatch(presetPrompt('location_icon', { name: 'R', lighting: 'L' }), /number label/);
 });
+
+import { packJson, unpackJson } from '../src/core/execution/spatial-world.js';
+
+test('a world survives being stored as a PNG, byte for byte, at any size', async () => {
+  const small = { a: 1 };
+  assert.deepEqual(await unpackJson(await packJson(small)), small);
+  const big = { scopes: Array.from({ length: 5000 }, (_, i) => ({ id: 'scope_' + i, note: 'é ✓ ' + Math.random() })) };
+  assert.deepEqual(await unpackJson(await packJson(big)), big);
+});
