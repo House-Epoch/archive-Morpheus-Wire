@@ -161,3 +161,15 @@ test('a world survives being stored as a PNG, byte for byte, at any size', async
   const big = { scopes: Array.from({ length: 5000 }, (_, i) => ({ id: 'scope_' + i, note: 'é ✓ ' + Math.random() })) };
   assert.deepEqual(await unpackJson(await packJson(big)), big);
 });
+
+import { boardEditPrompt, locationDraftPrompt } from '../src/core/prompts/presets.js';
+
+test('every grounded prompt tells the painter to hold to the geometry; ungrounded ones do not', () => {
+  const hold = /exact geometry, not inspiration/;
+  assert.match(locationPerspectivePrompt({ name: 'R', lighting: 'L', grounded: true }), hold);
+  assert.doesNotMatch(locationPerspectivePrompt({ name: 'R', lighting: 'L' }), hold);
+  assert.match(boardEditPrompt({ frames: [{ action: 'Sits' }], grounded: true }), hold);
+  assert.doesNotMatch(boardEditPrompt({ frames: [{ action: 'Sits' }] }), hold);
+  assert.match(locationDraftPrompt({ style_line: 'S', name: 'R', contents: [], grounding: 1 }), hold);
+  assert.doesNotMatch(locationDraftPrompt({ style_line: 'S', name: 'R', contents: [] }), hold);
+});
