@@ -37,10 +37,14 @@ const lintLines = (text) => text.split('\n').filter((l) => /Lint Status|\[ERROR|
 function roomOf({ frames = [], stickers = [] }) {
   const things = stickers.filter((s) => !s.stackedOn);
   const holds = (f, t) => t.x >= f.x && t.x <= f.x + f.w && t.y >= f.y && t.y <= f.y + f.d;
-  const encloses = (f) => frames.some((o) => o !== f && o.x >= f.x && o.y >= f.y && o.x + o.w <= f.x + f.w && o.y + o.d <= f.y + f.d);
-  const rooms = frames.filter((f) => !encloses(f) && things.some((t) => holds(f, t))).sort((a, b) => b.w * b.d - a.w * a.d);
-  const room = rooms[0] ?? frames.find((f) => things.some((t) => holds(f, t)));
-  return room ? { room, inside: things.filter((t) => holds(room, t)) } : null;
+  const within = (f) => frames.filter((o) => o !== f && o.x >= f.x && o.y >= f.y && o.x + o.w <= f.x + f.w && o.y + o.d <= f.y + f.d);
+  // Nobody stands on water. Ground with no walls can have buildings on it and still be where people are; a walled shell cannot.
+  const standable = frames.filter((f) => !String(f.fill).includes('water'));
+  const open = (f) => !within(f).length || f.stroke === 'none';
+  const loose = (f) => things.filter((t) => holds(f, t) && !within(f).some((o) => holds(o, t)));
+  const rooms = standable.filter((f) => open(f) && loose(f).length).sort((a, b) => b.w * b.d - a.w * a.d);
+  const room = rooms[0] ?? standable.find((f) => loose(f).length) ?? frames.find((f) => things.some((t) => holds(f, t)));
+  return room ? { room, inside: loose(room).length ? loose(room) : things.filter((t) => holds(room, t)) } : null;
 }
 
 // At the end of the room's length away from its objects, so they are in view, looking along the length.
@@ -75,7 +79,7 @@ const ROUND = ['cylinder', 'cone', 'sphere'];
 export const plainObjects = (room) => (room?.stickers ?? []).filter((s) => s.type === 'CUSTOM' && !s.meta?.form && !ROUND.includes(s.meta?.shape3d)).map((s) => s.id);
 
 const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
-Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Any object can name its material. Anything that hangs or is mounted takes z, its height in metres above the floor. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
+Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Every object names its material. Anything that hangs or is mounted takes z, its height in metres above the floor. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
 Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
 Write to the scope ${scope}. Do not build people into the place.
 Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
@@ -111,7 +115,7 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       };
       const top = await shoot(TOP_RIG, straightDownView(room), SIZE);
       const view = await shoot(RIG, insideView(room, camera), SIZE);
-      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend, legends: { top: top.legend, view: view.legend }, plain: plainObjects(room) };
+      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend, legends: { top: top.legend, view: view.legend }, plain: plainObjects(room), extent: `The place is ${room.w} by ${room.d} metres and holds ${room.stickers?.length ?? 0} objects.` };
     };
     let previous, shots = null, camera = null, rounds = 0, lintRounds = 0, lookRounds = 0, finished = false;
     let content = [textPart(`THE LOCATION\n${JSON.stringify(location, null, 1)}`)];
@@ -139,7 +143,7 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       lookRounds++;
       shots = await pictures(camera);
       const plain = shots.plain.length ? `\nThese objects still draw as plain blocks, so give each a form: ${shots.plain.join(', ')}` : '';
-      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}${plain}`), imagePart(shots.look.top), imagePart(shots.look.view)];
+      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}\n${shots.extent}${plain}`), imagePart(shots.look.top), imagePart(shots.look.view)];
     }
     log({ event: 'spatial_world_loop', scope, rounds, lintRounds, lookRounds, finished });
     if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);

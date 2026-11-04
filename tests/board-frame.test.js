@@ -235,6 +235,37 @@ test('the world writer is told real shapes come first and hung things take a hei
   assert.match(seen[0], /meta=\{\{ form: "counter", material: "dark_wood" \}\}/);
   assert.match(seen[0], /Anything that hangs or is mounted takes z/);
   assert.match(seen[0], /An open-air place/);
+  assert.match(seen[0], /Every object names its material/);
+});
+
+test('in an open-air place the inside view stands on the ground, not on the water or in a building', () => {
+  const place = { w: 30, d: 20,
+    frames: [{ id: 'sea', x: 0, y: 0, w: 30, d: 8, fill: 'water_canal', stroke: 'none' }, { id: 'ground', x: 0, y: 8, w: 30, d: 12, fill: 'stone_flagstone', stroke: 'none' },
+      { id: 'shop', x: 1, y: 15, w: 8, d: 4.5, fill: 'concrete_pad', stroke: 'wall_brick_exterior' }, { id: 'shop2', x: 10, y: 15, w: 10, d: 4.5, fill: 'concrete_pad', stroke: 'wall_brick_exterior' }],
+    stickers: [{ id: 'sheet', x: 15, y: 3.5 }, { id: 'stand', x: 5, y: 11 }, { id: 'table', x: 14, y: 12 }] };
+  const v = insideView(place);
+  assert.ok(v.y > 8 && v.y < 15, 'on the ground in front of the buildings');
+  assert.ok(v.x > 20, 'at the end away from its objects');
+  assert.ok(Math.abs(v.yaw - 90) < 0.001 || Math.abs(v.yaw + 90) < 0.001, 'looking along it');
+});
+
+test('a walled shell with rooms inside is still not where the inside view stands', () => {
+  const place = { w: 20, d: 20,
+    frames: [{ id: 'shell', x: 0, y: 0, w: 20, d: 20, fill: 'hardwood_oak', stroke: 'wall_drywall' }, { id: 'room', x: 2, y: 2, w: 6, d: 8, fill: 'hardwood_oak', stroke: 'wall_drywall' }],
+    stickers: [{ id: 'loose', x: 15, y: 15 }, { id: 'in', x: 4, y: 4 }] };
+  const v = insideView(place);
+  assert.ok(v.x > 2 && v.x < 8 && v.y > 2 && v.y < 10);
+});
+
+test('after a look the world writer is told how big the place is and how much is in it', async () => {
+  const seen = [];
+  const client = { create: async () => 'j', remove: async () => {}, bundle: async () => ({ scopes: { '/world/p': { w: 30, d: 20, stickers: [{ id: 'a', type: 'FURN_DESK' }, { id: 'b', type: 'FURN_DESK' }] } } }),
+    files: async (_j, prefix) => [{ path: prefix + 'shot.png' }, { path: prefix + 'shot_clean.png' }, { path: prefix + 'legend.txt' }],
+    file: async (_j, rel) => ({ bytes: Buffer.from(rel.endsWith('.txt') ? 'A001 = X' : 'PNG') }),
+    tool: async (_j, name) => ({ text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }) };
+  const replies = ['```jsx\n<Scope />\n```', 'DONE'];
+  await runWorldLoop({ client, luna: { write: async ({ content }) => { seen.push(content); return { text: replies.shift(), id: 'r' }; } }, location: {}, scope: '/world/p' });
+  assert.match(JSON.stringify(seen[1]), /30 by 20 metres and holds 2 objects/);
 });
 
 test('after a look the world writer is told which objects still draw as plain blocks', async () => {
