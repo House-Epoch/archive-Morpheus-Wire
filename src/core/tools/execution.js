@@ -12,6 +12,8 @@ import { subtractDialogue, videoClipPrompt, imageEditPrompt } from '../prompts/p
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
+import { ensureLocationWorld } from '../execution/spatial-world.js';
+import { ensureBoardScene } from '../execution/spatial-scene.js';
 import { PRESET_ROUTES } from '../prompts/route-prompts.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
@@ -78,6 +80,7 @@ export async function prepareWaveItem(ctx, p) {
   assertRouteReady(ctx, request.route);
   // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
   assertGroundingFits(request.route, p.grounding_media);
+  if (request.route === 'location_draft') await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
   if (request.route === 'image_edit') {
@@ -273,6 +276,8 @@ async function prepareStoryboardItem(ctx, p, request) {
   const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
   const now = (bi.time_points ?? []).map(t => t.time_point);
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
+  // Before the sheets are built: the board's scene, whose snapshots become its per-cell guide frames.
+  const board_legend = await ensureBoardScene(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, bi });
   const { compose, dissect, omitted } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
     const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
@@ -282,7 +287,7 @@ async function prepareStoryboardItem(ctx, p, request) {
     }
   }
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
-  const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}) }, inputs: sheets.provider_inputs, dissect,
+  const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend } : {}) }, inputs: sheets.provider_inputs, dissect,
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
   if (!omitted.length || !r?.data) return r;
   const count = kind => omitted.filter(o => o.kind === kind).length;

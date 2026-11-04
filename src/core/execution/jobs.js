@@ -14,6 +14,7 @@ import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields,
 import { locationContentsTags, subtractDialogue } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
+import { legendLines } from './spatial-world.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
 import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
 
@@ -150,7 +151,7 @@ async function slotLink(ctx, project_id, node, slot) {
 // cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
 // image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
 // exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
-const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS });
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS, location_icon: ['draft', 'style', 'grounding'] });
 const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding']);
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
@@ -197,13 +198,21 @@ async function explorationPicture(ctx, p) {
 
 // Grounding media (optional, a location's step 1): the current, not stale links of the node's grounding slots, top-down then left then
 // right. Role board (internal, untagged); they go to the provider as plain image references with no node. This workspace's link first.
+// A location's step 2 takes one picture from inside its world, when it has one.
+export const GROUNDING_PERSPECTIVE_SLOT = 'grounding_perspective';
 export const GROUNDING_LOCATION_SLOTS = Object.freeze(['grounding_top_down', 'grounding_left', 'grounding_right']);
+// What each number in a place's grounding pictures is, stored with them when the world was made.
+async function groundingLegendOf(ctx, p) {
+  if (!p.node) return '';
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  return legendLines(links.find(l => l.slot === 'grounding_top_down' && !l.is_stale)?.association_meta?.legend);
+}
 async function groundingPictures(ctx, p) {
   if (!p.node) return [];
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
   const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
   const out = [];
-  for (const slot of GROUNDING_LOCATION_SLOTS) {
+  for (const slot of p.route === 'location_icon' ? [GROUNDING_PERSPECTIVE_SLOT] : GROUNDING_LOCATION_SLOTS) {
     const pick = links.filter(l => l.slot === slot && !l.is_stale && (!l.workspace_id || !p.workspace_id || here(l)))
       .sort((a, b) => Number(here(b)) - Number(here(a)))[0];
     if (pick) out.push({ role: 'image_references', media_id: pick.media_id, step: 'grounding' });
@@ -346,7 +355,8 @@ export async function prepareProviderJob(ctx, p) {
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
     const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
-    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, ...(grounding ? { grounding } : {}) });
+    const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
+    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, ...(grounding ? { grounding, groundingLegend } : {}) });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);

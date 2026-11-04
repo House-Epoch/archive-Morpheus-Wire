@@ -44,11 +44,12 @@ export function locationDraftPrompt({ style_line, name, contents = [], parent_co
 // Round 2: image 2 is the STYLE REFERENCE, so the step 2 prompt ends with the match line (styleMatch). Used by the location
 // icon and by a sub-location's own step 2 (its input is the parent's step 1 draft).
 export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of image 2 exactly.';
-export function locationPerspectivePrompt({ name, contents = [], lighting, styleMatch = false }) {
+export function locationPerspectivePrompt({ name, contents = [], lighting, styleMatch = false, grounded = false }) {
   if (!clean(lighting)) throw Object.assign(new Error('preset_field_missing'), { status: 400, details: { route: 'location_icon', missing: ['lighting'] } });
   const c = tags(contents);
   return join(`The reference image is a top-down floor plan of ${clean(name)}.`,
     "Render a perspective view at eye level inside this exact space, matching the floor plan's layout and object placement.",
+    grounded && 'Image 3 is a plain grounding render from inside this same space. Keep its camera position and where everything stands. Take no colour or style from it, and do not draw its tags or text.',
     c && `${c}.`,
     'Crisp detail, rich real textures,',
     `${clean(lighting)},`,
@@ -305,7 +306,7 @@ export function subtractDialogue(excerpt = '', dialogue = []) {
       .replace(/^[,;:\-\u2014\s]+|[,;:\-\u2014\s]+$/g, '')
   );
 }
-export function boardEditPrompt({ frames = [] }) {
+export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) {
   if (frames.length < 1 || frames.length > 4) throw new Error('board_frames_out_of_range');
   const scenes = frames.map((f, i) => {
     const act = clean(f.action);
@@ -320,6 +321,8 @@ export function boardEditPrompt({ frames = [] }) {
     : '';
   return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order.`,
     ...scenes,
+    grounded && 'Each cell of image 1 holds a plain stand-in render of that scene. It shows placement only: keep its camera, and where each person and thing stands. Who each person is, and how they and the place look, comes only from the other images.',
+    legend && 'The renders have a small number label on each item. They mean:\n' + legend + '\nDo not draw these labels.',
     spare,
     BOARD_TAIL);
 }

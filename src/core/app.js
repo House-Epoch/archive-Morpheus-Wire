@@ -23,6 +23,8 @@ import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { openaiImages } from './execution/openai-images.js';
 import { replicateImages } from './execution/replicate-images.js';
+import { spatialClient } from './execution/spatial-client.js';
+import { lunaWriter, spatialProjects } from './execution/spatial-world.js';
 import { openaiVideoPrompter } from './execution/video-prompt.js';
 import { nativeHiggsfield } from './execution/native-higgsfield.js';
 import { ffmpegRunner } from './compose/assembly.js';
@@ -102,6 +104,10 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   images ??= openaiImages(env);
   // Nano Banana 2.1 on Replicate for every nano image route (execution/replicate-images.js); null when REPLICATE_API_TOKEN is not set.
   replicate ??= replicateImages(env, globalThis.fetch, log);
+  // SpatialLang and the Luna writer for location worlds (execution/spatial-world.js); null until SPATIAL_URL is set.
+  const spatial = spatialClient(env, globalThis.fetch, log);
+  const worldWriter = spatial ? lunaWriter(env, globalThis.fetch, log) : null;
+  const worldProjects = spatialProjects(env);
   // The clip's video prompt, one OpenAI vision call per director board (execution/video-prompt.js, Nik 2026-10-31); null when OPENAI_API_KEY is not set.
   videoPrompter ??= openaiVideoPrompter(env);
   // Morpheus Wire's own Higgsfield account for native video (execution/native-higgsfield.js); null when HIGGSFIELD_API_KEY is not set.
@@ -158,7 +164,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, higgsfield, log };
+  const deps = { spatial, worldWriter, worldProjects, repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, higgsfield, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

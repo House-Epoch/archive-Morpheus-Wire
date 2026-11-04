@@ -87,8 +87,8 @@ export function presetPrompt(route, f) {
     case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
-    case 'location_draft': return locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 });
-    case 'location_icon': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
+    case 'location_draft': return withLegend(f, locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 }));
+    case 'location_icon': return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true, grounded: f.grounding > 0 }));
     // A sub-location's own step 2: the same perspective sentence, its input the parent's step 1 draft (no top-down of its own).
     case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
     case 'location_final': return locationFinalPrompt();
@@ -96,7 +96,7 @@ export function presetPrompt(route, f) {
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
-    case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames })].join(' ');
+    case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }
 }
@@ -106,6 +106,11 @@ export function presetPrompt(route, f) {
 // as image 1, then up to three grounding images. cast_turnaround: image 2 = the STYLE REFERENCE
 // (required), image 3 = the person's own photo (optional); image 1, the template, is added by the service. Other routes
 // take their inputs as given.
+// The numbers on a grounding picture, told as text: they place things, and are never drawn.
+const withLegend = (f, prompt) => (f.groundingLegend
+  ? prompt + '\nThe grounding picture has a small number label on each item. They mean:\n' + f.groundingLegend + '\nDo not draw these labels.'
+  : prompt);
+
 export function orderPresetInputs(route, inputs) {
   if (route === 'cast_turnaround') {
     const style = inputs.filter(i => i.step === 'style'), photo = inputs.filter(i => i.step === 'photo');
@@ -117,6 +122,12 @@ export function orderPresetInputs(route, inputs) {
     const exploration = inputs.filter(i => i.step === 'exploration'), grounding = inputs.filter(i => i.step === 'grounding');
     if (exploration.length > 1 || grounding.length > 3 || inputs.length !== exploration.length + grounding.length) throw coded('location_draft_inputs', { expected: ['exploration?', 'grounding{0,3}'] });
     return [...exploration, ...grounding];
+  }
+  // location_icon: its draft and style, then the one optional picture from inside the place's world.
+  if (route === 'location_icon' && inputs.some(i => i.step === 'grounding')) {
+    const grounding = inputs.filter(i => i.step === 'grounding');
+    if (grounding.length > 1) throw coded('location_icon_inputs', { expected: [...PRESET_STEPS.location_icon, 'grounding'] });
+    return [...orderPresetInputs(route, inputs.filter(i => i.step !== 'grounding')), ...grounding];
   }
   const expected = PRESET_STEPS[route];
   if (!expected) {
