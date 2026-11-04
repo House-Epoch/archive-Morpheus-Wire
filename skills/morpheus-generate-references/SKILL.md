@@ -44,7 +44,7 @@ Order: identities and bases first (they have no image inputs), then everything e
 For a project with worlds on, a location starts from a real 3D space instead of words. The Dollhouse draft is skipped.
 
 1. **World.** The place gets one 3D world, built once. The service's writer builds it by itself and checks it from above and from inside the room. To build it yourself, use `custom_world`.
-2. **Perspective** (`location_icon`, 16:9). The inside view of the world, repainted with the style reference as a real photographed place. Camera, framing and every object's outline hold.
+2. **Perspective** (`location_icon`, 16:9). The inside view of the world, repainted as a real photographed place. The render is the only input image, because any second image costs the geometry. Camera, framing and every object's outline hold.
 3. **Top-down** (`location_final`, 16:9). The world's view from above, repainted. The perspective goes in as image 2, for materials, colours and plants only.
 
 There are two generations, not three. The legend of what each tag is goes into the prompt as words, and no legend is drawn on a picture.

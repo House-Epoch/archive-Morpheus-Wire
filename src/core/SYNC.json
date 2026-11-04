@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "10e04a7e5081426613245ad9afa15c82ff9dac4d",
+  "commit": "415ba9caecbb7aa79dd676522ab69052ba37be4f",
   "files": {
     "src/core/app.js": "3e3df39efa40537c163e6b372e0fb2cb803afc3d73b3512c1eadd520b66f008b",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
