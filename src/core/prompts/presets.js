@@ -356,34 +356,29 @@ export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) 
     BOARD_TAIL);
 }
 
-// One frame of a board staged in a world, edited from its render. Found on the bench (logs/board-bench): "texture the model, a surface
-// change only" holds the geometry where "repaint as a film still" does not; any action text moves the figures, so the staging alone says
-// what happens; name tags hold who stands where; the location sheet carries the set from frame to frame. Saying the camera outright, calling
-// the location a swatch of materials and keeping what the frame cuts off is what held the chosen shots and the furniture.
-const FRAME_PERSON = /^\S+ = (.+?) \(person\)(?: — (.*))?$/;
+// One frame of a board staged in a world, edited from its render. Found on the bench (logs/board-bench), Nik: "we don't want to get more
+// specific". The less the prompt says, the better the geometry holds: action, clothes, object descriptions and surface words all moved things.
+// The render, the cast sheet and the location sheet say how things look; the words say only what each block is, and the room and the time.
+const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, location = false }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
-  const people = lines.map(l => FRAME_PERSON.exec(l)).filter(Boolean);
-  const objects = lines.filter(l => !FRAME_PERSON.test(l));
+  const people = lines.filter(l => FRAME_PERSON.test(l)).length;
+  const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
   const setting = [clean(where), clean(time_of_day)].filter(Boolean).join(', ');
-  const count = people.length === 1 ? 'exactly 1 person' : `exactly ${people.length} people`;
+  const count = people === 1 ? 'exactly 1 person' : `exactly ${people} people`;
   let image = 1;
   const castImage = cast ? ++image : 0;
   const placeImage = location ? ++image : 0;
   return join(
-    `Edit image 1. Image 1 is a render of one 3D model${setting ? ' of ' + setting : ''}. Keep its camera exactly: the same viewpoint, height, angle, lens and framing, with every line of the room running the same way and meeting at the same points, and nothing zoomed, turned or recomposed. Texture the model: put real surface materials and light onto exactly what is drawn, the way a renderer would, from the same camera. This is a surface change only. Every edge in image 1 stays where it is: the corner where two walls meet, the top and bottom of each wall, the outline of each table, block and pillar, the outline of each figure. Whatever the frame cuts off in image 1 stays cut off at the same place: a table or person running out of the frame still runs out of it, and nothing is pulled in to show it whole. Nothing is added to open floor or open wall, and nothing is taken away.`,
-    'The plain coloured walls, floor and blocks become the real surfaces of this place.',
-    people.length
+    `Edit image 1. Image 1 is a render${setting ? ' of ' + setting : ''}. Keep its camera exactly: the same viewpoint, height, angle, lens and framing, with every line of the room running the same way and meeting at the same points, and nothing zoomed, turned or recomposed. Texture the model: put real surface materials and light onto exactly what is drawn, the way a renderer would, from the same camera. This is a surface change only. Every edge in image 1 stays where it is: the corner where two walls meet, the top and bottom of each wall, the outline of each table, block and pillar, the outline of each figure. Whatever the frame cuts off in image 1 stays cut off at the same place: a table or person running out of the frame still runs out of it, and nothing is pulled in to show it whole. Nothing is added to open floor or open wall, and nothing is taken away.`,
+    people
       ? `Each grey jointed figure is one real person, standing exactly where the figure stands, at exactly its height and outline, facing the same way. There are ${count} in the picture, one for each figure, and nobody stands anywhere else. The coloured rings and arrows on the floor are markers: leave them out.`
       : 'No people. The coloured rings and arrows on the floor are markers: leave them out.',
-    people.length && `Each grey figure carries a dark tag with a name on it: that figure is that person, in that spot. ${people.map(m => (m[2] ? `${m[1]}: ${m[2]}` : m[1]) + (/[.!?]$/.test(m[2] ?? '') ? '' : '.')).join(' ')}`,
-    objects.length && 'Each object has a small number label. They mean:\n' + objects.join('\n') + '\n',
-    'Paint what each tag and label names, and leave every tag and label out.',
+    people && 'Each grey figure carries a dark tag with a name on it: that figure is that person, in that spot.',
+    (objects.length ? "Each object's number label means:\n" + objects.join('\n') + '\n' : '') + 'Leave every tag and label out.',
     castImage && `Image ${castImage} shows the people: take only their faces, hair and clothes from it, ignoring its layout and any writing on it. It changes no position, size or framing in image 1.`,
     placeImage && `Image ${placeImage} is only a swatch of materials, colours and light for this place. Its roof, walls, windows, furniture, layout and camera are not this picture and none of them appears here: the shape of everything, the roof and the ceiling included, comes only from image 1. Any writing on image ${placeImage} is ignored.`,
-    people.length && 'Each person appears once, wearing only their own clothes.',
-    'A plain block can be a piece of furniture: give it its real form inside the same outline, so a table has a top and legs with open space beneath.',
-    'Within those edges the surfaces are rich: real texture, wear and reflections, natural falloff of light, soft film grain.',
+    people && 'Each person appears once, wearing only their own clothes.',
     'No text, no names, no tags, no labels, no numbers.');
 }
 

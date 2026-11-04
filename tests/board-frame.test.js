@@ -39,17 +39,23 @@ test('the prompt holds the chosen camera, what the frame cuts off, and takes onl
 test('the people are told by the name on their tag, counted, with no code', () => {
   const p = boardFramePrompt({ legend: LEGEND, ...CAST });
   assert.match(p, /exactly 2 people/);
-  assert.match(p, /Name One: Blue coat\./);
-  assert.match(p, /Name Two/);
+  assert.doesNotMatch(p, /Name One|Name Two|Blue coat/);
   assert.doesNotMatch(p, /A004|A005/);
   assert.match(boardFramePrompt({ legend: 'A004 = Name One (person)', ...CAST }), /exactly 1 person\b/);
 });
 
-test('the objects keep their number labels', () => {
+test('the objects keep their number labels and names, with no descriptions', () => {
   const p = boardFramePrompt({ legend: LEGEND, ...CAST });
-  assert.match(p, /A001–A002 = Stone bed — A long bed\./);
+  assert.match(p, /A001–A002 = Stone bed\n/);
   assert.match(p, /A003 = Table/);
-  assert.match(p, /leave every tag and label out/);
+  assert.doesNotMatch(p, /A long bed/);
+  assert.match(p, /Leave every tag and label out/);
+});
+
+test('the prompt stays bare: the images say how things look', () => {
+  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
+  assert.doesNotMatch(p, /surfaces are rich|piece of furniture|plain coloured walls/);
+  assert.match(boardFramePrompt({ legend: LEGEND, ...CAST }), /^Edit image 1\. Image 1 is a render\. Keep its camera/);
 });
 
 test('the image numbers follow the images sent', () => {
