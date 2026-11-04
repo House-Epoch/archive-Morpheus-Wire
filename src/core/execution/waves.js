@@ -152,6 +152,9 @@ export function inspectBoardManifest(bi) {
   return out;
 }
 
+// A world's perspective is 16:9.
+const worldIcon = item => ({ ...item, params: { ...item.params, aspect_ratio: '16:9' }, ...(item.fallback_params ? { fallback_params: { ...item.fallback_params, aspect_ratio: '16:9' } } : {}) });
+
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [], include = [], exclude = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
@@ -177,7 +180,10 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
         else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
         continue;
       }
-      const item = link?.slot ? priceSlot(workspace_id, { node: s.node, slot: link.slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
+      // A location's top-down is stored under location_topdown and made by location_final.
+      const slot = link?.slot === 'location_topdown' ? 'location_final' : link?.slot;
+      const priced = slot ? priceSlot(workspace_id, { node: s.node, slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
+      const item = priced?.route === 'location_icon' && worldsOn(ctx, project_id) ? worldIcon(priced) : priced;
       if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
       else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
     }
@@ -192,8 +198,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       // A place with a world has no draft: its 3D render stands in for it. Its perspective is 16:9.
       if (route.wave === wave && routeName(r) === 'location_draft' && worldsOn(ctx, project_id)) continue;
       if (route.wave === wave && routeName(r) === 'location_icon' && worldsOn(ctx, project_id)) {
-        const item = priceSlot(workspace_id, r, { extendEnabled });
-        items.push({ ...item, params: { ...item.params, aspect_ratio: '16:9' }, ...(item.fallback_params ? { fallback_params: { ...item.fallback_params, aspect_ratio: '16:9' } } : {}) });
+        items.push(worldIcon(priceSlot(workspace_id, r, { extendEnabled })));
         continue;
       }
       if (route.wave === wave && routeName(r) === 'storyboard' && worldsOn(ctx, project_id)) { for (const e of boardFrameEntries(r)) items.push(priceSlot(workspace_id, e, { extendEnabled })); continue; }

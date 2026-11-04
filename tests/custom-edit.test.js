@@ -230,3 +230,19 @@ test('a scene older than its world is staged again; one newer is reused', async 
   newer.ctx.worldWriter = { write: async () => { throw new Error('Luna must not be called'); } };
   assert.equal(await ensureBoardScene(newer.ctx, { ...ids, bi: board }), 'A001 = Old');
 });
+
+import { waveItems } from '../src/core/execution/waves.js';
+
+test('a rebuild of a stale location remakes both pictures, at 16:9 with a world', async () => {
+  const rows = { media_icon: { role: 'icon', slot: 'location_icon' }, media_top: { role: 'reference', slot: 'location_topdown' } };
+  const ctx = (extra) => ({ owner: 'o', config: {}, repo: { media: async (_o, action, p) => (action === 'link_of' ? rows[p.media_id] : {}) },
+    storyAtom: { staleSet: async () => [{ node, media_id: 'media_icon', reason: 'r' }, { node, media_id: 'media_top', reason: 'r' }] }, ...extra });
+  const on = await waveItems(ctx({ spatial: {}, worldWriter: {} }), 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(on.unrouted, []);
+  assert.deepEqual(on.items.map((i) => i.route), ['location_icon', 'location_final']);
+  assert.equal(on.items[0].params.aspect_ratio, '16:9');
+  assert.equal(on.items[0].fallback_params.aspect_ratio, '16:9');
+  const off = await waveItems(ctx({}), 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(off.items.map((i) => i.route), ['location_icon', 'location_final']);
+  assert.equal(off.items[0].params.aspect_ratio, '1:1');
+});
