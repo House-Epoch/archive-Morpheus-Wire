@@ -70,8 +70,12 @@ export function insideView(place, at) {
   };
 }
 
+// Objects with nothing for the image model to read: no form and no round shape of their own.
+const ROUND = ['cylinder', 'cone', 'sphere'];
+export const plainObjects = (room) => (room?.stickers ?? []).filter((s) => s.type === 'CUSTOM' && !s.meta?.form && !ROUND.includes(s.meta?.shape3d)).map((s) => s.id);
+
 const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
-Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. A CUSTOM object draws as a plain box, so use it only when no type is close. Anything that hangs or is mounted takes z, its height in metres above the floor.
+Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Any object can name its material. Anything that hangs or is mounted takes z, its height in metres above the floor. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
 Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
 Write to the scope ${scope}. Do not build people into the place.
 Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
@@ -107,7 +111,7 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       };
       const top = await shoot(TOP_RIG, straightDownView(room), SIZE);
       const view = await shoot(RIG, insideView(room, camera), SIZE);
-      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend, legends: { top: top.legend, view: view.legend } };
+      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend, legends: { top: top.legend, view: view.legend }, plain: plainObjects(room) };
     };
     let previous, shots = null, camera = null, rounds = 0, lintRounds = 0, lookRounds = 0, finished = false;
     let content = [textPart(`THE LOCATION\n${JSON.stringify(location, null, 1)}`)];
@@ -134,7 +138,8 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       if (moved) camera = moved;
       lookRounds++;
       shots = await pictures(camera);
-      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}`), imagePart(shots.look.top), imagePart(shots.look.view)];
+      const plain = shots.plain.length ? `\nThese objects still draw as plain blocks, so give each a form: ${shots.plain.join(', ')}` : '';
+      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}${plain}`), imagePart(shots.look.top), imagePart(shots.look.view)];
     }
     log({ event: 'spatial_world_loop', scope, rounds, lintRounds, lookRounds, finished });
     if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);
