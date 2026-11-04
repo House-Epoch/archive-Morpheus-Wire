@@ -1,0 +1,194 @@
+// A location's world: Luna writes it in SpatialLang, sees pictures of its own work, and revises until it says
+// it is finished. Code only moves things between Luna and the service; whether the world is right is Luna's call.
+// One world per place, stored by us and reused by every board there. Blind: all story content comes from the graph.
+
+import { storeDerived, bytesOf } from '../compose/service.js';
+import { linkMedia } from './links.js';
+import { EXPLORATION_SLOT } from './exploration-import.js';
+
+// 1K: about a storyboard cell. Pictures carry number labels only; the legend goes into prompts as text.
+const SIZE = { width: 1024, height: 576 };
+const EYE_HEIGHT = 1.6;
+const LOOK_HEIGHT = 1;
+const FROM_CORNER = 0.08;
+const STOP_AFTER_ROUNDS = 14;
+const RIG = 'room_view';
+const GUIDES = ['worlds', 'jsx', 'stickers', 'materials'];
+
+const coded = (code, message) => Object.assign(new Error(message), { code });
+const textPart = (text) => ({ type: 'input_text', text });
+const imagePart = (bytes, mimeType = 'image/png') => ({ type: 'input_image', detail: 'high', image_url: `data:${mimeType};base64,${bytes.toString('base64')}` });
+const lastJsx = (text) => [...text.matchAll(/```(?:jsx)?\s*\n([\s\S]*?)```/g)].at(-1)?.[1]?.trim() ?? null;
+const saysDone = (text) => /^\s*DONE\s*$/m.test(text);
+const cameraIn = (text) => {
+  const m = text.match(/^\s*CAMERA\s+(-?[\d.]+)\s+(-?[\d.]+)\s*$/m);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+};
+const lintErrors = (text) => Number(text.match(/Lint Status:\s*(\d+) Errors/)?.[1] ?? 0);
+const lintLines = (text) => text.split('\n').filter((l) => /Lint Status|\[ERROR|\[WARN/.test(l)).join('\n');
+
+// A camera at eye height inside the room, looking at its middle. Yaw 0 looks north and positive turns left.
+export function insideView({ w, d }, at) {
+  const x = at?.x ?? w * FROM_CORNER;
+  const y = at?.y ?? d * FROM_CORNER;
+  const dx = w / 2 - x, dy = d / 2 - y;
+  return {
+    t: 0, x, y, z: EYE_HEIGHT,
+    yaw: Math.atan2(-dx, -dy) * 180 / Math.PI,
+    pitch: Math.atan2(LOOK_HEIGHT - EYE_HEIGHT, Math.hypot(dx, dy)) * 180 / Math.PI,
+    fov: 62,
+  };
+}
+
+const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
+Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides, with type="CUSTOM" when none fits.
+Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
+Write to the scope ${scope}. Do not build people into the place.
+Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
+Once it lints clean you get two pictures of your work: from above, and from a person's eye height inside the room. Each item carries a tag, and you get a list of what each tag is. Compare them with the location. Is anything missing, in the wrong place, or blocking the action? Check every size against real life, in metres: a hand-held thing is about 0.2 m across, not 1 m. If the story says a wall is glass or stone, use the nearest material. These are plain stand-in shapes, so do not chase surface detail. Most places need one or two looks.
+If something is wrong, answer with a new \`\`\`jsx block. If only the inside view is blocked, answer with a line CAMERA x y, in the room's metres, to stand somewhere better. When you are satisfied, answer with the single word DONE on its own line.
+
+GUIDES
+${guides}`;
+
+export async function runWorldLoop({ client, luna, location, scope, reference, stopAfterRounds = STOP_AFTER_ROUNDS, log = () => {} }) {
+  const jobId = await client.create();
+  try {
+    const guides = (await Promise.all(GUIDES.map((topic) => client.tool(jobId, 'spatial_guide', { topic })))).map((g) => g.text).join('\n\n');
+    const instructions = instructionsFor(scope, guides);
+    const pictures = async (camera) => {
+      await client.tool(jobId, 'spatial_camera_shots', { scope, targets: ['overview'], views: ['Overhead'], ...SIZE });
+      const bundle = await client.bundle(jobId);
+      await client.tool(jobId, 'spatial_camera_rig', { action: 'add', id: RIG, type: 'tripod', scope, key: insideView(bundle.scopes[scope], camera) });
+      await client.tool(jobId, 'spatial_render', { target: `rig:${RIG}`, scope, ...SIZE, between: 0 });
+      const shotIn = async (folder) => {
+        const files = await client.files(jobId, `${folder}/`);
+        const name = files.find((f) => /\.png$/.test(f.path) && !/_clean|contact/.test(f.path))?.path;
+        const legend = files.find((f) => f.path.endsWith('legend.txt'))?.path;
+        return { bytes: (await client.file(jobId, name)).bytes, legend: legend ? (await client.file(jobId, legend)).bytes.toString() : '' };
+      };
+      const top = await shotIn('overview');
+      const view = await shotIn(`rig_${RIG}`);
+      return { top: top.bytes, view: view.bytes, legend: top.legend || view.legend };
+    };
+    let previous, shots = null, camera = null, rounds = 0, lintRounds = 0, lookRounds = 0, finished = false;
+    let content = [textPart(`THE LOCATION\n${JSON.stringify(location, null, 1)}`)];
+    if (reference) content.push(textPart('A reference picture of this location. Let it inform the layout.'), imagePart(reference.bytes, reference.mimeType));
+    while (rounds < stopAfterRounds) {
+      rounds++;
+      const reply = await luna.write({ instructions, content, previous });
+      previous = reply.id;
+      const jsx = lastJsx(reply.text);
+      if (!jsx && saysDone(reply.text) && shots) { finished = true; break; }
+      const moved = !jsx && shots ? cameraIn(reply.text) : null;
+      if (!jsx && !moved) {
+        content = [textPart('Answer with a ```jsx block, or DONE on its own line once you have seen the pictures and are satisfied.')];
+        continue;
+      }
+      if (jsx) {
+        const applied = await client.tool(jobId, 'spatial_apply', { scope, jsx, mode: 'replace' });
+        if (applied.error || lintErrors(applied.text) > 0) {
+          lintRounds++;
+          content = [textPart(`The write has problems. Fix them and send the whole place again.\n${applied.error ?? lintLines(applied.text)}`)];
+          continue;
+        }
+      }
+      if (moved) camera = moved;
+      lookRounds++;
+      shots = await pictures(camera);
+      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}`), imagePart(shots.top), imagePart(shots.view)];
+    }
+    log({ event: 'spatial_world_loop', scope, rounds, lintRounds, lookRounds, finished });
+    if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);
+    return { ...shots, bundle: await client.bundle(jobId), rounds, lintRounds, lookRounds, finished };
+  } finally {
+    await client.remove(jobId).catch(() => {});
+  }
+}
+
+// The legend stored with a place's grounding, as lines of "A001 = What it is", or '' when it has none.
+export function legendLines(text) {
+  return String(text || '').split('\n').filter((l) => /^[A-Z]\d{3}/.test(l)).join('\n');
+}
+
+export const WORLD_SLOTS = Object.freeze({ top: 'grounding_top_down', view: 'grounding_perspective', bundle: 'spatial_world' });
+
+// Which projects may use worlds: every project when unset, else a comma list, so it can be proven on one first.
+export function spatialProjects(env) {
+  const list = String(env.SPATIAL_PROJECTS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return list.length ? new Set(list) : null;
+}
+
+// One Luna call on OpenAI's Responses API, continuing from the last answer. Low effort by default, a setting.
+export function lunaWriter(env, fetchImpl = globalThis.fetch, log = () => {}) {
+  if (!env.OPENAI_API_KEY) return null;
+  const model = env.SPATIAL_WRITER_MODEL || 'gpt-6-luna';
+  const effort = env.SPATIAL_WRITER_EFFORT || 'low';
+  const url = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses';
+  return {
+    async write({ instructions, content, previous }) {
+      let last = 'no attempt';
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        try {
+          const r = await fetchImpl(url, {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + env.OPENAI_API_KEY, 'content-type': 'application/json' },
+            signal: AbortSignal.timeout(600000),
+            body: JSON.stringify({ model, reasoning: { effort }, instructions, ...(previous ? { previous_response_id: previous } : {}), input: [{ role: 'user', content }] }),
+          });
+          const data = await r.json();
+          if (r.ok) {
+            log({ event: 'spatial_writer_call', model, effort, usage: data.usage ?? null });
+            const text = (data.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []).filter((c) => c.type === 'output_text').map((c) => c.text).join('');
+            return { text, id: data.id };
+          }
+          last = 'status ' + r.status;
+        } catch (error) {
+          last = error?.name === 'TimeoutError' ? 'timeout' : 'network';
+        }
+        log({ event: 'spatial_writer_retry', attempt, reason: last });
+        if (attempt < 4) await new Promise((res) => setTimeout(res, 3000 * attempt));
+      }
+      throw coded('world_writer_unavailable', 'The world writer could not be reached: ' + last);
+    },
+  };
+}
+
+const running = new Map();
+
+// Before a location's first picture: build its world once, store it, and link its two shots as that location's grounding.
+// Does nothing when worlds are off or the place already has one. A failure is flagged and stops the item, which stays
+// retryable: it never falls back to the text path. Concurrent items for one place share the one run.
+export async function ensureLocationWorld(ctx, { project_id, workspace_id, node }) {
+  if (!ctx.spatial || !ctx.worldWriter || !node) return null;
+  if (ctx.worldProjects && !ctx.worldProjects.has(project_id)) return null;
+  const key = project_id + '|' + node;
+  if (running.has(key)) return running.get(key);
+  const run = (async () => {
+    const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+    if (links.some((l) => l.slot === WORLD_SLOTS.top && !l.is_stale)) return null;
+    const answer = await ctx.storyAtom.graphFields(ctx.owner, { project_id, workspace_id, node });
+    const picked = links.find((l) => l.role === 'reference' && l.slot === EXPLORATION_SLOT && l.rebase === true && !l.is_stale);
+    const reference = picked ? { bytes: await bytesOf(ctx, project_id, picked.media_id, { tagged: false }), mimeType: 'image/png' } : undefined;
+    const made = await runWorldLoop({
+      client: ctx.spatial, luna: ctx.worldWriter, location: answer?.location ?? answer, scope: '/world/' + node, reference, log: (l) => ctx.log?.({ ...l, node }),
+    });
+    const store = (bytes, filename, mime_type, kind) => storeDerived(ctx, project_id, { bytes, filename, mime_type, kind });
+    const stored = {
+      top: await store(made.top, 'world_top_down.png', 'image/png', 'morpheus.spatial_render/v1'),
+      view: await store(made.view, 'world_inside.png', 'image/png', 'morpheus.spatial_render/v1'),
+      bundle: await store(Buffer.from(JSON.stringify(made.bundle)), 'world.json', 'application/json', 'morpheus.spatial_world/v1'),
+    };
+    for (const [part, media_id] of Object.entries(stored)) {
+      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+    }
+    ctx.log?.({ event: 'spatial_world_made', node, rounds: made.rounds, lookRounds: made.lookRounds, finished: made.finished });
+    return stored;
+  })().catch(async (error) => {
+    ctx.log?.({ event: 'spatial_world_failed', node, code: error.code ?? error.message });
+    await ctx.storyAtom.raiseFlag(ctx.owner, { project_id, kind: 'provider_failure', node, message: 'The 3D world of ' + node + ' could not be made (' + (error.code ?? 'failed') + '). Try again.' }).catch(() => {});
+    throw error;
+  }).finally(() => running.delete(key));
+  running.set(key, run);
+  return run;
+}

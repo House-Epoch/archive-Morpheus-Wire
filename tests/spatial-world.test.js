@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { insideView, runWorldLoop } from '../src/core/execution/spatial-world.js';
+
+const scope = '/world/place_a';
+const png = Buffer.from('PNG');
+const clean = '• Lint Status: 0 Errors, 1 Warnings | Can Close: YES';
+
+function fakeClient({ lint = () => clean } = {}) {
+  const calls = [];
+  return {
+    calls,
+    create: async () => 'job_1',
+    bundle: async () => ({ version: 1, scopes: { [scope]: { w: 10, d: 8 } } }),
+    files: async (_j, prefix) => [{ path: `${prefix}shot.png` }, { path: `${prefix}shot_clean.png` }, { path: `${prefix}legend.txt` }],
+    file: async (_j, rel) => ({ bytes: rel.endsWith('.txt') ? Buffer.from('A001 = Table') : png, mimeType: 'image/png' }),
+    remove: async () => {},
+    tool: async (_j, name, args) => {
+      calls.push({ name, args });
+      if (name === 'spatial_guide') return { text: `guide ${args.topic}` };
+      if (name === 'spatial_apply') return { text: lint(args.jsx), images: [] };
+      return { text: 'ok', images: [] };
+    },
+  };
+}
+
+function fakeLuna(replies) {
+  const seen = [];
+  return {
+    seen,
+    write: async ({ content }) => {
+      seen.push(content);
+      const text = replies.shift();
+      if (text === undefined) throw new Error('luna asked too many times');
+      return { text, id: `r${seen.length}` };
+    },
+  };
+}
+
+const place = { name: 'A room', contents: ['a table'] };
+const jsx = '```jsx\n<Scope id="/world/place_a" w={10} d={8} />\n```';
+
+test('the camera stands inside the room and looks at its middle', () => {
+  const view = insideView({ w: 10, d: 8 });
+  assert.ok(view.x > 0 && view.x < 10 && view.y > 0 && view.y < 8);
+  assert.equal(view.z, 1.6);
+  // Yaw 0 looks north, positive turns left: from the north-west corner the room's middle is south-east.
+  assert.ok(view.yaw < -90 && view.yaw > -180);
+  assert.ok(view.pitch < 0);
+});
+
+test('a place the writer names keeps the camera there', () => {
+  const view = insideView({ w: 10, d: 8 }, { x: 9, y: 7 });
+  assert.equal(view.x, 9);
+  assert.equal(view.y, 7);
+  assert.ok(view.yaw > 0);
+});
+
+test('lint errors go back to the writer, and it sees pictures once clean, then finishes', async () => {
+  const client = fakeClient({ lint: (j) => (j.includes('fixed') ? clean : '• Lint Status: 2 Errors\n  [ERROR:PHYSICAL_OVERLAP] a <-> b') });
+  const luna = fakeLuna(['```jsx\n<Scope bad />\n```', '```jsx\n<Scope fixed />\n```', 'DONE']);
+  const out = await runWorldLoop({ client, luna, location: place, scope });
+  assert.equal(out.finished, true);
+  assert.ok(JSON.stringify(luna.seen[1]).includes('PHYSICAL_OVERLAP'));
+  const look = luna.seen[2];
+  assert.equal(look.filter((c) => c.type === 'input_image').length, 2);
+  assert.ok(JSON.stringify(look).includes('A001 = Table'));
+  assert.equal(out.top.toString(), 'PNG');
+  assert.equal(out.view.toString(), 'PNG');
+  assert.equal(out.bundle.version, 1);
+  assert.equal(out.lookRounds, 1);
+});
+
+test('DONE before any picture is not taken as finished', async () => {
+  const client = fakeClient();
+  const luna = fakeLuna(['DONE', jsx, 'DONE']);
+  const out = await runWorldLoop({ client, luna, location: place, scope });
+  assert.equal(out.finished, true);
+  assert.equal(luna.seen.length, 3);
+});
+
+test('the writer can move the inside camera', async () => {
+  const client = fakeClient();
+  const luna = fakeLuna([jsx, 'CAMERA 9 7', 'DONE']);
+  await runWorldLoop({ client, luna, location: place, scope });
+  const keys = client.calls.filter((c) => c.name === 'spatial_camera_rig').map((c) => c.args.key);
+  assert.equal(keys.at(-1).x, 9);
+  assert.equal(keys.at(-1).y, 7);
+});
+
+test('a reference picture goes to the writer with the location', async () => {
+  const client = fakeClient();
+  const luna = fakeLuna([jsx, 'DONE']);
+  await runWorldLoop({ client, luna, location: place, scope, reference: { bytes: png, mimeType: 'image/png' } });
+  assert.equal(luna.seen[0].filter((c) => c.type === 'input_image').length, 1);
+});
+
+test('out of rounds with a clean world: it is kept and reported as not finished', async () => {
+  const client = fakeClient();
+  const luna = fakeLuna(Array(6).fill(jsx));
+  const out = await runWorldLoop({ client, luna, location: place, scope, stopAfterRounds: 6 });
+  assert.equal(out.finished, false);
+  assert.equal(out.top.toString(), 'PNG');
+});
+
+test('out of rounds with no clean world: it fails plainly', async () => {
+  const client = fakeClient({ lint: () => '• Lint Status: 1 Errors\n  [ERROR:X] x' });
+  const luna = fakeLuna(Array(3).fill(jsx));
+  await assert.rejects(runWorldLoop({ client, luna, location: place, scope, stopAfterRounds: 3 }), (e) => e.code === 'world_not_made');
+});
+
+import { ensureLocationWorld, spatialProjects, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
+import { locationPerspectivePrompt } from '../src/core/prompts/presets.js';
+import { orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+
+test('with worlds off, or another project, nothing happens', async () => {
+  assert.equal(await ensureLocationWorld({}, { project_id: 'p', node: 'n' }), null);
+  const ctx = { spatial: {}, worldWriter: {}, worldProjects: spatialProjects({ SPATIAL_PROJECTS: 'other, more' }) };
+  assert.equal(await ensureLocationWorld(ctx, { project_id: 'p', node: 'n' }), null);
+  assert.equal(spatialProjects({}), null);
+});
+
+test('a place that already has a world is not built again', async () => {
+  const ctx = { spatial: {}, worldWriter: {}, worldProjects: null, owner: 'o', repo: { media: async () => ({ links: [{ slot: WORLD_SLOTS.top, is_stale: false }] }) } };
+  assert.equal(await ensureLocationWorld(ctx, { project_id: 'p', node: 'n' }), null);
+});
+
+test('a failed world raises a visible flag and stops the item', async () => {
+  const flags = [];
+  const ctx = { spatial: fakeClient({ lint: () => '• Lint Status: 1 Errors' }), worldWriter: { write: async () => { throw Object.assign(new Error('x'), { code: 'world_writer_unavailable' }); } }, worldProjects: null, owner: 'o',
+    repo: { media: async () => ({ links: [] }) }, storyAtom: { graphFields: async () => ({ location: place }), raiseFlag: async (_o, f) => flags.push(f) } };
+  await assert.rejects(ensureLocationWorld(ctx, { project_id: 'p', node: 'n' }), (e) => e.code === 'world_writer_unavailable');
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].message, /world_writer_unavailable/);
+});
+
+test('step 2 takes its inside picture as image 3 and says so; with none it is unchanged', () => {
+  const draft = { step: 'draft' }, style = { step: 'style' }, inside = { step: 'grounding' };
+  assert.deepEqual(orderPresetInputs('location_icon', [inside, style, draft]), [draft, style, inside]);
+  assert.deepEqual(orderPresetInputs('location_icon', [style, draft]), [draft, style]);
+  assert.match(locationPerspectivePrompt({ name: 'R', lighting: 'L', grounded: true }), /Image 3 is a plain grounding render/);
+  assert.doesNotMatch(locationPerspectivePrompt({ name: 'R', lighting: 'L' }), /grounding render/);
+});
+
+import { legendLines } from '../src/core/execution/spatial-world.js';
+import { presetPrompt } from '../src/core/prompts/route-prompts.js';
+
+test('the legend reaches the location prompts as text, and only when there is one', () => {
+  assert.equal(legendLines('Camera-aware surface callout legend: x\nEach code pill...\nA001 = Table\nA002–A003 = Bed — low bed\n'), 'A001 = Table\nA002–A003 = Bed — low bed');
+  const told = presetPrompt('location_icon', { name: 'R', lighting: 'L', grounding: 1, groundingLegend: 'A001 = Table' });
+  assert.match(told, /A001 = Table/);
+  assert.match(told, /Do not draw these labels/);
+  assert.doesNotMatch(presetPrompt('location_icon', { name: 'R', lighting: 'L' }), /number label/);
+});

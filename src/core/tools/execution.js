@@ -12,6 +12,7 @@ import { subtractDialogue, videoClipPrompt, imageEditPrompt } from '../prompts/p
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
+import { ensureLocationWorld } from '../execution/spatial-world.js';
 import { PRESET_ROUTES } from '../prompts/route-prompts.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
@@ -78,6 +79,7 @@ export async function prepareWaveItem(ctx, p) {
   assertRouteReady(ctx, request.route);
   // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
   assertGroundingFits(request.route, p.grounding_media);
+  if (request.route === 'location_draft') await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
   if (request.route === 'image_edit') {
