@@ -26,6 +26,16 @@ test('the prompt edits the render as a surface change, and carries no action and
   assert.doesNotMatch(p, /lip-sync|style reference|quadrant|cell/i);
 });
 
+test('the prompt holds the chosen camera, what the frame cuts off, and takes only materials from the place', () => {
+  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
+  assert.match(p, /Keep its camera exactly/);
+  assert.match(p, /nothing zoomed, turned or recomposed/);
+  assert.match(p, /Whatever the frame cuts off in image 1 stays cut off/);
+  assert.match(p, /none of them appears here/);
+  assert.doesNotMatch(p, /seen from other cameras/);
+  assert.doesNotMatch(p, /there is wall/);
+});
+
 test('the people are told by the name on their tag, counted, with no code', () => {
   const p = boardFramePrompt({ legend: LEGEND, ...CAST });
   assert.match(p, /exactly 2 people/);
@@ -45,10 +55,10 @@ test('the objects keep their number labels', () => {
 test('the image numbers follow the images sent', () => {
   const both = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
   assert.match(both, /Image 2 shows the people/);
-  assert.match(both, /Image 3 shows this place/);
+  assert.match(both, /Image 3 is only a swatch/);
   const noCast = boardFramePrompt({ legend: LEGEND, cast: false, location: true });
   assert.doesNotMatch(noCast, /shows the people/);
-  assert.match(noCast, /Image 2 shows this place/);
+  assert.match(noCast, /Image 2 is only a swatch/);
   const none = boardFramePrompt({ legend: 'A003 = Table', cast: false, location: false });
   assert.doesNotMatch(none, /Image 2|Image 3/);
   assert.match(none, /No people/);
