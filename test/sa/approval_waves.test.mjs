@@ -5,7 +5,7 @@ import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {createWorkspace} from '../../service/sa/workspaces.mjs';
 import {conversationApproval} from '../../service/sa/approval-confirmation.mjs';
 import {TOOLS} from '../../service/sa/tools.mjs';
-import {createNativeMediaBridge,NATIVE_MEDIA_NAMES} from '../../service/sdk/native-media.mjs';
+import {createNativeMediaBridge,mediaTimeoutMs,NATIVE_MEDIA_NAMES} from '../../service/sdk/native-media.mjs';
 import {createHostInstructions} from '../../service/sdk/host-instructions.mjs';
 
 const WAVES=['references','cover','storyboards','output','clip','rebuild','all'];
@@ -100,6 +100,25 @@ test('host instructions: skill and media read available once the tools are bound
  const r=await createHostInstructions().compose({tools});
  for(const k of ['skill','media','approval']){assert.equal(r.studio_tool_map[k].status,'available',k);assert.equal(r.studio_tool_map[k].limitation,undefined);}
  for(const re of [/story_atom_enrich_start/,/morpheus_generate_style_reference/,/style_ref/,/delegated_in_chat:true/,/morpheus_generate_all/,/Seedance/,/No provider argument is needed/])assert.match(r.text,re);
+});
+test('custom world and custom scene pass the bridge, wait as long as real work, and bring their pictures',async()=>{
+ const store=createMemoryStore(),u=await createUser(store,{name:'Owner'});
+ const p=await createProject(store,{owner_id:u.id,name:'P'}),waits=[];
+ const names=['custom_world','custom_scene'];
+ const d=n=>({name:n,description:'Native '+n,inputSchema:{type:'object',properties:{project_id:{type:'string'}}},annotations:{readOnlyHint:false},securitySchemes:[{type:'oauth2',scopes:['media:write']}]});
+ const bridge=createNativeMediaBridge({store,env:{MW_INTERNAL_URL:'http://mw.internal',SERVICE_TOKEN:'test_service_token_0123456789'},fetchImpl:async(_u,init)=>{
+  const b=JSON.parse(init.body);
+  if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:names.map(d)});
+  waits.push(b.name);
+  return Response.json({data:{status:'look',session:'s'},summary:'look',content:[{type:'image',data:'QUJD',mimeType:'image/png'},{type:'image',data:'REVG',mimeType:'image/png'}]});
+ }});
+ const who={user_id:u.id,scopes:['projects:read','projects:write','media:read','media:write']};
+ const tools=await bridge.catalog(who);
+ for(const n of names)assert.ok(tools.some(t=>t.name==='morpheus_'+n),n);
+ for(const n of names)assert.equal(mediaTimeoutMs({action:'call',name:n}),300000,n);
+ const out=await bridge.invoke(who,'morpheus_custom_world',{project_id:p.id,reply:'DONE'});
+ assert.equal(out.blocks.filter(b=>b.type==='image').length,2);
+ assert.equal(out.result.session,'s');
 });
 test('connector parity: review, storyboard approval, exploration and style-sheet tools pass the bridge catalog and reach Morpheus unchanged; estimate_wave is gone',async()=>{
  const store=createMemoryStore(),u=await createUser(store,{name:'Owner'});
