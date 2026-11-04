@@ -103,7 +103,7 @@ export function momentsOf(bi) {
   return (bi.time_points ?? []).map((t) => ({
     what: String(t.action || t.source || '').trim(),
     staging: t.staging ?? null,
-    dialogue: (Array.isArray(t.dialogue) ? t.dialogue : []).map((d) => `${d.speaker}: ${d.line}`).join(' ') || null,
+    dialogue: (Array.isArray(t.dialogue) ? t.dialogue : []).map((d) => (d.speaker ? `${d.speaker}: ${d.line}` : d.line)).join(' ') || null,
   }));
 }
 

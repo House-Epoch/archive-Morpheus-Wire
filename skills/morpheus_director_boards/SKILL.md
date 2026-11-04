@@ -13,7 +13,9 @@ A code-composed image (5040×2160) made from an approved storyboard, never a gen
 It is visible like any other media: show the person the four frames and the director board.
 
 ## Where the frames come from
-One `storyboard` generation per board on Nano Banana 2.1 at 16:9 (2016×1134): inputs in order the shot layout sheet, the
+When 3D worlds are on for the project, each time point is one `board_frame` picture at 1K, painted from a snapshot of the board's staged scene: image 1 the snapshot, then the cast, the style reference, and the location last. `morpheus-director-boards` has the full process, and `custom_scene` lets an outside agent stage the scene.
+
+Without worlds, one `storyboard` generation per board on Nano Banana 2.1 at 16:9 (2016×1134): inputs in order the shot layout sheet, the
 location sheet, the cast sheet, the prop sheet and the style reference; the prompt is the source only. Code dissects the
 grid into four frames (1008×567 cells, upscale to 1088×612). One location per board; sublocations stay on their
 parent's board; the cast sheet holds at most nine, lowest billing dropped first.

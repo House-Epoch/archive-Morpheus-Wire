@@ -8,7 +8,7 @@ and the prop grid. Age variants, wardrobe, conditions and other states are edits
 
 ## Activation
 Activate inside GENERATE REFERENCES, after the workspace's media style is confirmed, when Story Atom's `required_media`
-lists an identity or base slot for a subject (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
+lists an identity or base slot for a subject (with 3D worlds on, a location starts from its world instead: see `morpheus-generate-references`) (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
 `prop_grid`). If the creator supplies a usable image, offer to promote it as the base instead of generating one.
 
 ## Procedure

@@ -377,7 +377,7 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     styleImage && `Image ${styleImage} shows the film look.`,
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',
-    objects.length && "Each object's number label means:\n" + objects.join('\n') + '\n',
+    objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
     'Leave out every tag, label, ring and arrow. No text.');
 }
 

@@ -10,6 +10,30 @@ seconds). The four-frame grid is the storyboard; show it to the person. Code com
 (5040×2160) from the four kept frames for the video stage; it is the clip's first input and formats the clip's video prompt.
 It is visible like any other media (`list_media`, previews, delivery): show the person both the four frames and the director board.
 
+## When 3D worlds are on: one picture per time point
+
+This is the way for every project with worlds on. The wave's items show it: route `board_frame`, one item per time point, instead of one `storyboard` grid.
+
+1. **The place comes first.** Each place has one 3D world, built once and reused by every board there. The service's writer builds it by itself when a picture first needs it.
+2. **The scene is staged.** The writer stages the board's moments in that world and checks one snapshot per moment. Each snapshot is linked to its time point (slot `grounding_frame`) with a legend of what is in that frame. People carry name tags; objects carry number tags.
+3. **Each time point is painted alone.** One Nano Banana 2.1 edit at 1K, 16:9. Inputs, in order: image 1 the snapshot, then the cast, then the style reference, and the location last. Image 1 sets where everything is; the location sets only materials, architecture and light.
+4. **The prompt is the preset.** No one writes a prompt per image: the service fills in the time of day and the frame's legend. Adding detail makes the picture hold its geometry less, not more.
+5. **Review and the director board stay the same.** Each frame links to its own time point; keep or redo per frame (a redo is that one frame on `board_frame`). The director board is composed from the kept frames.
+
+Regular runs need nothing from you: this happens in the background when the items are prepared. To stage a board yourself, use `custom_scene` before the wave (see **Custom scene** below).
+
+### Custom scene
+
+`custom_scene` lets an outside agent stage the board in the same loop the service's writer runs. Free to make.
+
+1. Call it with a time point of the board. You get the instructions, the built place, the cast and the moments. It is refused when the board already has a fresh scene, or when its place has no world yet (build that first with `custom_world`).
+2. Answer in `reply` with one jsx block holding the whole scene, and send the `session` you were given. You get one tagged snapshot per moment and what is in each. Every answer returns a new session: send the newest one.
+3. Fix what would mislead the painter about who is where and what the camera sees, then answer DONE. The snapshots become the board's guide frames, and the wave then paints from them.
+
+A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten. To replace a finished scene, unlink it first.
+
+## Without worlds: the 4-cell grid
+
 ## Boards (deterministic, code)
 
 - One board per four workspace time points, in the workspace's own running order.
@@ -68,6 +92,7 @@ are stitched from the TAGGED copies of the references.
 - Never omit any of the five available reference sheets (1: cell guide / grid input PNG, 2: location sheet, 3: cast sheet, 4: prop sheet, 5: style reference sheet) or the STYLE LINE sentence.
 - Never send a tagged copy as the result: generation gets the tagged copy, the person sees the clean copy. Sheets and director boards are visible, not private.
 - Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
+- Never write a per-image prompt for `board_frame`, and never put a grid back on a project with worlds on.
 
 
 ## Saved-wave approval options
