@@ -2,6 +2,8 @@
 // it is finished. Code only moves things between Luna and the service; whether the world is right is Luna's call.
 // One world per place, stored by us and reused by every board there. Blind: all story content comes from the graph.
 
+import { gunzipSync, gzipSync } from 'node:zlib';
+import sharp from 'sharp';
 import { storeDerived, bytesOf } from '../compose/service.js';
 import { linkMedia } from './links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
@@ -111,6 +113,22 @@ export function legendLines(text) {
   return String(text || '').split('\n').filter((l) => /^[A-Z]\d{3}/.test(l)).join('\n');
 }
 
+// The media store takes only pictures, video and audio, so a world or scene is kept as a lossless PNG holding its JSON.
+const PACK_WIDTH = 512;
+export async function packJson(value) {
+  const zipped = gzipSync(Buffer.from(JSON.stringify(value)));
+  const body = Buffer.concat([Buffer.alloc(4), zipped]);
+  body.writeUInt32BE(zipped.length, 0);
+  const height = Math.max(1, Math.ceil(body.length / (PACK_WIDTH * 3)));
+  const raw = Buffer.alloc(PACK_WIDTH * height * 3);
+  body.copy(raw);
+  return sharp(raw, { raw: { width: PACK_WIDTH, height, channels: 3 } }).png().toBuffer();
+}
+export async function unpackJson(png) {
+  const { data } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  return JSON.parse(gunzipSync(data.subarray(4, 4 + data.readUInt32BE(0))).toString());
+}
+
 export const WORLD_SLOTS = Object.freeze({ top: 'grounding_top_down', view: 'grounding_perspective', bundle: 'spatial_world' });
 
 // Which projects may use worlds: every project when unset, else a comma list, so it can be proven on one first.
@@ -177,7 +195,7 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
     const stored = {
       top: await store(made.top, 'world_top_down.png', 'image/png', 'morpheus.spatial_render/v1'),
       view: await store(made.view, 'world_inside.png', 'image/png', 'morpheus.spatial_render/v1'),
-      bundle: await store(Buffer.from(JSON.stringify(made.bundle)), 'world.json', 'application/json', 'morpheus.spatial_world/v1'),
+      bundle: await storeDerived(ctx, project_id, { bytes: await packJson(made.bundle), filename: 'world_bundle.png', mime_type: 'image/png', kind: 'morpheus.spatial_world/v1', internal: true }),
     };
     for (const [part, media_id] of Object.entries(stored)) {
       await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
