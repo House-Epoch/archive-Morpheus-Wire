@@ -231,6 +231,33 @@ test('the world writer is told real shapes come first and hung things take a hei
     tool: async (_j, name) => ({ text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }) };
   const replies = ['```jsx\n<Scope />\n```', 'DONE'];
   await runWorldLoop({ client, luna: { write: async ({ instructions }) => { seen.push(instructions); return { text: replies.shift(), id: 'r' }; } }, location: {}, scope: '/world/p' });
-  assert.match(seen[0], /A CUSTOM object draws as a plain box/);
+  assert.match(seen[0], /an object with no form draws as a plain block/);
+  assert.match(seen[0], /meta=\{\{ form: "counter", material: "dark_wood" \}\}/);
   assert.match(seen[0], /Anything that hangs or is mounted takes z/);
+  assert.match(seen[0], /An open-air place/);
+});
+
+test('after a look the world writer is told which objects still draw as plain blocks', async () => {
+  const seen = [];
+  const stickers = [{ id: 'bare', type: 'CUSTOM' }, { id: 'cube', type: 'CUSTOM', meta: { shape3d: 'cube' } }, { id: 'named', type: 'CUSTOM', meta: { form: 'crate' } }, { id: 'round', type: 'CUSTOM', meta: { shape3d: 'cylinder' } }, { id: 'built', type: 'FURN_DESK' }];
+  const client = { create: async () => 'j', remove: async () => {}, bundle: async () => ({ scopes: { '/world/p': { w: 10, d: 8, stickers } } }),
+    files: async (_j, prefix) => [{ path: prefix + 'shot.png' }, { path: prefix + 'shot_clean.png' }, { path: prefix + 'legend.txt' }],
+    file: async (_j, rel) => ({ bytes: Buffer.from(rel.endsWith('.txt') ? 'A001 = X' : 'PNG') }),
+    tool: async (_j, name) => ({ text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }) };
+  const replies = ['```jsx\n<Scope />\n```', 'DONE'];
+  await runWorldLoop({ client, luna: { write: async ({ content }) => { seen.push(content); return { text: replies.shift(), id: 'r' }; } }, location: {}, scope: '/world/p' });
+  const words = JSON.stringify(seen[1]);
+  assert.match(words, /still draw as plain blocks[^"]*bare, cube/);
+  assert.doesNotMatch(words, /named|round|built/);
+});
+
+test('nothing is said about plain blocks when there are none', async () => {
+  const seen = [];
+  const client = { create: async () => 'j', remove: async () => {}, bundle: async () => ({ scopes: { '/world/p': { w: 10, d: 8, stickers: [{ id: 'named', type: 'CUSTOM', meta: { form: 'crate' } }] } } }),
+    files: async (_j, prefix) => [{ path: prefix + 'shot.png' }, { path: prefix + 'shot_clean.png' }, { path: prefix + 'legend.txt' }],
+    file: async (_j, rel) => ({ bytes: Buffer.from(rel.endsWith('.txt') ? 'A001 = X' : 'PNG') }),
+    tool: async (_j, name) => ({ text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }) };
+  const replies = ['```jsx\n<Scope />\n```', 'DONE'];
+  await runWorldLoop({ client, luna: { write: async ({ content }) => { seen.push(content); return { text: replies.shift(), id: 'r' }; } }, location: {}, scope: '/world/p' });
+  assert.doesNotMatch(JSON.stringify(seen[1]), /plain blocks/);
 });
