@@ -52,16 +52,17 @@ const WORLD_ONLY = 'Each shape in the blockout becomes the real thing in the sam
 const WORLD_DETAIL = 'real materials on every surface, plants growing inside any beds, small things resting on the tabletops. Open floor stays open floor: put nothing new standing on it, and add no new pillar, furniture, bed, plant, wall or opening.';
 const worldItems = items => (clean(items) ? 'The things in it: ' + clean(items) + '.' : '');
 
-export function worldTopDownPrompt({ name, description, items, style_line }) {
-  return join(style_line, `Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${clean(description) ? ': ' + clean(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`,
+export function worldTopDownPrompt({ name, description, items, style_line, perspective = false }) {
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${clean(description) ? ': ' + clean(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`, style_line,
     `Keep exactly: the camera, framing and straight-down view; ${WORLD_KEEP}. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL} Outside the walls, plain ground only.`,
     worldItems(items),
+    perspective && 'Image 2 is the same place seen from inside: take only its materials, colours and plants from it. It changes no position, size or framing in image 1.',
     'No people, no text.');
 }
 
 export function worldPerspectivePrompt({ name, description, items, lighting, style_line }) {
-  return join(style_line, `Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${clean(description) ? ': ' + clean(description) : ''}${clean(lighting) ? ', ' + clean(lighting) : ''}. Repaint it as a real photographed place.`,
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${clean(description) ? ': ' + clean(description) : ''}${clean(lighting) ? ', ' + clean(lighting) : ''}. Repaint it as a real photographed place.`, style_line,
     `Keep exactly: the camera position, lens and perspective; ${WORLD_KEEP} and distance from the camera. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL}`,
     worldItems(items),
@@ -356,30 +357,28 @@ export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) 
     BOARD_TAIL);
 }
 
-// One frame of a board staged in a world, edited from its render. Found on the bench (logs/board-bench), Nik: "we don't want to get more
-// specific". The less the prompt says, the better the geometry holds: action, clothes, object descriptions and surface words all moved things.
-// The render, the cast sheet and the location sheet say how things look; the words say only what each block is, and the room and the time.
+// One frame of a board staged in a world, edited from its render (Nik's opening line, benched in logs/board-bench). Render, cast, style, then the
+// location last, so the location and look come through. The words say only what each block is, the room and the time: action, clothes and
+// descriptions all moved things. Blind: every word beyond the fixed text comes from the fields.
 const FRAME_PERSON = /^\S+ = .+? \(person\)/;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, location = false }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
-  const people = lines.filter(l => FRAME_PERSON.test(l)).length;
+  const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
   const setting = [clean(where), clean(time_of_day)].filter(Boolean).join(', ');
-  const count = people === 1 ? 'exactly 1 person' : `exactly ${people} people`;
   let image = 1;
   const castImage = cast ? ++image : 0;
+  const styleImage = style ? ++image : 0;
   const placeImage = location ? ++image : 0;
   return join(
-    `Edit image 1. Image 1 is a render${setting ? ' of ' + setting : ''}. Keep its camera exactly: the same viewpoint, height, angle, lens and framing, with every line of the room running the same way and meeting at the same points, and nothing zoomed, turned or recomposed. Texture the model: put real surface materials and light onto exactly what is drawn, the way a renderer would, from the same camera. This is a surface change only. Every edge in image 1 stays where it is: the corner where two walls meet, the top and bottom of each wall, the outline of each table, block and pillar, the outline of each figure. Whatever the frame cuts off in image 1 stays cut off at the same place: a table or person running out of the frame still runs out of it, and nothing is pulled in to show it whole. Nothing is added to open floor or open wall, and nothing is taken away.`,
-    people
-      ? `Each grey jointed figure is one real person, standing exactly where the figure stands, at exactly its height and outline, facing the same way. There are ${count} in the picture, one for each figure, and nobody stands anywhere else. The coloured rings and arrows on the floor are markers: leave them out.`
-      : 'No people. The coloured rings and arrows on the floor are markers: leave them out.',
-    people && 'Each grey figure carries a dark tag with a name on it: that figure is that person, in that spot.',
-    (objects.length ? "Each object's number label means:\n" + objects.join('\n') + '\n' : '') + 'Leave every tag and label out.',
-    castImage && `Image ${castImage} shows the people: take only their faces, hair and clothes from it, ignoring its layout and any writing on it. It changes no position, size or framing in image 1.`,
-    placeImage && `Image ${placeImage} is only a swatch of materials, colours and light for this place. Its roof, walls, windows, furniture, layout and camera are not this picture and none of them appears here: the shape of everything, the roof and the ceiling included, comes only from image 1. Any writing on image ${placeImage} is ignored.`,
-    people && 'Each person appears once, wearing only their own clothes.',
-    'No text, no names, no tags, no labels, no numbers.');
+    `Edit image 1. Maintain the original geometry and shot angle to create a new scene${people ? ' with the actors' : ''}, as a new cinematic still, from the pre-conceptual placement and imaging in image 1${setting ? ', ' + setting : ''}.`,
+    'Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure.',
+    castImage && `Image ${castImage} shows the actors: their faces, hair and clothes.`,
+    styleImage && `Image ${styleImage} shows the film look.`,
+    placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
+    people && 'Each grey figure is the actor named on its tag, in that spot.',
+    objects.length && "Each object's number label means:\n" + objects.join('\n') + '\n',
+    'Leave out every tag, label, ring and arrow. No text.');
 }
 
 // Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order (Nik 2026-10-28, D-20261028-016):

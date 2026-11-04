@@ -80,7 +80,7 @@ export async function prepareWaveItem(ctx, p) {
   assertRouteReady(ctx, request.route);
   // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
   assertGroundingFits(request.route, p.grounding_media);
-  if (request.route === 'location_draft') await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
+  if (['location_draft', 'location_icon', 'location_final'].includes(request.route)) await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
   if (request.route === 'board_frame') return prepareBoardFrameItem(ctx, p, request);
@@ -272,6 +272,16 @@ export async function composePreStoryboardInputs(bi, auditor = null) {
   return { ...bi, time_points: nextTps };
 }
 
+// A board with no style reference of its own takes the project's, when Story Atom holds one.
+async function fillStyleRef(ctx, { project_id, workspace_id }, compose) {
+  if (compose.style_ref || typeof ctx.storyAtom?.graphFields !== 'function') return;
+  const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id, workspace_id, node: null }).catch(() => null);
+  if (gf?.style_ref && /^media_[0-9a-f]{32}$/i.test(gf.style_ref)) {
+    compose.style_ref = gf.style_ref;
+    compose.media_style = gf.media_style ?? 'media_style';
+  }
+}
+
 async function prepareStoryboardItem(ctx, p, request) {
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
   const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
@@ -280,13 +290,7 @@ async function prepareStoryboardItem(ctx, p, request) {
   // Before the sheets are built: the board's scene, whose snapshots become its per-cell guide frames.
   const board_legend = await ensureBoardScene(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, bi });
   const { compose, dissect, omitted } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
-  if (!compose.style_ref && typeof ctx.storyAtom?.graphFields === 'function') {
-    const gf = await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: null }).catch(() => null);
-    if (gf?.style_ref && /^media_[0-9a-f]{32}$/i.test(gf.style_ref)) {
-      compose.style_ref = gf.style_ref;
-      compose.media_style = gf.media_style ?? 'media_style';
-    }
-  }
+  await fillStyleRef(ctx, { project_id: p.project_id, workspace_id: request.workspace_id }, compose);
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend } : {}) }, inputs: sheets.provider_inputs, dissect,
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
@@ -296,15 +300,15 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
-// One frame's job: image 1 its render, image 2 the cast sheet, image 3 the location sheet. The whole board is frozen on it, so the frame that
+// One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
-export function boardFrameJob({ time_point, render, legend, sheets, dissect, workspace_id }) {
+export function boardFrameJob({ time_point, render, legend, sheets, style = null, dissect, workspace_id }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   return {
-    inputs: [render, sheets.cast, sheets.location].filter(Boolean).map(media_id => ({ media_id, role: 'image_references' })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), frame_legend: legend, cast: Boolean(sheets.cast), location: Boolean(sheets.location) },
+    inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
@@ -321,8 +325,10 @@ async function prepareBoardFrameItem(ctx, p, request) {
   if (!tp.grounding_media) throw coded('scene_missing', 409, { board: bi.node, time_point });
   const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
   const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
+  await fillStyleRef(ctx, { project_id, workspace_id }, compose);
   const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [tp] });
-  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, dissect, workspace_id });
+  const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
+  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, dissect, workspace_id });
   return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 

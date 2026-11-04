@@ -4,7 +4,8 @@ import sharp from 'sharp';
 import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
-import { boardFramePrompt } from '../src/core/prompts/presets.js';
+import { boardFramePrompt, worldPerspectivePrompt, worldTopDownPrompt } from '../src/core/prompts/presets.js';
+import { insideView, runWorldLoop } from '../src/core/execution/spatial-world.js';
 import { presetPrompt, PRESET_ROUTES } from '../src/core/prompts/route-prompts.js';
 import { frameLegend, runSceneLoop } from '../src/core/execution/spatial-scene.js';
 import { worldsOn } from '../src/core/execution/spatial-client.js';
@@ -17,62 +18,51 @@ const WS = 'workspace_trailer';
 const LEGEND = ['A001–A002 = Stone bed — A long bed.', 'A003 = Table', 'A004 = Name One (person) — Blue coat.', 'A005 = Name Two (person)'].join('\n');
 const CAST = { cast: true, location: true };
 
-test('the prompt edits the render as a surface change, and carries no action and no style placeholder', () => {
-  const p = boardFramePrompt({ where: 'Room', time_of_day: 'night', legend: LEGEND, ...CAST });
-  assert.ok(p.startsWith('Edit image 1.'));
-  assert.match(p, /surface change only/);
+test('the prompt opens by keeping the geometry and shot, and adds no action, clothes or descriptions', () => {
+  const p = boardFramePrompt({ where: 'Room', time_of_day: 'night', legend: LEGEND, cast: true, style: true, location: true });
+  assert.ok(p.startsWith('Edit image 1. Maintain the original geometry and shot angle to create a new scene with the actors, as a new cinematic still, from the pre-conceptual placement and imaging in image 1, Room, night.'));
   assert.match(p, /Every edge in image 1 stays where it is/);
-  assert.match(p, /Room, night/);
-  assert.doesNotMatch(p, /lip-sync|style reference|quadrant|cell/i);
+  assert.doesNotMatch(p, /lip-sync|quadrant|Blue coat|A long bed/);
 });
 
-test('the prompt holds the chosen camera, what the frame cuts off, and takes only materials from the place', () => {
-  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
-  assert.match(p, /Keep its camera exactly/);
-  assert.match(p, /nothing zoomed, turned or recomposed/);
-  assert.match(p, /Whatever the frame cuts off in image 1 stays cut off/);
-  assert.match(p, /none of them appears here/);
-  assert.doesNotMatch(p, /seen from other cameras/);
-  assert.doesNotMatch(p, /there is wall/);
+test('the people are named by their tags and carry no codes', () => {
+  const p = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
+  assert.match(p, /Each grey figure is the actor named on its tag, in that spot\./);
+  assert.doesNotMatch(p, /Name One|Name Two|A004|A005/);
 });
 
-test('the people are told by the name on their tag, counted, with no code', () => {
-  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
-  assert.match(p, /exactly 2 people/);
-  assert.doesNotMatch(p, /Name One|Name Two|Blue coat/);
-  assert.doesNotMatch(p, /A004|A005/);
-  assert.match(boardFramePrompt({ legend: 'A004 = Name One (person)', ...CAST }), /exactly 1 person\b/);
-});
-
-test('the objects keep their number labels and names, with no descriptions', () => {
-  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
+test('the objects keep their codes and names', () => {
+  const p = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
   assert.match(p, /A001–A002 = Stone bed\n/);
   assert.match(p, /A003 = Table/);
-  assert.doesNotMatch(p, /A long bed/);
-  assert.match(p, /Leave every tag and label out/);
+  assert.match(p, /Leave out every tag, label, ring and arrow\. No text\.$/);
 });
 
-test('the prompt stays bare: the images say how things look', () => {
-  const p = boardFramePrompt({ legend: LEGEND, ...CAST });
-  assert.doesNotMatch(p, /surfaces are rich|piece of furniture|plain coloured walls/);
-  assert.match(boardFramePrompt({ legend: LEGEND, ...CAST }), /^Edit image 1\. Image 1 is a render\. Keep its camera/);
+test('the image numbers follow the images sent, the location last', () => {
+  const all = boardFramePrompt({ legend: LEGEND, cast: true, style: true, location: true });
+  assert.match(all, /Image 2 shows the actors: their faces, hair and clothes\. Image 3 shows the film look\. Image 4 shows the location: its materials, architecture and light\./);
+  const noStyle = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
+  assert.match(noStyle, /Image 3 shows the location/);
+  assert.doesNotMatch(noStyle, /film look/);
+  const noCast = boardFramePrompt({ legend: LEGEND, style: true, location: true });
+  assert.match(noCast, /Image 2 shows the film look\. Image 3 shows the location/);
 });
 
-test('the image numbers follow the images sent', () => {
-  const both = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
-  assert.match(both, /Image 2 shows the people/);
-  assert.match(both, /Image 3 is only a swatch/);
-  const noCast = boardFramePrompt({ legend: LEGEND, cast: false, location: true });
-  assert.doesNotMatch(noCast, /shows the people/);
-  assert.match(noCast, /Image 2 is only a swatch/);
-  const none = boardFramePrompt({ legend: 'A003 = Table', cast: false, location: false });
-  assert.doesNotMatch(none, /Image 2|Image 3/);
-  assert.match(none, /No people/);
+test('a frame with nobody in it asks for no actors', () => {
+  const p = boardFramePrompt({ legend: 'A003 = Table', location: true });
+  assert.ok(p.startsWith('Edit image 1. Maintain the original geometry and shot angle to create a new scene, as a new cinematic still,'));
+  assert.doesNotMatch(p, /actor|figure is/);
+  assert.match(p, /Image 2 shows the location/);
+});
+
+test('the prompt names no project: only the fields it is given', () => {
+  const p = boardFramePrompt({ legend: '', location: false });
+  assert.equal(p, 'Edit image 1. Maintain the original geometry and shot angle to create a new scene, as a new cinematic still, from the pre-conceptual placement and imaging in image 1. Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure. Leave out every tag, label, ring and arrow. No text.');
 });
 
 test('the route builds its prompt from its fields', () => {
   assert.ok(PRESET_ROUTES.has('board_frame'));
-  assert.match(presetPrompt('board_frame', { where: 'Room', frame_legend: LEGEND, cast: true, location: true }), /exactly 2 people/);
+  assert.match(presetPrompt('board_frame', { where: 'Room', frame_legend: LEGEND, cast: true, location: true }), /Each grey figure is the actor named on its tag/);
 });
 
 test('a frame keeps only the legend lines it shows, a collapsed range when any of it is in view', () => {
@@ -121,17 +111,74 @@ test('a storyboards wave has one item per time point with a world, and the grid 
   assert.deepEqual(off.items.map(i => i.route), ['storyboard']);
 });
 
-test('a frame job sends the render, then the cast, then the location, and freezes its board', () => {
+test('a frame job sends the render, cast, style, then location, and freezes its board', () => {
   const plan = { kind: 'storyboard', board: { node: 'board_0001', time_points: [{ time_point: 't1', verbatim: 'One', where: 'Room', time_of_day: 'night', dialogue: [] }, { time_point: 't2', verbatim: 'Two', dialogue: [] }], cast: [], location_topdown: 'media_top' } };
-  const job = boardFrameJob({ time_point: 't1', render: 'media_render', legend: LEGEND, sheets: { cast: 'media_cast', location: 'media_location', prop: 'media_prop', layout: 'media_layout' }, dissect: plan, workspace_id: WS });
-  assert.deepEqual(job.inputs.map(i => [i.media_id, i.role]), [['media_render', 'image_references'], ['media_cast', 'image_references'], ['media_location', 'image_references']]);
-  assert.deepEqual(job.graph, { where: 'Room', time_of_day: 'night', frame_legend: LEGEND, cast: true, location: true });
+  const job = boardFrameJob({ time_point: 't1', render: 'media_render', legend: LEGEND, sheets: { cast: 'media_cast', location: 'media_location', prop: 'media_prop', layout: 'media_layout' }, style: { media_id: 'media_style', node: 'style_node' }, dissect: plan, workspace_id: WS });
+  assert.deepEqual(job.inputs, [{ media_id: 'media_render', role: 'image_references' }, { media_id: 'media_cast', role: 'image_references' }, { media_id: 'media_style', role: 'image_references', node: 'style_node' }, { media_id: 'media_location', role: 'image_references' }]);
+  assert.deepEqual(job.graph, { where: 'Room', time_of_day: 'night', frame_legend: LEGEND, cast: true, style: true, location: true });
   assert.deepEqual(job.dissect, { kind: 'board_frame', time_point: 't1', cell: 1, board: plan.board });
   assert.deepEqual(job.association, { node: 'board_0001', role: 'board', workspace_id: WS, association_meta: { time_point: 't1' } });
   const lone = boardFrameJob({ time_point: 't2', render: 'media_render', legend: '', sheets: { location: 'media_location' }, dissect: plan, workspace_id: WS });
   assert.deepEqual(lone.inputs.map(i => i.media_id), ['media_render', 'media_location']);
   assert.equal(lone.graph.cast, false);
+  assert.equal(lone.graph.style, false);
   assert.equal(lone.dissect.cell, 2);
+});
+
+test('with a world a location has no draft step, and its perspective is 16:9', async () => {
+  const required2 = [{ node: 'location_a', slot: 'location_draft', kind: 'reference' }, { node: 'location_a', slot: 'location_icon', kind: 'reference' }, { node: 'location_a', slot: 'location_final', kind: 'reference' }];
+  const ctx = extra => ({ owner: 'o', config: {}, storyAtom: { requiredMedia: async () => required2 }, ...extra });
+  const on = await waveItems(ctx({ spatial: {}, worldWriter: {} }), 'p', WS, 'references');
+  assert.deepEqual(on.items.map(i => i.route), ['location_icon', 'location_final']);
+  assert.equal(on.items[0].params.aspect_ratio, '16:9');
+  const off = await waveItems(ctx({}), 'p', WS, 'references');
+  assert.deepEqual(off.items.map(i => i.route), ['location_draft', 'location_icon', 'location_final']);
+  assert.equal(off.items[1].params.aspect_ratio, '1:1');
+});
+
+test('a top-down made after the perspective takes it as materials only, and opens with the edit', () => {
+  const p = worldTopDownPrompt({ name: 'Hall', description: '', items: 'Table', style_line: 'A look.', perspective: true });
+  assert.ok(p.startsWith('Edit image 1.'));
+  assert.match(p, /A look\./);
+  assert.match(p, /Image 2 is the same place seen from inside: take only its materials, colours and plants from it\. It changes no position, size or framing in image 1\./);
+  assert.doesNotMatch(worldTopDownPrompt({ name: 'Hall', items: 'Table' }), /Image 2/);
+  assert.match(presetPrompt('location_final', { name: 'Hall', contents: [], groundingLegend: 'A001 = Table' }), /Image 2 is the same place/);
+  assert.ok(worldPerspectivePrompt({ name: 'Hall', items: 'Table', lighting: 'L', style_line: 'A look.' }).startsWith('Edit image 1.'));
+});
+
+test('the camera stands in the largest room holding objects, away from them, looking along its length', () => {
+  const room = { w: 30, d: 24,
+    frames: [{ id: 'shell', x: 0, y: 0, w: 30, d: 24 }, { id: 'small', x: 1, y: 1, w: 9, d: 7 }, { id: 'big', x: 1, y: 8, w: 11, d: 15 }, { id: 'empty', x: 14, y: 2, w: 14, d: 20 }],
+    stickers: [{ id: 'a', x: 2, y: 2 }, { id: 'b', x: 3, y: 3 }, { id: 'c', x: 4, y: 4 }, { id: 'd', x: 6, y: 10 }, { id: 'e', x: 6, y: 12 }, { id: 'top', x: 6, y: 12, stackedOn: 'e' }] };
+  const v = insideView(room);
+  assert.ok(v.x > 1 && v.x < 12);
+  assert.ok(v.y > 8 && v.y < 23);
+  assert.equal(v.x, 6.5);
+  assert.ok(v.y > 20, 'at the end away from the objects');
+  assert.ok(Math.abs(v.yaw) < 0.001, 'looking north along the room');
+  const wide = insideView({ w: 20, d: 10, frames: [{ x: 0, y: 0, w: 20, d: 10 }], stickers: [{ x: 15, y: 5 }] });
+  assert.equal(wide.y, 5);
+  assert.ok(wide.x < 2, 'a room wider than deep is looked along its width');
+  assert.ok(Math.abs(wide.yaw + 90) < 0.001);
+  const bare = insideView({ w: 10, d: 8 });
+  assert.ok(bare.x > 0 && bare.x < 10 && bare.y > 0 && bare.y < 8);
+  const named = insideView(room, { x: 3, y: 20 });
+  assert.equal(named.x, 3);
+  assert.equal(named.y, 20);
+});
+
+test('a world keeps each shot legend apart and shoots its inside view at 16:9', async () => {
+  const scope = '/world/p';
+  const calls = [];
+  const client = { create: async () => 'j', remove: async () => {}, bundle: async () => ({ scopes: { [scope]: { w: 10, d: 8 } } }),
+    files: async (_j, prefix) => [{ path: prefix + 'shot.png' }, { path: prefix + 'shot_clean.png' }, { path: prefix + 'legend.txt' }],
+    file: async (_j, rel) => ({ bytes: Buffer.from(rel.endsWith('.txt') ? (rel.startsWith('rig_top') ? 'A001 = Above' : 'A002 = Inside') : 'PNG') }),
+    tool: async (_j, name, args) => { calls.push({ name, args }); return { text: name === 'spatial_apply' ? 'Lint Status: 0 Errors' : 'ok', images: [] }; } };
+  const replies = ['```jsx\n<Scope />\n```', 'DONE'];
+  const out = await runWorldLoop({ client, luna: { write: async () => ({ text: replies.shift(), id: 'r' }) }, location: {}, scope });
+  assert.deepEqual(out.legends, { top: 'A001 = Above', view: 'A002 = Inside' });
+  const renders = calls.filter(c => c.name === 'spatial_render').map(c => [c.args.target, c.args.width, c.args.height]);
+  assert.deepEqual(renders, [['rig:top_view', 1024, 576], ['rig:room_view', 1024, 576]]);
 });
 
 test('a frame job shows one frame row, kept or redone on its own', async () => {

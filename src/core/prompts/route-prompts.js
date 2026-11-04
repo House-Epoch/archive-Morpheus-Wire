@@ -94,12 +94,13 @@ export function presetPrompt(route, f) {
       return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true, grounded: f.grounding > 0 }));
     // A sub-location's own step 2: the same perspective sentence, its input the parent's step 1 draft (no top-down of its own).
     case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
-    case 'location_final': return locationFinalPrompt();
+    case 'location_final': if (f.groundingLegend) return worldTopDownPrompt({ ...worldFields(f), perspective: true });
+      return locationFinalPrompt();
     case 'location_state': return locationStatePrompt({ name: f.name, state: f.state });
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
-    case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, location: f.location });
+    case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, style: f.style, location: f.location });
     case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }

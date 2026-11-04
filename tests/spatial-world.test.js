@@ -179,7 +179,8 @@ import { straightDownView } from '../src/core/execution/spatial-world.js';
 test('a location with a world gets the edit prompt, holding geometry, naming what is there, with no loose contents', () => {
   const legend = 'A001 = Glass doors — Tall doors\nA002–A003 = Oak table — A long table';
   const top = presetPrompt('location_draft', { name: 'Hall', style_line: 'Soft film look', contents: ['interior', 'A long stone hall with high windows and a low timber roof.', 'walking stick'], grounding: 1, groundingLegend: legend });
-  assert.match(top, /^Soft film look/);
+  assert.match(top, /^Edit image 1/);
+  assert.match(top, /Soft film look/);
   assert.match(top, /Edit image 1/);
   assert.match(top, /straight down from above/);
   assert.match(top, /A long stone hall/);
