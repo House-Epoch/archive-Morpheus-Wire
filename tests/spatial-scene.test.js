@@ -55,6 +55,7 @@ test('no scene after the rounds fails plainly', async () => {
 test('moments take action, dialogue and staging from the board', () => {
   assert.deepEqual(momentsOf({ time_points: [{ action: 'Sits', staging: 'wide', dialogue: [{ speaker: 'Ada', line: 'Hello' }] }] }),
     [{ what: 'Sits', staging: 'wide', dialogue: 'Ada: Hello' }]);
+  assert.equal(momentsOf({ time_points: [{ action: 'Sits', dialogue: [{ line: 'It still works.' }] }] })[0].dialogue, 'It still works.');
 });
 
 test('off, it does nothing', async () => {

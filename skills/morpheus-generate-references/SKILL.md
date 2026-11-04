@@ -39,6 +39,26 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 
 Order: identities and bases first (they have no image inputs), then everything edited from them.
 
+## When 3D worlds are on: the location chain
+
+For a project with worlds on, a location starts from a real 3D space instead of words. The Dollhouse draft is skipped.
+
+1. **World.** The place gets one 3D world, built once. The service's writer builds it by itself and checks it from above and from inside the room. To build it yourself, use `custom_world`.
+2. **Perspective** (`location_icon`, 16:9). The inside view of the world, repainted with the style reference as a real photographed place. Camera, framing and every object's outline hold.
+3. **Top-down** (`location_final`, 16:9). The world's view from above, repainted. The perspective goes in as image 2, for materials, colours and plants only.
+
+There are two generations, not three. The legend of what each tag is goes into the prompt as words, and no legend is drawn on a picture.
+
+### Custom world
+
+`custom_world` lets an outside agent build the place in the same loop the service's writer runs. Free to make.
+
+1. Call it with the location's node. You get the instructions, the guides and what the story says about the place. It is refused when the place already has a fresh world.
+2. Answer in `reply` with one jsx block holding the whole place, and send the `session` you were given. You get the lint report to fix, or once it is clean, two tagged pictures, a legend, and any objects still drawn as plain blocks. Every answer returns a new session: send the newest one.
+3. Revise with a new jsx block, stand the inside camera elsewhere with a line `CAMERA x y`, or answer DONE. The world is stored as the place's world, and regular runs then use it.
+
+Use a built-in type when one is close, and otherwise a form and material from the guide. A generally right map is enough: the painter fills in surface detail. A session lapses an hour after its last turn. No lock is held: if another writer finishes first, yours is refused and nothing is overwritten. To replace a finished world, unlink it first.
+
 ## Run
 
 1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until the person approves the frozen wave (in chat: Story Atom `story_atom_approval` present, then confirm), or the agent approves it when the person delegated that in chat.

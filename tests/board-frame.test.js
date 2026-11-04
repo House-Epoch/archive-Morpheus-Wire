@@ -268,6 +268,11 @@ test('after a look the world writer is told how big the place is and how much is
   assert.match(JSON.stringify(seen[1]), /30 by 20 metres and holds 2 objects/);
 });
 
+test('the object list ends before the next instruction starts', () => {
+  const prompt = boardFramePrompt({ legend: 'A001 = Table — a table\nA002 = Chair — a chair' });
+  assert.ok(prompt.includes('A002 = Chair. Leave out'), prompt);
+});
+
 test('after a look the world writer is told which objects still draw as plain blocks', async () => {
   const seen = [];
   const stickers = [{ id: 'bare', type: 'CUSTOM' }, { id: 'cube', type: 'CUSTOM', meta: { shape3d: 'cube' } }, { id: 'named', type: 'CUSTOM', meta: { form: 'crate' } }, { id: 'round', type: 'CUSTOM', meta: { shape3d: 'cylinder' } }, { id: 'built', type: 'FURN_DESK' }];
