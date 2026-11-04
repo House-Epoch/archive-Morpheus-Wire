@@ -145,11 +145,11 @@ test('step 2 takes its inside picture as image 3 and says so; with none it is un
 import { legendLines } from '../src/core/execution/spatial-world.js';
 import { presetPrompt } from '../src/core/prompts/route-prompts.js';
 
-test('the legend reaches the location prompts as text, and only when there is one', () => {
+test('the legend reaches the location prompts as words, and only when there is one', () => {
   assert.equal(legendLines('Camera-aware surface callout legend: x\nEach code pill...\nA001 = Table\nA002–A003 = Bed — low bed\n'), 'A001 = Table\nA002–A003 = Bed — low bed');
   const told = presetPrompt('location_icon', { name: 'R', lighting: 'L', grounding: 1, groundingLegend: 'A001 = Table' });
-  assert.match(told, /A001 = Table/);
-  assert.match(told, /Do not draw these labels/);
+  assert.match(told, /The things in it: Table/);
+  assert.doesNotMatch(told, /A001/);
   assert.doesNotMatch(presetPrompt('location_icon', { name: 'R', lighting: 'L' }), /number label/);
 });
 
@@ -172,4 +172,45 @@ test('every grounded prompt tells the painter to hold to the geometry; ungrounde
   assert.doesNotMatch(boardEditPrompt({ frames: [{ action: 'Sits' }] }), hold);
   assert.match(locationDraftPrompt({ style_line: 'S', name: 'R', contents: [], grounding: 1 }), hold);
   assert.doesNotMatch(locationDraftPrompt({ style_line: 'S', name: 'R', contents: [] }), hold);
+});
+
+import { straightDownView } from '../src/core/execution/spatial-world.js';
+
+test('a location with a world gets the edit prompt, holding geometry, naming what is there, with no loose contents', () => {
+  const legend = 'A001 = Glass doors — Tall doors\nA002–A003 = Oak table — A long table';
+  const top = presetPrompt('location_draft', { name: 'Hall', style_line: 'Soft film look', contents: ['interior', 'A long stone hall with high windows and a low timber roof.', 'walking stick'], grounding: 1, groundingLegend: legend });
+  assert.match(top, /^Soft film look/);
+  assert.match(top, /Edit image 1/);
+  assert.match(top, /straight down from above/);
+  assert.match(top, /A long stone hall/);
+  assert.match(top, /The things in it: Glass doors, Oak table/);
+  assert.doesNotMatch(top, /walking stick/);
+  assert.doesNotMatch(top, /A001/);
+  const inside = presetPrompt('location_icon', { name: 'Hall', lighting: 'warm lamps', contents: [], grounding: 1, groundingLegend: legend });
+  assert.match(inside, /Edit image 1/);
+  assert.match(inside, /camera position, lens and perspective/);
+  assert.match(inside, /warm lamps/);
+});
+
+test('with no world, the old prompts stand', () => {
+  const plain = presetPrompt('location_icon', { name: 'Hall', lighting: 'warm lamps', contents: [] });
+  assert.doesNotMatch(plain, /Edit image 1/);
+});
+
+test('the top camera looks straight down and fits the whole room', () => {
+  const view = straightDownView({ w: 30, d: 24 });
+  assert.equal(view.pitch, -89);
+  assert.equal(view.x, 15);
+  assert.equal(view.y, 12);
+  const half = Math.tan((view.fov / 2) * Math.PI / 180) * view.z;
+  assert.ok(half * 2 >= 24);
+  assert.ok(half * 2 * (1024 / 576) >= 30);
+});
+
+test('moving the camera replaces the rig, so the new view is really rendered', async () => {
+  const client = fakeClient();
+  const luna = fakeLuna([jsx, 'CAMERA 9 7', 'DONE']);
+  await runWorldLoop({ client, luna, location: place, scope });
+  const rig = client.calls.filter((c) => c.name === 'spatial_camera_rig' && c.args.id === 'room_view').map((c) => c.args.action);
+  assert.deepEqual(rig, ['rm', 'add', 'rm', 'add']);
 });

@@ -10,6 +10,9 @@ import { EXPLORATION_SLOT } from './exploration-import.js';
 
 // 1K: about a storyboard cell. Pictures carry number labels only; the legend goes into prompts as text.
 const SIZE = { width: 1024, height: 576 };
+const SQUARE = { width: 1024, height: 1024 };
+const TOP_RIG = 'top_view';
+const TOP_FOV = 40;
 const EYE_HEIGHT = 1.6;
 const LOOK_HEIGHT = 1;
 const FROM_CORNER = 0.08;
@@ -53,25 +56,33 @@ If something is wrong, answer with a new \`\`\`jsx block. If only the inside vie
 GUIDES
 ${guides}`;
 
+// Straight down over the room's middle, far enough to fit it in a 16:9 frame with a margin. Pitch stops at 89 in SpatialLang.
+export function straightDownView({ w, d }) {
+  const fit = Math.max(d, (w * SIZE.height) / SIZE.width);
+  return { t: 0, x: w / 2, y: d / 2, z: (fit / 2 / Math.tan((TOP_FOV / 2) * Math.PI / 180)) * 1.08, yaw: 0, pitch: -89, fov: TOP_FOV };
+}
+
 export async function runWorldLoop({ client, luna, location, scope, reference, stopAfterRounds = STOP_AFTER_ROUNDS, log = () => {} }) {
   const jobId = await client.create();
   try {
     const guides = (await Promise.all(GUIDES.map((topic) => client.tool(jobId, 'spatial_guide', { topic })))).map((g) => g.text).join('\n\n');
     const instructions = instructionsFor(scope, guides);
     const pictures = async (camera) => {
-      await client.tool(jobId, 'spatial_camera_shots', { scope, targets: ['overview'], views: ['Overhead'], ...SIZE });
-      const bundle = await client.bundle(jobId);
-      await client.tool(jobId, 'spatial_camera_rig', { action: 'add', id: RIG, type: 'tripod', scope, key: insideView(bundle.scopes[scope], camera) });
-      await client.tool(jobId, 'spatial_render', { target: `rig:${RIG}`, scope, ...SIZE, between: 0 });
-      const shotIn = async (folder) => {
-        const files = await client.files(jobId, `${folder}/`);
-        const name = files.find((f) => /\.png$/.test(f.path) && !/_clean|contact/.test(f.path))?.path;
-        const legend = files.find((f) => f.path.endsWith('legend.txt'))?.path;
-        return { bytes: (await client.file(jobId, name)).bytes, legend: legend ? (await client.file(jobId, legend)).bytes.toString() : '' };
+      const room = (await client.bundle(jobId)).scopes[scope];
+      const shoot = async (id, key, size) => {
+        await client.tool(jobId, 'spatial_camera_rig', { action: 'rm', id });
+        await client.tool(jobId, 'spatial_camera_rig', { action: 'add', id, type: 'tripod', scope, key });
+        await client.tool(jobId, 'spatial_render', { target: `rig:${id}`, scope, ...size, between: 0 });
+        const files = await client.files(jobId, `rig_${id}/`);
+        const of = (test) => files.find((f) => test(f.path))?.path;
+        const read = async (name) => (name ? (await client.file(jobId, name)).bytes : null);
+        const legend = await read(of((n) => n.endsWith('legend.txt')));
+        const clean = await read(of((n) => /_clean\.png$/.test(n)));
+        return { tagged: await read(of((n) => /\.png$/.test(n) && !/_clean|contact/.test(n))), clean, legend: legend ? legend.toString() : '' };
       };
-      const top = await shotIn('overview');
-      const view = await shotIn(`rig_${RIG}`);
-      return { top: top.bytes, view: view.bytes, legend: top.legend || view.legend };
+      const top = await shoot(TOP_RIG, straightDownView(room), SIZE);
+      const view = await shoot(RIG, insideView(room, camera), SQUARE);
+      return { look: { top: top.tagged, view: view.tagged }, top: top.clean ?? top.tagged, view: view.clean ?? view.tagged, legend: top.legend || view.legend };
     };
     let previous, shots = null, camera = null, rounds = 0, lintRounds = 0, lookRounds = 0, finished = false;
     let content = [textPart(`THE LOCATION\n${JSON.stringify(location, null, 1)}`)];
@@ -98,7 +109,7 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       if (moved) camera = moved;
       lookRounds++;
       shots = await pictures(camera);
-      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}`), imagePart(shots.top), imagePart(shots.view)];
+      content = [textPart(`From above, then from inside the room. What each tag is:\n${shots.legend}`), imagePart(shots.look.top), imagePart(shots.look.view)];
     }
     log({ event: 'spatial_world_loop', scope, rounds, lintRounds, lookRounds, finished });
     if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);
