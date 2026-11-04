@@ -306,7 +306,7 @@ export function subtractDialogue(excerpt = '', dialogue = []) {
       .replace(/^[,;:\-\u2014\s]+|[,;:\-\u2014\s]+$/g, '')
   );
 }
-export function boardEditPrompt({ frames = [] }) {
+export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) {
   if (frames.length < 1 || frames.length > 4) throw new Error('board_frames_out_of_range');
   const scenes = frames.map((f, i) => {
     const act = clean(f.action);
@@ -321,6 +321,8 @@ export function boardEditPrompt({ frames = [] }) {
     : '';
   return join(`${GUIDE_EDIT} paint all ${frames.length} scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order.`,
     ...scenes,
+    grounded && 'Each cell of image 1 holds a plain stand-in render of that scene. It shows placement only: keep its camera, and where each person and thing stands. Who each person is, and how they and the place look, comes only from the other images.',
+    legend && 'The renders have a small number label on each item. They mean:\n' + legend + '\nDo not draw these labels.',
     spare,
     BOARD_TAIL);
 }

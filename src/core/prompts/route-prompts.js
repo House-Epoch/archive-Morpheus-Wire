@@ -96,7 +96,7 @@ export function presetPrompt(route, f) {
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
-    case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames })].join(' ');
+    case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }
 }

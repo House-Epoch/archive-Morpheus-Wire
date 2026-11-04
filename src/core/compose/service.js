@@ -58,7 +58,7 @@ export function splitBoards(timePoints) {
   return boards.map((b, i) => ({ board: i + 1, ...b }));
 }
 
-const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: tps => singleCellSheet(tps[0]) };
+const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: (tps, images) => singleCellSheet(tps[0], images) };
 const appearsIn = (node, tps, field) => tps.filter(tp => (tp[field] || []).includes(node)).map(tp => tp.time_point);
 
 // Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies, under the entity's node).
