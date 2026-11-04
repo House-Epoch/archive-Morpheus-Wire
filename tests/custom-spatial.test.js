@@ -5,6 +5,33 @@ import { customScene, customWorld, sealSession, CUSTOM_TOOLS } from '../src/core
 import { ensureLocationWorld, packJson, runWorldLoop, spatialProjects, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
 import { ensureBoardScene, runSceneLoop, SCENE_SLOT } from '../src/core/execution/spatial-scene.js';
 import { callNativeMedia, NATIVE_MEDIA_TOOLS, nativeMediaCatalog } from '../src/core/native-media.js';
+import { groundingPictures } from '../src/core/execution/jobs.js';
+
+test('a world belongs to its place: another workspace of the project still finds its renders', async () => {
+  const links = [
+    { slot: 'grounding_perspective', media_id: 'media_inside', workspace_id: 'workspace_first', is_stale: false, association_meta: { legend: 'A001 = Table' } },
+    { slot: 'grounding_top_down', media_id: 'media_above', workspace_id: 'workspace_first', is_stale: false, association_meta: { legend: 'A001 = Table' } },
+  ];
+  const ctx = { owner: 'o', repo: { media: async () => ({ links }) } };
+  const ids_of = async (route, workspace_id) => (await groundingPictures(ctx, { project_id: 'p', node: 'n', route, workspace_id })).map((g) => g.media_id);
+  assert.deepEqual(await ids_of('location_icon', 'workspace_second'), ['media_inside']);
+  assert.deepEqual(await ids_of('location_final', 'workspace_second'), ['media_above']);
+});
+
+test('a picture someone linked by hand for one workspace stays in that workspace', async () => {
+  const links = [{ slot: 'grounding_top_down', media_id: 'media_hand', workspace_id: 'workspace_first', is_stale: false }];
+  const ctx = { owner: 'o', repo: { media: async () => ({ links }) } };
+  assert.deepEqual(await groundingPictures(ctx, { project_id: 'p', node: 'n', route: 'location_draft', workspace_id: 'workspace_second' }), []);
+});
+
+test('this workspace\'s own world comes first when two exist', async () => {
+  const links = [
+    { slot: 'grounding_perspective', media_id: 'media_other', workspace_id: 'workspace_first', is_stale: false, association_meta: { legend: 'x' } },
+    { slot: 'grounding_perspective', media_id: 'media_mine', workspace_id: 'workspace_second', is_stale: false, association_meta: { legend: 'x' } },
+  ];
+  const ctx = { owner: 'o', repo: { media: async () => ({ links }) } };
+  assert.equal((await groundingPictures(ctx, { project_id: 'p', node: 'n', route: 'location_icon', workspace_id: 'workspace_second' }))[0].media_id, 'media_mine');
+});
 
 const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#445566' } }).png().toBuffer();
 const clean = '• Lint Status: 0 Errors, 0 Warnings';

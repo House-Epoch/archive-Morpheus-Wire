@@ -209,13 +209,14 @@ async function groundingLegendOf(ctx, p) {
   const own = p.route === 'location_icon' ? links.find(l => l.slot === GROUNDING_PERSPECTIVE_SLOT && !l.is_stale)?.association_meta?.legend : null;
   return legendLines(own ?? links.find(l => l.slot === 'grounding_top_down' && !l.is_stale)?.association_meta?.legend);
 }
-async function groundingPictures(ctx, p) {
+export async function groundingPictures(ctx, p) {
   if (!p.node) return [];
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
   const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
   const out = [];
   for (const slot of p.route === 'location_icon' ? [GROUNDING_PERSPECTIVE_SLOT] : GROUNDING_LOCATION_SLOTS) {
-    const pick = links.filter(l => l.slot === slot && !l.is_stale && (!l.workspace_id || !p.workspace_id || here(l)))
+    // A shot of the place's world carries a legend and belongs to the place, whichever workspace first needed it.
+    const pick = links.filter(l => l.slot === slot && !l.is_stale && (!l.workspace_id || !p.workspace_id || here(l) || l.association_meta?.legend))
       .sort((a, b) => Number(here(b)) - Number(here(a)))[0];
     if (pick) out.push({ role: 'image_references', media_id: pick.media_id, step: 'grounding' });
   }
