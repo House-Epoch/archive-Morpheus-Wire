@@ -71,7 +71,7 @@ export function insideView(place, at) {
 }
 
 const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
-Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides, with type="CUSTOM" when none fits.
+Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. A CUSTOM object draws as a plain box, so use it only when no type is close. Anything that hangs or is mounted takes z, its height in metres above the floor.
 Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
 Write to the scope ${scope}. Do not build people into the place.
 Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
