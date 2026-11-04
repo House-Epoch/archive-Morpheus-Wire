@@ -61,7 +61,15 @@ export async function reviewRows(ctx, project_id, wave) {
     const association = job.spec?.association || {};
     const base = { job_id, item_key: job.item_key ?? null, node, route, state: job.state, checks: checkOf(job), flags: job.error_code ? [job.error_code] : [] };
     const time_points = (job.spec?.dissect?.board?.time_points ?? []).map(t => t.time_point);
-    if (route === 'storyboard' && job.state === 'ingested') {
+    if (route === 'board_frame') {
+      const time_point = job.spec.dissect.time_point;
+      const redo = { node, route, time_point, time_points: [time_point] };
+      if (job.state !== 'ingested') { rows.push({ ...base, item: job_id, role: 'storyboard', preview: null, redo }); continue; }
+      const frame = await frameOf(ctx, project_id, time_point, node);
+      const problems = frame?.association_meta?.problems ?? [];
+      rows.push({ ...base, item: node + ':' + time_point, role: 'frame', time_point, checks: !frame ? 'missing' : problems.length ? 'failed' : 'passed', flags: problems,
+        preview: frame ? { media_id: frame.media_id } : null, redo });
+    } else if (route === 'storyboard' && job.state === 'ingested') {
       for (const time_point of time_points) {
         const frame = await frameOf(ctx, project_id, time_point, node);
         // The problems the frame's check found (compose/service.js writes them on the link): a failed frame is flagged and cannot be kept.

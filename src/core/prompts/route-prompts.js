@@ -1,8 +1,8 @@
-import { LOCATION_FINAL_INPUTS, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
+import { LOCATION_FINAL_INPUTS, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
 // below and never a prompt; a prompt sent with one is refused with preset_route_prompt. The other routes keep caller prompts.
-export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard']));
+export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame']));
 
 // The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
 // from Story Atom when the caller leaves them out (STYLE LINE, location CONTENTS).
@@ -24,6 +24,7 @@ export const PRESET_FIELDS = Object.freeze({
   location_state: { required: ['name', 'state'], fromStoryAtom: [] },
   sublocation: { required: ['name', 'lighting'], fromStoryAtom: ['contents', 'lighting'] },
   storyboard: { required: ['style_line'], fromStoryAtom: ['style_line'] },
+  board_frame: { required: [], fromStoryAtom: [] },
 });
 
 // The input steps each preset route takes, in the order its prompt names them (image 1, image 2). Exactly one input per step.
@@ -98,6 +99,7 @@ export function presetPrompt(route, f) {
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
+    case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, location: f.location });
     case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }

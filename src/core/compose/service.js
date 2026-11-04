@@ -4,7 +4,7 @@ import { nameOf } from '../ids.js';
 import { generationCopy, generationInput, linkMedia, tagLinkFor } from '../execution/links.js';
 import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-sheet.js';
 import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
-import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
+import { dissectPropGrid, checkedFrame, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
 // The cut each link was made with (the guide it was cut by): a sheet cut again by a changed guide links its new pieces.
 const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), storyboard: 'g' + GUIDES.storyboard_grid.sha256.slice(0, 8) };
@@ -233,6 +233,22 @@ export async function dissectAfterIngest(ctx, job, file) {
       boardFrames.push({ ...tp, media_id: id });
     }
     out.director_board = await directorBoard(ctx, { project_id, workspace_id, node: d.board.node || a.node, frames: boardFrames, cast: d.board.cast, location_topdown: d.board.location_topdown, of_media_id: file.media_id });
+  } else if (d.kind === 'board_frame') {
+    // One frame of a board painted a frame at a time. The frame that completes the board composes the director board.
+    const board = d.board.node || a.node;
+    const { original, problems } = await checkedFrame(file.bytes);
+    const id = await storeDerived(ctx, project_id, { bytes: original, filename: 'frame_' + d.cell + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: d.cell, time_point: d.time_point, problems } });
+    await link(id, { node: d.time_point, role: 'frame', slot: 'storyboard_frame', time_point: d.time_point, association_meta: { cell: d.cell, board_node: board, grid_media_id: file.media_id, problems } }, 'frame-' + job.job_id);
+    out.media.push({ time_point: d.time_point, media_id: id });
+    const frames = [];
+    for (const tp of d.board.time_points) {
+      const { links } = await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: tp.time_point, role: 'frame' });
+      const mine = links.find(l => !l.is_stale && l.is_current !== false && (l.association_meta?.board_node ?? board) === board);
+      if (mine) frames.push({ ...tp, media_id: tp.time_point === d.time_point ? id : mine.media_id });
+    }
+    if (frames.length === d.board.time_points.length) {
+      out.director_board = await directorBoard(ctx, { project_id, workspace_id, node: board, frames, cast: d.board.cast, location_topdown: d.board.location_topdown, of_media_id: file.media_id });
+    }
   }
   return out;
 }

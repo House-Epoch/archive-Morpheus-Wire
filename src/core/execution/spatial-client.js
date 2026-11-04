@@ -114,3 +114,6 @@ export function spatialClient(env, fetchImpl = globalThis.fetch, log = () => {},
     },
   };
 }
+
+// A project paints from worlds when the service has both ends and the project is on its list.
+export const worldsOn = (ctx, project_id) => Boolean(ctx.spatial && ctx.worldWriter && (!ctx.worldProjects || ctx.worldProjects.has(project_id)));

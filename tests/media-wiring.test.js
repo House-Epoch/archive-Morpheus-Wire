@@ -59,7 +59,7 @@ test('item 1: a caller prompt on a preset route is refused (preset_route_prompt)
     await assert.rejects(prepareProviderJob(h.ctx, prep(route, { prompt: 'A caller prompt.' })), err => err.message === 'preset_route_prompt' && err.details.route === route, route);
   }
   assert.equal(h.prepared.length, 0);
-  assert.deepEqual([...PRESET_ROUTES].sort(), ['cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
+  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
 });
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {

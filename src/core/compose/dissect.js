@@ -77,6 +77,12 @@ export async function dissectStoryboard(bytes, count = 4) {
   }
   return frames;
 }
+// A frame painted on its own: nothing to cut. It gets the same checks as a cut frame, at its own size.
+export async function checkedFrame(bytes) {
+  const original = await png(sharp(bytes, { failOn: 'error', limitInputPixels: 80_000_000 }));
+  const { problems } = await checkImage(original, { expectRatio: STORYBOARD.frame.w / STORYBOARD.frame.h });
+  return { original, problems };
+}
 export const upscale = bytes => png(sharp(bytes).resize(STORYBOARD.board_frame.w, STORYBOARD.board_frame.h, { fit: 'fill', kernel: 'lanczos3' }));
 // The person sees small WebP frames (CDN); the originals stay unmarked.
 export const previewWebp = (bytes, width = 640) => sharp(bytes).resize({ width, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();

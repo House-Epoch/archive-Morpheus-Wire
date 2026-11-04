@@ -83,6 +83,7 @@ export async function prepareWaveItem(ctx, p) {
   if (request.route === 'location_draft') await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
   if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  if (request.route === 'board_frame') return prepareBoardFrameItem(ctx, p, request);
   if (request.route === 'image_edit') {
     const { edit: { change, media_id, association }, ...job } = request;
     return prepareProviderJob(ctx, { ...job, prompt: imageEditPrompt(change), inputs: [{ role: 'image_references', media_id }], association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
@@ -295,6 +296,36 @@ async function prepareStoryboardItem(ctx, p, request) {
   return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
 }
 
+// One frame's job: image 1 its render, image 2 the cast sheet, image 3 the location sheet. The whole board is frozen on it, so the frame that
+// completes the board can compose the director board.
+export function boardFrameJob({ time_point, render, legend, sheets, dissect, workspace_id }) {
+  const cells = dissect.board.time_points;
+  const index = cells.findIndex(t => t.time_point === time_point);
+  const cell = cells[index];
+  return {
+    inputs: [render, sheets.cast, sheets.location].filter(Boolean).map(media_id => ({ media_id, role: 'image_references' })),
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), frame_legend: legend, cast: Boolean(sheets.cast), location: Boolean(sheets.location) },
+    dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
+    association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
+  };
+}
+
+async function prepareBoardFrameItem(ctx, p, request) {
+  const { project_id } = p, { workspace_id, time_point } = request;
+  const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
+  const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
+  if (bi.node !== request.node || !(bi.time_points ?? []).some(t => t.time_point === time_point)) throw coded('board_changed', 409, { board: request.node, time_point });
+  await ensureBoardScene(ctx, { project_id, workspace_id, bi });
+  const { compose, dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
+  const tp = compose.time_points.find(t => t.time_point === time_point);
+  if (!tp.grounding_media) throw coded('scene_missing', 409, { board: bi.node, time_point });
+  const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
+  const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
+  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [tp] });
+  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, dissect, workspace_id });
+  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+}
+
 // beatWindow lives in routes.js (video-prompt.js needs it without a cycle); kept exported here.
 export { beatWindow };
 
@@ -472,7 +503,7 @@ export async function itemGraph(ctx, p, request) {
 // The same required-field check prepare_wave_item makes, run before the wave is frozen: null when the item can be prepared, else
 // { code, reason, details: { route, missing } }. Routes that build their own inputs (storyboard, clip, cast_cells) are not preset item routes.
 export async function preflightItem(ctx, p, item) {
-  if (!PRESET_ROUTES.has(item.route) || item.route === 'storyboard') return null;
+  if (!PRESET_ROUTES.has(item.route) || item.route === 'storyboard' || item.route === 'board_frame') return null;
   const request = { workspace_id: p.workspace_id, node: item.node };
   const graph = await itemGraph(ctx, p, request);
   try { await presetFields(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, route: item.route, node: item.node, graph }, false); return null; }
