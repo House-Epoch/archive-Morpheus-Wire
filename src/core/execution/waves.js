@@ -181,6 +181,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
         continue;
       }
       // A location's top-down is stored under location_topdown and made by location_final.
+      if (link?.slot === 'location_draft' && worldsOn(ctx, project_id)) continue;
       const slot = link?.slot === 'location_topdown' ? 'location_final' : link?.slot;
       const priced = slot ? priceSlot(workspace_id, { node: s.node, slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
       const item = priced?.route === 'location_icon' && worldsOn(ctx, project_id) ? worldIcon(priced) : priced;

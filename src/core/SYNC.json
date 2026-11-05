@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "9357534cc666ce4f9ae3caccc94bc571d2c91634",
+  "commit": "fb456a222a11497577a4357620f31f495c0ebc1f",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -50,7 +50,7 @@
     "src/core/execution/spatial-world.js": "4145f606c3d88332bc9811dea5122bfb7d93f29c13aa1844c72aebca35e8f9b9",
     "src/core/execution/trailer.js": "054d4462df483e1d64b11c39720279ecd00f8df97fdc66398283604a9910fff1",
     "src/core/execution/video-prompt.js": "3a73433bb7bc3d38ee33ff58cf14ac6146c4ef686163b967c44c35f7acdce6b8",
-    "src/core/execution/waves.js": "9109890d8fd42f58c74c62337ee1dee1a426f83a58ccc5ac72e1049f3fae5eca",
+    "src/core/execution/waves.js": "1615a7b2269c8ae00e5eb2e19c2cec800ac54134430d2d23dcecb6129117c8fb",
     "src/core/hosts.js": "f7c8674953f976eb67e2106b950f13ef6f5196601e8961d39cde5c3e2bd2e33e",
     "src/core/identification.js": "a3ee6b20a77a5a54367e39aa23243d0fd84245aa165c96d39451f1e69b61a06d",
     "src/core/ids.js": "ffd130069b888207ad52920d7eb5138d06e596e3cedd9b1cd4583232c051167f",
