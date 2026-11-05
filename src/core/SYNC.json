@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "30fc6a39f41fd89ece2ed89752c98ce7db812b2f",
+  "commit": "191dd36edfa39eecc77257fef3368e658fd499fd",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -65,8 +65,8 @@
     "src/core/operator-flow.js": "08b7e1eb4647b38e7d0a1329f70ddd22df4543057fd0e4d1bd6498fc91f6a3e0",
     "src/core/orchestration-skills.js": "f43c63cbb3e95aea08ce59e431c98d760b5364ca62ab98ce38175fbe19ff3741",
     "src/core/press.js": "e8bc07212fe5887dbac306e568e8027be81f8ec9f3f33b68a97c4c821bf7c552",
-    "src/core/prompts/presets.js": "853758b62cab3ef84517a136d19374f04945453df1eb9cbfaa97e80f21e53df1",
-    "src/core/prompts/route-prompts.js": "af76e95940addb8422eb3c38c49bbe2c0c653ff7624d65d2ee0173e035234cab",
+    "src/core/prompts/presets.js": "d66b9827528e7c48102d66598825045b2afc3a0892ee02b016b2b8f0f68ec4af",
+    "src/core/prompts/route-prompts.js": "c6b091ca294027686eb27ff07fb7b8d6c2b5746f42d54ffb5bdbec767f839d87",
     "src/core/providers.js": "9c50110f617ba3f5b91205b180c6b036afd192db7403dd108cf5a93945c5bfd5",
     "src/core/queue.js": "459870694824f6332b68acef732527ee6b2b36a7916b0aa718a062422de8df39",
     "src/core/router.js": "85b40977390ad40f9c09cfa124df03789bf78d34ebf493950830651e496868d3",
@@ -77,7 +77,7 @@
     "src/core/tools/custom-spatial.js": "da208cf43a0c7a48b66205c9d65a9da077b1270e74deb84ea890d91b9e844d59",
     "src/core/tools/data.js": "9b1f50f96edd935414f52ecfd59a1ce2e61b91ea509fd7f8f0b66b448723bad8",
     "src/core/tools/doctrine.js": "d7ce0ccb703458181ffdc2b58e0fa957cec5199f9564d6b7db64655f6c3ee659",
-    "src/core/tools/execution.js": "0220e3fa689f7309f64e8dba5bd0397a929af668544cb1c8cbf8095d8f4b8ea9",
+    "src/core/tools/execution.js": "ff21727d240b1488eaef2d04c8d73a8fcf551537fe4cdf6642df0d356ebfad9d",
     "src/core/tools/flags.js": "06ce2d479ce56c101470f39690d2acd02609d61df91834ef0f889e0c5f64e311",
     "src/core/tools/graph-notes.js": "7e46703e6d44720d106ca7f252bf13e071d82c89f8ceee8bf18969c7cc2604a7",
     "src/core/tools/index.js": "f09409749cf4af3a1b1a47048b34caccdc05d56ed8bbf233080af8f76548cfcb",
