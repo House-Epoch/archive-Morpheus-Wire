@@ -264,8 +264,43 @@ export async function storeWorld(ctx, { project_id, workspace_id, node, made }) 
   return stored;
 }
 
+// A shot that cannot be read is not judged here: painting from it fails on its own.
+async function isOffShape(ctx, project_id, link) {
+  try {
+    const { width, height } = await sharp(await bytesOf(ctx, project_id, link.media_id, { tagged: false })).metadata();
+    return Math.abs(width / height - SIZE.width / SIZE.height) > 0.02;
+  } catch {
+    return false;
+  }
+}
+
+// Every render is 16:9. A shot stored before that is taken again from the place's stored world, so nothing is painted from another shape.
+// The geometry is the same, so what was made from the world does not go stale. A camera the writer moved was not stored: this is the default view.
+async function reshootOffShape(ctx, { project_id, workspace_id, node, links }) {
+  const shots = links.filter((l) => (l.slot === WORLD_SLOTS.top || l.slot === WORLD_SLOTS.view) && !l.is_stale && l.media_id);
+  const off = [];
+  for (const l of shots) if (await isOffShape(ctx, project_id, l)) off.push(l);
+  if (!off.length) return null;
+  const world = links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale);
+  if (!world) throw coded('world_off_shape', `A render of ${node} is not 16:9 and its world is not stored to shoot it again.`);
+  const job = await ctx.spatial.create(await unpackJson(await bytesOf(ctx, project_id, world.media_id, { tagged: false })));
+  try {
+    const made = await worldShots(ctx.spatial, job, '/world/' + node, null);
+    for (const part of ['top', 'view']) {
+      if (!off.some((l) => l.slot === WORLD_SLOTS[part])) continue;
+      const media_id = await storeDerived(ctx, project_id, { bytes: made[part], filename: part === 'top' ? 'world_top_down.png' : 'world_inside.png', mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
+      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+    }
+    await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('reshot-' + off[0].media_id).slice(0, 100), items: off.map((l) => ({ node, media_id: l.media_id, reason: 'This render was not 16:9. It was shot again from the same world.' })) });
+    ctx.log?.({ event: 'spatial_world_reshot', node, slots: off.map((l) => l.slot) });
+    return { reshot: off.map((l) => l.slot) };
+  } finally {
+    await ctx.spatial.remove(job).catch(() => {});
+  }
+}
+
 // Before a location's first picture: build its world once, store it, and link its two shots as that location's grounding.
-// Does nothing when worlds are off or the place already has one. A failure is flagged and stops the item, which stays
+// Does nothing when worlds are off, or the place already has a world whose shots are 16:9. A failure is flagged and stops the item, which stays
 // retryable: it never falls back to the text path. Concurrent items for one place share the one run.
 export async function ensureLocationWorld(ctx, { project_id, workspace_id, node }) {
   if (!ctx.spatial || !ctx.worldWriter || !node) return null;
@@ -274,7 +309,7 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
   if (runningWorlds.has(key)) return runningWorlds.get(key);
   const run = (async () => {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
-    if (hasFreshWorld(links)) return null;
+    if (hasFreshWorld(links)) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
     const { location, reference } = await worldInputs(ctx, { project_id, workspace_id, node, links });
     const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, log: (l) => ctx.log?.({ ...l, node }) });
     return storeWorld(ctx, { project_id, workspace_id, node, made });
