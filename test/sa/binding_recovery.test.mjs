@@ -21,8 +21,10 @@ const answer = async () => ({ text: '{"action":"A person waits."}', input: 1, ou
 test('a request the provider never answers is cut once it has its slot and comes back as a network failure, never a hung build', { timeout: 5000 }, async () => {
   let sent = 0;
   const fetch = (url, init) => { sent++; return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason))); };
+  // The timeout's timer is unref'd and a fake fetch holds no socket: keep the process open while it runs (the Linux build cancelled the file).
+  const hold = setInterval(() => {}, 1000);
   const err = await callModel({ model: 'gpt-6-luna', prompt: 'x', config: { provider: 'openai', openaiKey: 'k', openaiBase: 'https://api.test/v1', fetch, retryJitterMs: 0, requestMs: 20 } })
-    .then(() => null, e => e);
+    .then(() => null, e => e).finally(() => clearInterval(hold));
   assert.ok(err, 'the call ends');
   assert.equal(err.transport, true, 'a timeout is retried like a dropped connection: ' + err?.message);
   assert.ok(sent >= 1);
