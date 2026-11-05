@@ -88,6 +88,22 @@ test('media descriptors retain native schema/scopes under a distinct namespace; 
   assert.ok(!(await bridge.catalog(readOnly)).some(t=>t.name==='morpheus_execute_provider_job'));
   await assert.rejects(bridge.invoke(readOnly,'morpheus_execute_provider_job',{project_id:x.p.id}),/FORBIDDEN_SCOPE/);
 });
+test('trailer tools cross the bridge: plan_trailer outlasts its planner model, a foreign project is refused before any call',async()=>{
+  const x=await fixture(),bridge=createNativeMediaBridge({...x,fetchImpl:async(url,init)=>{
+    if(JSON.parse(init.body||'{}').action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('plan_trailer'),descriptor('import_workspace_media',true)]});
+    return x.fetchImpl(url,init);
+  }});
+  const names=(await bridge.catalog(x.who)).map(t=>t.name);
+  assert.ok(names.includes('morpheus_plan_trailer'));assert.ok(names.includes('morpheus_import_workspace_media'));
+  const scope={project_id:x.p.id,workspace_id:x.w.id};
+  await bridge.invoke(x.who,'morpheus_plan_trailer',scope);
+  assert.equal(bridge.status().last_request.timeout_ms,300000);
+  await bridge.invoke(x.who,'morpheus_import_workspace_media',scope);
+  assert.equal(bridge.status().last_request.timeout_ms,20000);
+  x.calls.length=0;
+  await assert.rejects(bridge.invoke(x.who,'morpheus_import_workspace_media',{project_id:x.q.id,workspace_id:x.otherW.id}),/NO_SUCH_PROJECT/);
+  assert.equal(x.calls.length,0);
+});
 test('verified project/workspace ownership is checked before native invocation',async()=>{
   const x=await fixture(),bridge=createNativeMediaBridge(x);
   await bridge.catalog(x.who);x.calls.length=0;

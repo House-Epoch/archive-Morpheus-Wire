@@ -43,6 +43,8 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "request_wave_approval",
   "read_wave",
   "plan_boards",
+  "plan_trailer",
+  "import_workspace_media",
   "compose_board_sheets",
   "compose_director_board",
   "prepare_style_transfer",
@@ -84,7 +86,7 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 // How long the bridge waits for Morpheus Wire. Planning, composing and approval-request calls do real work (generate_all plans a
 // whole production: every cast member, place and board, and its price), so they get minutes; quick reads keep a short wait.
 // A wait that runs out is MORPHEUS_TIMEOUT: Morpheus may still be working, so the caller reads the saved outcome before retrying.
-export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','compose_board_sheets','compose_director_board','compose_style_sheet',
+export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','plan_trailer','compose_board_sheets','compose_director_board','compose_style_sheet',
   'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene']));
 export const mediaTimeoutMs=body=>body?.action==='catalog'?5000:body?.name==='import_audio'?45000:LONG_MEDIA_OPS.has(body?.name)?300000:20000;
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
