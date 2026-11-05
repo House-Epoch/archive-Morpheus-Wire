@@ -48,6 +48,8 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "submit_review",
   "approve_storyboard",
   "plan_boards",
+  "plan_trailer",
+  "import_workspace_media",
   "compose_board_sheets",
   "compose_director_board",
   "prepare_style_transfer",
