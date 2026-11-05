@@ -138,6 +138,18 @@ test('plan_trailer: selects complete beats without mid-sentence or split-dialogu
   assert.equal(imported.source_workspace_id, WS_FILM);
   assert.equal(imported.media_id, clip1);
 
+  // A refusal names itself: "retry or reconnect" would send an agent back to a call that can never work.
+  const sameWorkspace = await call('import_workspace_media', {
+    project_id: PROJECT,
+    workspace_id: WS_FILM,
+    source_workspace_id: WS_FILM,
+    media_id: clip1,
+    node: 'time_point_0001',
+    role: 'clip',
+    idempotency_key: 'import-same-workspace',
+  });
+  assert.match(JSON.stringify(sameWorkspace), /same_workspace_import_invalid/);
+
   // Verify both workspaces have independent link rows on time_point_0001
   const allLinks = (await media(s.db, 'node_links', { project_id: PROJECT, node: 'time_point_0001' })).links;
   const trailerClipLink = allLinks.find(l => l.workspace_id === WS_TRAILER && l.role === 'clip');

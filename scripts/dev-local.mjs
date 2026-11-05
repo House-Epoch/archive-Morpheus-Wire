@@ -104,6 +104,9 @@ if (!(await db.query("select 1 from pg_namespace where nspname='dev_local'")).ro
   await db.exec(BOOTSTRAP_SQL + 'create schema dev_local;create table dev_local.migrations(name text primary key,applied_at timestamptz not null default now());');
   log({ event: 'dev_db_created', dir: join(DIR, 'pg') });
 }
+// The media deletion guard migration attaches Story Atom's sa_project_write_guard(), which production shares from Story Atom's
+// migrations. This database has no Story Atom tables, so it is stubbed here; the local Story Atom keeps its own deletion lock.
+await db.exec('create or replace function public.sa_project_write_guard() returns trigger language plpgsql as $$ begin return new; end $$;');
 const files = (await readdir(join(ROOT, 'migrations'))).filter(f => f.endsWith('.sql')).map(f => f.slice(0, -4)).sort();
 const order = [...MIGRATIONS, ...files.filter(f => !MIGRATIONS.includes(f))];
 const applied = new Set((await db.query('select name from dev_local.migrations')).rows.map(r => r.name));
