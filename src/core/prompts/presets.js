@@ -50,10 +50,12 @@ export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of i
 const WORLD_KEEP = 'every wall, opening, pillar, stair, bed, table and other object, with its same outline, size and position';
 const WORLD_ONLY = 'Each shape in the blockout becomes the real thing in the same place, and the only large objects in the place are the ones in the blockout.';
 const WORLD_DETAIL = 'real materials on every surface, plants growing inside any beds, small things resting on the tabletops. Open floor stays open floor: put nothing new standing on it, and add no new pillar, furniture, bed, plant, wall or opening.';
+// A description or lighting sits mid-sentence here, so its own closing mark comes off.
+const worldPhrase = text => clean(text).replace(/[\s.,;:]+$/, '');
 const worldItems = items => (clean(items) ? 'The things in it: ' + clean(items) + '.' : '');
 
 export function worldTopDownPrompt({ name, description, items, style_line, perspective = false }) {
-  return join(`Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${clean(description) ? ': ' + clean(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`, style_line,
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`, style_line,
     `Keep exactly: the camera, framing and straight-down view; ${WORLD_KEEP}. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL} Outside the walls, plain ground only.`,
     worldItems(items),
@@ -62,7 +64,7 @@ export function worldTopDownPrompt({ name, description, items, style_line, persp
 }
 
 export function worldPerspectivePrompt({ name, description, items, lighting, style_line }) {
-  return join(`Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${clean(description) ? ': ' + clean(description) : ''}${clean(lighting) ? ', ' + clean(lighting) : ''}. Repaint it as a real photographed place.`, style_line,
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}${worldPhrase(lighting) ? ', ' + worldPhrase(lighting) : ''}. Repaint it as a real photographed place.`, style_line,
     `Keep exactly: the camera position, lens and perspective; ${WORLD_KEEP} and distance from the camera. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL}`,
     worldItems(items),

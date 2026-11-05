@@ -162,7 +162,7 @@ test('a world survives being stored as a PNG, byte for byte, at any size', async
   assert.deepEqual(await unpackJson(await packJson(big)), big);
 });
 
-import { boardEditPrompt, locationDraftPrompt } from '../src/core/prompts/presets.js';
+import { boardEditPrompt, locationDraftPrompt, worldPerspectivePrompt, worldTopDownPrompt } from '../src/core/prompts/presets.js';
 
 test('every grounded prompt tells the painter to hold to the geometry; ungrounded ones do not', () => {
   const hold = /exact geometry, not inspiration/;
@@ -214,4 +214,12 @@ test('moving the camera replaces the rig, so the new view is really rendered', a
   await runWorldLoop({ client, luna, location: place, scope });
   const rig = client.calls.filter((c) => c.name === 'spatial_camera_rig' && c.args.id === 'room_view').map((c) => c.args.action);
   assert.deepEqual(rig, ['rm', 'add', 'rm', 'add']);
+});
+
+test('a place described in full sentences reads cleanly inside the world prompts', () => {
+  const fields = { name: 'The Hall', description: 'A wide stone hall.', lighting: 'Lamps on the walls.', items: 'Table', style_line: 'Style.' };
+  const inside = worldPerspectivePrompt(fields), above = worldTopDownPrompt(fields);
+  assert.match(inside, /The Hall: A wide stone hall, Lamps on the walls\. Repaint/);
+  assert.match(above, /A wide stone hall\. Repaint/);
+  for (const text of [inside, above]) assert.doesNotMatch(text, /\.\.|\.,/);
 });
