@@ -37,3 +37,14 @@ test('a frame paints the whole group where its one figure stands', () => {
   const job = boardFrameJob({ time_point: 't1', render: 'media_r', legend, sheets: { cast: 'media_c' }, dissect: { board: { node: 'b', time_points: [{ time_point: 't1' }] } }, workspace_id: 'w', groups: frameGroups(legend, cast) });
   assert.deepEqual(job.graph.groups, [{ name: 'The Ghostbusters', people: 3 }]);
 });
+
+import { waveItems } from '../src/core/execution/waves.js';
+
+test('a cast edit that leaves the sheet crops stale is remade by its whole sheet, once per person', async () => {
+  const crops = ['front', 'back', 'icon', 'eyes', 'strip'].map((c) => ({ node: 'character_ghostbusters', media_id: 'media_' + c, role: c === 'icon' ? 'icon' : 'reference', slot: 'cast_turnaround_' + c, association_meta: { crop: c, sheet_media_id: 'media_sheet' } }));
+  const ctx = { owner: 'o', config: {}, repo: { media: async (_o, action, p) => (action === 'link_of' ? crops.find((l) => l.media_id === p.media_id) : {}) },
+    storyAtom: { staleSet: async () => crops.map((l) => ({ node: l.node, media_id: l.media_id, reason: 'character_ghostbusters: changed to version 5' })) } };
+  const { items, unrouted } = await waveItems(ctx, 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(unrouted, []);
+  assert.deepEqual(items.map((i) => i.node + ':' + i.route), ['character_ghostbusters:cast_turnaround']);
+});
