@@ -150,7 +150,7 @@ export async function storyboardPlan(bi, slotsOf) {
         });
       }
     }
-    cast.push({ node: c.node, name: c.name, billing: c.billing, images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
+    cast.push({ node: c.node, name: c.name, billing: c.billing, ...(c.people > 1 ? { people: c.people } : {}), images: { ...images, ...(rest.length ? { rest } : {}) }, ...(states.length ? { states } : {}) });
     const sheetId = slot('cast_turnaround') || (typeof c.sheet === 'string' && c.sheet !== 'skip' ? c.sheet : undefined);
     let sidebarEntry = { node: c.node, ...Object.fromEntries(['front', 'back', 'icon', 'eyes', 'mark'].map(k => [k, crop(k)]).filter(([, v]) => v)), ...(crop('strip') ? { strip: crop('strip') } : {}), ...(sheetId ? { sheet: sheetId } : {}) };
     const boardTpSet = new Set((bi.time_points ?? []).map(t => t.time_point));
@@ -304,19 +304,25 @@ async function prepareStoryboardItem(ctx, p, request) {
 
 // One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
-export function boardFrameJob({ time_point, render, legend, sheets, style = null, dissect, workspace_id }) {
+export function boardFrameJob({ time_point, render, legend, sheets, style = null, dissect, workspace_id, groups = [] }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   return {
     inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location) },
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(groups.length ? { groups } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
 }
 
 // The people a frame paints are the people staged in its snapshot, whoever the time point's words name: the legend is what the snapshot shows.
+// The groups among the people a frame's snapshot names: one tagged figure stands for each, and the frame paints all of its people.
+export function frameGroups(legend, cast = []) {
+  const named = new Set(String(legend).split('\n').map(l => /^\S+ = (.+?) \(person\)/.exec(l.trim())?.[1].trim().toLowerCase()).filter(Boolean));
+  return cast.filter(c => c.people > 1 && named.has(String(c.name ?? '').trim().toLowerCase())).map(c => ({ name: c.name, people: c.people }));
+}
+
 export function frameCast(legend, cast = [], fallback = []) {
   const named = new Set(String(legend).split('\n').map(l => /^\S+ = (.+?) \(person\)/.exec(l.trim())?.[1].trim().toLowerCase()).filter(Boolean));
   const staged = cast.filter(c => named.has(String(c.name ?? '').trim().toLowerCase())).map(c => c.node);
@@ -337,7 +343,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
   await fillStyleRef(ctx, { project_id, workspace_id }, compose);
   const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: frameCast(legend, compose.cast, tp.cast) }] });
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
-  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, dissect, workspace_id });
+  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, dissect, workspace_id, groups: frameGroups(legend, compose.cast) });
   return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 
@@ -497,7 +503,7 @@ async function startCastCellsItem(ctx, p, request) {
 
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
-const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'state_nodes', 'style_line', 'location_slice'];
+const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'people', 'contents', 'lighting', 'states', 'state_nodes', 'style_line', 'location_slice'];
 export async function itemGraph(ctx, p, request) {
   const raw = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
   // Story Atom answers a place with `location` (its slice, which carries the name), a person with `identity`, a prop with `prop_slice`:
@@ -511,7 +517,7 @@ export async function itemGraph(ctx, p, request) {
   const answer = { ...raw,
     name: raw.name ?? raw.location?.name ?? who.character_name ?? wSlice?.name ?? raw.prop_slice?.name,
     appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
-    wardrobe: raw.wardrobe ?? wText ?? who.wardrobe, mark: raw.mark ?? who.notable_mark,
+    wardrobe: raw.wardrobe ?? wText ?? who.wardrobe, mark: raw.mark ?? who.notable_mark, people: raw.people ?? who.people,
     location_slice: raw.location_slice ?? raw.location };
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }

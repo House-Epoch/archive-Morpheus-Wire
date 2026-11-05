@@ -238,8 +238,31 @@ const CAST_PANELS = [
 // A field as one sentence: its own closing stop kept, never doubled (a description that ends in a period read "..").
 const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
-export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
+// GROUP SHEET (Nik 2026-11-05: one sheet per group): a cast entry of several people fills every panel with all of them, inside the
+// template's own lines, so the crops still fall where the guide puts them. One person keeps the sheet above, word for word.
+const groupPanels = n => [
+  `Panel A (left): all ${n} of them, full-body FRONT view, standing side by side, every figure from head to feet.`,
+  'Panel B (middle): all of them, full-body BACK view, in the same order and scale as A.',
+  'Panel C (right, large): head and shoulders of all of them together, in three-quarter view.',
+  'Panel D (top-right strip): the eyes of each of them, side by side.',
+  'Bottom-right strip: E1 their heads in left profile, E2 in right profile, E3 the backs of their heads.',
+];
+const groupTail = n => `The same ${n} people in every panel and in the same order, each keeping their own face, build and clothes. Fit all of them inside each panel's lines: never add a row, a panel or a line. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.`;
+export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false, people }) {
   const notable = notableMark(mark);
+  const group = Number.isFinite(Number(people)) && Number(people) > 1 ? Math.floor(Number(people)) : 0;
+  if (group) return [
+    photo
+      ? `Edit image 2. Image 2 is a character reference sheet template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the ${group} people of ${clean(name)} from image 1, in the mannequin's framing and scale.`
+      : `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the whole group, ${clean(name)}: ${group} different people together, in the mannequin's framing and scale.`,
+    photo ? CAST_IDENTITY : `The group: ${sentence(appearance)} Ages ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    photo && `Wearing ${sentence(wardrobe)}`,
+    ...groupPanels(group),
+    notable && `${CAST_MARK_SENTENCE} ${notable}.`,
+    groupTail(group),
+    CAST_PRINTS,
+    photo ? `Take only the colour palette and rendering from image 3, never a face, body or person. ${clean(style_line)}` : `Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
   if (photo) return [
     'Edit image 2. Image 2 is a character reference sheet template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the person from image 1, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.',
     CAST_IDENTITY,
@@ -378,7 +401,7 @@ export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) 
 // location last, so the location and look come through. The words say only what each block is, the room and the time: action, clothes and
 // descriptions all moved things. Blind: every word beyond the fixed text comes from the fields.
 const FRAME_PERSON = /^\S+ = .+? \(person\)/;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '' }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '', groups = [] }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -394,6 +417,8 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     styleImage && `Image ${styleImage} shows the film look.`,
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',
+    // One grey figure stands in for a group on the staging: the frame paints all of its people there (Nik 2026-11-05).
+    ...(Array.isArray(groups) ? groups : []).filter(g => clean(g?.name) && Number(g?.people) > 1).map(g => `The figure tagged ${clean(g.name)} is ${Math.floor(Number(g.people))} people: paint all ${Math.floor(Number(g.people))} of them in that spot${castImage ? `, as image ${castImage} shows them` : ''}.`),
     objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
     clean(action) && `In this moment: ${clean(action)}`,
     'Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
