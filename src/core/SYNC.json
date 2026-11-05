@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "35342b611c05985087f8cb17c6762811f6ab26bb",
+  "commit": "9b13efce86c7f273decbb076d8a118a1c2318d8a",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -33,7 +33,7 @@
     "src/core/execution/host-audio-import.js": "88961cc16e4716de1474ca422f2d216ecbd062d11fffb9df28f566e49365002c",
     "src/core/execution/host-style-import.js": "3898fd0dd61e16960da4291d38b25511e1f5a67b033be11662f9e2a73326ac0c",
     "src/core/execution/image-preparation.js": "f35f603285d21a6abed25520c86091d03c9af89def28af26cf68d4b0c7fddc24",
-    "src/core/execution/jobs.js": "96af5547bc49b9aafa729c7f4c4462f4cc0054cc6023844ee947e4ea68b9af0b",
+    "src/core/execution/jobs.js": "0d50b5b8b746e9fc2a57c148ef8432dd930adf915ca2588a9001b5c7c5c1158c",
     "src/core/execution/links.js": "2ba11a5975910ddef3249e48ba52edacbfe2a6363a19c78b8e9816d5d6ca9e48",
     "src/core/execution/native-higgsfield.js": "531983aa2e415daf5e62eb93d5b3bddcc75d05efe0180efebb8dcf1e1136db9d",
     "src/core/execution/native.js": "d2f39bd42439c386d7349835eb2612f7160770f433e2cac58a684b7a4d6783d4",
@@ -64,8 +64,8 @@
     "src/core/operator-flow.js": "08b7e1eb4647b38e7d0a1329f70ddd22df4543057fd0e4d1bd6498fc91f6a3e0",
     "src/core/orchestration-skills.js": "f43c63cbb3e95aea08ce59e431c98d760b5364ca62ab98ce38175fbe19ff3741",
     "src/core/press.js": "e8bc07212fe5887dbac306e568e8027be81f8ec9f3f33b68a97c4c821bf7c552",
-    "src/core/prompts/presets.js": "675c283c7ea32a4c02a1f1eeb79430d455b64a36decc0da16ae70bcf491943fe",
-    "src/core/prompts/route-prompts.js": "78be7b0fcf262597062fb024204cb45f9c4fb7035228825f2884e4fca807ee96",
+    "src/core/prompts/presets.js": "558d828e2e5e6495b3b7eb897b36cea83a1825ab6d59f916853854312b1076ec",
+    "src/core/prompts/route-prompts.js": "43a9d6b155d9d1808864f84f03f6f2bb82ef5d8f79d1ae928dbc9e676fb756fa",
     "src/core/providers.js": "9c50110f617ba3f5b91205b180c6b036afd192db7403dd108cf5a93945c5bfd5",
     "src/core/queue.js": "459870694824f6332b68acef732527ee6b2b36a7916b0aa718a062422de8df39",
     "src/core/router.js": "85b40977390ad40f9c09cfa124df03789bf78d34ebf493950830651e496868d3",

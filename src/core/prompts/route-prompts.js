@@ -108,8 +108,8 @@ export function presetPrompt(route, f) {
 
 // Preset inputs in the order their prompt names them. location_final: image 1 = step 2 (perspective), image 2 = step 1
 // (draft), never changed. location_icon: its one input is the step 1 draft. location_draft: none, or the picked exploration picture
-// as image 1, then up to three grounding images. cast_turnaround: image 2 = the STYLE REFERENCE
-// (required), image 3 = the person's own photo (optional); image 1, the template, is added by the service. Other routes
+// as image 1, then up to three grounding images. cast_turnaround: the person's own portrait first (optional),
+// then the STYLE REFERENCE (required); the service adds the template, after the portrait. Other routes
 // take their inputs as given.
 // A world's render has no labels in it: the legend, without its codes, says what each shape is.
 const worldFields = f => ({
@@ -128,7 +128,7 @@ export function orderPresetInputs(route, inputs) {
   if (route === 'cast_turnaround') {
     const style = inputs.filter(i => i.step === 'style'), photo = inputs.filter(i => i.step === 'photo');
     if (style.length !== 1 || photo.length > 1 || inputs.length !== style.length + photo.length) throw coded('cast_turnaround_inputs', { expected: ['style', 'photo?'] });
-    return [...style, ...photo];
+    return [...photo, ...style];
   }
   // location_draft: no input (text only), or the one picked exploration picture (image 1) and then up to three grounding images.
   if (route === 'location_draft') {
