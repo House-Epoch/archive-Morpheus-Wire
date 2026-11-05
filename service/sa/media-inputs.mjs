@@ -246,6 +246,9 @@ const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] 
  * appearance): a number when one is stated, else the age as worded ("mid-twenties"). When an identity image (reference/icon/sheet
  * or picture field) is present on the node or its base, unset appearance/age/wardrobe fall back to the image identity.
  */
+/** How many people one cast entry is, when it is more than one (fields.people, written by casting); null for one person. */
+export const groupSize = n => { const v = Math.floor(Number(n?.fields?.people)); return Number.isFinite(v) && v > 1 ? v : null; };
+
 export async function identityFields(store, project_id, nodeId) {
   const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
   const n = nodes.find(x => x.id === canonOf(nodeId) && x.kind === CAST);
@@ -281,7 +284,8 @@ export async function identityFields(store, project_id, nodeId) {
     ?? clothingIn(rawAppearance) ?? clothingIn(description) ?? rawAppearance ?? (hasImage ? 'as shown in the reference portrait' : null);
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
   const motion = (await motionOf(store, project_id, nodes, [...owners])).map(motionLine).filter(Boolean).join('; ') || null;
-  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark,
+  const people = groupSize(n) ?? groupSize(base);
+  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark, ...(people ? { people } : {}),
     ...Object.fromEntries(['species', 'skin', 'hair_color', 'eyes'].map(k => [k, look(k)]).filter(([, v]) => v)), ...(motion ? { motion } : {}) };
 }
 
@@ -590,7 +594,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
   const withOutfits = (e, id) => { const o = outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], inBoard); return o.length ? { ...e, outfits: o } : e; };
-  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]), id));
+  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...(groupSize(byId.get(id)) ? { people: groupSize(byId.get(id)) } : {}), ...aliasField(id) }, id), [id, ...worn(id)]), id));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),
