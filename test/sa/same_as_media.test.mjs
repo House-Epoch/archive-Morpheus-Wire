@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../../service/sa/store/index.mjs';
 import { boardInputs, graphFields } from '../../service/sa/media-inputs.mjs';
-import { requiredMedia } from '../../service/sa/media.mjs';
+import { requiredMedia, workspaceNodes } from '../../service/sa/media.mjs';
 import { foldSameAs } from '../../service/sa/same-as.mjs';
 
 const same = target => ({ _semantic_relations: [{ relation: 'same_as', target, time_points: [] }] });
@@ -137,4 +137,25 @@ test('a parent loop breaks at the parent a member lent, and with none lent at th
   ]).nodes;
   assert.equal(fine.find(n => n.id === 'low').fields.parent, 'mid');
   assert.equal(fine.find(n => n.id === 'mid').fields.parent, 'top');
+});
+
+test('workspace_nodes: the canonical nodes on a workspace, with its time points, for a rebuild to look through', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_nodes', W = 'workspace_main';
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_hall', kind: 'locations', name: 'the hall', fields: {} },
+    { id: 'location_hall_short', kind: 'locations', name: 'hall', fields: same('location_hall') },
+    { id: 'location_far', kind: 'locations', name: 'far away', fields: {} },
+    { id: 'character_ora', kind: 'characters', name: 'Ora', fields: {} },
+    { id: 'character_ora_short', kind: 'characters', name: 'O', fields: same('character_ora') },
+    { id: 'character_off', kind: 'characters', name: 'Off', fields: {} },
+    { id: 'prop_cup', kind: 'props', name: 'cup', fields: {} },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], id: 'time_point_0001', order: 1, text: 'One.', location: 'location_hall_short', cast: ['character_ora_short'], props: ['prop_cup'] });
+  await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], id: 'time_point_0002', order: 2, text: 'Two.', location: 'location_far', cast: ['character_off'], props: [] });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Main', output: 'film', time_points: ['time_point_0001'], media: {} });
+  const { nodes, time_points } = await workspaceNodes(store, P, W);
+  assert.deepEqual(nodes.sort(), ['character_ora', 'location_hall', 'prop_cup']);
+  assert.deepEqual(time_points, ['time_point_0001']);
 });

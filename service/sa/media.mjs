@@ -240,6 +240,19 @@ const TURNAROUND = /(?:^|\s)(?:cast_turnaround|turnaround_sheet)(?:\s|$)|\bturna
 const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page' };
 const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes(l.role) && (!l.workspace_id || l.workspace_id === ws) && (tp === undefined || !l.time_point || l.time_point === tp));
 
+/** The canonical nodes on a workspace's time points, and those time points: where a rebuild looks for work an older process made. */
+export async function workspaceNodes(store, project_id, workspace_id) {
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const inWs = new Set(ws.time_points);
+  const [rawNodes, rawTps, edges] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id }), store.list('sa_edges', { project_id })]);
+  const { nodes, timePoints } = foldSameAs(rawNodes, rawTps, edges);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const present = new Set();
+  for (const t of timePoints.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  for (const id of placesOfRooms(present, byId)) present.add(id);
+  return { nodes: [...present], time_points: ws.time_points };
+}
+
 /**
  * SA → MW required_media(workspace_id) → [{node, slot, kind, time_point?, time_points?}]: every slot the workspace
  * needs and lacks. Uploads and promoted media fill a slot when their role matches, except a character: it is done only by its
