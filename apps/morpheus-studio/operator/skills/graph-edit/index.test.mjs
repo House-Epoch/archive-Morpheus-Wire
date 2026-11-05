@@ -794,3 +794,20 @@ test('unalias: a character with no other names is already its own person, and no
   assert.equal(g.writes().length, 0);
   assert.deepEqual(out.done, ['Julie is already its own person.']);
 });
+
+test('place: moments with no location are set to a place, the place lists them, and the read confirms it', async () => {
+  const moments = { ...base().moments, time_point_0008: { location: null, cast: [], props: [] }, time_point_0009: { location: null, cast: [], props: [] } };
+  const g = fakeGraph({ moments });
+  const out = await graphEdit({ ctx: g.ctx, ...input('place', { target: 'Julie House', time_points: ['time_point_0008', 'time_point_0009'] }) });
+  assert.deepEqual(g.writes()[0].forms, {
+    time_point: [{ time_point: 'time_point_0008', location: 'location_house' }, { time_point: 'time_point_0009', location: 'location_house' }],
+    locations: [{ node: 'location_house', time_points: ['time_point_0001', 'time_point_0008', 'time_point_0009'] }],
+  });
+  assert.deepEqual(out.done, ['Those 2 parts of the story now happen in Julie House.']);
+  assert.deepEqual(out.not_done, []);
+});
+
+test('place needs a time point', async () => {
+  const g = fakeGraph();
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('place', { target: 'Julie House' }) }), /time_point_required/);
+});

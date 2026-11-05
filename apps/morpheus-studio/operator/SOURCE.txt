@@ -1,8 +1,8 @@
 Poured copy of the Morpheus Wire Web Studio operator and UI.
 
 Source repo:   House-Epoch/morpheuswire-homepage (main)
-Commit:        c7d76eb816b1b55617877a491ee1383babadf5b1
-Subject:       fix(chat): a held script is named by attached: true alone
+Commit:        8ebbc9b6994244d04e59bd3d0157babed03bebe4
+Subject:       fix(studio): import_workspace sends what Morpheus import_workspace_media takes
 Poured on:     2026-11-02
 
 Mapped paths:

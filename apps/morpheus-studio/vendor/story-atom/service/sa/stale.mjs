@@ -63,6 +63,21 @@ export async function markMediaStale(store, project_id, nodeIds, reason, { keep 
   return marked;
 }
 
+// Media made from a world or scene that was edited. The graph did not change, so no node goes stale: only what the old
+// version made. A place: the named slots on it, and the frames, clips and boards where it appears. A scene: those on its time points.
+const MADE_ON_TIME_POINTS = new Set(['frame', 'clip', 'board']);
+export async function markChangedMedia(store, { project_id, node, slots = [], time_points = [], reason }) {
+  let marked = 0;
+  const keep = l => !(slots.includes(l.slot) || MADE_ON_TIME_POINTS.has(l.role));
+  if (node) marked += await markMediaStale(store, project_id, [node], reason, { keep });
+  for (const id of time_points) {
+    const t = await store.get('sa_time_points', { project_id, id });
+    const next = t && markLinks(t.media, reason, keep);
+    if (next) { marked += next.filter((l, i) => l !== t.media[i]).length; await store.update('sa_time_points', { project_id, id }, { media: next }); }
+  }
+  return { marked };
+}
+
 export async function propagateStale(store, project_id, changedId, reason = 'base changed') {
   const ids = await dependentsOf(store, project_id, changedId);
   const why = `${changedId}: ${reason}`;

@@ -60,6 +60,7 @@ const KIND_FIELDS = {
     lighting: enrich(text('Dominant lighting of the place.')),
     weather: enrich(text('Dominant weather at the place; empty for a place without weather.')),
     scene_looks: enrich(objects('How the place looks per scene: a list of {time_points: [ids], lighting, weather, look}.')),
+    room_matters: enrich({ type: 'boolean', description: 'True when this room is inside another place yet a scene takes place here and its own interior look matters for media.' }),
   },
   props: {
     appearance: text('How the object looks as stated.'),
@@ -96,6 +97,9 @@ const KIND_FIELDS = {
   },
 };
 const UPDATE_KEYS = ['node', 'expected_version', 'replace_notes'];   // replace_notes is a control key, never a note line
+
+/** A model answer can carry a boolean as the text "true" or "false": the same value, stored as the field it is. */
+export const coerceBoolean = v => (v === 'true' ? true : v === 'false' ? false : v);
 
 export const fieldsOf = kind => ({ ...LEVEL_FIELDS, ...(KIND_FIELDS[kind] || {}) });
 
@@ -191,6 +195,7 @@ export function splitEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { ski
     if (!f) { lines.push(noteLine(key, v)); continue; }
     if (isEmpty(v)) { values[key] = v; continue; }
     if (f.type === 'text') { if (typeof v === 'string') values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'boolean') { const b = coerceBoolean(v); if (typeof b === 'boolean') values[key] = b; else lines.push(noteLine(key, v)); }
     else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'enum') { if (f.enum.includes(v)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'ref') { if (refOk(v, f.kinds)) values[key] = v; else lines.push(noteLine(key, v)); }

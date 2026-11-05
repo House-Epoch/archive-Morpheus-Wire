@@ -14,7 +14,7 @@ import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { foldSameAs, swapMentionsToParent, canonicalSpeakerName } from './same-as.mjs';
 import { stateConfirmed } from './states.mjs';
-import { castSheet } from './media.mjs';
+import { castSheet, boardPlace } from './media.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -22,6 +22,31 @@ const PROP = 'props';
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const asStrings = v => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? [v] : []).filter(x => typeof x === 'string' && x.trim());
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** One moment's staging as the words a picture prompt carries; each visible person is named with what they wear and whether they are lip-syncing. */
+export function stagingLine(m, nameOf = id => id, outfitOf = () => null) {
+  if (!m || typeof m !== 'object') return null;
+  const seen = (Array.isArray(m.visible_cast) ? m.visible_cast : []).map(v => {
+    const outfit = outfitOf(v?.id);
+    const bits = [v?.role, v?.screen_position, v?.posture, v?.facing && `facing ${v.facing}`, v?.eyes && `looking ${v.eyes}`, v?.performance, outfit && `wearing ${outfit}`, v?.lip_sync === true ? 'is lip-syncing' : 'is not lip-syncing'];
+    return `${nameOf(v?.id)}: ${bits.filter(Boolean).join(', ')}`;
+  });
+  const gone = (Array.isArray(m.referenced_cast) ? m.referenced_cast : []).map(nameOf);
+  return [m.shot, ...seen, gone.length && `Not in the picture: ${gone.join(', ')}`, m.held_pose && `Pose: ${m.held_pose}`, m.background && `Background: ${m.background}`, m.lighting && `Light: ${m.lighting}`]
+    .filter(Boolean).join('. ') || null;
+}
+
+/** The outfit a sheet shows: the one worn at the most time points (the first of equals). */
+export const mainOutfit = list => [...list].sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0))[0] ?? null;
+/** What a person wears on this board: each outfit worn_by them with the board's time points it covers (a person, then a wardrobe, is the order a picture uses). */
+// The outfit timeline (enrichment, fields.cause) is what a person wears; raw clothing mentions from the Time Graph stand in only when there is none.
+const timelineFirst = (items, inBoard) => { const timed = items.filter(w => w.fields?.cause !== undefined && (w.time_points || []).some(t => inBoard.has(t))); return timed.length ? timed : items; };
+export const outfitsOnBoard = (nodes, ids, inBoard) => timelineFirst(nodes.filter(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(id => ids.includes(id))), inBoard)
+  .map(w => {
+    const media_id = currentLinks(w.media || []).find(l => !l.stale && ['reference', 'icon', 'state', 'sheet'].includes(l.role))?.media_id ?? null;
+    return { node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)), ...(media_id ? { media_id } : {}) };
+  })
+  .filter(o => o.time_points.length);
+
 // A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
 const sceneLooks = (n, text = v => v) => (Array.isArray(n.fields?.scene_looks) ? n.fields.scene_looks : []).filter(l => l && typeof l === 'object')
   .map(l => ({ time_points: asIds(l.time_points), lighting: text(l.lighting), weather: text(l.weather), look: text(l.look) }));
@@ -60,11 +85,49 @@ export function stripPeople(text, names = []) {
  * the project default. The style image is that node's current style_ref link (this workspace's link first, then the newest).
  * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
  */
+/** An overridden moment no longer shows what the graph staged: it carries its own staging or none. */
+export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : lineOf(t));
+
+export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
+  const ov = ws?.arrangement?.overrides || ws?.overrides;
+  if (!ov || typeof ov !== 'object') return { rawNodes, rawTps };
+  const nodeOv = ov.nodes && typeof ov.nodes === 'object' ? ov.nodes : {};
+  const tpOv = ov.time_points && typeof ov.time_points === 'object' ? ov.time_points : {};
+  const nextNodes = Object.keys(nodeOv).length
+    ? rawNodes.map(n => {
+        const patch = nodeOv[n.id];
+        if (!patch || typeof patch !== 'object') return n;
+        const { name, description, time_points, fields, ...rest } = patch;
+        return {
+          ...n,
+          ...(name !== undefined ? { name } : {}),
+          ...(description !== undefined ? { description } : {}),
+          ...(Array.isArray(time_points) ? { time_points } : {}),
+          fields: { ...(n.fields || {}), ...(fields && typeof fields === 'object' ? fields : {}), ...rest },
+        };
+      })
+    : rawNodes;
+  const nextTps = Object.keys(tpOv).length
+    ? rawTps.map(t => {
+        const held = tpOv[t.id];
+        const patch = typeof held === 'string' ? { action: held } : held;
+        if (!patch || typeof patch !== 'object') return t;
+        const replaces = patch.action !== undefined || patch.text !== undefined || patch.staging !== undefined;
+        return { ...t, ...patch, ...(patch.action !== undefined && patch.text === undefined ? { text: patch.action } : {}), ...(replaces ? { overridden: true } : {}) };
+      })
+    : rawTps;
+  return { rawNodes: nextNodes, rawTps: nextTps };
+}
+
 export async function styleReference(store, project_id, workspace_id = null) {
   const ws = workspace_id ? await getWorkspace(store, project_id, workspace_id) : null;
   const project = await getProject(store, project_id);
   const id = ws?.media_style || project.default_media_style || null;
-  const row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  let row = id ? await store.get('sa_nodes', { project_id, id }) : null;
+  if (!row) {
+    const styleNodes = (await store.list('sa_nodes', { project_id, kind: 'media_style' })).filter(n => !n.fields?._retired);
+    row = styleNodes.find(n => currentLinks(n.media || []).some(l => l.role === 'style_ref' && !l.stale) || clean(n.fields?.style_line)) ?? null;
+  }
   const styleNode = row?.kind === 'media_style' ? row : null;
   const current = currentLinks(styleNode?.media || []).filter(l => l.role === 'style_ref' && !l.stale)
     .sort((a, b) => Number(b.workspace_id === ws?.id) - Number(a.workspace_id === ws?.id) || String(b.at || '').localeCompare(String(a.at || '')));
@@ -206,8 +269,7 @@ export async function identityFields(store, project_id, nodeId) {
   // then the wardrobe field, then the clothing the appearance or description names.
   const childIds = new Set((await Promise.all([...owners].map(id => store.list('sa_edges', { project_id, parent_id: id })))).flat().map(e => e.child_id));
   const wardrobeLine = w => [clean(w.name), clean(w.fields?.appearance) ?? clean(w.description)].filter(Boolean).join(': ');
-  const wornNodes = nodes.filter(w => w.kind === 'wardrobe' && (asIds(w.fields?.worn_by).some(id => owners.has(id)) || childIds.has(w.id)))
-    .map(wardrobeLine).filter(Boolean).join('; ') || null;
+  const wornNodes = wardrobeLine(mainOutfit(nodes.filter(w => w.kind === 'wardrobe' && (asIds(w.fields?.worn_by).some(id => owners.has(id)) || childIds.has(w.id)))) ?? {}) || null;
   const wardrobeFields = [n, base].filter(Boolean).flatMap(c => Object.entries(c.fields ?? {}).filter(([k]) => /^wardrobe_/.test(k))
     .map(([k, v]) => { const t = clean(typeof v === 'string' ? v : null); return t ? `${k.slice('wardrobe_'.length).replace(/_/g, ' ')}: ${t}` : null; }).filter(Boolean)).join('; ') || null;
   const wardrobe = wornNodes ?? clean(n.fields?.wardrobe) ?? clean(base?.fields?.wardrobe) ?? wardrobeFields
@@ -238,6 +300,28 @@ export async function propSlice(store, project_id, nodeId) {
 }
 
 /**
+ * A wardrobe node's slice and the wearer's identity fields with wardrobe set to this outfit's appearance.
+ */
+export async function wardrobeSlice(store, project_id, nodeId) {
+  const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+  const w = nodes.find(n => n.id === canonOf(nodeId) && n.kind === 'wardrobe');
+  if (!w) return null;
+  const wearerId = asIds(w.fields?.worn_by).find(id => nodes.some(n => n.id === canonOf(id) && n.kind === CAST)) ?? null;
+  const who = wearerId ? await identityFields(store, project_id, wearerId) : null;
+  const outfitLook = [clean(w.name), clean(w.fields?.appearance) ?? clean(w.description)].filter(Boolean).join(': ') || clean(w.name);
+  return {
+    wardrobe_slice: {
+      node: w.id,
+      name: clean(w.name),
+      appearance: clean(w.fields?.appearance) ?? clean(w.description),
+      worn_by: who?.node ?? wearerId,
+      time_points: Array.isArray(w.time_points) ? w.time_points : [],
+    },
+    identity: who ? { ...who, wardrobe: outfitLook ?? who.wardrobe } : { node: w.id, character_name: clean(w.name), wardrobe: outfitLook },
+  };
+}
+
+/**
  * A state node's confirmation, read from its fields the way states.mjs stateStatus does: confirmed and dropped are the two
  * flags the person sets in the conversation (never a form field). Returns null when node is not a state.
  */
@@ -249,7 +333,7 @@ export async function stateFields(store, project_id, nodeId) {
 
 /**
  * POST /internal/graph_fields: what Morpheus Wire needs for a route. Always the style reference and STYLE LINE; with a node,
- * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, or a state's
+ * its contents (a location's tags) and its full location slice, a cast identity's fields, a prop's slice, a wardrobe's slice, or a state's
  * confirmation. A node that is none of these is NO_SUCH_NODE, so a wrong id is never answered with an empty slice.
  */
 export async function graphFields(store, { project_id, workspace_id = null, node = null }) {
@@ -259,11 +343,13 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   const loc = await locationSlice(store, project_id, node);
   const who = loc ? null : await identityFields(store, project_id, node);
   const prop = loc || who ? null : await propSlice(store, project_id, node);
-  const state = loc || who || prop ? null : await stateFields(store, project_id, node);
-  if (!loc && !who && !prop && !state) throw new Error('NO_SUCH_NODE');
+  const ward = loc || who || prop ? null : await wardrobeSlice(store, project_id, node);
+  const state = loc || who || prop || ward ? null : await stateFields(store, project_id, node);
+  if (!loc && !who && !prop && !ward && !state) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
   if (who) out.identity = who;
   if (prop) out.prop_slice = prop;
+  if (ward) Object.assign(out, { wardrobe_slice: ward.wardrobe_slice, identity: ward.identity });
   if (state) out.state = state;
   return out;
 }
@@ -286,12 +372,13 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const { boardsOf, topLocation } = await import('./media.mjs');
   const { parseScriptStructure, inferDeliveryFromProseContext } = await import('./script-structure.mjs');
   const ws = await getWorkspace(store, project_id, workspace_id);
-  const [rawNodes, rawTps, edges, sources] = await Promise.all([
+  const [baseNodes, baseTps, edges, sources] = await Promise.all([
     store.list('sa_nodes', { project_id }, { order: 'id.asc' }),
     store.list('sa_time_points', { project_id }),
     store.list('sa_edges', { project_id }),
     store.list('sa_sources', { project_id }).catch(() => []),
   ]);
+  const { rawNodes, rawTps } = applyWorkspaceOverrides(ws, baseNodes, baseTps);
   const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
@@ -312,7 +399,14 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
   const count = (id, field) => wsTps.filter(t => (field === 'location' ? t.location === id : asIds(t[field]).includes(id))).length;
   const rows = board.map(id => tpById.get(id)).filter(Boolean);
-  const place = rows.map(t => topLocation(t.location || null, byId)).find(Boolean) ?? null;
+  let place = rows.map(t => boardPlace(t.location || null, byId)).find(Boolean) ?? null;
+  // No stored location on any of these time points: the place the story map resolves for them, so the board keeps its location sheet.
+  if (!place) {
+    const { compileStoryMap } = await import('./story-map.mjs');
+    const map = await compileStoryMap(store, project_id).catch(() => null);
+    const inMap = new Map((map?.time_points || []).map(r => [r.id, r.place]));
+    place = rows.map(t => boardPlace(inMap.get(t.id) || null, byId)).find(Boolean) ?? null;
+  }
   const rawLines = (d, tpId) => {
     const tpRow = tpById.get(tpId);
     const tpNodes = activeDialogueNodes.filter(n => (n.time_points || []).includes(tpId));
@@ -399,8 +493,11 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     resolvedActionByTp.set(t.id, resolved);
   }
 
+  const stagingAt = new Map(nodes.filter(n => n.fields?.staging).flatMap(n => Object.entries(n.fields.staging)));
+  const lineAt = t => momentStaging(t, t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
+    id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null));
   const time_points = rows.map(t => ({
-    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null,
+    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
     action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],
@@ -480,7 +577,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const withStates = (e, owners) => { const st = statesOf(owners); return st.length ? { ...e, states: st } : e; };
   const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
-  const cast = billed.map((id, i) => withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]));
+  const withOutfits = (e, id) => { const o = outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], inBoard); return o.length ? { ...e, outfits: o } : e; };
+  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]), id));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),

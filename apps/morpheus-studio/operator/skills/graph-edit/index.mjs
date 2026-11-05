@@ -4,7 +4,7 @@
 // Only the chat's open project is written (ctx.project), and nothing is written while a build of it runs.
 import { sa } from '../../tool-helpers.mjs';
 
-const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'alias', 'unalias'];
+const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias'];
 const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at'];
 const REF_KINDS = ['characters', 'locations'];
 // A moment's list of who or what is in it. A location is one value (the moment's location), not a list.
@@ -294,7 +294,17 @@ async function retire(ctx, project, a) {
   }
   await applyPlan(ctx, project, 'retire', [n.node]);
   const reason = String(a.reason ?? '').trim() || 'retired at the person\'s request';
-  const no = await write(ctx, project, { node_retire: [{ node: n.node, expected_version: n.version, reason, time_points: n.time_point_ids }] });
+  let no = await write(ctx, project, { node_retire: [{ node: n.node, expected_version: n.version, reason, time_points: n.time_point_ids }] });
+  if (no && n.time_point_ids?.length && (n.kind === 'locations' || LISTS[n.kind])) {
+    const moments = [];
+    for (const t of n.time_point_ids) {
+      const m = await readMoment(ctx, project, t).catch(() => null);
+      if (valueIn(m, n.kind, n.node)) moments.push({ time_point: t, ...revised(m, n.kind, { out: n.node }) });
+    }
+    if (moments.length) await write(ctx, project, { time_point: moments });
+    const latest = (await readNode(ctx, project, n.node).catch(() => null)) ?? n;
+    no = await write(ctx, project, { node_retire: [{ node: n.node, expected_version: latest.version, reason, time_points: latest.time_point_ids ?? n.time_point_ids }] });
+  }
   if (no) return outcome([], [`I couldn't retire ${n.name}: ${refusal(no)}`]);
   const now = await readNode(ctx, project, n.node);
   return now?.retired === true && !(await listed(ctx, project, n.name, n.node))
@@ -341,6 +351,8 @@ async function applyPlan(ctx, project, op, nodes) {
  * Order: moments, the loser's own facts, facts other items hold on the loser, fields that name it, child links. Each step is read back.
  * Anything that cannot move stops the fold before the retire, and the reply says what is left.
  */
+const MERGE_SNAPSHOTS = new Map();
+
 async function foldApply(ctx, project, W, L) {
   const done = [];
   const g0 = await graphRead(ctx, project);
@@ -354,11 +366,26 @@ async function foldApply(ctx, project, W, L) {
   if (blocked.length) return stuckAt(blocked);
 
   // 1. moments; the winner cites every moment its moved facts stand on
-  const moments = [];
+  const moments = [], preMoments = [];
   for (const t of L.time_point_ids) {
     const m = await readMoment(ctx, project, t);
-    if (valueIn(m, L.kind, L.node)) moments.push({ time_point: t, ...revised(m, L.kind, { out: L.node, into: W.node }) });
+    if (valueIn(m, L.kind, L.node)) {
+      preMoments.push({ time_point: t, ...(L.kind === 'locations' ? { location: m.location } : { [LISTS[L.kind]]: [...(m[LISTS[L.kind]] ?? [])] }) });
+      moments.push({ time_point: t, ...revised(m, L.kind, { out: L.node, into: W.node }) });
+    }
   }
+  const snap = {
+    kind: L.kind,
+    winner: { node: W.node, name: W.name, time_points: [...(W.time_point_ids ?? [])] },
+    loser: { node: L.node, name: L.name, time_points: [...(L.time_point_ids ?? [])], fields: { ...(L.fields ?? {}) } },
+    preMoments,
+    toWinner: [...toWinner],
+    pointingSemantic: [...pointing.semantic],
+    pointingFields: pointing.fields.map(({ node: c, key }) => ({ node: c.id, kind: c.kind, key, value: c.fields[key] })),
+    pointingBorn: pointing.born.map(c => ({ node: c.id, kind: c.kind, born_from: [...(g0.parents[c.id] ?? [])] })),
+  };
+  MERGE_SNAPSHOTS.set(`${project}|${L.node}`, snap);
+  MERGE_SNAPSHOTS.set(`${project}|${W.node}`, snap);
   const joined = unique([...W.time_point_ids, ...L.time_point_ids, ...toWinner.flatMap(r => r.time_points ?? [])]);
   if (moments.length > 0 || joined.length !== W.time_point_ids.length) {
     const forms = { ...(moments.length ? { time_point: moments } : {}), [W.kind]: [{ node: W.node, time_points: joined }] };
@@ -515,6 +542,29 @@ async function move(ctx, project, a) {
   return ok ? outcome([`That part of the story is now with ${B.name}, not ${A.name}.`], []) : outcome([], [`The part of the story did not move from ${A.name} to ${B.name}.`]);
 }
 
+// Where moments happen, for moments that have no place yet (move needs a place to move from). One or many, one place; the read confirms it.
+async function place(ctx, project, a) {
+  const tps = unique((a.time_points?.length ? a.time_points : [a.time_point]).map(moment));
+  const p = await pickIn(ctx, project, a, 'target', ['locations']);
+  if (p.stop) return p.stop;
+  const L = p.node;
+  const beforeMoments = await Promise.all(tps.map(tp => readMoment(ctx, project, tp).catch(() => null)));
+  const oldLocIds = unique(beforeMoments.map(m => m?.location).filter(loc => loc && loc !== L.node));
+  const oldLocNodes = (await Promise.all(oldLocIds.map(id => readNode(ctx, project, id).catch(() => null)))).filter(Boolean);
+  const no = await write(ctx, project, {
+    time_point: tps.map(time_point => ({ time_point, location: L.node })),
+    locations: [
+      { node: L.node, time_points: unique([...L.time_point_ids, ...tps]) },
+      ...oldLocNodes.map(old => ({ node: old.node, time_points: (old.time_point_ids ?? []).filter(t => !tps.includes(t)) })),
+    ],
+  });
+  if (no) return outcome([], [`Those parts of the story were not placed: ${refusal(no)}`]);
+  const read = await Promise.all(tps.map(tp => readMoment(ctx, project, tp)));
+  const missed = tps.filter((_, i) => !valueIn(read[i], 'locations', L.node));
+  if (missed.length) return outcome([], [`${missed.length} of ${tps.length} parts of the story did not take ${L.name}.`]);
+  return outcome([`${tps.length === 1 ? 'That part of the story now happens' : `Those ${tps.length} parts of the story now happen`} in ${L.name}.`], []);
+}
+
 // One person under several names (Nik 2026-10-30: drag a character onto another to mark them as the same person; unlink them from the
 // details panel). An alias is a born_from edge from the alias character to the canonical one, as Graph Binding writes it
 // (skill/binding.mjs writeCharacterGroups); foldCharacters (tool-helpers.mjs) and the page's shapeIdentities read it. A born_from list
@@ -584,9 +634,48 @@ async function alias(ctx, project, a) {
 }
 
 async function unalias(ctx, project, a) {
+  const rawId = roleValue(a, 'node') ?? a.pins?.node;
+  const foldSnap = rawId ? MERGE_SNAPSHOTS.get(`${project}|${rawId}`) : null;
   const x = await pickIn(ctx, project, a, 'node', ['characters']);
-  if (x.stop) return x.stop;
+  if (x.stop && !foldSnap) return x.stop;
   const g = await graphRead(ctx, project);
+  if (foldSnap && (!x.node || x.node.retired === true || (!charParentsIn(g, x.node.node).length && !g.nodes.some(n => n.kind === 'characters' && n.id !== x.node.node && charParentsIn(g, n.id).includes(x.node.node))))) {
+    const { winner, loser, kind, preMoments, toWinner, pointingSemantic, pointingFields, pointingBorn } = foldSnap;
+    const restoreForms = {
+      [kind]: [
+        { node: loser.node, name: loser.name, time_points: loser.time_points },
+        { node: winner.node, time_points: winner.time_points },
+      ],
+      ...(preMoments.length ? { time_point: preMoments } : {}),
+    };
+    await write(ctx, project, restoreForms);
+    if (toWinner.length || pointingSemantic.length) {
+      const semForms = [
+        ...toWinner.flatMap(r => [
+          { node: winner.node, operation: 'remove', relation: r.relation, target: r.target, time_points: r.time_points, ...posOf(r) },
+          { node: loser.node, operation: 'add', relation: r.relation, target: r.target, time_points: r.time_points, ...posOf(r) },
+        ]),
+        ...pointingSemantic.flatMap(r => [
+          ...(r.node === winner.node ? [] : [{ node: r.node, operation: 'remove', relation: r.relation, target: winner.node, time_points: r.time_points, ...posOf(r) }]),
+          { node: r.node, operation: 'add', relation: r.relation, target: loser.node, time_points: r.time_points, ...posOf(r) },
+        ]),
+      ];
+      if (semForms.length) await write(ctx, project, { semantic_relation: semForms });
+    }
+    if (pointingFields.length) {
+      const byForm = {};
+      for (const f of pointingFields) (byForm[f.kind] ??= []).push({ node: f.node, [f.key]: f.value });
+      await write(ctx, project, byForm);
+    }
+    if (pointingBorn.length) {
+      const byForm = {};
+      for (const b of pointingBorn) (byForm[b.kind] ??= []).push({ node: b.node, born_from: b.born_from });
+      await write(ctx, project, byForm);
+    }
+    MERGE_SNAPSHOTS.delete(`${project}|${loser.node}`);
+    MERGE_SNAPSHOTS.delete(`${project}|${winner.node}`);
+    return { ...outcome([`${loser.name} is its own item again.`], []), names: { node: { id: loser.node, name: loser.name } } };
+  }
   const c = liveIn(g, x.node);
   const names = { node: { id: c.node, name: c.name } };
   if (c.kind !== 'characters') return { ...outcome([], [`${c.name} is not a character.`]), names };
@@ -608,7 +697,7 @@ async function unalias(ctx, project, a) {
   return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
 }
 
-const RUN = { rename, fold, nest, link, unlink, retire, move, alias, unalias };
+const RUN = { rename, fold, nest, link, unlink, retire, move, place, alias, unalias };
 
 /** Whether a build of this project is waiting for approval or running: then nothing is written. */
 async function building(ctx, project) {

@@ -20,7 +20,7 @@ import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 import { efficiencyLine, BINDING_ROOM, MICRO_ROOM } from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
-export const STRETCH = 40;          // time points per dialogue / action call
+export const STRETCH = 12;          // time points per dialogue / action call
 export const ROSTER_PAD = 2;        // time points of roster context around a stretch
 export const WRITE_CHUNK = 150;     // semantic entries per story_atom_change
 export const TOD_CHUNK = 200;       // time point writes per story_atom_change
@@ -103,6 +103,7 @@ export function answerFormat(defs, callType, ids = null) {
       refers_to: id([kind], `named ${kind} id the text shows this mention is; null when the text does not show it`, true),
       evidence: S.str('the exact source words that show it; empty when unresolved'),
       status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
+      ...(kind === 'characters' ? { in_scene: S.bool('true when this person is physically in this moment; false when only talked about, remembered or unresolved') } : {}),
       ...(kind === 'locations' ? { parent: S.nstr(PARENT_DESC), parent_evidence: S.str('the exact source words that show this mention sits inside that parent, or the name part (name_evidence) when the parent is one of its name matches; empty when none') } : {}),
     })),
   });
@@ -341,7 +342,23 @@ function trimWords(text, limit, focus) {
 // ---------------------------------------------------------------- graph
 /** story_atom_graph structuredContent -> indexed view. */
 export function indexGraph(sc) {
-  const tps = [...(sc?.time_points ?? [])].sort((a, b) => a.order - b.order);
+  const flowAt = new Map();
+  for (const n of sc?.nodes ?? []) {
+    const m = /^(time_point_\d+) notes$/.exec(String(n?.name ?? ''));
+    if (!m) continue;
+    const text = String(n.fields?.notes ?? n.notes ?? '');
+    const flow = /^scene_flow: (.+)$/m.exec(text)?.[1]?.trim(), beat = /^beat: (.+)$/m.exec(text)?.[1]?.trim();
+    if (flow || beat) flowAt.set(m[1], { flow, beat });
+  }
+  const tps = [...(sc?.time_points ?? [])].sort((a, b) => a.order - b.order).map(t => {
+    const fl = flowAt.get(t.id);
+    if (!fl) return t;
+    return {
+      ...t,
+      ...(t.scene_flow === undefined && fl.flow ? { scene_flow: fl.flow } : {}),
+      ...(t.beat === undefined && fl.beat ? { beat: fl.beat } : {}),
+    };
+  });
   const tpIdx = new Map(tps.map((t, i) => [t.id, i]));
   const nodes = new Map();
   for (const n of sc?.nodes ?? []) {
@@ -1103,7 +1120,133 @@ export async function runTwoWaveCharacters(ctx, g, ev, nodes, prior = null) {
 }
 
 const LOC_WAVE1_SYSTEM = loadPrompt('binding_locations_wave1') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const FLOW_SYSTEM = loadPrompt('binding_flow') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const PRESENCE_SYSTEM = loadPrompt('binding_presence') + '\n\n' + efficiencyLine(MICRO_ROOM);
+export const FLOW_REACH = 4;
 const LOC_WAVE2_SYSTEM = loadPrompt('binding_locations_wave2') + '\n\n' + efficiencyLine(MICRO_ROOM);
+const LOC_WAVE3_SYSTEM = loadPrompt('binding_locations_wave3') + '\n\n' + efficiencyLine(MICRO_ROOM);
+
+/**
+ * Wave 3 (`parallel_2_wave_micro_w3`): the time points with no location. One micro call per stretch of consecutive ones, which reads the
+ * prose around it and places each among the bound locations (no merged member, no planet). What the model leaves null stays without one.
+ * Returns the { time_point, location } entries to write, in story order.
+ */
+/** What one time point sees of the source: the moments on either side of it. */
+export function flowContext(tps, i, reach = FLOW_REACH) {
+  return { before: tps.slice(Math.max(0, i - reach), i).map(t => t.text), this: { id: tps[i].id, text: tps[i].text }, after: tps.slice(i + 1, i + 1 + reach).map(t => t.text) };
+}
+
+/** Every time point at once, each in its own call, judges where it falls in the ongoing scene or event. */
+export async function runFlowWave(ctx, g) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const format = { name: 'binding_flow', schema: S.obj({ flow: S.enum(['enter', 'ongoing', 'end'], 'where this moment falls in its scene or event'), beat: S.str('what is happening at this moment, in a few plain words') }) };
+  const tps = scopedTps(ctx, g);
+  const answers = await Promise.all(tps.map(async (tp, i) => {
+    const t0 = Date.now(), started = new Date();
+    let out = null, parsed = null;
+    try {
+      out = await ask({ callType: 'binding_flow', model: config?.repairModel, system: FLOW_SYSTEM, prompt: JSON.stringify(flowContext(tps, i)),
+        responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+        cacheKey: cacheKey('binding_flow', FLOW_SYSTEM, ''), effort, signal, config });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({ kind: 'model', stage: 'binding_1_flow', step: 'time_point_flow', mode: 'binding', round: 1, job: 'flow_' + tp.id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed, started_at: started.toISOString(), ended_at: new Date().toISOString() });
+    return parsed ? { time_point: tp.id, scene_flow: parsed.flow, beat: parsed.beat } : null;
+  }));
+  return { entries: answers.filter(Boolean), calls: tps.length };
+}
+
+export const PRESENCE_REACH = 20;
+const MICRO_CALL_MS = 30000;
+
+/** The story's places and people first and identical on every call, so the calls share a cached front, then the moments around this one. */
+export function presenceContext(tps, i, places, people, reach = PRESENCE_REACH) {
+  return { places, people, before: tps.slice(Math.max(0, i - reach), i).map(t => t.text), this: { id: tps[i].id, text: tps[i].text }, after: tps.slice(i + 1, i + 1 + reach).map(t => t.text) };
+}
+
+/** Every time point at once, each in its own call, says where it physically happens and who is physically there. */
+export async function runPresenceWave(ctx, g) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const canon = canonicalMap(g);
+  const listed = kind => g.byKind(kind).filter(n => canon(n.id) === n.id).map(n => ({ id: n.id, name: n.name }));
+  const places = listed('locations'), people = listed('characters');
+  const knownPlaces = new Set(places.map(n => n.id)), knownPeople = new Set(people.map(n => n.id));
+  const format = { name: 'binding_presence', schema: S.obj({ location: S.nstr('id of the place where this moment physically happens, or null'), present: S.arr(S.str('id of a person physically there')), done: S.str('what happens at this moment, one short plain sentence with names, or empty') }) };
+  const tps = scopedTps(ctx, g);
+  const answers = await Promise.all(tps.map(async (tp, i) => {
+    const t0 = Date.now(), started = new Date();
+    let out = null, parsed = null;
+    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      const cut = new AbortController();
+      const timer = setTimeout(() => cut.abort(new Error('micro call timed out')), config?.microCallMs ?? MICRO_CALL_MS);
+      try {
+        out = await ask({ callType: 'binding_presence', model: config?.repairModel, system: PRESENCE_SYSTEM, prompt: JSON.stringify(presenceContext(tps, i, places, people)),
+          responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal: signal ? AbortSignal.any([signal, cut.signal]) : cut.signal, config });
+        parsed = answerOf(String(out?.text ?? ''));
+      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; } finally { clearTimeout(timer); }
+    }
+    await record({ kind: 'model', stage: 'binding_3_presence', step: 'time_point_presence', mode: 'binding', round: 3, job: 'presence_' + tp.id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed, started_at: started.toISOString(), ended_at: new Date().toISOString() });
+    if (!parsed) return null;
+    return { time_point: tp.id, ...(knownPlaces.has(parsed.location) ? { location: parsed.location } : {}), cast: (parsed.present ?? []).filter(id => knownPeople.has(id)), ...(parsed.done?.trim() ? { action: parsed.done.trim() } : {}) };
+  }));
+  return { entries: answers.filter(Boolean), calls: tps.length };
+}
+
+export async function runLocationlessWave(ctx, g, groups = []) {
+  const { config, ask, record, project, signal } = ctx;
+  const effort = config?.bindingEffort ?? config?.repairEffort ?? 'low';
+  const absorbed = new Set(groups.flatMap(gr => (gr.members ?? []).slice(1)));
+  const candidates = g.byKind('locations').filter(n => !absorbed.has(n.id) && !isWorldLocation(n.name)).map(n => ({ id: n.id, name: n.name }));
+  const stretches = [];
+  g.tps.forEach((t, i) => {
+    if (t.location || !inScope(ctx, t.id)) return;
+    const last = stretches.at(-1);
+    if (last && last.at(-1) === i - 1) last.push(i);
+    else stretches.push([i]);
+  });
+  if (!stretches.length || !candidates.length) return { entries: [], calls: 0 };
+  const allowed = new Set(candidates.map(c => c.id));
+  const near = t => (t ? { id: t.id, text: t.text, location: t.location ?? null, ...(t.scene_flow ? { scene_flow: t.scene_flow } : {}), ...(t.beat ? { beat: t.beat } : {}) } : null);
+  const format = { name: 'loc_wave3_place', schema: S.obj({ placements: S.arr(S.obj({
+    time_point: S.str('the time point id'),
+    location: S.nstr('id of the candidate where this moment happens, or null'),
+    evidence: S.str('exact short quote from the prose; empty when none'),
+  })) }) };
+  const answers = await Promise.all(stretches.map(async idxs => {
+    if (signal?.aborted) return [];
+    const inStretch = new Set(idxs.map(i => g.tps[i].id));
+    const t0 = Date.now(), started = new Date();
+    let parsed = null, out = null;
+    try {
+      out = await ask({
+        callType: 'binding_locations_wave3', model: config?.repairModel, system: LOC_WAVE3_SYSTEM,
+        prompt: JSON.stringify({ step: 'parallel_2_wave_micro_w3', before: near(g.tps[idxs[0] - 1]), time_points: idxs.map(i => ({ id: g.tps[i].id, text: g.tps[i].text, ...(g.tps[i].scene_flow ? { scene_flow: g.tps[i].scene_flow } : {}), ...(g.tps[i].beat ? { beat: g.tps[i].beat } : {}) })), after: near(g.tps[idxs.at(-1) + 1]), candidates }),
+        responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
+        cacheKey: cacheKey('binding_locations_wave3', LOC_WAVE3_SYSTEM, ''),
+        effort, signal, config,
+      });
+      parsed = answerOf(String(out?.text ?? ''));
+    } catch (e) { if (e?.buildAbort) throw e; }
+    await record({
+      kind: 'model', stage: 'binding_1_locations', step: 'parallel_2_wave_micro_w3', mode: 'binding', round: 1, job: 'loc_w3_' + g.tps[idxs[0]].id,
+      provider: config?.provider, model: config?.repairModel, effort, project,
+      input_tokens: out?.input ?? 0, output_tokens: out?.output ?? 0, total_tokens: (out?.input ?? 0) + (out?.output ?? 0), reasoning_tokens: out?.reasoning ?? 0,
+      ms: Date.now() - t0, attempts: 1, outcome: parsed ? 'answered' : 'failed', decision: parsed,
+      started_at: started.toISOString(), ended_at: new Date().toISOString(),
+    });
+    return (parsed?.placements ?? []).filter(p => inStretch.has(p?.time_point) && allowed.has(p?.location)).map(p => ({ time_point: p.time_point, location: p.location }));
+  }));
+  return { entries: answers.flat(), calls: stretches.length };
+}
 
 /**
  * Step 3: Parallel 2-Wave Micro Location Consolidation (`parallel_2_wave_micro`: Wave 1 Local Stamp -> Wave 2 Surviving Container Reduce)
@@ -2109,13 +2252,37 @@ async function markDone(ctx, key, result) {
 }
 
 // ---------------------------------------------------------------- round 1
+/** The second go over the time points, right after they go up: each one judges its neighbours, so every wave after this has the clue. */
+async function presenceLast(ctx) {
+  const t = newTally('binding_3_presence');
+  let seen = null;
+  const wrote = await step(ctx, 'binding.presence', 'time point presence', async () => {
+    seen = await runPresenceWave(ctx, await readGraph(ctx));
+    for (const part of chunkOf(seen.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  });
+  if (wrote !== SKIPPED) await recordWrite(ctx, 3, 'presence', t, { moments: seen?.entries.length ?? 0, calls: seen?.calls ?? 0 });
+}
+
+async function flowFirst(ctx, pass) {
+  const t = newTally('binding_1_flow');
+  let flowed = null;
+  const key = rkey(pass, 1, 'w.flow');
+  const wrote = await step(ctx, key, 'time point flow', async () => {
+    flowed = await runFlowWave(ctx, await readGraph(ctx));
+    for (const part of chunkOf(flowed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+  });
+  if (wrote !== SKIPPED) await recordWrite(ctx, 1, 'flow', t, { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0 });
+  return { moments: flowed?.entries.length ?? 0, calls: flowed?.calls ?? 0, written: t.written, rejected: t.rejected };
+}
+
 async function runRound1(ctx, pass) {
+  const flow = pass === 1 && ctx.config?.timePointFlow ? await flowFirst(ctx, pass) : null;
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including the mention and merge check calls)
   const ev = makeEvidence(g);
   const M = await import('./mentions.mjs');
-  const out = {};
+  const out = flow ? { flow } : {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
   const wv = await wave(ctx, rkey(pass, 1, 'answers'), {
@@ -2147,6 +2314,18 @@ async function runRound1(ctx, pass) {
   const wroteLocs = await step(ctx, w('locations'), 'write locations', () => writeFacts(ctx, t, gg => sameAsFacts(gg, locs.groups)));
   if (wroteLocs !== SKIPPED) await recordWrite(ctx, 1, 'locations', t, { groups: brief(locs.groups), stats: locs.stats });
   out.locations = { groups: locs.groups.length, written: t.written, rejected: t.rejected, stats: locs.stats };
+
+  // Wave 3: the time points with no location are placed among the locations just bound (PREGRAPH_TWO_WAVE_LOCATIONS).
+  if (ctx.config?.twoWaveLocations) {
+    t = newTally('binding_1_locationless');
+    let placed = null;
+    const wroteW3 = await step(ctx, w('locationless'), 'place locationless time points', async () => {
+      placed = await runLocationlessWave(ctx, g, locs.groups);
+      for (const part of chunkOf(placed.entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
+    });
+    if (wroteW3 !== SKIPPED) await recordWrite(ctx, 1, 'locationless', t, { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0 });
+    out.locationless = { placed: placed?.entries.length ?? 0, calls: placed?.calls ?? 0, written: t.written, rejected: t.rejected };
+  }
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
@@ -2449,6 +2628,8 @@ export async function runBinding(input) {
     if (r2.fresh) await markDone(ctx, k2, round2);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
   }
+  if (ctx.config?.timePointPresence) await presenceLast(ctx);
+  t = Date.now();
   const final = prev?.row ?? null;
   const done = {
     project: ctx.project, r1_loops: passes, r2_loops: passes, passes, marked: round1.marked?.marked ?? 0,

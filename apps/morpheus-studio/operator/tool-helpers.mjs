@@ -54,7 +54,7 @@ export function foldCharacters(nodes, parents = {}) {
  * read with story_atom_node (or null when that read failed, which keeps the place). Returns the list in order, without nested places.
  */
 export function parentPlaces(nodes, fullOf) {
-  return (Array.isArray(nodes) ? nodes : []).filter(n => n && !String(fullOf(n)?.fields?.parent ?? '').trim());
+  return (Array.isArray(nodes) ? nodes : []).filter(n => n && (!String(fullOf(n)?.fields?.parent ?? '').trim() || fullOf(n)?.fields?.room_matters === true));
 }
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };

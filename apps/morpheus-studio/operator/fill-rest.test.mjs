@@ -62,3 +62,23 @@ test('fillRest says which picture could not be made and still finishes the rest'
   assert.deepEqual(out.made.map(m => m.ok), [true, true, false]);
   assert.ok(f.chat.some(e => e.role === 'assistant' && /Not made: QUAY\./.test(e.content)));
 });
+
+test('fillRest draws every picture at once, and locks an unlocked style only once', async () => {
+  let inFlight = 0, most = 0, locked = false, locks = 0;
+  const chat = [];
+  const runTool = async (_ctx, name, raw) => {
+    const args = JSON.parse(raw);
+    if (name === 'cover') { locks += 1; locked = true; return { ok: true, data: { linked: true } }; }
+    if (name === 'wave') return { ok: true, data: {} };
+    if (name === 'media') return { ok: true, data: { linked: true } };
+    inFlight += 1; most = Math.max(most, inFlight);
+    await new Promise(r => setTimeout(r, 5));
+    inFlight -= 1;
+    return locked ? { ok: true, data: { explore: [{ id: 'ex_' + args.node }] } } : { ok: true, data: { ready: false } };
+  };
+  const store = { appendChat: async (_u, _p, rows) => { chat.push(...rows); } };
+  const out = await fillRest({ ctx, store, user: 'u1', project: P, runTool });
+  assert.ok(most > 1, 'pictures run together, not one by one');
+  assert.equal(locks, 1, 'the style is locked once');
+  assert.deepEqual(out.made.map(m => m.ok), out.made.map(() => true));
+});

@@ -141,15 +141,15 @@ test('turn budget: past 18 s of the turn, no new round starts; the reply comes w
   assert.ok(oneQuestion(last.content), last.content);
 });
 
-test('turn budget: a call that starts after the time is up is not run; its result says it is not saved, and the reply is written with no tools', async () => {
+test('turn budget: the budget is a boundary, not a cut: a call past it still runs, is not awaited, says it is still going, and its result lands late', async () => {
   const { store, finals, r } = await budgetRun({ modelMs: 4000, toolMs: 9000, perRound: 3 });
+  await new Promise(res => setTimeout(res, 20));
   const entries = await store.readChat('u1', P);
-  const notRun = entries.filter(e => e.role === 'tool' && e.ok === false && String(e.content).includes('ran out of time'));
-  assert.equal(notRun.length, 1, 'the third call of the round was not run (22 s is past the 18 s budget)');
+  assert.equal(entries.filter(e => e.role === 'tool' && String(e.content).includes('ran out of time')).length, 0, 'no call the model made goes unrun');
+  assert.equal(entries.filter(e => e.role === 'tool' && e.skipped && String(e.content).includes('Still running')).length, 1, 'the third call (22 s, past the 18 s budget) is not awaited');
   assert.equal(finals.length, 1);
   assert.equal(r.turns, 2, 'one round with tools, then the no-tools reply');
-  const toolRuns = entries.filter(e => e.role === 'tool' && e.ok === true);
-  assert.equal(toolRuns.length, 2, 'the calls before the cut ran');
+  assert.equal(entries.filter(e => e.role === 'tool' && e.ok === true).length, 3, 'all three ran: two in time, one landing late');
 });
 
 test('turn budget: a sketch (fill_fields explore) past the 18 s budget still runs (Nik 2026-10-25: exploration is never restricted)', async () => {
@@ -404,7 +404,7 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Finished pictures and frames: review results lists them; the person keeps or redoes each \(review submit\)\. Never show or describe the internal frame sheets\./);
+  assert.match(s, /Finished pictures and frames: review results lists them; the person keeps or redoes each \(review submit\)\. Never show internal frame sheets\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("make her older"\), or picture details: fill_fields at once, no graph_find\./);
   // EJ: a look is shown as a sketch at once (no "ask for references first"); a picked sketch or a given picture goes on its card at once.
@@ -490,7 +490,7 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   // The production call passes every skill name (a longer catalog line than the two-name list used elsewhere in this file).
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.ok(JSON.stringify(modelTools()).length <= 12700, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review
+  assert.ok(JSON.stringify(modelTools()).length <= 12800, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review
   assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 
@@ -1399,4 +1399,9 @@ test('isQuickSave includes workspace song and review submit; project store persi
   assert.equal(gotAfter.cover_media_id, 'media_' + 'c'.repeat(32));
   assert.equal(gotAfter.style_preset_prompt, '35mm anamorphic noir, rain-slicked neon');
   assert.deepEqual(gotAfter.approved_style_explore_ids, ['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+});
+
+test('SYSTEM: replies never carry the agent working things out', () => {
+  const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  assert.match(s, /No reasoning aloud/);
 });

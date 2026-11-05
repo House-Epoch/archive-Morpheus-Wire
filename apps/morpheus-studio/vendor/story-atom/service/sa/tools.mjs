@@ -21,8 +21,8 @@ import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
 import { compileStoryMap } from './story-map.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
-import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, deleteWorkspace, listWorkspaces, getWorkspace,
-  buildWorkspaceForm, submitWorkspaceForm, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, setWorkspaceOverrides, deleteWorkspace, listWorkspaces, getWorkspace,
+  buildWorkspaceForm, submitWorkspaceForm, withWorkspaceReadback, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import { styleReference } from './media-inputs.mjs';
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
@@ -153,9 +153,11 @@ export const TOOLS = [
       cover: { type: 'object', description: 'For cover: the picked image, a media id already linked to this project.', properties: { media_id: s('Media id (media_<32 hex>) of a picture linked to this project.') }, required: ['media_id'] } }, ['action']) },
   { name: 'story_atom_workspace', annotations: WRITE,
     description: 'Workspaces: list / read / form (the settings form + story_map 4-cell board_candidates) / submit_form {entries: [{workspace?, name, output, time_points?, media_style?, aspect_ratio?, arrangement?}]} (applies workspace settings: an entry without workspace creates one, with workspace changes that one; rejections come back in rejected and as flags; style_ref is not a field) / create {name, output, time_points?, media_style?, aspect_ratio?, arrangement?} / select / reorder {time_points, arrangement?} / arrangement {arrangement} / style {media_style?} / aspect {aspect_ratio} / delete. The STYLE REFERENCE image is not set here: link it on the media_style node (role style_ref); read shows which one this workspace uses. Set the style reference before cast images. A workspace scopes generate, cost and stale; deleting it removes nothing from core. ASPECT RATIO: before creating a workspace or on an aspect request, ASK the person which shape the output is in conversation (wide 16:9 film, tall 9:16 social, square 1:1, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4), then set it with create or aspect. Never guess it. Time points show it until they hold media. Empty = 16:9.',
-    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'submit_form', 'create', 'select', 'reorder', 'arrangement', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
+    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'submit_form', 'create', 'select', 'reorder', 'arrangement', 'override', 'style', 'aspect', 'delete'] }, workspace_id: s('Workspace id.'),
       name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'),
+      query: s('Optional verbatim quote or moment description to match a 4-time-point board window when scoping a workspace with reorder or arrangement.'),
       arrangement: { type: 'object', description: 'Optional cut arrangement ({target_seconds, picks, narration_script}) scoping picks and board splits on this workspace.' },
+      overrides: { type: 'object', description: 'For override/create: per-workspace overrides ({nodes: {[id]: {...}}, time_points: {[id]: {...}}}) layered over the core graph for this workspace only.' },
       entries: { type: 'array', items: { type: 'object' }, description: 'For submit_form: workspace form entries (fields of the form action).' },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS, description: 'The shape the person chose in conversation. Returned on read/create/aspect as aspect_ratio (null = 16:9).' } }, ['project_id', 'action']) },
   { name: 'story_atom_states', annotations: WRITE,
@@ -377,15 +379,16 @@ async function callToolCore(ctx, user, name, a = {}) {
       const project_id = a.project_id, workspace_id = a.workspace_id;
       switch (a.action) {
         case 'list': return { workspaces: await listWorkspaces(store, project_id) };
-        case 'read': return { ...(await getWorkspace(store, project_id, workspace_id)), style_reference: await styleReference(store, project_id, workspace_id) };
+        case 'read': return { ...(await withWorkspaceReadback(store, project_id, await getWorkspace(store, project_id, workspace_id))), style_reference: await styleReference(store, project_id, workspace_id) };
         case 'form': return buildWorkspaceForm({ timePoints: (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id),
           mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id),
           storyMap: await compileStoryMap(store, project_id) });
         case 'submit_form': return submitWorkspaceForm(store, { project_id, entries: a.entries });
-        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, aspect_ratio: a.aspect_ratio, arrangement: a.arrangement });
+        case 'create': return withWorkspaceReadback(store, project_id, await createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, aspect_ratio: a.aspect_ratio, arrangement: a.arrangement }));
         case 'select': return selectWorkspace(store, { project_id, workspace_id });
-        case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points, arrangement: a.arrangement });
-        case 'arrangement': return setWorkspaceArrangement(store, { project_id, workspace_id, arrangement: a.arrangement });
+        case 'reorder': return withWorkspaceReadback(store, project_id, await reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points, arrangement: a.arrangement, query: a.query }));
+        case 'arrangement': return withWorkspaceReadback(store, project_id, await setWorkspaceArrangement(store, { project_id, workspace_id, arrangement: a.arrangement, time_points: a.time_points, query: a.query }));
+        case 'override': return withWorkspaceReadback(store, project_id, await setWorkspaceOverrides(store, { project_id, workspace_id, overrides: a.overrides }));
         case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style });
         case 'aspect': return setWorkspaceAspect(store, { project_id, workspace_id, aspect_ratio: a.aspect_ratio });
         case 'delete': return deleteWorkspace(store, { project_id, workspace_id });

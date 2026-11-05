@@ -119,8 +119,10 @@ export function clothingIn(text) {
   return [...before, m[2]].join(' ');
 }
 
-/** A linked wardrobe node, when the node read lists one among its children (shape assumed; no wardrobe node in the live proof). */
-const linkedWardrobe = node => Array.isArray(node.children) && node.children.some(c => /^wardrobe/.test(String(c)));
+/** A linked wardrobe node, when the node read lists one among its children or inbound relations. */
+const linkedWardrobe = node => (Array.isArray(node.children) && node.children.some(c => /^wardrobe/.test(String(c?.node ?? c?.id ?? c ?? ''))))
+  || (Array.isArray(node.inbound_relations) && node.inbound_relations.some(r => /^wardrobe/.test(String(r?.from ?? r?.node ?? ''))))
+  || Boolean(txt(node.fields?.wardrobe_slice) || txt(node.fields?.outfit));
 
 /** Whether one contract field is already set on the node. Text fields count as present when non-empty; age, outfit and the location cues also read the text. */
 export function present(type, field, node) {
@@ -340,6 +342,13 @@ function remember(project, noteId, rec) {
   pending.set(`${project}|${noteId}`, rec);
   if (pending.size > PENDING_MAX) pending.delete(pending.keys().next().value);
 }
+export function hasRemembered(project, nodeId, field) {
+  const prefix = `${project}|`;
+  for (const [k, rec] of pending.entries()) {
+    if (k.startsWith(prefix) && rec.node_id === nodeId && rec.items?.some(it => it.field === field)) return true;
+  }
+  return false;
+}
 
 /** A name for matching: lower case, possessive 's and a leading a, an or the dropped. */
 export function normName(s) {
@@ -553,7 +562,9 @@ async function readNode(ctx, project, node) {
   }
   // The media list sits next to the node in the read (undefined when the read has none).
   const media = Array.isArray(res?.media) ? res.media : undefined;
-  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {}, media };
+  const children = Array.isArray(n.children) ? n.children : Array.isArray(res?.children) ? res.children : undefined;
+  const inbound_relations = Array.isArray(n.inbound_relations) ? n.inbound_relations : Array.isArray(res?.inbound_relations) ? res.inbound_relations : undefined;
+  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {}, media, ...(children ? { children } : {}), ...(inbound_relations ? { inbound_relations } : {}) };
 }
 
 /** Whether the node already has a reference or icon picture: true or false from its media list; undefined when the read has no list. */
@@ -574,7 +585,7 @@ async function check(ctx, project, a) {
   const type = TYPE_OF_KIND[node.kind] ?? null;
   if (!type) return { node_name: node.name, type: null, missing: [], present: [], tell: `${node.name} is not a character, place or prop, so there is nothing to fill for a picture.` };
   const all = FIELDS[type];
-  const missing = all.filter(f => !present(type, f, node));
+  const missing = all.filter(f => !present(type, f, node) && !hasRemembered(project, node.id, f));
   const have = all.filter(f => !missing.includes(f));
   const found = type === 'cast' ? currentPhrases(node) : {};
   const stated = [found.age, found.wardrobe].filter(Boolean);

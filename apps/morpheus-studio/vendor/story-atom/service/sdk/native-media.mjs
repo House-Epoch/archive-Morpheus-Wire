@@ -43,6 +43,8 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "request_wave_approval",
   "read_wave",
   "plan_boards",
+  "plan_trailer",
+  "import_workspace_media",
   "compose_board_sheets",
   "compose_director_board",
   "prepare_style_transfer",
@@ -52,7 +54,9 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "submit_review",
   "approve_storyboard",
   "compose_style_sheet",
-  "explore_image"
+  "explore_image",
+  "custom_world",
+  "custom_scene"
 ]);
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
@@ -60,6 +64,8 @@ export const NATIVE_NOTES=Object.freeze({
   generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
   generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
   prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
+  custom_world:' Optional: regular runs build worlds on their own. Send the newest session back with each reply; the image blocks are the pictures to check.',
+  custom_scene:' Optional: regular runs stage scenes on their own. Send the newest session back with each reply; the image blocks are the snapshots to check.',
   explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it to the person (display.markdown on ChatGPT, display.link_markdown on Claude); the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
   approve_storyboard:' Records the approval of one storyboard board once every frame of it is kept in review; spends nothing, and the clip of that board can then start.',
   review_results:' Lists generated pictures and results for per-item review. On ChatGPT include display.markdown in your reply; on Claude include display.link_markdown while the MCP App view renders the media.',
@@ -80,8 +86,8 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 // How long the bridge waits for Morpheus Wire. Planning, composing and approval-request calls do real work (generate_all plans a
 // whole production: every cast member, place and board, and its price), so they get minutes; quick reads keep a short wait.
 // A wait that runs out is MORPHEUS_TIMEOUT: Morpheus may still be working, so the caller reads the saved outcome before retrying.
-export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','compose_board_sheets','compose_director_board','compose_style_sheet',
-  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image']));
+export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','plan_trailer','compose_board_sheets','compose_director_board','compose_style_sheet',
+  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene']));
 export const mediaTimeoutMs=body=>body?.action==='catalog'?5000:body?.name==='import_audio'?45000:LONG_MEDIA_OPS.has(body?.name)?300000:20000;
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));

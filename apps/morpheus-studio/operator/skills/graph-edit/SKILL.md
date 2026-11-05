@@ -10,10 +10,10 @@ relatedTo: [graph-note, fill-media-fields]
 # graph-edit
 
 ## What it does
-Makes one structural change to the open project's graph and reports only what a read of the graph shows afterwards. Operations: `rename`, `fold` (merge one node into another: its moments, links, owner and child links move to the kept node first, and it retires only when nothing is left pointing at it), `nest` (a place inside a place), `link` and `unlink` (a reference between two characters or places, an owner of a prop, a character or prop in a part of the story; a persona link is a "persona of" note on both characters, not a reference), `retire` (remove a wrong node), `move` (a part of the story from one node to another). Entry `graphEdit(input)` in `studio/skills/graph-edit/index.mjs`, reached through the `skill` tool with `action: run`.
+Makes one structural change to the open project's graph and reports only what a read of the graph shows afterwards. Operations: `rename`, `fold` (merge one node into another: its moments, links, owner and child links move to the kept node first, and it retires only when nothing is left pointing at it), `nest` (a place inside a place), `link` and `unlink` (a reference between two characters or places, an owner of a prop, a character or prop in a part of the story; a persona link is a "persona of" note on both characters, not a reference), `retire` (remove a wrong node), `move` (a part of the story from one node to another), `place` (where parts of the story happen, for ones with no place yet). Entry `graphEdit(input)` in `studio/skills/graph-edit/index.mjs`, reached through the `skill` tool with `action: run`.
 
 ## When to use it
-- A request to rename, merge, nest, link, unlink, retire or move something in the story: "that's the same person as X", "X is a persona of Y", "remove the bakery, it's wrong", "the bathroom scene is in Julie's house, not the shop".
+- A request to rename, merge, nest, link, unlink, retire or move something in the story: "that's the same person as X", "X is a persona of Y", "remove the bakery, it's wrong", "the bathroom scene is in Julie's house, not the shop", "the wager scene takes place in the house".
 - Not this skill: a look, an age, a coat colour or any other story detail goes to graph_note, and what a picture needs goes to fill_fields.
 
 ## Conversation-driven operation
@@ -21,7 +21,8 @@ For the chat agent. Read this before you change anything structural. The person 
 
 **The call**
 - `skill` with `action: run`, `name: graph-edit`, `input: { op, node, target?, name?, relation?, time_point?, confirm?, reason?, choice? }`.
-- `op`: `rename`, `fold`, `nest`, `link`, `unlink`, `retire`, `move`.
+- `op`: `rename`, `fold`, `nest`, `link`, `unlink`, `retire`, `move`, `place`.
+- `place`: `target` is exactly the place the person named (no `node`; never swap it for another place), `time_points` the ids of the parts of the story (read them from a window or a search; never invent them). Use `move` for a part that already has another place.
 - `node` and `target` are the names the person used, never ids. The open project is the only one changed.
 - `name`: the new name (rename). `relation`: `refers_to`, `persona`, `owner` or `present_at` (link and unlink; `persona` writes a "persona of <name>" note on both characters ("same person", "alias of" map here too); `refers_to` is only for "refers to" links). `time_point`: a part of the story's id (`time_point_...`), from a read of the node or from a search result; never invent it (move, and present_at).
 - `confirm: true` only after the person says yes to the plan. retire and fold without it return `{ plan, ask }`, store that plan for the person and project, and change nothing.

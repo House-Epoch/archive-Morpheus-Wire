@@ -14,6 +14,24 @@ import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 
 // ---------------------------------------------------------------- skills
 // The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
+/** read_wave takes a workspace or a wave id, not a wave's name. */
+export const waveReadArgs = ({ wave: _wave, ...args }) => args;
+
+/** One image regenerated: the original image plus what to change. The price card comes back on the result. */
+export function editImageArgs(a, { project_id, workspace_id, aspect_ratio, idempotency_key, media = {}, time_points = [] }) {
+  if (!String(a.change ?? '').trim()) throw new Error('change_required');
+  // A media id alone: the workspace's media map (node:slot[:time point]) says where the image lives.
+  const [node, slot, at] = !a.time_point && !a.node && a.media_id ? (Object.entries(media).find(([, id]) => id === a.media_id)?.[0] ?? '').split(':') : [];
+  const place = slot === 'storyboard_frame' ? { time_point: at } : { node: a.node ?? (node || undefined), time_point: a.time_point ?? time_points[a.frame - 1] };
+  return clean({ project_id, workspace_id, ...place, media_id: a.media_id, change: a.change.trim(), aspect_ratio, idempotency_key });
+}
+
+/** A director board is named by its first moment; with none given, the workspace's first. */
+export function composeBoardArgs(args, list) {
+  const node = args.node ?? (list?.workspaces ?? []).find(w => w.id === args.workspace_id)?.time_points?.[0];
+  return { project_id: args.project_id, workspace_id: args.workspace_id, node };
+}
+
 export const SKILLS = {
   'story-atom': ['sa', 'story_atom_skill'],
   'morpheus-agents': ['morpheus', 'get_agent_policy'],
@@ -169,6 +187,17 @@ async function workspaceSong(ctx, args) {
     idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
 }
 
+// The media service's plan_trailer takes these time point fields only and refuses others; Story Atom's story_map carries many more.
+const trailerTimePoint = t => clean({
+  time_point: t.time_point ?? t.id,
+  location: t.location ?? t.place,
+  parent_location: t.parent_location,
+  verbatim: t.verbatim ?? t.source ?? t.text,
+  action: t.resolved_action ?? t.action,
+  dialogue: Array.isArray(t.dialogue) ? t.dialogue.map(d => clean({ speaker: d.speaker, line: d.line })) : undefined,
+  cast: t.cast,
+});
+
 async function planTrailerWorkspace(ctx, args) {
   const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
   const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
@@ -190,7 +219,7 @@ async function planTrailerWorkspace(ctx, args) {
     project_id,
     workspace_id,
     target_seconds,
-    time_points,
+    time_points: time_points.map(trailerTimePoint),
     nodes,
   }));
   if (plan?.arrangement) {
@@ -204,9 +233,19 @@ async function planTrailerWorkspace(ctx, args) {
   return plan;
 }
 
-export async function conversationWorkspace(ctx, args) {
+/** Moment ids sent with select name a running order; select alone only picks the workspace and would drop them. */
+export const workspaceArgs = a => (a?.action === 'select' && Array.isArray(a.time_points) && a.time_points.length ? { ...a, action: 'reorder' } : a);
+
+export async function conversationWorkspace(ctx, argsRaw) {
+  let args = workspaceArgs(argsRaw);
   if (args.action === 'song') return workspaceSong(ctx, args);
   if (args.action === 'plan_trailer') return planTrailerWorkspace(ctx, args);
+  if (Array.isArray(args.time_points)) {
+    args = {
+      ...args,
+      time_points: args.time_points.map(t => (/^\d+$/.test(String(t).trim()) ? timePointIdOf(Number(t)) : String(t).trim())),
+    };
+  }
   if (!ctx.conversationId) {
     const project_id = needProject(ctx, args);
     // A new workspace takes the story's look (its media style node) when the person picked one before it existed (EJ order:
@@ -219,7 +258,7 @@ export async function conversationWorkspace(ctx, args) {
     }
     // A call about "the workspace" with no id is about the project's current one (live: a read without an id came back "not found" and
     // the chat asked the person to reopen their workspace).
-    if (['read', 'aspect', 'style', 'reorder', 'arrangement'].includes(args.action) && !args.workspace_id) {
+    if (['read', 'aspect', 'style', 'reorder', 'arrangement', 'override'].includes(args.action) && !args.workspace_id) {
       const current = (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
       if (current) args = { ...args, workspace_id: current };
     }
@@ -467,7 +506,7 @@ async function linkMedia(ctx, a) {
   // character unchecked; time points, workspaces and the project are not people (security review).
   let safety;
   if (!TIME_POINT_ID.test(a.node) && !a.node.startsWith('workspace_') && a.node !== project_id) {
-    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id);
+    const { refusal, checked } = await minorPictureCheck(ctx, project_id, { id: a.node }, a.media_id, { explored });
     if (refusal) return refusal;
     if (checked) safety = 'clean';
   }
@@ -586,21 +625,23 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'This chat’s workspace: create from stated output/aspect/duration; read before asking.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Create from output/aspect; read first. Storyboard = 4 moments: graph_window, then reorder.',
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
+      query: { type: 'string', maxLength: 300 },
       arrangement: { type: 'object' },
+      overrides: { type: 'object' },
       runtime_seconds: { type: 'integer', minimum: 1 },
       aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: conversationWorkspace,
   },
   {
     name: 'media',
-    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, or ground. Grounding media, e.g. from SpatialLang, if applicable.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground'] },
+    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 }, frame: { type: 'integer', minimum: 1, description: 'edit_image: frame number.' },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot. Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
@@ -615,15 +656,25 @@ const BASE_TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
+      if (a.action === 'edit_image') {
+        const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
+        const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);
+        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, time_points: ws?.time_points, idempotency_key: ctx.idempotencyKey() }));
+      }
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {
         const project_id = needProject(ctx, a);
-        const to_workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
-        if (!a.from_workspace_id || !to_workspace_id) throw new Error('workspace_ids_required');
+        const workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
+        if (!a.from_workspace_id || !workspace_id) throw new Error('workspace_ids_required');
+        if (!a.media_id || !a.node || !a.role) throw new Error('media_id_node_role_required');
         return mw(ctx, 'import_workspace_media', clean({
           project_id,
-          from_workspace_id: a.from_workspace_id,
-          to_workspace_id,
+          workspace_id,
+          source_workspace_id: a.from_workspace_id,
+          media_id: a.media_id,
+          node: a.node,
+          role: a.role,
+          time_point: a.time_point,
           idempotency_key: ctx.idempotencyKey(),
         }));
       }
@@ -642,8 +693,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Request wave approval or read it. Approve on the card or story_atom_approval.',
-    params: obj({ action: { type: 'string', enum: ['request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Ask approval (card) or read. Status: read.',
+    params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
       grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
@@ -655,6 +706,18 @@ const BASE_TOOLS = [
       if (!args.workspace_id) {
         const ws = await activeWorkspaceId(ctx, args.project_id);
         if (ws) args.workspace_id = ws;
+      }
+      if (action === 'compose_board') {
+        const list = await sa(ctx, 'story_atom_workspace', { action: 'list', project_id: args.project_id });
+        return mw(ctx, 'compose_director_board', composeBoardArgs(args, list));
+      }
+      if (Array.isArray(a.exclude) && a.exclude.length && action !== 'read') {
+        const exKeys = await includeKeys(ctx, args.project_id, a.exclude);
+        if (exKeys.include.length) args.exclude = exKeys.include;
+      }
+      if (args.wave === 'rebuild' && action !== 'read' && Array.isArray(args.include) && args.include.length === 1 && /^board_\d+:?recompose$/i.test(String(args.include[0]))) {
+        const board = String(args.include[0]).replace(/:.*$/, '');
+        return mw(ctx, 'compose_director_board', clean({ project_id: args.project_id, workspace_id: args.workspace_id, board, idempotency_key: ctx.idempotencyKey() }));
       }
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
@@ -674,7 +737,8 @@ const BASE_TOOLS = [
           if (keys.missing.length) return { ready: false, not_found: keys.missing, tell: `No one or nothing in the story is called ${keys.missing.slice(0, 3).join(', ')}: use the names the story uses.` };
           args.include = keys.include;
         }
-        const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean);
+        const excludedNodes = new Set((args.exclude ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean));
+        const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(id => id && !excludedNodes.has(id));
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
         if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
         if (!args.include?.length && !Array.isArray(args.kinds)) args.kinds = ['cast', 'location', 'state'];
@@ -693,7 +757,7 @@ const BASE_TOOLS = [
         if (args.wave !== 'output') throw new Error('grounding_video_needs_output_wave');
         await groundMedia(ctx, { project_id: args.project_id, node: grounding_video.time_point, slot: 'grounding_media', media_id: grounding_video.media_id });
       }
-      const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
+      const out = action === 'read' ? await mw(ctx, 'read_wave', waveReadArgs(args)) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       return waveCard(out);
     },
   },

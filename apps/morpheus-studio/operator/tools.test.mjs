@@ -147,7 +147,7 @@ test('build_graph: text builds into the open project while it has no story; a st
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
   const wave = TOOLS.find(t => t.name === 'wave');
-  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read']);
+  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read', 'compose_board']);
   assert.ok(!('idempotency_key' in wave.params.properties));
   const ctx = stubCtx();
   for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);
@@ -663,4 +663,16 @@ test('review submit: automatically calls approveStoryboard when all frames of a 
   assert.equal(rRedo.ok, true);
   assert.equal(Boolean(rRedo.data.storyboard_approved), false);
   assert.equal(approved.length, 1);
+});
+
+test('plan_trailer sends the media service only the time point fields its contract takes, carrying the story text', async () => {
+  const ctx = stubCtx({ workspaceId: 'ws_1' });
+  const open = ctx.sa;
+  const rich = { id: 'time_point_0018', order: 18, text: 'He looks up.', clean_text: 'He looks up', place: 'location_canal', sublocation: null, scene_heading: null, time_of_day: 'morning',
+    cast: ['character_lin'], props: [], action: 'He looks.', resolved_action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?', quote: true }], spill_in_words: 1, spill_out_words: 2,
+    sentence_open_start: false, sentence_open_end: true, scene_id: 'scene_04', card: 'a card' };
+  ctx.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'story_map' ? ok({ project_id: P, time_points: [rich] }) : open(name, args));
+  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'plan_trailer' }))).ok, true);
+  const sent = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
+  assert.deepEqual(sent.time_points, [{ time_point: 'time_point_0018', location: 'location_canal', verbatim: 'He looks up.', action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?' }], cast: ['character_lin'] }]);
 });

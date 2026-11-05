@@ -1,7 +1,7 @@
 Vendored from: House-Epoch/storyatom-cloud-mcp (main)
 Source checkout: C:\Users\thriv\Downloads\Morpheus Workspaces\local-cli-build\_source\storyatom-cloud-mcp (read-only)
-Commit: 812e702 fix(enrich): every enrichment call asks the API for JSON mode
-Date vendored: 2026-11-02
+Commit: 86dca3e fix(sdk): expose the trailer tools through the native media bridge
+Date vendored: 2026-11-05
 Status: vendored unchanged (byte-identical copies; *.test.mjs, test/, docs/, display/, node_modules/ not copied)
 Folders: service/, config/, skill/, pregraph/, skills/, package.json
 Runtime deps used by these folders: pdfjs-dist (service/upload path), gpt-tokenizer (pregraph); resolved from apps/morpheus-studio/node_modules.

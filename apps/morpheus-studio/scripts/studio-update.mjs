@@ -164,6 +164,7 @@ export function applyUpdate({
   if (beforeLockHash !== afterLockHash) {
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     execFileSync(npmCmd, ['install', '--no-audit', '--no-fund'], {
+      shell: process.platform === 'win32', // Node refuses to spawn .cmd files without a shell (EINVAL).
       cwd: appRoot,
       stdio: 'inherit',
       timeout: 180_000,
@@ -176,6 +177,7 @@ export function applyUpdate({
   if (buildUi && (codeChanged || forceBuildUi || !fs.existsSync(distIndex))) {
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     execFileSync(npmCmd, ['run', 'build:web'], {
+      shell: process.platform === 'win32',
       cwd: appRoot,
       env: { ...process.env, MORPHEUS_VITE_BASE: './' },
       stdio: 'inherit',

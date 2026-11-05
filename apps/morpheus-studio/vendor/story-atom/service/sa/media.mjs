@@ -18,6 +18,19 @@ import { stateConfirmed } from './states.mjs';
 import { foldSameAs } from './same-as.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
+/** The top-level place of every room in the list, following parents. A room that matters has its own sheets and brings nothing. */
+export function placesOfRooms(ids, byId) {
+  const out = new Set();
+  for (const id of ids) {
+    let cur = byId.get(id);
+    if (cur?.kind !== 'locations' || !cur.fields?.parent || cur.fields?.room_matters === true) continue;
+    const seen = new Set([id]);
+    while (cur?.fields?.parent && byId.has(cur.fields.parent) && !seen.has(cur.fields.parent)) { seen.add(cur.fields.parent); cur = byId.get(cur.fields.parent); }
+    if (cur?.id && cur.id !== id) out.add(cur.id);
+  }
+  return out;
+}
+
 export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
 // outputs that hang on time points: these snap back to their original time point
 export const TIME_POINT_ROLES = Object.freeze(['frame', 'board', 'clip', 'comic_page']);
@@ -175,6 +188,13 @@ async function fillSheet(store, project_id, target, slot, media_id, stale) {
 }
 
 // a location's top-level place: sublocations stay on their parent's board (rule 16)
+/** The place a board shows: the closest room that matters, else the top-level place. */
+export function boardPlace(id, byId) {
+  const seen = new Set();
+  while (id && byId.get(id)?.fields?.parent && byId.get(id)?.fields?.room_matters !== true && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
+  return id;
+}
+
 export function topLocation(id, byId) {
   const seen = new Set();
   while (id && byId.get(id)?.fields?.parent && !seen.has(id)) { seen.add(id); id = byId.get(id).fields.parent; }
@@ -182,7 +202,7 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary.
+ * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
 export function boardsOf(order, timePoints, locations, arrangement = null) {
@@ -199,7 +219,9 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
     const pickId = pickOfTp.get(id) || null;
-    if (cur.length && (cur.length === BOARD_SIZE || (place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+    // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
+    const samePick = Boolean(pickId && pickId === curPickId);
+    if (cur.length && (cur.length === BOARD_SIZE || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;
@@ -267,9 +289,34 @@ export async function requiredMedia(store, project_id, workspace_id) {
     if (cur === undefined) return path[path.length - 1];
     return path.slice(at.get(cur)).reduce((a, b) => (order.get(b) < order.get(a) ? b : a));
   };
+  const tpById = new Map(tps.map(t => [t.id, t]));
+  const stagedVisible = new Set();
+  const stagedReferenced = new Set();
+  for (const n of nodes) {
+    if (n.kind !== 'information' || !n.id.startsWith('information_scene_staging_') || !n.fields?.staging) continue;
+    for (const [tpId, st] of Object.entries(n.fields.staging)) {
+      if (!inWs.has(tpId) || !st || typeof st !== 'object') continue;
+      for (const v of (Array.isArray(st.visible_cast) ? st.visible_cast : [])) {
+        if (v?.id) stagedVisible.add(v.id);
+      }
+      for (const r of (Array.isArray(st.referenced_cast) ? st.referenced_cast : [])) {
+        if (typeof r === 'string' && r) stagedReferenced.add(r);
+      }
+    }
+  }
+  const onCamera = new Set([
+    ...tps.filter(x => inWs.has(x.id)).flatMap(t => t.cast || []),
+    ...stagedVisible,
+  ]);
   const present = new Set();
-  for (const n of nodes) if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
+  for (const n of nodes) {
+    if (!(n.time_points || []).some(t => inWs.has(t))) continue;
+    if (n.kind === 'characters' && stagedReferenced.has(n.id) && !onCamera.has(n.id)) continue;
+    present.add(n.id);
+  }
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  // A room gets no item of its own and reuses its top-level place's pictures, so a room on the workspace brings that place.
+  for (const id of placesOfRooms(present, byId)) present.add(id);
   // Nik 2026-10-30: one image per cast, one per location, one per prop. An age variant on the workspace brings its base identity, whose one sheet covers it
   // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. An alias on the workspace brings its root identity
   for (const id of [...present]) {
@@ -316,9 +363,25 @@ export async function requiredMedia(store, project_id, workspace_id) {
       if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
     }
     else if (n.kind === 'props') propItems(n);
-    // Nik 2026-10-30: one image per cast, one per location, one per prop. Wardrobe gets no item; it reaches the cast prompts as text
+    else if (n.kind === 'wardrobe') {
+      const hasLook = Boolean((typeof n.fields?.appearance === 'string' && n.fields.appearance.trim()) || (typeof n.description === 'string' && n.description.trim()));
+      const wornBy = Array.isArray(n.fields?.worn_by) ? n.fields.worn_by : (typeof n.fields?.worn_by === 'string' ? [n.fields.worn_by] : []);
+      const wearer = wornBy.find(id => isCast(id));
+      const wearerRoot = wearer ? rootOf(isCast(byId.get(wearer)?.fields?.identity_of) ? byId.get(wearer).fields.identity_of : wearer) : null;
+      if (hasLook && wearerRoot && present.has(wearerRoot)) {
+        const allOutfits = nodes.filter(w => w.kind === 'wardrobe'
+          && Boolean((typeof w.fields?.appearance === 'string' && w.fields.appearance.trim()) || (typeof w.description === 'string' && w.description.trim()))
+          && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : []).some(id => rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id) === wearerRoot))
+          .sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0));
+        const mainId = allOutfits[0]?.id ?? null;
+        if (n.id !== mainId || n.fields?.confirmed === true) {
+          need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
+        }
+      }
+    }
     else if (n.kind === 'locations' && n.fields?.parent) {
-      // Nik 2026-10-30: places are the top-level 3 steps only; rooms reuse their parent's pictures. A sub-location gets no item
+      // Nik 2026-11-03: a room where story happens gets its own top-down and sheet, like a place. Other rooms reuse their building's.
+      if (n.fields?.room_matters === true) for (const slot of LOCATION_SLOTS) needSlot(n, slot);
     }
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down

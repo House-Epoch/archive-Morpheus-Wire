@@ -115,7 +115,7 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
-  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground']);
+  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image']);
   assert.match(media.params.properties.role.description, /icon = base picture \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
   assert.match(media.params.properties.role.description, /frame = time point frame\./);
@@ -129,6 +129,19 @@ test('link: node and workspace_id accept live-schema ids; node pattern rejects c
   assert.equal(calls[0][1].node, 'hero_face_2');
   assert.equal(calls[0][1].workspace_id, 'ws_main_cut');
   assert.equal((await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'Hero', role: 'icon' }))).data.error, 'invalid_arguments');
+  assert.equal(calls.length, 1);
+});
+
+test('import_workspace: sends the arguments Morpheus import_workspace_media takes', async () => {
+  const { ctx, calls } = chatCtx();
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(r.ok, true);
+  assert.equal(calls[0][0], 'import_workspace_media');
+  const { project_id, idempotency_key, ...sent } = calls[0][1];
+  assert.ok(project_id && idempotency_key);
+  assert.deepEqual(sent, { workspace_id: 'ws_trailer', source_workspace_id: 'ws_film', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001' });
+  const missing = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(missing.ok, false);
   assert.equal(calls.length, 1);
 });
 

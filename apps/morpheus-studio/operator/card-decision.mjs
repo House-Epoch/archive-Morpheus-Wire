@@ -34,7 +34,18 @@ export function findCard(entries, ids) {
 /** The decision already recorded for this card, if any (a second press answers the first one). */
 export function decisionOf(entries, card) {
   const key = card.ids.join(',');
-  return [...(entries || [])].reverse().find(e => e?.role === 'user' && e.card_decision?.card === key)?.card_decision ?? null;
+  const list = Array.isArray(entries) ? entries : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e?.role !== 'user' || e.card_decision?.card !== key) continue;
+    // Ignore a past 'approve' stamp whose recorded tool result reported linked: false (Break 5).
+    if (e.card_decision.decision === 'approve') {
+      const toolRow = list.slice(i + 1, i + 4).find(r => r?.role === 'tool');
+      if (toolRow?.structured?.linked === false) continue;
+    }
+    return e.card_decision;
+  }
+  return null;
 }
 
 const idsOf = raw => {
@@ -58,7 +69,9 @@ export async function approveOnCard({ ctx, store, user, project, body, runTool }
     ? ['cover', { action: 'style_ref', explore_id: card.ids[0], explore_ids: card.ids }]
     : ['media', { action: 'link', name: card.name, explore_id: card.ids[0], role: 'icon', project_id: project }];
   const out = await runTool({ ...ctx, personApproved: true }, name, JSON.stringify(args));
-  if (!out.ok) throw Object.assign(bad(502, 'approve_failed'), { detail: String(out.data?.error ?? '').slice(0, 200) });
+  if (!out.ok || out.data?.linked === false) {
+    throw Object.assign(bad(502, 'approve_failed'), { detail: String(out.data?.tell ?? out.data?.error ?? '').slice(0, 200) });
+  }
   const data = out.data && typeof out.data === 'object' ? out.data : { value: out.data };
   const text = JSON.stringify(data);
   const id = 'board_' + randomUUID().replace(/-/g, '').slice(0, 12);
