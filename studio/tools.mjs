@@ -634,12 +634,17 @@ const BASE_TOOLS = [
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {
         const project_id = needProject(ctx, a);
-        const to_workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
-        if (!a.from_workspace_id || !to_workspace_id) throw new Error('workspace_ids_required');
+        const workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
+        if (!a.from_workspace_id || !workspace_id) throw new Error('workspace_ids_required');
+        if (!a.media_id || !a.node || !a.role) throw new Error('media_id_node_role_required');
         return mw(ctx, 'import_workspace_media', clean({
           project_id,
-          from_workspace_id: a.from_workspace_id,
-          to_workspace_id,
+          workspace_id,
+          source_workspace_id: a.from_workspace_id,
+          media_id: a.media_id,
+          node: a.node,
+          role: a.role,
+          time_point: a.time_point,
           idempotency_key: ctx.idempotencyKey(),
         }));
       }

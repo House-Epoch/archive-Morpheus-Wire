@@ -132,6 +132,19 @@ test('link: node and workspace_id accept live-schema ids; node pattern rejects c
   assert.equal(calls.length, 1);
 });
 
+test('import_workspace: sends the arguments Morpheus import_workspace_media takes', async () => {
+  const { ctx, calls } = chatCtx();
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(r.ok, true);
+  assert.equal(calls[0][0], 'import_workspace_media');
+  const { project_id, idempotency_key, ...sent } = calls[0][1];
+  assert.ok(project_id && idempotency_key);
+  assert.deepEqual(sent, { workspace_id: 'ws_trailer', source_workspace_id: 'ws_film', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001' });
+  const missing = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(missing.ok, false);
+  assert.equal(calls.length, 1);
+});
+
 test('link: time point sub-id is refused with a coded error before any call', async () => {
   const { ctx, calls } = chatCtx();
   const sub = 'time_point_0012_02';
