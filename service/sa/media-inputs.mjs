@@ -69,15 +69,20 @@ export function deliveryOfSpeaker(speaker, explicit = null) {
 }
 
 /**
- * Drops every sentence that names a person (a cast or identity name, whole word, any case). A text with no sentence left
+ * Drops every sentence or semicolon clause that names a person (a cast or identity name, whole word, any case), so one name in a
+ * long list does not cost the whole description. A text with nothing left
  * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
  */
+// The graph's own bookkeeping lands in a node's notes: what a mention may refer to, which parent was kept. Only what was written about the place is its notes.
+const BOOKKEEPING = /^(?:mention|refers_to|same_as|born_from|parent)\b.*(?:time_point_\d|Binding Round)/i;
+const writtenNotes = v => (typeof v === 'string' ? v.split('\n').filter(l => !BOOKKEEPING.test(l.trim())).join('\n').trim() || null : v);
+
 export function stripPeople(text, names = []) {
   const t = clean(text);
   if (!t) return null;
   const people = names.map(n => clean(n)).filter(n => n && n.length > 1);
   const pattern = people.length ? new RegExp(`\\b(?:${people.map(escapeRe).join('|')})\\b`, 'i') : null;
-  return t.split(/(?<=[.!?])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
+  return t.split(/(?<=[.!?;])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
 }
 
 /**
@@ -164,7 +169,7 @@ export async function locationSlice(store, project_id, nodeId) {
   const pointProps = new Set(here.flatMap(t => asIds(t.props)));
   const place = n => ({
     node: n.id, name: clean(n.name), interior_exterior: n.fields?.interior_exterior ?? null,
-    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(n.fields?.notes),
+    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(writtenNotes(n.fields?.notes)),
     fixtures: asStrings(n.fields?.contents).map(text).filter(Boolean),
     architecture: text(n.fields?.architecture), era: text(n.fields?.era), weather: text(n.fields?.weather),
     scene_looks: sceneLooks(n, text),
@@ -295,7 +300,7 @@ export async function propSlice(store, project_id, nodeId) {
   const f = p.fields ?? {};
   const first = (...vs) => vs.map(text).find(Boolean) ?? null;
   const details = first(f.appearance, f.details);
-  const description = first(p.description, f.description, f.look, f.summary) ?? (details ? null : first(f.notes));
+  const description = first(p.description, f.description, f.look, f.summary) ?? (details ? null : first(writtenNotes(f.notes)));
   return { name: clean(p.name), description, material: text(f.material), details };
 }
 

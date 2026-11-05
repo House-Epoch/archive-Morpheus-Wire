@@ -7,6 +7,7 @@ import { createUser } from '../../service/sa/projects.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { createWorkspace, setWorkspaceStyle } from '../../service/sa/workspaces.mjs';
 import { linkMedia } from '../../service/sa/media.mjs';
+import { createStore } from '../../service/sa/store/index.mjs';
 import { styleReference, locationSlice, identityFields, stripPeople } from '../../service/sa/media-inputs.mjs';
 import { handleInternal } from '../../service/sa/internal.mjs';
 import { decorateGraphMedia } from '../../service/sdk/graph-media.mjs';
@@ -210,4 +211,25 @@ test('board media (role board, slot director_board) is shown like any other: nod
   assert.ok(data.nodes[0].thumbnail_url);
   assert.deepEqual(ids(data.timepoints[0].media), [media(1), media(2)], 'the frame and the board are both time point media');
   assert.match(data.timepoints[0].thumbnail_url, /media_0{31}1\.webp/);
+});
+
+test('a place keeps its description when one clause names a person, and its bookkeeping notes never reach a prompt', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_place_words';
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_hall', kind: 'locations', name: 'the hall', fields: {
+      appearance: 'Long room with oak benches and a stone hearth; it hosts Ren and the choir. Chairs stack at closing.',
+      notes: 'mention time_point_0010: possibly the hall (location_hall) - not resolved: "INT. HALL"\nrefers_to time_point_0011: the hall (location_hall) - "INT. HALL"\nparent (Binding Round 1): room (location_room) - "in the room" at time_point_0010\nparent (Binding Round 1) candidate: location_other not kept\nThe hearth sits on the north wall.',
+    } },
+    { id: 'character_ren', kind: 'characters', name: 'Ren', fields: {} },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  const { slice, contents } = await locationSlice(store, P, 'location_hall');
+  assert.equal(slice.appearance, 'Long room with oak benches and a stone hearth; Chairs stack at closing.');
+  assert.equal(slice.layout_notes, 'The hearth sits on the north wall.');
+  for (const tag of contents) assert.doesNotMatch(String(tag), /time_point_|Binding Round|location_hall|Ren\b/);
+});
+
+test('stripPeople cuts at a clause as well as a sentence', () => {
+  assert.equal(stripPeople('Brass lamps; Ren waits. Iron stove.', ['Ren']), 'Brass lamps; Iron stove.');
 });
