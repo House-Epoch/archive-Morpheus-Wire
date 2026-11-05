@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "fb456a222a11497577a4357620f31f495c0ebc1f",
+  "commit": "5e8e4ef6a710fc205584e9e01ad5beebe3d9861f",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -64,7 +64,7 @@
     "src/core/operator-flow.js": "08b7e1eb4647b38e7d0a1329f70ddd22df4543057fd0e4d1bd6498fc91f6a3e0",
     "src/core/orchestration-skills.js": "f43c63cbb3e95aea08ce59e431c98d760b5364ca62ab98ce38175fbe19ff3741",
     "src/core/press.js": "e8bc07212fe5887dbac306e568e8027be81f8ec9f3f33b68a97c4c821bf7c552",
-    "src/core/prompts/presets.js": "491d015a682a91874c4be2561ef2edbeaebb270809e26e346d4d050ff3bdd77e",
+    "src/core/prompts/presets.js": "675c283c7ea32a4c02a1f1eeb79430d455b64a36decc0da16ae70bcf491943fe",
     "src/core/prompts/route-prompts.js": "78be7b0fcf262597062fb024204cb45f9c4fb7035228825f2884e4fca807ee96",
     "src/core/providers.js": "9c50110f617ba3f5b91205b180c6b036afd192db7403dd108cf5a93945c5bfd5",
     "src/core/queue.js": "459870694824f6332b68acef732527ee6b2b36a7916b0aa718a062422de8df39",
