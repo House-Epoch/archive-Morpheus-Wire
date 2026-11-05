@@ -175,8 +175,8 @@ export async function approvedPortrait(ctx, p, identity) {
   if (!p.node) return null;
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
   const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
-  const own = links.filter(l => ['reference', 'icon'].includes(l.role) && l.rebase === true && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround')
-    && (!l.workspace_id || !p.workspace_id || here(l)))
+  // A portrait belongs to the person, not the workspace it was supplied on: the media pool is shared across the project. This workspace's comes first.
+  const own = links.filter(l => ['reference', 'icon'].includes(l.role) && l.rebase === true && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround'))
     .sort((a, b) => Number(here(b)) - Number(here(a)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
   if (!own.length) return null;
   const who = identity ?? (await storyAnswer(ctx, p, p.node)).identity;
@@ -230,8 +230,8 @@ async function chainedImage(ctx, p, step, answer) {
     if (!answer.style_ref) throw fail('style_not_confirmed', 409);
     return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
   }
-  // The approved portrait: the person's own picture made the node's base (rebase), linked as its reference or icon in this workspace or
-  // in none, never a crop of a sheet made earlier (slot cast_turnaround_*) and never a stale one. A character the graph says is under
+  // The approved portrait: the person's own picture made the node's base (rebase), linked as its reference or icon in any workspace of
+  // the project, never a crop of a sheet made earlier (slot cast_turnaround_*) and never a stale one. A character the graph says is under
   // eighteen (or whose age cannot be read) takes it only when the Studio's safety look passed it at link time (association_meta.safety
   // 'clean'); otherwise the sheet is drawn from the words alone, never from an unchecked picture.
   if (step === 'photo') {
@@ -381,8 +381,9 @@ export async function prepareProviderJob(ctx, p) {
   const inputs = [];
   // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
   if (!waiting.length) {
-    // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
-    const ordered = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested] : requested;
+    // The service imports the cast template. A supplied portrait stays ahead of it as image 1; with none the template is image 1.
+    const template = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }] : [];
+    const ordered = [...requested.filter(i => template.length && i.step === 'photo'), ...template, ...requested.filter(i => !(template.length && i.step === 'photo'))];
     for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null, role: i.role, also: p.workspace_id ? [p.workspace_id] : [] }), ...(i.node ? { node: i.node } : {}) });
   }
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;

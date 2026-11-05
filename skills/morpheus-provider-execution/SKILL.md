@@ -83,7 +83,7 @@ Notes that change what you tell the person:
   Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on
   (owner rule, 2026-10-31); the job, its approval and its price are the same.
 - A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
-  reference as image 2 and the person's approved portrait as image 3 when there is one.
+  reference; a supplied portrait from any workspace of the project goes first, as image 1, ahead of the template.
 - Nano Banana 2.1 makes the first image of a cast member (the turnaround sheet), a prop's base (`prop_base`, text only)
   and a location's step 1 draft (`location_draft`, text only unless the person picked an exploration picture of the place, which is then image 1). A prop's state grid (`prop_grid`) is an edit of the base.
   These have no fallback. Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (a connected provider may fall back where the table says so; native routes have no fallback). Never make a second image of an existing subject from text alone.

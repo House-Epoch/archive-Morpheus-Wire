@@ -123,11 +123,12 @@ const CAST_CELLS = [
   'Cell D (top-right strip): close-up of both eyes.',
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.'];
 const CAST_TAIL = "Same person, same face, same proportions and same wardrobe in every cell. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.";
+const CAST_PRINTS = 'Any print on clothing is invented: never a real band, brand or logo.';
 const castFields = { style_line: 'Graphic noir, muted teal.', name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit' };
 
 test('cast turnaround is the verbatim CAST STEP 1 prompt with the graph fields filled (no mark, no photo)',()=>{
-  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_PANELS, CAST_TAIL,
-    'Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'].join('\n'));
+  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_PANELS, CAST_TAIL, CAST_PRINTS,
+    'Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. Graphic noir, muted teal.'].join('\n'));
 });
 
 test('cast turnaround: the mark sentence appears only when there is a notable mark, in the strip position',()=>{
@@ -138,11 +139,31 @@ test('cast turnaround: the mark sentence appears only when there is a notable ma
   assert.ok(!P.castTurnaroundPrompt(castFields).includes('Replace the bottom-right strip'));
 });
 
-test('cast turnaround: the photo line is added only with image 3, straight after the character line',()=>{
+test('cast turnaround with a portrait: edit the template with the person from image 1, the portrait overriding the words',()=>{
   const s = P.castTurnaroundPrompt({ ...castFields, photo: true }).split('\n');
-  assert.equal(s[2], 'Match the person in image 3 exactly.');
-  assert.ok(s[1].startsWith('Character: '));
-  assert.ok(!P.castTurnaroundPrompt(castFields).includes('image 3'));
+  assert.ok(s[0].startsWith('Edit image 2. Image 2 is a character reference sheet template:'));
+  assert.ok(s[0].includes('Replace the grey mannequin in every panel with the person from image 1,'));
+  assert.ok(s[1].startsWith('Image 1 is the identity reference: one real, specific person.'));
+  assert.ok(s[1].includes('image 1 overrides any written description'));
+  assert.ok(s[1].includes('Do not beautify, slim, age, de-age, average or genericise the face'));
+  assert.equal(s[2], 'Match their build and weight as seen in image 1: do not make them leaner, taller, more muscular or more polished than they are.');
+  assert.equal(s[3], 'Wearing grey suit.');
+  assert.ok(s.includes(CAST_PRINTS));
+  assert.equal(s.at(-1), 'Take only the colour palette and rendering from image 3, never a face, body or person. Graphic noir, muted teal.');
+  assert.ok(!s.join(' ').includes('mid-40s'), 'no written look competes with the portrait');
+});
+
+test('cast turnaround with a portrait keeps the panels and the mark',()=>{
+  const s = P.castTurnaroundPrompt({ ...castFields, photo: true, mark: 'scar across left eyebrow' });
+  for (const panel of CAST_PANELS) assert.ok(s.includes(panel));
+  assert.ok(s.includes('Replace the bottom-right strip with one close-up of scar across left eyebrow.'));
+});
+
+test('cast turnaround without a portrait keeps its words and names no identity image',()=>{
+  const s = P.castTurnaroundPrompt(castFields);
+  assert.ok(s.startsWith('Image 1 is the template:'));
+  assert.ok(s.includes('Character: mid-40s, short dark hair.'));
+  assert.ok(!s.includes('identity reference'));
 });
 
 test('board edit prompt pins each scene to its 2x2 quadrant with blank pure-white unused cells and 90% safe margin',()=>{

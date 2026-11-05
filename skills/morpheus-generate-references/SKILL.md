@@ -28,7 +28,7 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 
 | Subject | Route | How |
 |---|---|---|
-| cast identity | `cast_turnaround` | One Nano Banana 2.1 edit of the cast guide at 2k: image 1 the template, image 2 the style reference, image 3 the person's photo when there is one. Code then dissects the sheet and links every crop. |
+| cast identity | `cast_turnaround` | One Nano Banana 2.1 edit of the cast guide at 2k: with a supplied portrait from any workspace of the project: image 1 the portrait, image 2 the template, image 3 the style reference, and the portrait overrides the written look. With none: image 1 the template, image 2 the style reference. Code then dissects the sheet and links every crop. |
 | cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
 | cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
 | location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, Nano Banana 2.1, text only unless the person picked an exploration picture of the place: that picture is image 1 of the step 1 draft); an eye-level perspective icon from the draft and the style reference image; the final top-down edited from the icon and the draft, no style image. No automatic drift check: the person may keep the draft as the top-down (a plain link). |
@@ -70,7 +70,7 @@ To change a finished world, Luna's or anyone's, call it with `edit: true`. You g
    graph fields in `graph` (a cast: `name`, `appearance`, `age`, `wardrobe`, `mark`; a prop: `name`, `look`, `states`; locations: `contents`, `lighting`; all: `style_line`, or a `location_slice`
    whose people and their actions the service strips) and no prompt. STYLE LINE and CONTENTS you do not send are read
    from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
-   A cast turnaround takes `{step: "style"}` (image 2, required) and optionally `{step: "photo"}` (image 3); the service adds the template as image 1.
+   A cast turnaround takes `{step: "style"}` (required) and optionally `{step: "photo"}`; the service adds the template. A photo goes first as image 1, then the template, then the style reference.
    `location_icon` and `sublocation` take two inputs, `{step: "draft"}` (image 1) and `{step: "style"}` (image 2, the style
    reference); `location_final` takes two, `{step: "perspective"}` (image 1) and `{step: "draft"}` (image 2), no style
    image; `prop_grid` takes one, `{step: "base"}`, the only image.

@@ -41,9 +41,9 @@ test('the cast route is a Nano Banana 2.1 edit (high thinking) at 16:9 on the te
   assert.equal(expectedRatio({ spec: { arguments: { params: c.args } } }), 16 / 9, 'the output check expects 16:9');
 });
 
-test('cast inputs: image 2 is the style reference (required), image 3 the photo (optional), in the order the prompt names them', () => {
+test('cast inputs: the supplied portrait comes first (optional), then the style reference (required), in the order the prompt names them', () => {
   const style = { role: 'image_references', media_id: STYLE, step: 'style' }, photo = { role: 'image_references', media_id: PHOTO, step: 'photo' };
-  assert.deepEqual(orderPresetInputs('cast_turnaround', [photo, style]), [style, photo], 'the prompt order, not the caller order');
+  assert.deepEqual(orderPresetInputs('cast_turnaround', [style, photo]), [photo, style], 'the prompt order, not the caller order');
   assert.deepEqual(orderPresetInputs('cast_turnaround', [style]), [style]);
   for (const bad of [[], [photo], [style, { ...style, media_id: 'media_' + 'x'.repeat(32) }], [style, photo, photo], [{ role: 'image_references', media_id: STYLE }]]) {
     assert.throws(() => orderPresetInputs('cast_turnaround', bad), err => err.message === 'cast_turnaround_inputs', JSON.stringify(bad.map(i => i.step)));
@@ -53,7 +53,7 @@ test('cast inputs: image 2 is the style reference (required), image 3 the photo 
 test('the prompt is the verbatim CAST STEP 1 text built from the fields; the photo line and mark sentence are conditional', () => {
   const plain = castTurnaroundPrompt(castFields);
   assert.ok(plain.startsWith('Image 1 is the template: follow its lines and panel borders exactly;'));
-  assert.ok(plain.endsWith('Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'));
+  assert.ok(plain.endsWith('Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. Graphic noir, muted teal.'));
   assert.ok(!plain.includes('image 3'));
   assert.ok(!plain.includes('Replace the bottom-right strip'));
 });
@@ -84,13 +84,13 @@ function fakeCtx() {
 const prep = (extra = {}) => ({ project_id: PROJECT, idempotency_key: 'cast-prepare-0001', provider: 'higgsfield', tool: 'generate_image', route: 'cast_turnaround',
   prompt_field: 'params.prompt', arguments: { params: {} }, graph: castFields, ...extra });
 
-test('prepare: image 1 is the service template, then the style reference, then the photo; the prompt names image 3 only when there is one', async () => {
+test('prepare: a supplied portrait is image 1, then the service template, then the style reference', async () => {
   const h = fakeCtx();
   await prepareProviderJob(h.ctx, prep({ inputs: [{ role: 'image_references', media_id: PHOTO, step: 'photo' }, { role: 'image_references', media_id: STYLE, step: 'style' }] }));
   const spec = h.spec();
-  assert.deepEqual(spec.inputs.map(i => i.media_id), [TEMPLATE, STYLE, PHOTO]);
+  assert.deepEqual(spec.inputs.map(i => i.media_id), [PHOTO, TEMPLATE, STYLE]);
   assert.equal(spec.medias_field, 'params.medias');
-  assert.deepEqual(spec.arguments.params.medias, [{ role: 'image_references', value: TEMPLATE }, { role: 'image_references', value: STYLE }, { role: 'image_references', value: PHOTO }]);
+  assert.deepEqual(spec.arguments.params.medias, [{ role: 'image_references', value: PHOTO }, { role: 'image_references', value: TEMPLATE }, { role: 'image_references', value: STYLE }]);
   assert.equal(spec.arguments.params.prompt, castTurnaroundPrompt({ ...castFields, photo: true }).trim());
   assert.deepEqual([spec.arguments.params.model, spec.arguments.params.aspect_ratio], ['nano_banana_2_1', '16:9']);
 });
@@ -161,11 +161,11 @@ test('a cast sheet left to the graph takes the style reference and the approved 
     : media(owner, action, p);
   h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE, identity: { node: 'character_ada', age: 34 } }) };
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
-  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE, PHOTO]);
-  assert.ok(h.spec().arguments.params.prompt.includes('image 3'));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [PHOTO, TEMPLATE, STYLE]);
+  assert.match(h.spec().arguments.params.prompt, /Replace the grey mannequin in every panel with the person from image 1/);
 });
 
-// image 3 is only the person's own base picture, of this workspace or none, and a minor's only once the safety look passed it
+// image 1 is only the person's own base picture, from any workspace of the project, and a minor's only once the safety look passed it
 async function photoFor(links, identity, workspace_id) {
   const h = fakeCtx();
   const media = h.ctx.repo.media;
@@ -174,11 +174,12 @@ async function photoFor(links, identity, workspace_id) {
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada', ...(workspace_id ? { workspace_id } : {}) }));
   return h.spec().inputs.map(i => i.media_id).includes(PHOTO);
 }
-test('image 3: a base picture only, never from another workspace, and for a minor only when it passed the safety look', async () => {
+test('the portrait: a base picture only, from any workspace of the project, and for a minor only when it passed the safety look', async () => {
   const adult = { age: 40 }, minor = { age: 16 };
   const base = { media_id: PHOTO, role: 'reference', slot: null, rebase: true, is_stale: false };
   assert.equal(await photoFor([{ ...base, rebase: false }], adult), false, 'a picture that is not the base');
-  assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_other' }], adult, 'workspace_main'), false, 'another workspace');
+  assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_other' }], adult, 'workspace_main'), true, 'a portrait supplied on another workspace');
+  assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_other' }], minor, 'workspace_main'), false, 'the safety look holds across workspaces');
   assert.equal(await photoFor([{ ...base, workspace_id: 'workspace_main' }], adult, 'workspace_main'), true);
   assert.equal(await photoFor([base], minor), false, 'a minor with no safety mark');
   assert.equal(await photoFor([base], { appearance: 'a teenage apprentice' }), false);
@@ -206,4 +207,15 @@ test('a cast sheet with no association named is linked to its person as the whol
   h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
   assert.deepEqual(h.spec().association, { node: 'character_ada', role: 'sheet', slot: 'cast_turnaround' });
+});
+
+test('a portrait supplied on this workspace wins over one supplied on another', async () => {
+  const OTHER = 'media_' + 'e'.repeat(32);
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  const base = { role: 'reference', slot: null, rebase: true, is_stale: false };
+  h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links: [{ ...base, media_id: OTHER, workspace_id: 'workspace_other' }, { ...base, media_id: PHOTO, workspace_id: 'workspace_main' }] } : media(owner, action, p));
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE, identity: { age: 40 } }) };
+  await prepareProviderJob(h.ctx, prep({ node: 'character_ada', workspace_id: 'workspace_main' }));
+  assert.equal(h.spec().inputs[0].media_id, PHOTO);
 });

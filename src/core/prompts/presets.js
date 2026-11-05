@@ -213,7 +213,11 @@ export function imageEditPrompt(change) {
 // project's STYLE LINE. Each sentence of the spec is one line. The photo line is added only when image 3 (the person's
 // own photo) is sent, and goes straight after the character line.
 const CAST_MARK_SENTENCE = 'Replace the bottom-right strip with one close-up of';
-const CAST_PHOTO_LINE = 'Match the person in image 3 exactly.';
+// A supplied portrait is the person (Nik, bench of 2026-11-05, logs/board-bench/cast_identity): it goes first, it overrides the words,
+// and only colour and rendering come from the style picture, which can show a person of its own who would otherwise take over the sheet.
+const CAST_IDENTITY = 'Image 1 is the identity reference: one real, specific person. This sheet must show that exact person and nobody else, and image 1 overrides any written description of how they look. Keep identical: face shape, jawline and chin, cheekbones, forehead, nose shape and width, lip shape, eye shape, colour and spacing, brows, ears, hairline, hair colour, texture and length, facial hair, skin tone, skin texture, moles and marks, apparent age and body build. Anyone who knows this person must recognise them instantly in every panel and from every angle. Do not beautify, slim, age, de-age, average or genericise the face, and do not invent a similar-looking person. Take only the person from image 1: not the clothing, pose, expression, lighting, background or any lettering in it.';
+const CAST_BUILD = 'Match their build and weight as seen in image 1: do not make them leaner, taller, more muscular or more polished than they are.';
+const CAST_PRINTS = 'Any print on clothing is invented: never a real band, brand or logo.';
 // The cell lines of the reference sheet, shared by the cast sheet and its age variants (the same cells, the same crops).
 const SHEET_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
@@ -236,14 +240,25 @@ const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false }) {
   const notable = notableMark(mark);
-  return [
-    `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, ${clean(name)}, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.`,
-    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
-    photo && CAST_PHOTO_LINE,
+  if (photo) return [
+    'Edit image 2. Image 2 is a character reference sheet template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the person from image 1, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.',
+    CAST_IDENTITY,
+    CAST_BUILD,
+    `Wearing ${sentence(wardrobe)}`,
     ...CAST_PANELS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
-    `Match the art style, palette and rendering of image 2 exactly. ${clean(style_line)}`,
+    CAST_PRINTS,
+    `Take only the colour palette and rendering from image 3, never a face, body or person. ${clean(style_line)}`,
+  ].filter(Boolean).map(clean).join('\n').trim();
+  return [
+    `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, ${clean(name)}, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.`,
+    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    ...CAST_PANELS,
+    notable && `${CAST_MARK_SENTENCE} ${notable}.`,
+    SHEET_TAIL,
+    CAST_PRINTS,
+    `Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. ${clean(style_line)}`,
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 

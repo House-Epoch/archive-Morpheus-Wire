@@ -22,7 +22,7 @@ lists an identity or base slot for a subject (with 3D worlds on, a location star
    CONTENTS are read from Story Atom when you do not send them.
    - cast: the turnaround sheet of NAME from `appearance`, `age`, `wardrobe` (and `mark` when there is one). Image 1 is the
      service template, shipped with the code and never sent by you; image 2 is the workspace STYLE REFERENCE, sent as
-     `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` (image 3). Nano Banana 2.1
+     `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` and is sent first, as image 1. Nano Banana 2.1
      edit at 2k, 16:9, 2048×1152. Code cuts the sheet at the template's lines: A front, B back, C icon, D eyes, and
      E1/E2/E3 profiles and back of head (or the mark strip).
    - location: the dollhouse draft from exactly 90° above (text only, unless the person picked an
