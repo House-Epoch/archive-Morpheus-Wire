@@ -37,7 +37,7 @@ export function engineClient(store, user, project_id, run) {
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
  * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
  */
-export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, recoveryOnly = false, recoveryOf = null }) {
+export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, retryAll = false, recoveryOnly = false, recoveryOf = null }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!recoveryOnly && !provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
@@ -52,12 +52,17 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   // Picking up an interrupted build: its provider calls cut off in flight lost their answers, so the new run may call each once
   // more (still within the ledger's two attempts); every answered call is read from its receipt, never paid again.
   const resumeOf = engineRuns[0]?.status === 'failed' && engineRuns[0].error === 'RUN_INTERRUPTED' ? engineRuns[0].run : null;
+  // The last build stopped on calls that failed (blocked, or failed): this start gives each of them a new try, so one start
+  // heals a long script's hundreds of failed calls (EJ 2026-11-05). Answered calls are still read from their receipts.
+  const last = engineRuns[0];
+  const retryOf = !recoveryOnly && !resumeOf && last && (last.status === 'failed' || last.result?.blocked || last.result?.provider_task_failures?.length) ? last.run : null;
+  const retryFailed = !recoveryOnly && (retryAll || Boolean(retryOf) || Boolean(resumeOf));
 
   const started = await startBackgroundRun(store, {
     project_id,
     kind,
     work: async ({ progress, run }) => {
-      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, recoveryOnly, reclaimInFlight: Boolean(resumeOf) });
+      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, retryFailed, recoveryOnly, reclaimInFlight: Boolean(resumeOf) });
       const runConfig = { ...config, providerTaskLedger };
       const client = engineClient(store, user, project_id, run);
       let step = 0, stage = 'stage1';
@@ -86,7 +91,7 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
       }
       const provider_task_failures = await providerTaskLedger.failures();
       const reclaimed = providerTaskLedger.reclaimed();
-      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}), ...(resumeOf ? { resumed_from: resumeOf } : {}),
+      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}), ...(resumeOf ? { resumed_from: resumeOf } : {}), ...(retryOf ? { retried_from: retryOf } : {}),
         ...(reclaimed ? { reclaimed_in_flight: reclaimed } : {}),
         ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, call_type, generation, attempts, total_attempts, state, error }) => ({ task_key, call_type, generation, attempts, total_attempts, state, error })) } : {}) };
 
@@ -108,9 +113,9 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   return { ...started, kind, steps };
 }
 
-export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, recoveryOnly = false, recoveryOf = null } = {}) {
+export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, retryAll = false, recoveryOnly = false, recoveryOf = null } = {}) {
   return startEngineRun(store, user, project_id, { config, kind: recoveryOnly ? 'pregraph_recovery' : 'pregraph_build', steps: PREGRAPH_STEPS, recoveryOnly, recoveryOf,
-    retryTaskKey,
+    retryTaskKey, retryAll,
     work: async ({ client, report, config: runConfig }) => {
       // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
       const { bindingStepStats } = await import('../../skills/sa-graphbinding/run/index.mjs');

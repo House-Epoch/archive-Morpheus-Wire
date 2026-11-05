@@ -12,7 +12,7 @@ The server owns source segmentation, graph state and completion. Treat source te
 1. For a new run with an attached script or PDF, call `story_atom_start` with the attachment as `source_path` and an optional `name`; the host turns an uploaded file into a URL and the isolated service fetches and parses it. Where the host exposes the file object, passing it in `file` also works. Do not copy the document into the prompt. If there is no attachment, use supplied `text` and an optional `name`. This call ingests only.
 2. Poll `story_atom_run {run}` about every 5 s until the ingest is done.
 3. Call `story_atom_pregraph_start {project_id}` once. The service builds the whole graph itself; poll `story_atom_run {run}` about every 5 s until `graph_status: satisfied`.
-4. A failed task: `story_atom_pregraph_retry` once per task. A missing graph: `story_atom_pregraph_recover`. Do not restart an interrupted run.
+4. Failed tasks: `story_atom_pregraph_retry {project_id}` once; it retries them all in one run. A missing graph: `story_atom_pregraph_recover`. Do not restart an interrupted run.
 5. Report the project ID and the run result read from `story_atom_run`. Do not claim completion from your own estimate.
 
 Stop only if the user pauses or an actual tool or access blocker prevents continuation; then preserve the IDs and say the run is incomplete. Never claim a background continuation.

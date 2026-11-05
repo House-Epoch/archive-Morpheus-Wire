@@ -54,7 +54,7 @@ While the graph build is NOT SATISFIED, execute the returned next_action in this
 3. **Ingest.** New source: `story_atom_start {file | source_path | text, name}` returns `{project_id, run}` and does ingest only (for large scripts up to 100k words / 2 MB, call `story_atom_projects {action: "reserve_source_upload"}`, PUT the bytes to `upload_url`, and pass `upload_token` as `source_path` to `story_atom_start`). Pages for a built graph: `story_atom_addsource_build` (adds the source and builds only the new part in one run), or `story_atom_add_source` followed by `story_atom_pregraph_start`.
 4. **Graph = one call.** `story_atom_pregraph_start {project_id}` returns `{run}`. Poll `story_atom_run {run}` about every 5 seconds until done.
    - `graph_status: satisfied` is done. Then `story_atom_enrich_start {project_id}` and poll `story_atom_run {run}`. Read the story back to the person; only when they say yes call `story_atom_projects {action:'confirm_story'}`. Never confirm on their behalf.
-   - `failed` or `blocked` with `provider_task_failures`: call `story_atom_pregraph_retry {project_id, task_key}` once per task.
+   - `failed` or `blocked` with `provider_task_failures`: call `story_atom_pregraph_retry {project_id}` once. It retries every failed task in one run and reuses every answered one. Repeat while each retry leaves fewer failures, at most 3 times; then report the blocker.
    - A missing or empty graph after a run: `story_atom_pregraph_recover`.
    - `RUN_INTERRUPTED`: wait about 30 seconds and call `story_atom_pregraph_start` again (it resumes from its cursor), at most 3 times.
    - A transport error: retry for up to 60 seconds before reporting a blocker.

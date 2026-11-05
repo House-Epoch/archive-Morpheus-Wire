@@ -32,8 +32,8 @@ test('FIX 1: concurrency is capped: 40 calls of one build never have more than 5
   assert.equal(gov.stats().peak_in_flight, 5);
 });
 
-test('defaults (Nik 2026-10-29): 1000 in flight, one retry, a 5000-call runaway budget, warm-up on', () => {
-  assert.equal(GOVERNOR_DEFAULTS.maxInFlight, 1000);
+test('defaults (Nik 2026-10-29, 2026-11-05): 2000 in flight, one retry, a 5000-call runaway budget, warm-up on', () => {
+  assert.equal(GOVERNOR_DEFAULTS.maxInFlight, 2000);
   assert.equal(GOVERNOR_DEFAULTS.maxRetries, 1);
   assert.equal(GOVERNOR_DEFAULTS.budget, 5000);
   assert.equal(GOVERNOR_DEFAULTS.warmup, true);

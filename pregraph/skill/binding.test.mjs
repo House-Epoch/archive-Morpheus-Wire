@@ -1728,12 +1728,12 @@ test('runPresenceWave: one call per time point, and the answer becomes that time
   assert.deepEqual(out.entries, [{ time_point: 'a', location: 'l1', cast: ['p1', 'p2'], action: 'Ada greets Bo.' }, { time_point: 'b', cast: [] }]);
 });
 
-test('runPresenceWave: a call that hangs is cut and asked once more', async () => {
+test('runPresenceWave: a call that fails is asked once more', async () => {
   const nodes = [{ id: 'l1', kind: 'locations', name: 'Hall' }];
   const g = { nodes: new Map(nodes.map(n => [n.id, n])), semantic: [], parents: {}, tps: [{ id: 'a', text: 'A' }], byKind: k => nodes.filter(n => n.kind === k) };
   let calls = 0;
-  const ask = ({ signal }) => { calls++; if (calls > 1) return Promise.resolve({ text: JSON.stringify({ location: 'l1', present: [], done: '' }), input: 1, output: 1 }); return new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('timed out')))); };
-  const out = await runPresenceWave({ config: { microCallMs: 5 }, ask, record: async () => {}, project: 'x' }, g);
+  const ask = () => { calls++; if (calls > 1) return Promise.resolve({ text: JSON.stringify({ location: 'l1', present: [], done: '' }), input: 1, output: 1 }); return Promise.reject(new Error('network: timed out')); };
+  const out = await runPresenceWave({ config: {}, ask, record: async () => {}, project: 'x' }, g);
   assert.equal(calls, 2);
   assert.deepEqual(out.entries, [{ time_point: 'a', location: 'l1', cast: [] }]);
 });

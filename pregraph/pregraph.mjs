@@ -54,6 +54,9 @@ export const CONFIG = {
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Per-build governor (governor.mjs): in-flight cap, call budget, retry policy and the one model each role may use.
   maxInFlight: GOVERNOR_DEFAULTS.maxInFlight,
+  // One provider attempt's longest wait for its answer, counted from when it has its slot (EJ 2026-11-05: a call never
+  // answered held a 1,055-moment build until a deploy cut it off). A timeout is a dropped connection: retried like one.
+  requestMs: Math.max(1000, num(env.PREGRAPH_REQUEST_MS, 180000)),
   callBudget: GOVERNOR_DEFAULTS.budget,
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
   stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 4)),
@@ -148,7 +151,8 @@ async function governed(config, model, signal, request, rate) {
     rate.limited++; rate.waited += e.wait_ms;
     config.onRateLimit?.({ attempt: rate.limited, wait_ms: e.wait_ms, code: e.code, limits: e.headers ? limitsOf(e.headers) : null });
   };
-  try { return await governorOf(config).send(model, s => request(signal ? AbortSignal.any([signal, s]) : s), onRetry); }
+  const requestMs = config.requestMs ?? CONFIG.requestMs;
+  try { return await governorOf(config).send(model, s => request(AbortSignal.any([...(signal ? [signal] : []), s, AbortSignal.timeout(requestMs)])), onRetry); }
   catch (e) {
     if (e instanceof GovernorGaveUp) return e.response;
     if (e?.buildAbort || signal?.aborted) throw e;

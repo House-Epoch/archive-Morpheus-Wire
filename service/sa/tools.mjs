@@ -118,8 +118,8 @@ export const TOOLS = [
     description: 'Recover a graph_missing run in the same owned project using only succeeded durable provider-task results. Optional source_text imports the exact owner-held Studio source when Story Atom has no source rows. It never calls a provider and refuses if receipts or empty-graph preconditions are missing. Poll story_atom_run {run}.',
     inputSchema: obj({ project_id: project, source_run_id: s('The existing Studio graph_missing run id being recovered.'), source_text: s('Exact source text already stored for this same owner and project; used only when canonical Story Atom source rows are missing.'), source_name: s('Original source filename, when available.') }, ['project_id', 'source_run_id']) },
   { name: 'story_atom_pregraph_retry', annotations: WRITE,
-    description: 'Manually retry one failed model task from an owned project graph build. Supply the exact task_key shown in the failed run. Only that failed task receives a new attempt generation; completed model tasks are reused from the durable ledger.',
-    inputSchema: obj({ project_id: project, task_key: s('Exact 64-character task key shown in provider_task_failures.') }, ['project_id', 'task_key']) },
+    description: 'Retry the failed model tasks of an owned project graph build in one run. With no task_key every failed or stranded task gets a new attempt generation; with task_key only that one does. Completed model tasks are reused from the durable ledger. Poll story_atom_run {run}.',
+    inputSchema: obj({ project_id: project, task_key: s('Optional: one exact 64-character task key from provider_task_failures. Leave it out to retry them all.') }, ['project_id']) },
   { name: 'story_atom_timegraph_start', annotations: WRITE,
     description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
@@ -275,7 +275,8 @@ async function callToolCore(ctx, user, name, a = {}) {
     }
     case 'story_atom_pregraph_retry': {
       await owned();
-      if (!/^[0-9a-f]{64}$/.test(a.task_key || '')) fail('TASK_NOT_RETRYABLE');
+      if (a.task_key == null || a.task_key === '') return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig, retryAll: true })) };
+      if (!/^[0-9a-f]{64}$/.test(a.task_key)) fail('TASK_NOT_RETRYABLE');
       const task = await store.get('sa_provider_tasks', { project_id: a.project_id, task_key: a.task_key });
       if (!task || !['failed', 'in_flight'].includes(task.state)) fail('TASK_NOT_RETRYABLE');
       return { project_id: a.project_id, ...(await startPregraphRun(store, user, a.project_id, { config: deps.pregraphConfig, retryTaskKey: a.task_key })) };

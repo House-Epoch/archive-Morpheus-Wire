@@ -16,8 +16,9 @@ const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
 
 // Nik 2026-10-29: 1000 text calls at a time, one retry; the budget is the runaway guardrail (a 6334-word script needs ~600 calls).
+// Nik 2026-11-05: 2000 at a time, so a feature script's one-call-per-moment waves (1,055 moments) go out in one wave.
 export const GOVERNOR_DEFAULTS = Object.freeze({
-  maxInFlight: Math.max(1, num(env.PREGRAPH_MAX_IN_FLIGHT, 1000)),
+  maxInFlight: Math.max(1, num(env.PREGRAPH_MAX_IN_FLIGHT, 2000)),
   budget: Math.max(1, num(env.PREGRAPH_CALL_BUDGET, 5000)),
   maxRetries: Math.max(0, Math.min(3, num(env.PREGRAPH_MAX_RETRIES, 1))),
   warmup: true,

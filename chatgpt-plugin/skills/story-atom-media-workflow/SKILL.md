@@ -76,7 +76,7 @@ clear approval. A beat is one time point (about 25 tokens) and one time point is
 Build the graph with one call: `story_atom_pregraph_start {project_id}` after
 `story_atom_start` (ingest only), then poll `story_atom_run {run}` about every
 5 seconds (a polling interval). Never window the script and never call `story_atom_next` or
-`story_atom_submit`. A failed task: `story_atom_pregraph_retry` once per task;
+`story_atom_submit`. Failed tasks: `story_atom_pregraph_retry {project_id}` once, which retries them all in one run;
 a missing graph: `story_atom_pregraph_recover`; `RUN_INTERRUPTED`: wait about
 30 seconds and start again, at most 3 times. Keep one active graph writer.
 
