@@ -349,6 +349,7 @@ export function createSqliteClient(db) {
           const gteFilter = {};
           const orders = [];
           let limitVal;
+          let rangeVal;
           const runSelect = async () => {
             try {
               let rows = await db.select(tbl, eqFilter, { order: orders });
@@ -358,6 +359,7 @@ export function createSqliteClient(db) {
               const total = rows.length;
               if (opts?.count === 'exact' && opts?.head === true) return { data: null, count: total, error: null };
               if (limitVal !== undefined) rows = rows.slice(0, limitVal);
+              if (rangeVal) rows = rows.slice(rangeVal[0], rangeVal[1] + 1);
               return { data: rows.map(r => projectCols(r, columns)), count: total, error: null };
             } catch (error) {
               return { data: null, count: null, error: { message: error.detail || error.message || 'select_failed', code: error.code } };
@@ -368,6 +370,7 @@ export function createSqliteClient(db) {
             gte(col, val) { gteFilter[col] = val; return q; },
             order(col, { ascending = true } = {}) { orders.push([col, ascending !== false]); return q; },
             limit(n) { limitVal = n; return q; },
+            range(from, to) { rangeVal = [from, to]; return q; }, // Inclusive at both ends, like Supabase.
             async maybeSingle() {
               const r = await runSelect();
               return { data: r.data?.[0] ?? null, error: r.error };

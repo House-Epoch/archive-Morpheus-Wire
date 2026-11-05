@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createSqliteDb, localDbPath } from './sqlite-db.mjs';
+import { createSqliteClient, createSqliteDb, localDbPath } from './sqlite-db.mjs';
 
 const P = 'project_julie_opening';
 const W = 'workspace_main';
@@ -395,6 +395,21 @@ test('createSqliteClient: 100% SQLite persistence for money (wallet, prefs, cost
 
     // 4. Verify zero loose files were created in emptyDataDir
     assert.equal(fs.existsSync(emptyDataDir), false, 'no file-backend directory created when using SQLite client');
+    db.close();
+  });
+});
+
+test('client: range pages rows, inclusive at both ends like Supabase (project deletion reads this way)', async () => {
+  await tmp(async file => {
+    const db = createSqliteDb(file);
+    await db.insert('t', Array.from({ length: 5 }, (_, n) => ({ user_id: 'u', project_id: 'p', n })));
+    await db.insert('t', [{ user_id: 'u', project_id: 'other', n: 9 }]);
+    const client = createSqliteClient(db);
+    const page = async (from, to) => (await client.from('t').select('*').eq('user_id', 'u').eq('project_id', 'p').order('n').range(from, to)).data.map(r => r.n);
+    assert.deepEqual(await page(0, 1), [0, 1]);
+    assert.deepEqual(await page(2, 3), [2, 3]);
+    assert.deepEqual(await page(4, 5), [4]);
+    assert.deepEqual(await page(6, 7), []);
     db.close();
   });
 });
