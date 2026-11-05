@@ -94,7 +94,7 @@ test('location_icon: image 1 is the location\'s step 1 draft (its current link),
   const h = harness({ sa: SA_STYLE, links: { location_diner: [link('location_draft', DRAFT)] } });
   await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: ['booth'], lighting: 'warm amber' } }));
   assert.deepEqual(h.spec().inputs, [image(DRAFT, 'location_diner'), image(STYLE, 'media_style_0001')]);
-  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'icon', slot: 'location_icon', association_meta: { made_with: 2 } });
+  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'icon', slot: 'location_icon', association_meta: { made_with: 3 } });
 });
 
 test('sub-location: image 1 is its PARENT\'s step 1 draft, never its own', async () => {

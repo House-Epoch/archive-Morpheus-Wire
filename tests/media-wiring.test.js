@@ -108,7 +108,7 @@ test('round 2: location and sub-location outputs link by role and slot to their 
     inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'style' }] }));
   assert.deepEqual(h.spec().association, { node: 'sublocation_booth', role: 'icon', slot: 'location_icon', association_meta: { parent_node: 'location_diner', made_with: 2 } });
   await prepareProviderJob(h.ctx, prep('location_final', { node: 'location_diner', inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'perspective' }] }));
-  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_topdown', association_meta: { made_with: 2 } });
+  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_topdown', association_meta: { made_with: 3 } });
   assert.equal(presetAssociation('storyboard', { node: 'time_point_0001' }), null, 'a storyboard names its own association');
   assert.deepEqual(presetAssociation('cast_turnaround', { node: 'character_julie' }), { node: 'character_julie', role: 'sheet', slot: 'cast_turnaround' }, 'a wave-made cast sheet is linked and cut');
   assert.deepEqual(keepDraftAsTopdown({ node: 'location_diner', draft_media_id: draft }),

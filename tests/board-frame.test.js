@@ -18,7 +18,7 @@ const WS = 'workspace_trailer';
 const LEGEND = ['A001–A002 = Stone bed — A long bed.', 'A003 = Table', 'A004 = Name One (person) — Blue coat.', 'A005 = Name Two (person)'].join('\n');
 const CAST = { cast: true, location: true };
 
-test('the prompt opens by keeping the geometry and shot, and adds no action, clothes or descriptions', () => {
+test('the prompt opens by keeping the geometry and shot, and adds no clothes or descriptions', () => {
   const p = boardFramePrompt({ where: 'Room', time_of_day: 'night', legend: LEGEND, cast: true, style: true, location: true });
   assert.ok(p.startsWith('Edit image 1. Maintain the original geometry and shot angle to create a new scene with the actors, as a new cinematic still, from the pre-conceptual placement and imaging in image 1, Room, night.'));
   assert.match(p, /Every edge in image 1 stays where it is/);
@@ -35,7 +35,7 @@ test('the objects keep their codes and names', () => {
   const p = boardFramePrompt({ legend: LEGEND, cast: true, location: true });
   assert.match(p, /A001–A002 = Stone bed\n/);
   assert.match(p, /A003 = Table/);
-  assert.match(p, /Leave out every tag, label, ring and arrow\. No text\.$/);
+  assert.match(p, /Leave out every tag, label, ring and arrow\. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes\.$/);
 });
 
 test('the image numbers follow the images sent, the location last', () => {
@@ -57,7 +57,7 @@ test('a frame with nobody in it asks for no actors', () => {
 
 test('the prompt names no project: only the fields it is given', () => {
   const p = boardFramePrompt({ legend: '', location: false });
-  assert.equal(p, 'Edit image 1. Maintain the original geometry and shot angle to create a new scene, as a new cinematic still, from the pre-conceptual placement and imaging in image 1. Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure. Leave out every tag, label, ring and arrow. No text.');
+  assert.equal(p, 'Edit image 1. Maintain the original geometry and shot angle to create a new scene, as a new cinematic still, from the pre-conceptual placement and imaging in image 1. Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure. Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 });
 
 test('the route builds its prompt from its fields', () => {

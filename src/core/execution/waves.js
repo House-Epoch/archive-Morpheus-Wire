@@ -163,12 +163,19 @@ const ROUTE_OF_SLOT = Object.freeze({ cast_turnaround: 'cast_turnaround', locati
 async function olderWork(ctx, project_id, workspace_id, stale) {
   if (!ctx.storyAtom.workspaceNodes) return [];
   const { nodes = [], time_points = [] } = await ctx.storyAtom.workspaceNodes(ctx.owner, project_id, workspace_id);
-  const seen = new Set(stale.map(s => s.node + '|' + s.media_id)), out = [];
+  const seen = new Set(stale.map(s => s.node + '|' + s.media_id)), out = [], boardLinks = new Map();
+  // Frames made since carry the stamp. An earlier frame's is on the picture it came from, linked on its board.
+  const stampOf = async l => {
+    const { made_with, board_node, grid_media_id } = l.association_meta ?? {};
+    if (made_with !== undefined || l.slot !== 'storyboard_frame' || !board_node || !grid_media_id) return made_with ?? 0;
+    if (!boardLinks.has(board_node)) boardLinks.set(board_node, (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: board_node })).links ?? []);
+    return boardLinks.get(board_node).find(b => b.media_id === grid_media_id)?.association_meta?.made_with ?? 0;
+  };
   for (const node of [...new Set([...nodes, ...time_points])]) {
     const links = ((await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? []).filter(l => ROUTE_OF_SLOT[l.slot] && !l.is_stale && l.is_current !== false);
     for (const slot of new Set(links.map(l => l.slot))) {
       const version = PROCESS_VERSIONS[ROUTE_OF_SLOT[slot]], ofSlot = links.filter(l => l.slot === slot);
-      if (ofSlot.some(l => (l.association_meta?.made_with ?? 0) >= version)) continue;
+      if ((await Promise.all(ofSlot.map(stampOf))).some(made => made >= version)) continue;
       const here = ofSlot.find(l => l.workspace_id === workspace_id) ?? ofSlot[0];
       if (!seen.has(node + '|' + here.media_id)) out.push({ node, media_id: here.media_id, reason: 'Made by an older process: this rebuilds it with the current one.' });
     }
