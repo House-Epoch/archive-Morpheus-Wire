@@ -246,3 +246,14 @@ test('a rebuild of a stale location remakes both pictures, at 16:9 with a world'
   assert.deepEqual(off.items.map((i) => i.route), ['location_icon', 'location_final']);
   assert.equal(off.items[0].params.aspect_ratio, '1:1');
 });
+
+test('a rebuild with worlds on does not remake a location draft, a step worlds no longer use', async () => {
+  const rows = { media_draft: { role: 'reference', slot: 'location_draft' }, media_icon: { role: 'icon', slot: 'location_icon' } };
+  const ctx = (extra) => ({ owner: 'o', config: {}, repo: { media: async (_o, action, p) => (action === 'link_of' ? rows[p.media_id] : {}) },
+    storyAtom: { staleSet: async () => [{ node, media_id: 'media_draft', reason: 'r' }, { node, media_id: 'media_icon', reason: 'r' }] }, ...extra });
+  const on = await waveItems(ctx({ spatial: {}, worldWriter: {} }), 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(on.items.map((i) => i.route), ['location_icon']);
+  assert.deepEqual(on.unrouted, []);
+  const off = await waveItems(ctx({}), 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(off.items.map((i) => i.route), ['location_draft', 'location_icon']);
+});
