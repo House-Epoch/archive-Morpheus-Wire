@@ -22,7 +22,7 @@ const instructionsFor = (scope, duration, guides) => `You stage one storyboard a
 Write one <Scene id="${SCENE}" at="${scope}" duration={${duration}}> with a <Cast> holding each person's id, name and a descriptor of what they wear, and one <Beat t label> per moment, in order, evenly across the duration. The label is what happens in that moment.
 Each beat has its own <Shot>. Pick the shot type and side that best tell that moment, stay close enough that people read clearly, and do not shoot two beats the same way. Name only poses from the guide, and read what a pose does: seated poses sit down. People must not stand inside furniture.
 Answer with one \`\`\`jsx block holding the whole scene. You then get one snapshot per moment and a list of what each tag in it is.
-Check each snapshot against its moment. Is the right person in the shot, standing where the moment needs them? Would someone reading the moment recognise it here? Is anyone hidden or inside furniture? Does every thing sit where it would in life: food, plates and glasses on a table, counter or tray in a hand, not on the floor? If not, put it there for the scene with <Move> or <Set field="on">.
+Check each snapshot against its moment. Is the right person in the shot, standing where the moment needs them? Would someone reading the moment recognise it here? Is anyone hidden or inside furniture? Then look at each snapshot as a production designer would: would anyone walking into this moment see something that never happens in real life, a thing where nobody would put it or resting on nothing, a space that does not work the way people use it? Fix it for the scene with <Move> or <Set field="on">.
 These are stand-in mannequins for placement only. Faces, clothes, hands and small gestures are painted later, so do not chase them. Fix only what would mislead the painter about who is where and what the camera sees. Most scenes need two or three rounds.
 If something is wrong, answer with a new \`\`\`jsx block. When each moment reads, answer with the single word DONE on its own line.
 
@@ -111,8 +111,9 @@ export const runningScenes = new Map();
 
 // A scene is staged in a world. One older than the place's current world was staged in a version that is gone.
 // Raise this when a change to staging, such as a new stand-in, should reach scenes already staged: the next frame made there stages it again.
-// 2: things rest where they would in life, and each look checks it (Nik 2026-11-05: food on the bar floor).
-export const SCENE_PROCESS = 2;
+// 3: each look judges the space as a real, working place and fixes what no one would ever see (Nik 2026-11-05: food on the bar floor;
+// "it needs to be functional, it needs to be rational", never a list of things).
+export const SCENE_PROCESS = 3;
 export const sceneIsCurrent = (scene, world) => (scene.association_meta?.made_with ?? 0) >= SCENE_PROCESS && (!scene.created_at || !world?.created_at || scene.created_at >= world.created_at);
 export async function worldLinkOf(ctx, project_id, place) {
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
