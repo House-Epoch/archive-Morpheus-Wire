@@ -238,7 +238,7 @@ export async function dissectAfterIngest(ctx, job, file) {
     const board = d.board.node || a.node;
     const { original, problems } = await checkedFrame(file.bytes);
     const id = await storeDerived(ctx, project_id, { bytes: original, filename: 'frame_' + d.cell + '.png', kind: 'morpheus.frame/v1', of_media_id: file.media_id, details: { cell: d.cell, time_point: d.time_point, problems } });
-    await link(id, { node: d.time_point, role: 'frame', slot: 'storyboard_frame', time_point: d.time_point, association_meta: { cell: d.cell, board_node: board, grid_media_id: file.media_id, problems } }, 'frame-' + job.job_id);
+    await link(id, { node: d.time_point, role: 'frame', slot: 'storyboard_frame', time_point: d.time_point, association_meta: { cell: d.cell, board_node: board, grid_media_id: file.media_id, problems, ...(a.association_meta?.made_with ? { made_with: a.association_meta.made_with } : {}) } }, 'frame-' + job.job_id);
     out.media.push({ time_point: d.time_point, media_id: id });
     const frames = [];
     for (const tp of d.board.time_points) {

@@ -90,9 +90,11 @@ export async function prepareWaveItem(ctx, p) {
   }
   if (request.route === 'clip') return prepareClipItem(ctx, p, request);
   if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
-  const graph = await itemGraph(ctx, p, request);
+  const { state_nodes = [], ...graph } = await itemGraph(ctx, p, request);
+  // A prop's grid cuts into the prop and each of its confirmed states, in the order the prompt lists them.
+  const dissect = request.route === 'prop_grid' ? { dissect: { kind: 'prop_grid', cells: [request.node, ...state_nodes].map(node => ({ node })) } } : {};
   // The prompt field is the provider's default: a wave item never names its own.
-  return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  return prepareProviderJob(ctx, { ...request, ...dissect, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 // A storyboard item of an approved wave builds its own inputs (EJ 2026-10-26): Story Atom gives the board holding the item's time point
 // (cells with verbatim source, location, cast, props, style line, and each entity's confirmed states with their time points); this
@@ -308,10 +310,17 @@ export function boardFrameJob({ time_point, render, legend, sheets, style = null
   const cell = cells[index];
   return {
     inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location) },
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
+}
+
+// The people a frame paints are the people staged in its snapshot, whoever the time point's words name: the legend is what the snapshot shows.
+export function frameCast(legend, cast = [], fallback = []) {
+  const named = new Set(String(legend).split('\n').map(l => /^\S+ = (.+?) \(person\)/.exec(l.trim())?.[1].trim().toLowerCase()).filter(Boolean));
+  const staged = cast.filter(c => named.has(String(c.name ?? '').trim().toLowerCase())).map(c => c.node);
+  return staged.length ? staged : fallback;
 }
 
 async function prepareBoardFrameItem(ctx, p, request) {
@@ -326,7 +335,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
   const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
   await fillStyleRef(ctx, { project_id, workspace_id }, compose);
-  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [tp] });
+  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: frameCast(legend, compose.cast, tp.cast) }] });
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
   const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, dissect, workspace_id });
   return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
@@ -488,7 +497,7 @@ async function startCastCellsItem(ctx, p, request) {
 
 // The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
 // stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
-const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
+const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'state_nodes', 'style_line', 'location_slice'];
 export async function itemGraph(ctx, p, request) {
   const raw = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
   // Story Atom answers a place with `location` (its slice, which carries the name), a person with `identity`, a prop with `prop_slice`:

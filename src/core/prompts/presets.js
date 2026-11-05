@@ -60,7 +60,7 @@ export function worldTopDownPrompt({ name, description, items, style_line, persp
     `Detail goes on and in what is already there: ${WORLD_DETAIL} Outside the walls, plain ground only.`,
     worldItems(items),
     perspective && 'Image 2 is the same place seen from inside: take only its materials, colours and plants from it. It changes no position, size or framing in image 1.',
-    'No people, no text.');
+    'No people. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
 
 export function worldPerspectivePrompt({ name, description, items, lighting, style_line }) {
@@ -68,7 +68,7 @@ export function worldPerspectivePrompt({ name, description, items, lighting, sty
     `Keep exactly: the camera position, lens and perspective; ${WORLD_KEEP} and distance from the camera. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL}`,
     worldItems(items),
-    'No people, no text.');
+    'No people. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
 
 // A grounding render is the space's real geometry, so the painter is told to hold to it, not take it as inspiration.
@@ -378,7 +378,7 @@ export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) 
 // location last, so the location and look come through. The words say only what each block is, the room and the time: action, clothes and
 // descriptions all moved things. Blind: every word beyond the fixed text comes from the fields.
 const FRAME_PERSON = /^\S+ = .+? \(person\)/;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '' }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -395,7 +395,8 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',
     objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
-    'Leave out every tag, label, ring and arrow. No text.');
+    clean(action) && `In this moment: ${clean(action)}`,
+    'Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
 
 // Spec line 279 (E · FLOW step 2): "template + tagged references + style sentence + PRESET edit prompt". Input order (Nik 2026-10-28, D-20261028-016):
