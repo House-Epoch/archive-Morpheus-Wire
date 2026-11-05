@@ -6,7 +6,7 @@ import { requiredMedia } from '../../service/sa/media.mjs';
 
 const P = 'project_board_states', W = 'workspace_main';
 const tp = n => 'time_point_000' + n;
-async function seed(extraNodes = []) {
+async function seed(extraNodes = [], alsoCast = []) {
   const store = createStore({}, { log: () => {} });
   await store.insert('sa_projects', { id: P, name: 'x' });
   for (const n of [
@@ -23,7 +23,7 @@ async function seed(extraNodes = []) {
     ...extraNodes,
   ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
   const rows = [
-    { id: tp(1), order: 1, text: 'Ivo pushes the cart.', location: 'location_yard', cast: ['character_ivo'], props: ['prop_cart'] },
+    { id: tp(1), order: 1, text: 'Ivo pushes the cart.', location: 'location_yard', cast: ['character_ivo', ...alsoCast], props: ['prop_cart'] },
     { id: tp(2), order: 2, text: 'Rain.', location: 'location_yard', cast: ['character_ivo'], props: ['prop_cart'] },
   ];
   for (const r of rows) await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], ...r });
@@ -43,7 +43,7 @@ test('board inputs carry each entity\'s confirmed states pinned inside the board
 
 test('a character is done by a whole sheet the person linked (role sheet, or a reference marked as a turnaround), never a crop alone or a portrait', async () => {
   const ref = (slot, label) => ({ link_id: 'l_' + (slot ?? label ?? 'x'), media_id: 'media_' + 'a'.repeat(32), role: 'reference', slot, ...(label ? { label } : {}) });
-  const need = async media => (await requiredMedia(await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media }]), P, W))
+  const need = async media => (await requiredMedia(await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media }], ['character_nia']), P, W))
     .some(i => i.node === 'character_nia' && i.slot === 'cast_turnaround');
   assert.equal(await need([ref(null, 'portrait')]), true);
   assert.equal(await need([ref('cast_turnaround_back')]), true, 'a back crop is not the sheet');
@@ -66,7 +66,7 @@ test('a cast identity\'s age said only in words reads back as written; a stated 
 test('the sheet field: filled when the front piece lands (also when an old link is handed again with its slot), a skip is kept and needs no sheet, the board carries it', async () => {
   const { linkMedia } = await import('../../service/sa/media.mjs');
   const store = await seed([{ id: 'character_nia', kind: 'characters', name: 'Nia', fields: {}, time_points: [tp(1)], media: [] },
-    { id: 'character_oto', kind: 'characters', name: 'Oto', fields: { sheet: 'skip' }, time_points: [tp(1)], media: [] }]);
+    { id: 'character_oto', kind: 'characters', name: 'Oto', fields: { sheet: 'skip' }, time_points: [tp(1)], media: [] }], ['character_nia', 'character_oto']);
   const m = c => 'media_' + c.repeat(32);
   const node = async id => store.get('sa_nodes', { project_id: P, id });
   await linkMedia(store, { project_id: P, link_id: 'link_' + 'a'.repeat(32), node: 'character_ivo', media_id: m('a'), role: 'reference', workspace_id: W });
@@ -78,7 +78,7 @@ test('the sheet field: filled when the front piece lands (also when an old link 
   const need = (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
   assert.deepEqual(need, ['character_nia'], 'filled and skipped are done; empty is not');
   const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(1) });
-  assert.deepEqual(b.cast.map(c => [c.node, c.sheet]), [['character_ivo', m('a')]]);
+  assert.deepEqual(b.cast.map(c => [c.node, c.sheet]).sort(), [['character_ivo', m('a')], ['character_nia', null], ['character_oto', 'skip']]);
 });
 
 test('identity = image: a cast member with a linked reference portrait resolves appearance, age and wardrobe from the image identity when unset', async () => {
@@ -117,7 +117,7 @@ test('Nik 2026-10-30: one sheet per person; Chou born_from Madame Chou gives one
   const store = await seed([
     { id: 'character_madame_chou', kind: 'characters', name: 'Madame Chou', fields: {} },
     { id: 'character_chou', kind: 'characters', name: 'Chou', fields: {}, time_points: [tp(1)], media: [sheet] },
-  ]);
+  ], ['character_chou']);
   await store.insert('sa_edges', { project_id: P, child_id: 'character_chou', parent_id: 'character_madame_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
   const cast = async () => (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
   assert.deepEqual(await cast(), ['character_ivo', 'character_madame_chou'],
@@ -138,6 +138,7 @@ test('wardrobe beyond main outfit, sublocation when room_matters is true, and re
       staging: { [tp(1)]: { visible_cast: [{ id: 'character_ivo' }], referenced_cast: ['character_offscreen'] } },
     }, time_points: [tp(1)] },
   ]);
+  await store.update('sa_time_points', { project_id: P, id: tp(2) }, { location: 'location_inner_room' });
   const req = await requiredMedia(store, P, W);
   assert.ok(!req.some(i => i.node === 'character_offscreen'), 'referenced_cast off-camera character is excluded from required media');
   assert.ok(!req.some(i => i.node === 'wardrobe_main'), 'main outfit worn on the turnaround sheet needs no separate wardrobe item');

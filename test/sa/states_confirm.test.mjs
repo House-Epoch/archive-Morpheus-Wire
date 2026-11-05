@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitForm } from '../../service/sa/forms.mjs';
+import { submitTimePointForm } from '../../service/sa/time_points.mjs';
 import { submitStateForm, statesAction, stateConfirmed } from '../../service/sa/states.mjs';
 import { createWorkspace } from '../../service/sa/workspaces.mjs';
 import { requiredMedia } from '../../service/sa/media.mjs';
@@ -15,6 +16,7 @@ async function julie() {
   const fx = await projectWithTimePoints(4);
   const { store, project_id } = fx;
   await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Julie', time_points: [1, 2, 3, 4].map(tp) }] });
+  await submitTimePointForm(store, { project_id, entries: [1, 2, 3, 4].map(n => ({ time_point: tp(n), cast: ['character_julie'] })) });
   await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
   return fx;
 }

@@ -304,29 +304,22 @@ export async function requiredMedia(store, project_id, workspace_id) {
   };
   const tpById = new Map(tps.map(t => [t.id, t]));
   const stagedVisible = new Set();
-  const stagedReferenced = new Set();
   for (const n of nodes) {
     if (n.kind !== 'information' || !n.id.startsWith('information_scene_staging_') || !n.fields?.staging) continue;
     for (const [tpId, st] of Object.entries(n.fields.staging)) {
       if (!inWs.has(tpId) || !st || typeof st !== 'object') continue;
       for (const v of (Array.isArray(st.visible_cast) ? st.visible_cast : [])) {
-        if (v?.id) stagedVisible.add(v.id);
-      }
-      for (const r of (Array.isArray(st.referenced_cast) ? st.referenced_cast : [])) {
-        if (typeof r === 'string' && r) stagedReferenced.add(r);
+        if (v?.id) stagedVisible.add(canonOf(v.id));
       }
     }
   }
-  const onCamera = new Set([
-    ...tps.filter(x => inWs.has(x.id)).flatMap(t => t.cast || []),
-    ...stagedVisible,
-  ]);
   const present = new Set();
+  // A place, person or prop is here where a time point names it or the staging shows it. Its own time points also hold every moment it was only talked about.
   for (const n of nodes) {
-    if (!(n.time_points || []).some(t => inWs.has(t))) continue;
-    if (n.kind === 'characters' && stagedReferenced.has(n.id) && !onCamera.has(n.id)) continue;
-    present.add(n.id);
+    if (['locations', 'characters', 'props'].includes(n.kind)) continue;
+    if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   }
+  for (const id of stagedVisible) if (byId.has(id)) present.add(id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
   // A room gets no item of its own and reuses its top-level place's pictures, so a room on the workspace brings that place.
   for (const id of placesOfRooms(present, byId)) present.add(id);

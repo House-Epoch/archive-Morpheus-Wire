@@ -25,7 +25,7 @@ async function julie(n = 8) {
   await submitForm(store, { project_id, kind: 'goals', entries: [{ name: 'Escape', born_from: ['character_julie'], time_points: [tp(2)] }] });
   await submitForm(store, { project_id, kind: 'genre', entries: [{ name: 'Noir' }] });
   await submitForm(store, { project_id, kind: 'media_style', entries: [{ name: 'Ink wash', born_from: ['genre_noir'], time_points: [tp(1)] }] });
-  await submitTimePointForm(store, { project_id, entries: all.map((id, i) => ({ time_point: id, location: i < 2 ? 'location_bar' : i < 4 ? 'location_bar_top' : 'location_street' })) });
+  await submitTimePointForm(store, { project_id, entries: all.map((id, i) => ({ time_point: id, location: i < 2 ? 'location_bar' : i < 4 ? 'location_bar_top' : 'location_street', cast: i === 0 ? ['character_julie', 'character_evan'] : ['character_julie'] })) });
   return { ...fx, all };
 }
 

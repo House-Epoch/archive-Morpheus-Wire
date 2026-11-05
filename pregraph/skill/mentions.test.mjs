@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mentionClass, writeMentions, secondPass, mergePasses, answersOf, cuesIn, lastNamedActor, resolvedLine } from './mentions.mjs';
+import { sceneHeadingOf, mentionClass, writeMentions, secondPass, mergePasses, answersOf, cuesIn, lastNamedActor, resolvedLine } from './mentions.mjs';
 import { indexGraph } from './binding.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -195,4 +195,16 @@ test('the two mention prompts contain none of the project names', () => {
     const text = fs.readFileSync(path.join(here, 'prompts', f), 'utf8');
     assert.doesNotMatch(text, re, f);
   }
+});
+
+test('a mention gets the scene heading it plays under, however far back: the nearby text may name only some other place', () => {
+  const g = { tpIdx: new Map([['t1', 0], ['t2', 1], ['t3', 2], ['t4', 3]]), tps: [
+    { id: 't1', text: 'INT. CENTRAL PERK - DAY Rachel pours coffee.' },
+    { id: 't2', text: 'He works at the theatre down the block.' },
+    { id: 't3', text: 'You need a life outside this room. EXT. BLEECKER STREET - NIGHT Ross waits.' },
+    { id: 't4', text: 'He checks his watch.' },
+  ] };
+  assert.equal(sceneHeadingOf(g, 't2'), 'INT. CENTRAL PERK - DAY');
+  assert.equal(sceneHeadingOf(g, 't4'), 'EXT. BLEECKER STREET - NIGHT');
+  assert.equal(sceneHeadingOf({ tpIdx: new Map([['a', 0]]), tps: [{ id: 'a', text: 'Chapter one. Rain on the moor.' }] }, 'a'), null, 'prose has no heading');
 });

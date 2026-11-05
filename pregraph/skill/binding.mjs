@@ -61,7 +61,7 @@ const MENTION_SCHEMA = {
   locations: { kinds: ['locations'], relations: ['refers_to'] },
 };
 // Directive 59: the place a location sits inside (the parent field), from the Round 1 location grouping and mention calls.
-export const PARENT_DESC = 'the place this one sits inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it';
+export const PARENT_DESC = 'the place this one sits physically inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it, and null when this mention is itself a named place';
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {

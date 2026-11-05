@@ -16,7 +16,7 @@ async function seed() {
   for (const n of [
     { id: 'location_mill', kind: 'locations', name: 'the mill', fields: {} },
     { id: 'location_loft', kind: 'locations', name: 'loft', description: null, fields: { appearance: 'A low beamed loft with sacks along one wall.', contents: ['sacks'] } },
-    { id: 'location_grain_loft', kind: 'locations', name: 'grain loft', fields: { parent: 'location_mill', ...same('location_loft') } },
+    { id: 'location_grain_loft', kind: 'locations', name: 'Grain Loft', fields: { parent: 'location_mill', ...same('location_loft') } },
     { id: 'character_ora', kind: 'characters', name: 'Ora', fields: {} },
   ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
   const rows = [

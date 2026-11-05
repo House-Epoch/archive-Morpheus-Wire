@@ -1,3 +1,4 @@
+import { itemName } from '../sa/approval-confirmation.mjs';
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
 import {bootstrapUI} from './ui-bootstrap.mjs';
@@ -257,7 +258,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       estimate_credits:Number.isFinite(estimate)&&estimate>=0?estimate:null,
       title:wave?String(saved.wave||'Media').replaceAll('_',' '):'Media job',
       items:savedItems.map((item,index)=>({label:item.node
-        ? (names.get(item.node)||'Media item '+(index+1))+' · '+String(item.slot||'reference').replaceAll('_',' ')
+        ? itemName(item,names,index)+' · '+String(item.slot||'reference').replaceAll('_',' ')
         : String(item.label||'Media item '+(index+1)),credits:Number(item.credits),
         // The clip's video prompt frozen by Morpheus Wire (Nik 2026-10-31): text only, shown before approval.
         ...(typeof item.video_prompt?.text==='string'?{video_prompt:item.video_prompt.text.slice(0,2400)}:{})})),

@@ -133,6 +133,15 @@ export function windowFor(g, tp, win = WINDOW) {
   return windowLines(windowTps(g, tp, win));
 }
 
+/** The screenplay heading a moment plays under, from the nearest time point at or before it that holds one; null in prose. */
+export function sceneHeadingOf(g, tp) {
+  for (let i = g.tpIdx.get(tp) ?? -1; i >= 0; i--) {
+    const found = String(g.tps[i]?.text ?? '').match(/\b(?:INT|EXT)\.(?:\/(?:INT|EXT)\.)?(?:\s+[A-Z0-9'&/.,\-]+(?=\s|$))+/g);
+    if (found) return found[found.length - 1].trim();
+  }
+  return null;
+}
+
 /**
  * Directive 64 (location mentions): the window of one moment is the narrow one (~200 tokens) when it names another place; where the nearby
  * text names no place, the wide one (WIDE = 300 words, ~400 tokens). Returns {tps, wide}.
@@ -274,6 +283,7 @@ function wideRow(g, kind, m) {
     node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: wide ? wide.text : windowLines(tps),
     cues: cuesIn(tps), present: presentIn(g, kind, recent, m.time_point), characters_present: presentIn(g, 'characters', recent),
     last_named_actor: lastNamedActor(g, i), wide: true,
+    ...(kind === 'locations' && sceneHeadingOf(g, m.time_point) ? { scene_heading: sceneHeadingOf(g, m.time_point) } : {}),
     ...(g.tps[i]?.scene_flow ? { scene_flow: g.tps[i].scene_flow } : {}),
     ...(g.tps[i]?.beat ? { beat: g.tps[i].beat } : {}),
   };
@@ -334,7 +344,7 @@ export async function mentionRow(ctx, g, kind) {
     const { tps, wide } = kind === 'locations' ? locationWindow(g, m.time_point, placeNames) : { tps: windowTps(g, m.time_point), wide: false };
     return {
       node: m.node, name: m.text ?? nameOf(g, m.node), time_point: m.time_point, window: windowLines(tps), present: presentIn(g, kind, tps, m.time_point),
-      ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide } : {}),
+      ...(kind === 'locations' ? { context: contextAt(g, [g.tpIdx.get(m.time_point)], m.node), wide, ...(sceneHeadingOf(g, m.time_point) ? { scene_heading: sceneHeadingOf(g, m.time_point) } : {}) } : {}),
       ...(g.tps[g.tpIdx.get(m.time_point)]?.scene_flow ? { scene_flow: g.tps[g.tpIdx.get(m.time_point)].scene_flow } : {}),
       ...(g.tps[g.tpIdx.get(m.time_point)]?.beat ? { beat: g.tps[g.tpIdx.get(m.time_point)].beat } : {}),
     };

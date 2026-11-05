@@ -1,3 +1,4 @@
+import { mentionClass } from '../../pregraph/skill/mentions.mjs';
 // SAME AS - one identity, one record for media. A node whose semantic relations say same_as another node of its kind is that
 // node (semantics.mjs: nothing is retired or changed). The graph keeps both; the media reads (required media, board inputs,
 // location slices) fold each group into its canonical so a note written on one member reaches the frames that point at
@@ -335,6 +336,8 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
       if (empty(row.description) && !empty(m.description)) row.description = m.description;
       for (const [k, v] of Object.entries(m.fields || {})) {
         if (k === '_semantic_relations') continue;
+        // A vague word for a place ("room", "the bar") was used somewhere; where it was used says nothing of where the place sits.
+        if (k === 'parent' && row.kind === 'locations' && m.name && mentionClass(m.name)) continue;
         if (empty(row.fields[k]) && !empty(v)) row.fields[k] = v;
         else if (k === 'sheet' && row.fields.sheet === 'skip' && !empty(v) && v !== 'skip') row.fields.sheet = v;
       }

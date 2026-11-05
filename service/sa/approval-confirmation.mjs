@@ -5,6 +5,9 @@ import {ownedProject} from './projects.mjs';
 import {getWorkspace} from './workspaces.mjs';
 import {canonical} from './presses.mjs';
 
+// What a person reads on the card: a node's name, or the moment a frame belongs to (a time point has no name of its own).
+export const itemName=(item,names,index)=>names.get(item.node)||(item.time_point?'Moment '+Number(String(item.time_point).replace(/\D/g,'')):'Media item '+(index+1));
+
 export const PRESENTATION_TTL_MS=15*60*1000;
 const KIND='approval_confirmation',SCOPES=['projects:read','projects:write','media:read','media:write'];
 const fail=code=>{throw Error(code);};
@@ -166,7 +169,7 @@ export async function conversationApproval(ctx,user,a){
     if(row&&(row.result.decision||Date.parse(row.result.expires_at)>now))return receipt(row,w);
     const ids=[...new Set(w.items.map(i=>i.node).filter(x=>typeof x==='string'))].slice(0,25);
     const names=new Map((ids.length?await ctx.store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(n=>[n.id,n.name]));
-    const items=w.items.map((i,index)=>({label:(names.get(i.node)||'Media item '+(index+1))+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number(i.credits)}));
+    const items=w.items.map((i,index)=>({label:itemName(i,names,index)+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number(i.credits)}));
     const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages (one price)'})[w.wave]||'Media';
     const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items, estimated '+binding.estimate_credits+' Higgsfield credits. Do you approve this batch? Say yes to approve or no to decline. This covers only this frozen batch.';
     const result={user_id:user,binding,presentation_id:id+'.'+randomBytes(12).toString('hex'),presented_at:instant(now),expires_at:instant(now+PRESENTATION_TTL_MS),question,items,decision:null,outcome:'awaiting_person'};

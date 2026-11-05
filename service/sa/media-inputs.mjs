@@ -74,7 +74,7 @@ export function deliveryOfSpeaker(speaker, explicit = null) {
  * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
  */
 // The graph's own bookkeeping lands in a node's notes: what a mention may refer to, which parent was kept. Only what was written about the place is its notes.
-const BOOKKEEPING = /^(?:mention|refers_to|same_as|born_from|parent)\b.*(?:time_point_\d|Binding Round)/i;
+const BOOKKEEPING = /time_point_\d|Binding Round|^(?:graph_note|unresolved|mention resolved|role: extra)\b/i;
 const writtenNotes = v => (typeof v === 'string' ? v.split('\n').filter(l => !BOOKKEEPING.test(l.trim())).join('\n').trim() || null : v);
 
 export function stripPeople(text, names = []) {
@@ -353,7 +353,14 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   if (!loc && !who && !prop && !ward && !state) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
   if (who) out.identity = who;
-  if (prop) out.prop_slice = prop;
+  if (prop) {
+    out.prop_slice = prop;
+    // The prop's grid: the confirmed states, in the order required_media lists them.
+    const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+    const confirmed = nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && s.fields?.of_node === canonOf(node));
+    out.states = confirmed.map(s => clean(s.fields?.differences) || clean(s.name));
+    out.state_nodes = confirmed.map(s => s.id);
+  }
   if (ward) Object.assign(out, { wardrobe_slice: ward.wardrobe_slice, identity: ward.identity });
   if (state) out.state = state;
   return out;

@@ -60,7 +60,7 @@ const KIND_FIELDS = {
     lighting: enrich(text('Dominant lighting of the place.')),
     weather: enrich(text('Dominant weather at the place; empty for a place without weather.')),
     scene_looks: enrich(objects('How the place looks per scene: a list of {time_points: [ids], lighting, weather, look}.')),
-    room_matters: enrich({ type: 'boolean', description: 'True when this room is inside another place yet a scene takes place here and its own interior look matters for media.' }),
+    room_matters: enrich({ type: 'boolean', description: 'True when this room is inside another place yet a scene takes place here and its own interior look matters for media. A scene heading that names this room, or people working in it across moments, is a scene taking place here: the kitchen of Central Perk is true when a scene plays out in it, a booth only glimpsed is false.' }),
   },
   props: {
     appearance: text('How the object looks as stated.'),
