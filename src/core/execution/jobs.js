@@ -17,6 +17,7 @@ import { EXPLORATION_SLOT } from './exploration-import.js';
 import { legendLines } from './spatial-world.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
 import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
+import { PROCESS_VERSIONS } from './process-versions.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -396,7 +397,9 @@ export async function prepareProviderJob(ctx, p) {
   validateProviderArguments(tool, args);
   const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
   // A location or prop preset output is linked by its route (preset-links.js) unless the caller gives an association.
-  const association = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
+  const found = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
+  // What made this: a rebuild wave reads it to find work an older process made.
+  const association = found && PROCESS_VERSIONS[p.route] ? { ...found, association_meta: { ...found.association_meta, made_with: PROCESS_VERSIONS[p.route] } } : found;
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
       kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',

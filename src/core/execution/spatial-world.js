@@ -167,7 +167,7 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
     }
     log({ event: 'spatial_world_loop', scope, rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished });
     if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);
-    return { ...shots, bundle: await client.bundle(jobId), rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished };
+    return { ...shots, camera: state.camera, bundle: await client.bundle(jobId), rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished };
   } finally {
     await client.remove(jobId).catch(() => {});
   }
@@ -258,7 +258,7 @@ export async function storeWorld(ctx, { project_id, workspace_id, node, made }) 
     bundle: await storeDerived(ctx, project_id, { bytes: await packJson(made.bundle), filename: 'world_bundle.png', mime_type: 'image/png', kind: 'morpheus.spatial_world/v1', internal: true }),
   };
   for (const [part, media_id] of Object.entries(stored)) {
-    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, ...(part === 'view' && made.camera ? { camera: made.camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
   }
   ctx.log?.({ event: 'spatial_world_made', node, rounds: made.rounds, lookRounds: made.lookRounds, finished: made.finished });
   return stored;
@@ -275,7 +275,8 @@ async function isOffShape(ctx, project_id, link) {
 }
 
 // Every render is 16:9. A shot stored before that is taken again from the place's stored world, so nothing is painted from another shape.
-// The geometry is the same, so what was made from the world does not go stale. A camera the writer moved was not stored: this is the default view.
+// The camera the writer chose goes with it. Older worlds did not store one: those take the default view. What was painted from the old shot is
+// offered by a rebuild wave through its process version (waves.js PROCESS_VERSIONS), not by a stale mark, since the geometry is the same.
 async function reshootOffShape(ctx, { project_id, workspace_id, node, links }) {
   const shots = links.filter((l) => (l.slot === WORLD_SLOTS.top || l.slot === WORLD_SLOTS.view) && !l.is_stale && l.media_id);
   const off = [];
@@ -285,11 +286,12 @@ async function reshootOffShape(ctx, { project_id, workspace_id, node, links }) {
   if (!world) throw coded('world_off_shape', `A render of ${node} is not 16:9 and its world is not stored to shoot it again.`);
   const job = await ctx.spatial.create(await unpackJson(await bytesOf(ctx, project_id, world.media_id, { tagged: false })));
   try {
-    const made = await worldShots(ctx.spatial, job, '/world/' + node, null);
+    const camera = links.find((l) => l.slot === WORLD_SLOTS.view && !l.is_stale)?.association_meta?.camera ?? null;
+    const made = await worldShots(ctx.spatial, job, '/world/' + node, camera);
     for (const part of ['top', 'view']) {
       if (!off.some((l) => l.slot === WORLD_SLOTS[part])) continue;
       const media_id = await storeDerived(ctx, project_id, { bytes: made[part], filename: part === 'top' ? 'world_top_down.png' : 'world_inside.png', mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
-      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+      await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, ...(part === 'view' && camera ? { camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
     }
     await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('reshot-' + off[0].media_id).slice(0, 100), items: off.map((l) => ({ node, media_id: l.media_id, reason: 'This render was not 16:9. It was shot again from the same world.' })) });
     ctx.log?.({ event: 'spatial_world_reshot', node, slots: off.map((l) => l.slot) });

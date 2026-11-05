@@ -110,7 +110,9 @@ export function momentsOf(bi) {
 export const runningScenes = new Map();
 
 // A scene is staged in a world. One older than the place's current world was staged in a version that is gone.
-export const sceneIsCurrent = (scene, world) => !scene.created_at || !world?.created_at || scene.created_at >= world.created_at;
+// Raise this when a change to staging, such as a new stand-in, should reach scenes already staged: the next frame made there stages it again.
+export const SCENE_PROCESS = 1;
+export const sceneIsCurrent = (scene, world) => (scene.association_meta?.made_with ?? 0) >= SCENE_PROCESS && (!scene.created_at || !world?.created_at || scene.created_at >= world.created_at);
 export async function worldLinkOf(ctx, project_id, place) {
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];
   return links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale) ?? null;
@@ -134,7 +136,7 @@ export async function storeScene(ctx, { project_id, workspace_id, bi, made }) {
     await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
   }
   const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
-  await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
+  await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend, made_with: SCENE_PROCESS } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
   ctx.log?.({ event: 'spatial_scene_made', board: bi.node, rounds: made.rounds, looks: made.looks, finished: made.finished });
   return legend;
 }

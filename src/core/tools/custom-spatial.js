@@ -155,7 +155,7 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
     exists: session.base
       ? { code: 'world_changed', message: 'This world changed while you worked. Start again from the new version.', now: async () => (await worldLinkOf(ctx, project_id, session.node))?.media_id !== session.base }
       : { code: 'world_exists', message: 'Another writer finished this place first.', now: async () => hasFreshWorld(await linksOf(session.node)) },
-    store: async () => storeWorld(ctx, { project_id, workspace_id, node: session.node, made: { ...await worldShots(ctx.spatial, job, scope, state.camera), bundle: await ctx.spatial.bundle(job), rounds: session.rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished: Boolean(turn.finished) } }),
+    store: async () => storeWorld(ctx, { project_id, workspace_id, node: session.node, made: { ...await worldShots(ctx.spatial, job, scope, state.camera), camera: state.camera, bundle: await ctx.spatial.bundle(job), rounds: session.rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished: Boolean(turn.finished) } }),
   });
   if (session.base) {
     const reason = `The 3D world of ${session.node} was edited.`;
