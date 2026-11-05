@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { customScene, customWorld } from '../src/core/tools/custom-spatial.js';
-import { packJson, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
+import { ensureLocationWorld, packJson, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
 import { ensureBoardScene, SCENE_SLOT } from '../src/core/execution/spatial-scene.js';
 
 const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#445566' } }).png().toBuffer();
@@ -256,4 +256,45 @@ test('a rebuild with worlds on does not remake a location draft, a step worlds n
   assert.deepEqual(on.unrouted, []);
   const off = await waveItems(ctx({}), 'p', 'workspace_a', 'rebuild');
   assert.deepEqual(off.items.map((i) => i.route), ['location_draft', 'location_icon']);
+});
+
+const picture = (width, height) => sharp({ create: { width, height, channels: 3, background: '#445566' } }).png().toBuffer();
+const shapeSetup = async (views) => {
+  const s = setup(); await s.seed();
+  s.ctx.worldWriter = { write: async () => { throw new Error('the writer is not needed to shoot a stored world again'); } };
+  s.blobs.set('o/media_old_top', await picture(1024, 576));
+  s.blobs.set('o/media_old_view', views);
+  return s;
+};
+
+test('a stored square render is shot again from the stored world, the old one retired, with no writer', async () => {
+  const s = await shapeSetup(await picture(1024, 1024));
+  await ensureLocationWorld(s.ctx, { ...ids, node });
+  const [view] = fresh(s.links, node, WORLD_SLOTS.view);
+  assert.notEqual(view, 'media_old_view');
+  assert.equal(fresh(s.links, node, WORLD_SLOTS.view).length, 1);
+  assert.deepEqual(fresh(s.links, node, WORLD_SLOTS.top), ['media_old_top'], 'a render already 16:9 stands');
+  assert.deepEqual(fresh(s.links, node, WORLD_SLOTS.bundle), ['media_old_world'], 'the world itself did not change');
+  assert.deepEqual(s.client.createdWith, { version: 1, scopes: { [scope]: { w: 10, d: 8 } } });
+  const render = s.client.calls.filter((c) => c.name === 'spatial_render').at(-1);
+  assert.equal(render.args.width / render.args.height, 16 / 9);
+  assert.deepEqual(s.client.removed, ['job_1']);
+  assert.equal(s.links.find((l) => l.media_id === view).association_meta.legend, 'A001 = Table');
+  assert.deepEqual(s.changed, [], 'the geometry is the same, so nothing downstream goes stale');
+});
+
+test('a stored render already 16:9 is left alone', async () => {
+  const s = await shapeSetup(await picture(1024, 576));
+  assert.equal(await ensureLocationWorld(s.ctx, { ...ids, node }), null);
+  assert.deepEqual(fresh(s.links, node, WORLD_SLOTS.view), ['media_old_view']);
+  assert.equal(s.client.createdWith, null);
+});
+
+test('a square render with no stored world to shoot from stops the item, flagged, and is not painted from', async () => {
+  const s = await shapeSetup(await picture(1024, 1024));
+  s.links.find((l) => l.slot === WORLD_SLOTS.bundle).is_stale = true;
+  await assert.rejects(ensureLocationWorld(s.ctx, { ...ids, node }), (e) => e.code === 'world_off_shape');
+  assert.equal(s.flags.length, 1);
+  assert.match(s.flags[0].message, /world_off_shape/);
+  assert.deepEqual(fresh(s.links, node, WORLD_SLOTS.view), ['media_old_view']);
 });
