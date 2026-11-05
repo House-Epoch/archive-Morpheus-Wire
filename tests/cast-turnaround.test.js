@@ -206,7 +206,7 @@ test('a cast sheet with no association named is linked to its person as the whol
   h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links: [] } : media(owner, action, p));
   h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
   await prepareProviderJob(h.ctx, prep({ node: 'character_ada' }));
-  assert.deepEqual(h.spec().association, { node: 'character_ada', role: 'sheet', slot: 'cast_turnaround' });
+  assert.deepEqual(h.spec().association, { node: 'character_ada', role: 'sheet', slot: 'cast_turnaround', association_meta: { made_with: 2 } });
 });
 
 test('a portrait supplied on this workspace wins over one supplied on another', async () => {

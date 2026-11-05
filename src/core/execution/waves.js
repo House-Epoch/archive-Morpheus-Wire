@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { PROCESS_VERSIONS } from './process-versions.js';
+export { PROCESS_VERSIONS };
 import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
@@ -155,6 +157,25 @@ export function inspectBoardManifest(bi) {
 // A world's perspective is 16:9.
 const worldIcon = item => ({ ...item, params: { ...item.params, aspect_ratio: '16:9' }, ...(item.fallback_params ? { fallback_params: { ...item.fallback_params, aspect_ratio: '16:9' } } : {}) });
 
+const ROUTE_OF_SLOT = Object.freeze({ cast_turnaround: 'cast_turnaround', location_icon: 'location_icon', location_topdown: 'location_final', storyboard_frame: 'board_frame' });
+
+// What older processes made on this workspace's nodes, as stale_set rows. A slot with one current version on any workspace is done.
+async function olderWork(ctx, project_id, workspace_id, stale) {
+  if (!ctx.storyAtom.workspaceNodes) return [];
+  const { nodes = [], time_points = [] } = await ctx.storyAtom.workspaceNodes(ctx.owner, project_id, workspace_id);
+  const seen = new Set(stale.map(s => s.node + '|' + s.media_id)), out = [];
+  for (const node of [...new Set([...nodes, ...time_points])]) {
+    const links = ((await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? []).filter(l => ROUTE_OF_SLOT[l.slot] && !l.is_stale && l.is_current !== false);
+    for (const slot of new Set(links.map(l => l.slot))) {
+      const version = PROCESS_VERSIONS[ROUTE_OF_SLOT[slot]], ofSlot = links.filter(l => l.slot === slot);
+      if (ofSlot.some(l => (l.association_meta?.made_with ?? 0) >= version)) continue;
+      const here = ofSlot.find(l => l.workspace_id === workspace_id) ?? ofSlot[0];
+      if (!seen.has(node + '|' + here.media_id)) out.push({ node, media_id: here.media_id, reason: 'Made by an older process: this rebuilds it with the current one.' });
+    }
+  }
+  return out;
+}
+
 export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [], include = [], exclude = [] } = {}) {
   if (!WAVES[wave]) throw refused('Waves are references, storyboards, output and rebuild');
   const bad = kinds.filter(k => !KINDS.includes(k));
@@ -166,7 +187,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   if (wave === 'rebuild') {
     stale = await ctx.storyAtom.staleSet(ctx.owner, project_id, workspace_id);
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
-    for (const s of stale) {
+    for (const s of [...stale, ...await olderWork(ctx, project_id, workspace_id, stale)]) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
       // A stale storyboard frame has no route of its own: it is rebuilt by its board's storyboard (one item per board).
       if (link?.role === 'frame' && link.slot === 'storyboard_frame') {

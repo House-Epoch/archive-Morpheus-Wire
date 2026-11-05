@@ -23,6 +23,7 @@ async function wired(t){
     const user=state.tokens.get(req.body.token);res.json(user?{active:true,user_id:user}:{active:false});
   });
   app.post('/internal/required_media',(_q,res)=>res.json({items:[{node:'character_julie',slot:'cast_turnaround',kind:'cast'}]}));
+  app.post('/internal/workspace_nodes',(_q,res)=>res.json({nodes:[],time_points:[]}));
   app.post('/internal/stale_set',(_q,res)=>res.json({items:[]}));
   // A references wave needs a confirmed style reference (MEDIA_LOCKED §2, row 2.0).
   app.post('/internal/graph_fields',(_q,res)=>res.json({style_ref:'media_style_0001',story_confirmed:true}));

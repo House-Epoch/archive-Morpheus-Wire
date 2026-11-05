@@ -178,6 +178,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     graphNoteInbox: (user, body) => call('/internal/graph_note_inbox', body, user),
     projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
     mediaChanged: (user, payload) => call('/internal/media_changed', payload, user),
+    workspaceNodes: (user, project_id, workspace_id) => call('/internal/workspace_nodes', { project_id, workspace_id }, user),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),

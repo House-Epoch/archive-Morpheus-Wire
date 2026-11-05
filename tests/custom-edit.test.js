@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { customScene, customWorld } from '../src/core/tools/custom-spatial.js';
 import { ensureLocationWorld, packJson, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
-import { ensureBoardScene, SCENE_SLOT } from '../src/core/execution/spatial-scene.js';
+import { ensureBoardScene, SCENE_PROCESS, SCENE_SLOT, sceneIsCurrent } from '../src/core/execution/spatial-scene.js';
 
 const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#445566' } }).png().toBuffer();
 const ids = { project_id: 'project_a', workspace_id: 'workspace_a' };
@@ -70,7 +70,7 @@ function setup({ world = true, scene = false, sceneAt, worldAt } = {}) {
       blobs.set('o/media_old_world', await packJson({ version: 1, scopes: { [scope]: { w: 10, d: 8 } } }));
     }
     if (scene) {
-      links.push({ node: board.node, slot: SCENE_SLOT, media_id: 'media_old_scene', is_stale: false, created_at: sceneAt ?? '2026-11-02T00:00:00Z', association_meta: { legend: 'A001 = Old' } });
+      links.push({ node: board.node, slot: SCENE_SLOT, media_id: 'media_old_scene', is_stale: false, created_at: sceneAt ?? '2026-11-02T00:00:00Z', association_meta: { legend: 'A001 = Old', made_with: SCENE_PROCESS } });
       links.push({ node: 'time_point_0001', slot: 'grounding_frame', media_id: 'media_old_frame_1', is_stale: false, created_at: sceneAt ?? '2026-11-02T00:00:00Z' });
       links.push({ node: 'time_point_0002', slot: 'grounding_frame', media_id: 'media_old_frame_2', is_stale: false, created_at: sceneAt ?? '2026-11-02T00:00:00Z' });
       blobs.set('o/media_old_scene', await packJson({ jsx: '<Scene id="scene_1" old />', legend: 'A001 = Old' }));
@@ -231,7 +231,7 @@ test('a scene older than its world is staged again; one newer is reused', async 
   assert.equal(await ensureBoardScene(newer.ctx, { ...ids, bi: board }), 'A001 = Old');
 });
 
-import { waveItems } from '../src/core/execution/waves.js';
+import { waveItems, PROCESS_VERSIONS } from '../src/core/execution/waves.js';
 
 test('a rebuild of a stale location remakes both pictures, at 16:9 with a world', async () => {
   const rows = { media_icon: { role: 'icon', slot: 'location_icon' }, media_top: { role: 'reference', slot: 'location_topdown' } };
@@ -297,4 +297,64 @@ test('a square render with no stored world to shoot from stops the item, flagged
   assert.equal(s.flags.length, 1);
   assert.match(s.flags[0].message, /world_off_shape/);
   assert.deepEqual(fresh(s.links, node, WORLD_SLOTS.view), ['media_old_view']);
+});
+
+const older = (links, stale = []) => ({
+  owner: 'o', config: {}, spatial: {}, worldWriter: {},
+  repo: { media: async (_o, action, p) => {
+    if (action === 'node_links') return { links: links.filter((l) => l.node === p.node) };
+    if (action === 'link_of') return links.find((l) => l.node === p.node && l.media_id === p.media_id) ?? null;
+    return {};
+  } },
+  storyAtom: { staleSet: async () => stale, workspaceNodes: async () => ({ nodes: [...new Set(links.map((l) => l.node))], time_points: [] }) },
+});
+const madeNow = (route) => ({ made_with: PROCESS_VERSIONS[route] });
+
+test('a rebuild offers what an older process made, with a reason, and nothing else', async () => {
+  const links = [
+    { node: 'character_a', media_id: 'media_sheet', role: 'sheet', slot: 'cast_turnaround', is_stale: false },
+    { node: 'character_a', media_id: 'media_crop', role: 'reference', slot: 'cast_turnaround_front', is_stale: false },
+    { node: 'character_b', media_id: 'media_new_sheet', role: 'sheet', slot: 'cast_turnaround', is_stale: false, association_meta: madeNow('cast_turnaround') },
+    { node: 'location_a', media_id: 'media_icon', role: 'icon', slot: 'location_icon', is_stale: false },
+    { node: 'location_a', media_id: 'media_top', role: 'reference', slot: 'location_topdown', is_stale: false },
+    { node: 'location_a', media_id: 'media_render', role: 'board', slot: 'grounding_top_down', is_stale: false },
+    { node: 'location_a', media_id: 'media_pick', role: 'reference', slot: 'exploration_base', is_stale: false },
+  ];
+  const { items } = await waveItems(older(links), 'p', 'workspace_a', 'rebuild');
+  assert.deepEqual(items.map((i) => i.node + ':' + i.route).sort(), ['character_a:cast_turnaround', 'location_a:location_final', 'location_a:location_icon']);
+  for (const i of items) assert.match(i.reason, /older process/);
+  assert.equal(items.find((i) => i.route === 'location_icon').params.aspect_ratio, '16:9');
+});
+
+test('rebuilding clears it: one newer version of a slot, on any workspace, means it is not offered again', async () => {
+  const links = [
+    { node: 'character_a', media_id: 'media_old', role: 'sheet', slot: 'cast_turnaround', workspace_id: 'workspace_other', is_stale: false },
+    { node: 'character_a', media_id: 'media_new', role: 'sheet', slot: 'cast_turnaround', workspace_id: 'workspace_a', is_stale: false, association_meta: madeNow('cast_turnaround') },
+  ];
+  assert.deepEqual((await waveItems(older(links), 'p', 'workspace_a', 'rebuild')).items, []);
+});
+
+test('work that is both stale and older is one item, with the stale reason', async () => {
+  const links = [{ node: 'character_a', media_id: 'media_sheet', role: 'sheet', slot: 'cast_turnaround', is_stale: false }];
+  const { items } = await waveItems(older(links, [{ node: 'character_a', media_id: 'media_sheet', reason: 'the look changed' }]), 'p', 'workspace_a', 'rebuild');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].reason, 'the look changed');
+});
+
+test('a scene staged by an older process is staged again, and a current one is not', () => {
+  const world = { created_at: '2026-11-01T00:00:00Z' };
+  assert.equal(sceneIsCurrent({ created_at: '2026-11-02T00:00:00Z' }, world), false);
+  assert.equal(sceneIsCurrent({ created_at: '2026-11-02T00:00:00Z', association_meta: { made_with: SCENE_PROCESS } }, world), true);
+  assert.equal(sceneIsCurrent({ created_at: '2026-10-30T00:00:00Z', association_meta: { made_with: SCENE_PROCESS } }, world), false);
+});
+
+test('a re-shot render keeps the camera the writer chose', async () => {
+  const s = await shapeSetup(await picture(1024, 1024));
+  s.links.find((l) => l.slot === WORLD_SLOTS.view).association_meta.camera = { x: 2, y: 3 };
+  await ensureLocationWorld(s.ctx, { ...ids, node });
+  const adds = s.client.calls.filter((c) => c.name === 'spatial_camera_rig' && c.args.action === 'add' && c.args.id === 'room_view');
+  assert.equal(adds.at(-1).args.key.x, 2);
+  assert.equal(adds.at(-1).args.key.y, 3);
+  const [fresh_view] = fresh(s.links, node, WORLD_SLOTS.view);
+  assert.deepEqual(s.links.find((l) => l.media_id === fresh_view).association_meta.camera, { x: 2, y: 3 });
 });
