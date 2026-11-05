@@ -101,16 +101,22 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       next_action:{kind:'poll',tool:PREFIX+'read_assembly',arguments:{project_id:args.project_id,workspace_id:args.workspace_id,idempotency_key:args.idempotency_key},
         reason:'Read the saved assembly receipt before retrying. A lost response does not mean the render failed.'}}:null;
   let health={configured,status:configured?'undiscovered':'not_configured'},lastRequest=null;
-  async function request(who,body){
+  // A lost connection is retried once, and only for a read. A write may have landed, so it is reported and never repeated.
+  async function request(who,body,{read=false}={}){
     if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
     const started=now(),timeout_ms=mediaTimeoutMs(body);
     const metric={operation:body.action==='catalog'?'catalog':body.name,timeout_ms,outcome:'error',response_bytes:0,http_status:null};
     try{
     let r;
-    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
+    const send=()=>fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
       headers:{authorization:'Bearer '+mwToken,'x-user-id':who.user_id,'content-type':'application/json'},
-      body:JSON.stringify({...body,scopes:scopesOf(who)})});}
-    catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail(metric.outcome==='timeout'?'MORPHEUS_TIMEOUT':'MORPHEUS_UNAVAILABLE');}
+      body:JSON.stringify({...body,scopes:scopesOf(who)})});
+    const timedOut=error=>['TimeoutError','AbortError'].includes(error?.name);
+    try{
+      try{r=await send();}
+      catch(error){if(timedOut(error)||!(read||body.action==='catalog'))throw error;r=await send();}
+    }
+    catch(error){metric.outcome=timedOut(error)?'timeout':'transport_error';fail(metric.outcome==='timeout'?'MORPHEUS_TIMEOUT':'MORPHEUS_UNAVAILABLE');}
     metric.http_status=r.status;
     let raw;
     try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
@@ -170,7 +176,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     const native=name.slice(PREFIX.length);
     let out;
-    try{out=await request(who,{action:'call',name:native,arguments:args});}
+    try{out=await request(who,{action:'call',name:native,arguments:args},{read:Boolean(tool.annotations?.readOnlyHint)});}
     catch(e){
       // A lost response says nothing about whether an approved job was accepted.
       // Read its durable receipt; never suggest repeating a submission.

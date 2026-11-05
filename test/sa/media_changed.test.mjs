@@ -39,3 +39,16 @@ test('a time point in another location is left alone', async () => {
   await markChangedMedia(store, { project_id, node: 'loc', slots: ['location_icon'], reason: 'edited' });
   assert.ok(!(await staleIds(store)).includes('f3'));
 });
+
+test('a place appears wherever its sublocations do: its stale pictures and the frames there are offered', async () => {
+  const store = createMemoryStore();
+  await store.insert('sa_workspaces', { project_id, id: 'w', time_points: ['t1'] });
+  await store.insert('sa_nodes', { project_id, id: 'top', kind: 'location', time_points: [], media: [{ media_id: 'icon', role: 'icon', slot: 'location_icon' }] });
+  await store.insert('sa_nodes', { project_id, id: 'room', kind: 'location', time_points: [], fields: { parent: 'top' }, media: [] });
+  await store.insert('sa_nodes', { project_id, id: 'nook', kind: 'location', time_points: [], fields: { parent: 'room' }, media: [] });
+  await store.insert('sa_nodes', { project_id, id: 'elsewhere', kind: 'location', time_points: [], media: [] });
+  await store.insert('sa_time_points', { project_id, id: 't1', order: 1, location: 'nook', cast: [], props: [], media: [{ media_id: 'f1', role: 'frame', slot: 'storyboard_frame', time_point: 't1' }] });
+  await store.insert('sa_time_points', { project_id, id: 't2', order: 2, location: 'elsewhere', cast: [], props: [], media: [{ media_id: 'f2', role: 'frame', slot: 'storyboard_frame', time_point: 't2' }] });
+  await markChangedMedia(store, { project_id, node: 'top', slots: ['location_icon'], reason: 'edited' });
+  assert.deepEqual(await staleIds(store), ['f1', 'icon']);
+});
