@@ -95,3 +95,46 @@ test('same_as fold: ambiguous short-name characters (two Julies) or age variants
   assert.equal(canonOf('character_julie'), 'character_julie', 'two Julies -> ambiguous, never folds');
   assert.equal(canonOf('character_mara'), 'character_mara', 'identity_of / variant never folds');
 });
+
+test('a place that merged a parent inside itself is still a place: it gets its pictures, and its room reuses them', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_parent_loop', W = 'workspace_main';
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_hall', kind: 'locations', name: 'the hall', fields: {} },
+    { id: 'location_hall_short', kind: 'locations', name: 'hall', fields: { parent: 'location_chamber', ...same('location_hall') } },
+    { id: 'location_chamber', kind: 'locations', name: 'chamber', fields: { parent: 'location_hall' } },
+    { id: 'location_cellar', kind: 'locations', name: 'cellar', fields: { parent: 'location_hall' } },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  const rows = [
+    { id: 'time_point_0001', order: 1, text: 'One.', location: 'location_hall', cast: [], props: [] },
+    { id: 'time_point_0002', order: 2, text: 'Two.', location: 'location_chamber', cast: [], props: [] },
+  ];
+  for (const r of rows) await store.insert('sa_time_points', { project_id: P, media: [], dialogue: [], ...r });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Main', output: 'film', time_points: rows.map(r => r.id), media: {} });
+  const places = (await requiredMedia(store, P, W)).filter(i => String(i.slot).startsWith('location_'));
+  assert.deepEqual(places.map(i => i.node + ':' + i.slot), ['location_hall:location_draft', 'location_hall:location_icon', 'location_hall:location_final']);
+});
+
+test('a parent loop breaks at the parent a member lent, and with none lent at the earliest listed', () => {
+  const lent = foldSameAs([
+    { id: 'a', kind: 'locations', fields: {} },
+    { id: 'b', kind: 'locations', fields: { parent: 'c', ...same('a') } },
+    { id: 'c', kind: 'locations', fields: { parent: 'a' } },
+  ]).nodes;
+  assert.equal(lent.find(n => n.id === 'a').fields.parent, undefined);
+  assert.equal(lent.find(n => n.id === 'c').fields.parent, 'a');
+  const own = foldSameAs([
+    { id: 'x', kind: 'locations', fields: { parent: 'y' } },
+    { id: 'y', kind: 'locations', fields: { parent: 'x' } },
+  ]).nodes;
+  assert.equal(own.find(n => n.id === 'x').fields.parent, undefined);
+  assert.equal(own.find(n => n.id === 'y').fields.parent, 'x');
+  const fine = foldSameAs([
+    { id: 'top', kind: 'locations', fields: {} },
+    { id: 'mid', kind: 'locations', fields: { parent: 'top' } },
+    { id: 'low', kind: 'locations', fields: { parent: 'mid' } },
+  ]).nodes;
+  assert.equal(fine.find(n => n.id === 'low').fields.parent, 'mid');
+  assert.equal(fine.find(n => n.id === 'mid').fields.parent, 'top');
+});
