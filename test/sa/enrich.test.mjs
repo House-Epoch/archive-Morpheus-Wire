@@ -43,7 +43,7 @@ function fake(answers) {
     const a = typeof answers[key] === 'function' ? answers[key]({ callType, prompt }) : answers[key];
     return { text: JSON.stringify(a), input: 1, output: 1 };
   };
-  return { calls, config: { provider: 'openai', openaiKey: 'fixture-only', repairModel: 'fixture-model', repairMaxTokens: 1000, callModel } };
+  return { calls, config: { build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', repairModel: 'fixture-model', repairMaxTokens: 1000, callModel } };
 }
 
 const WINDOW_ANSWER = {

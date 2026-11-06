@@ -8,7 +8,7 @@ import { createProviderTaskLedger } from '../../service/sa/provider_task_ledger.
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 
-const fixture = (callModel, extra = {}) => ({ provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+const fixture = (callModel, extra = {}) => ({ build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
   waitPollMs: 1, waitBlockedMs: 20, callModel, ...extra });
 const answer = async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 });
 // A row left 'running' by a process that is gone: nothing in this process runs it.

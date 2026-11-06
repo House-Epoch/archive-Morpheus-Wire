@@ -7,7 +7,7 @@ import { projectWithTimePoints } from '../helpers/project.mjs';
 test('Story Atom exposes an owner-scoped durable pregraph run and truthful canonical status', async () => {
   const { store, user, project_id } = await projectWithTimePoints(1);
   const config = {
-    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 }),
   };
   const ctx = { store, deps: { pregraphConfig: config } };
@@ -39,7 +39,7 @@ test('Story Atom exposes an owner-scoped durable pregraph run and truthful canon
 test('a satisfied workflow with no durable story nodes reports an empty graph', async () => {
   const { store, user, project_id } = await projectWithTimePoints(1);
   const config = {
-    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => ({ text: '{"time_points":[{"time_point":"time_point_0001"}]}', input: 1, output: 1 }),
   };
   const ctx = { store, deps: { pregraphConfig: config } };
@@ -62,7 +62,7 @@ test('graph recovery rebuilds the same project from succeeded task receipts with
   const source = await addSource(store, { project_id, text: source_text, created_by: user.id });
   await segmentSource(store, project_id, source.id);
   let providerCalls = 0;
-  const config = { provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
+  const config = { build: 'legacy', provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => { providerCalls++; return { text: '{"action":"A person waits by the door."}', input: 1, output: 1 }; } };
   const ctx = { store, deps: { pregraphConfig: config } };
   assert.ok(TOOLS.some(tool => tool.name === 'story_atom_pregraph_recover'));
@@ -101,7 +101,7 @@ test('graph recovery fails its shadow preflight on a missing saved task before t
   const source = await addSource(store, { project_id, text: 'A person waits by the door.', created_by: user.id });
   await segmentSource(store, project_id, source.id);
   let providerCalls = 0;
-  const config = { provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
+  const config = { build: 'legacy', provider: 'openai', openaiKey: '', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => { providerCalls++; return { text: '{"action":"A person waits by the door."}', input: 1, output: 1 }; } };
   const ctx = { store, deps: { pregraphConfig: config } };
   const initial = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
@@ -124,7 +124,7 @@ test('graph recovery fails its shadow preflight on a missing saved task before t
 test('recovery refuses incomplete receipts before changing the owned project', async () => {
   const { store, user, project_id } = await projectWithTimePoints(0);
   let providerCalls = 0;
-  const ctx = { store, deps: { pregraphConfig: { provider: 'openai', openaiKey: '',
+  const ctx = { store, deps: { pregraphConfig: { build: 'legacy', provider: 'openai', openaiKey: '',
     callModel: async () => { providerCalls++; throw new Error('provider must not be called'); } } } };
   const source_text = 'A person waits by the door. The rain stops.';
   const args = { project_id, source_run_id: 'pg_01234567', source_text, source_name: 'story.txt' };
@@ -142,7 +142,7 @@ test('a fresh project builds end to end from one Story Atom tool call, with no S
   const user = await createUser(store, { name: 'EJ' });
   const calls = [];
   const config = {
-    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+    build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
     callModel: async ({ callType }) => { calls.push(callType); return { text: '{"action":"Ren waits by the door."}', input: 1, output: 1 }; },
   };
   const ctx = { store, deps: { pregraphConfig: config } };
@@ -168,7 +168,7 @@ test('a second build start on the same project returns the build already running
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const config = {
-    provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+    build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => { await gate; return { text: '{"action":"A person waits."}', input: 1, output: 1 }; },
   };
   const ctx = { store, deps: { pregraphConfig: config } };
@@ -190,7 +190,7 @@ test('a build run reports the PLAN-010 step names, running and done', async () =
   assert.deepEqual(ENGINE_STEPS.addsource_build, [...PREGRAPH_STEPS]);
   assert.deepEqual(ENGINE_STEPS.graphbinding_build, [...BINDING_STEPS]);
   const { store, user, project_id } = await projectWithTimePoints(1);
-  const config = { provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+  const config = { build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
     callModel: async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 }) };
   const ctx = { store, deps: { pregraphConfig: config } };
   const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });

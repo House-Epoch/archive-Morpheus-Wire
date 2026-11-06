@@ -8,6 +8,15 @@ plan: PLAN-009 B2 (Rule-Clear-Authority detail 3)
 
 The Time Graph is a Story Atom function and a premier tool of this repo. Callers only call the tool.
 
+## Hybrid build (default)
+
+The default `story_atom_pregraph_start` runs the hybrid build (`service/sa/hybrid/`, frozen engine in `hybrid/`), not the steps below. `steps` read `roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write`. In the hybrid the Time Graph is Wave 1: 4 time points per call from the project's stored time points (ids unchanged), followed by the grouped calls for the story-wide kinds. It is one wave of the single build; the whole chain runs from one `story_atom_pregraph_start` call, through compile and write into the store. A failed call is retried by the next start; an answered call is never paid twice (provider task ledger). `story_atom_timegraph_start` (Time Graph alone) is a legacy-build tool.
+
+## Legacy build (STORY_ATOM_BUILD=legacy, one release)
+
+The text below describes the older build. It runs only with the rollback setting `STORY_ATOM_BUILD=legacy` on the service, for one release.
+
+
 ## PLAN-010 steps
 
 The build runs three named steps in order (`PREGRAPH_STEPS`, `pregraph/pregraph.mjs`): **`time_graph`** (this skill), then **`inverted_collision_binding`** and **`parallel_2_wave_micro`** (sa-graphbinding). Every run answer and `story_atom_run` lists the steps it covers in `steps`: `story_atom_timegraph_start` covers `["time_graph"]`, `story_atom_pregraph_start` all three.

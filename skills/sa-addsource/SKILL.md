@@ -6,6 +6,14 @@ plan: PLAN-009 B2 (Rule-Clear-Authority detail 6)
 ---
 # sa-addsource
 
+## Hybrid build (default)
+
+`story_atom_addsource_build` inserts the new source after the confirmed time point as before. In hybrid mode it then rebuilds the whole story through the hybrid (the hybrid reads the story as one piece), so `steps` are the hybrid steps. With `STORY_ATOM_BUILD=legacy` it builds only the new time points with the legacy steps below.
+
+## Legacy build (STORY_ATOM_BUILD=legacy, one release)
+
+The flow below names the legacy steps (`time_graph`, `inverted_collision_binding`, `parallel_2_wave_micro`).
+
 ## Flow
 
 1. The calling agent proposes where the new text goes (after which time point) and the person confirms it. Only the person confirms.

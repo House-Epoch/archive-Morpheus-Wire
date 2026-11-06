@@ -14,7 +14,7 @@ import { projectWithTimePoints } from '../helpers/project.mjs';
 
 const key = n => String(n).padStart(64, '0');
 const transient = () => Object.assign(new Error('network reset'), { transport: true });
-const fixture = (callModel, extra = {}) => ({ provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+const fixture = (callModel, extra = {}) => ({ build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
   waitPollMs: 1, waitBlockedMs: 20, callModel, ...extra });
 const answer = async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 });
 

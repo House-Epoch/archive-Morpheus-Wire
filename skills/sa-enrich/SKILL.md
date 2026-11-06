@@ -6,6 +6,14 @@ plan: graph-enrichment (contract: morpheuswire/_enrichment/CONTRACT.md)
 ---
 # sa-enrich
 
+## Hybrid build (default)
+
+The default `story_atom_pregraph_start` runs the hybrid build (`service/sa/hybrid/`, frozen engine in `hybrid/`), not the steps below. `steps` read `roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write`. The first build already enriches (Wave 3 per entity, prop and building, then L5, L6 and staging). `story_atom_enrich_start {project_id, force?}` reruns only those hybrid enrichment waves (and compile and write) on a built project, as one background run (`kind: enrichment`); one live run per project, `force: true` starts a new one after a finished run. Failed calls are retried by the next start; answered calls are never paid twice. Values keep provenance `evidence` or `inferred`.
+
+## Legacy build (STORY_ATOM_BUILD=legacy, one release)
+
+The text below describes the older build. It runs only with the rollback setting `STORY_ATOM_BUILD=legacy` on the service, for one release.
+
 Enrichment is owned by Story Atom. Callers (the Studio's `graph-enrichment` skill) meet it only through the MCP tool below; no caller imports this folder.
 
 ## Tool
