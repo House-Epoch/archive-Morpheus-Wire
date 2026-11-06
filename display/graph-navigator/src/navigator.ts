@@ -17,7 +17,7 @@ import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type Pa
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
 import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS, type ViewMode } from './modes';
-import { naturalRadius, drawnRadius, dialogueSize, rowScale, tierRank, isExtra, sharedScale, fitScale, areaScale, freeGaps, frameBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
+import { SIZE, naturalRadius, drawnRadius, dialogueSize, rowScale, tierRank, isExtra, sharedScale, fitScale, areaScale, freeGaps, frameBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 import { dialogueChain, fitLines, flowCards, bubbleBox, bubbleLines, bubbleSizeForWidth, BUBBLE } from './dialogue';
 export type { PanelIdentity, PanelName } from './identities';
 
@@ -37,6 +37,8 @@ const shortTitle = (label: string) => {
 };
 /** The height kept free above the timeline for the transcript of dialogue, under the characters and locations. */
 const TRANSCRIPT_ROOM = 110;
+/** The top of the stage kept clear for the Focus / Detailed toggle and a name above the highest node. */
+const TOP_SAFE = 84;
 // A picture or bubble dimmed by another node's focus stays readable: it never fades below `floor` (a fade-out still reaches 0).
 const dimFloor = (a: number, floor: number, gain = 5) => Math.max(a, Math.min(floor, a * gain));
 /** A speech bubble's shape: as wide as its tier size, its line wrapped and cut to fit; `text` is false when only its number fits. */
@@ -407,8 +409,10 @@ export class GraphNavigator {
     for (const n of others) {
       const r = this.extent(n);
       if (this.overTranscript(n)) {
-        const ceil = this.floorY - TRANSCRIPT_ROOM - r;
+        // above the transcript's measured height, and below the page top with room for its name (the top wins if both cannot)
+        const ceil = this.floorY - Math.max(TRANSCRIPT_ROOM, this.transcriptH + 16) - r, roof = TOP_SAFE + r;
         if (this.anchored && n.y! > ceil) { n.y = ceil; if (n.vy! > 0) n.vy = 0; }
+        if (n.y! < roof) { n.y = roof; if (n.vy! < 0) n.vy = 0; }
         continue;
       }
       for (let pass = 0; pass < 6; pass++) {
@@ -419,6 +423,15 @@ export class GraphNavigator {
         }
         if (!moved) break;
       }
+    }
+    // characters and locations never overlap each other: a touching pair parts sideways, half each
+    const big = this.sim.nodes().filter(n => !n.linear && n.a > .05 && this.overTranscript(n));
+    for (let it = 0; it < 3; it++) for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
+      const A = big[i], B = big[j], need = this.extent(A) + this.extent(B) + 8;
+      const dx = B.x! - A.x!, dy = B.y! - A.y!, d = Math.hypot(dx, dy);
+      if (d >= need) continue;
+      const ux = d > 1e-6 ? dx / d : 1, uy = d > 1e-6 ? dy / d : 0, m = (need - d) / 2;
+      A.x! -= ux * m; A.y! -= uy * m; B.x! += ux * m; B.y! += uy * m;
     }
     // the page: no free node's dot, picture or circle runs past the stage's edges
     for (const n of this.sim.nodes()) {
@@ -466,8 +479,10 @@ export class GraphNavigator {
     const bottom = this.anchored ? this.floorY : this.H - 24;
     let top = Math.min(Math.max(base, under), bottom - 40);
     let spots = flowCards(cards, top, this.W);
-    // rows that would run past the bottom move up as a block, never above the stage's top
+    // rows that would run past the bottom move up as a block, never above the stage's top; the characters and locations keep
+    // above the transcript's measured height (gimbal)
     let low = 0; for (const c of cards) low = Math.max(low, spots.get(c.id)!.y + c.h / 2);
+    this.transcriptH = low - top;
     if (low > bottom) { top = Math.max(70, top - (low - bottom)); spots = flowCards(cards, top, this.W); }
     for (const n of dl) { const p = spots.get(n.id)!; n.x = p.x; n.y = p.y; n.vx = n.vy = 0; }
   }
@@ -522,13 +537,17 @@ export class GraphNavigator {
   private gaps = new Map<string, number>(); private gapsAt = 0; private collideAt = new Map<string, number>(); private scale = 1;
   /** The size that fills a bubble's slot in the transcript, and the size of the smallest character in view, which no bubble outgrows. */
   private bubbleWant = 0; private smallestCharacter = Infinity;
+  /** The height the transcript of dialogue takes now (placeBubbles). */
+  private transcriptH = 0;
   /** The height the time point media along the bottom take now (eased), so the graph above keeps clear of them. */
   private band = 0;
   /**
    * Nodes whose free space sets the shared scale: in view, not on the timeline, not speech bubbles. Bubbles take their size from
    * the same scale (their tier) but part among themselves (gimbal), so one tight run of lines cannot shrink the whole graph.
    */
-  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type); }
+  // Small dots (props and everything else) are left out too: they part by collision, and a crowd of them must not shrink the
+  // characters, locations and bubbles of a Detailed view.
+  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type) && tierRank(n.type, this.extras.has(n.id)) >= 2; }
   /** The radius a node eases toward: time points keep their marker; every other kind is its tier size x the shared scale. */
   private targetR(n: N) {
     if (n.type === TP) return n.act ? 7 : 4;
@@ -561,7 +580,13 @@ export class GraphNavigator {
     const cast = this.sim.nodes().filter(n => n.act > 0 && isCast(n.type) && !this.extras.has(n.id)).map(nat);
     this.scale = sharedScale(items, this.room(), Math.min(fitScale(placed), room, this.anchored ? rowScale(cast, this.W) : Infinity));
     // speech bubbles fill their time point's slot in the transcript, up to the smallest character in view (sizing.ts dialogueSize)
-    this.bubbleWant = bubbleSizeForWidth(Math.min(this.slot() - 12, BUBBLE.maxWidth));
+    // ...and no taller than lets the busiest time point's lines stack in half the stage
+    let most = 1; { const per = new Map<number, number>(); for (const n of this.sim.nodes()) if (isDialogue(n.type) && n.act > 0) { const t = this.tpOf(n); per.set(t, (per.get(t) ?? 0) + 1); } for (const c of per.values()) most = Math.max(most, c); }
+    const tall = ((this.floorY - TOP_SAFE) / 2 - 8 * (most - 1)) / most;   // card height for that stack
+    this.bubbleWant = Math.min(bubbleSizeForWidth(Math.min(this.slot() - 12, BUBBLE.maxWidth)), bubbleSizeForWidth(tall * BUBBLE.aspect));
+    // the largest character, its name and the transcript fit the stage's height
+    const tallest = Math.max(0, ...cast);
+    if (this.anchored && tallest > 0) this.scale = Math.max(SIZE.minScale, Math.min(this.scale, (this.floorY - TOP_SAFE - TRANSCRIPT_ROOM - 30) / (2 * tallest)));
     this.smallestCharacter = Math.min(Infinity, ...this.sim.nodes().filter(n => n.act > 0 && isCast(n.type) && !this.extras.has(n.id)).map(n => drawnRadius(nat(n), this.scale)));
     // Collision follows the sizes once they have moved noticeably; a frozen layout never moves again.
     if (this.keepLayout) return;
@@ -842,6 +867,8 @@ export class GraphNavigator {
       const x0 = side ? p.x! + a.w / 2 : p.x!, y0 = side ? p.y! : p.y! + a.h / 2;
       const x1 = side ? n.x! - b.w / 2 : n.x!, y1 = side ? n.y! : n.y! - b.h / 2;
       const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy); if (d < 4) continue;
+      // a line too narrow for text is a numbered chip; its numbers carry the order, and a long jump would only cross the graph
+      if (!b.text && d > 3 * b.w) continue;
       const ux = dx / d, uy = dy / d;
       ch.moveTo(x0, y0).lineTo(x1, y1);
       ch.moveTo(x1, y1).lineTo(x1 - ux * 6 - uy * 4, y1 - uy * 6 + ux * 4).moveTo(x1, y1).lineTo(x1 - ux * 6 + uy * 4, y1 - uy * 6 - ux * 4);
@@ -991,8 +1018,12 @@ export class GraphNavigator {
     const clashes = (id: string, x: number, y: number, w: number, h: number) => boxes.some(o => o.id !== id && Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
     for (const it of items) {
       // a character's name always shows (Nik 2026-11-06): with no free spot above or under it, it sits on its own circle
-      const star = it.n === focus || isCast(it.n.type);
+      // locations are named like characters: every place on screen says what it is
+      const star = it.n === focus || isCast(it.n.type) || /location|place|setting/i.test(it.n.type);
       const spots: [number, number][] = [[it.x, it.y], [it.x, it.below], [it.x, it.y - it.h - pad]];
+      // a small dot's name may also sit beside it, left or right, before it would ever cover the dot
+      const side = it.n.r + it.w / 2 + 6;
+      if (it.n.r < 24) spots.push([it.n.x! + side, it.n.y!], [it.n.x! - side, it.n.y!]);
       // a character's own circle, then just above or under its middle, then nudged sideways along it
       if (star) for (const dy of [0, -it.h, it.h, -2 * it.h, 2 * it.h, -3 * it.h, 3 * it.h]) for (const dx of [0, -it.w / 3, it.w / 3, -it.w / 1.5, it.w / 1.5]) spots.push([it.x + dx, it.n.y! + dy]);
       let fit = spots.find(([x, c]) => !clashes(it.n.id, x, c, it.w, it.h));
