@@ -48,6 +48,8 @@ interface N extends SimulationNodeDatum {
   // d3 owns SimulationNodeDatum.index; timeline positions must never share that field.
   timeIndex?: number; thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; act: number; deg: number; linear: boolean;
   sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+  /** What sized this node when the layout last settled (its connections, and whether it was an extra), held through live updates. */
+  held?: { deg: number; extra: boolean };
 }
 interface FrameImage {
   url: string; image: HTMLImageElement; container: Container; sprite: Sprite; mask: Graphics; texture?: Texture;
@@ -223,7 +225,7 @@ export class GraphNavigator {
   async load(g: Graph, view?: NavigatorViewState) {
     await this.ready; g = withoutNotes(g);
     this.clearDetailScrollRestore();
-    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
+    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;this.holdSizes=false;
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
@@ -265,7 +267,7 @@ export class GraphNavigator {
     this.snapAppearance();this.frame();this.refreshCollide();
     this.sim.alpha(saved?0.3:1);for(let i=0;i<(saved?40:220);i++)this.sim.tick();
     for(const {n,fx,fy} of restored){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
-    this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout();
+    this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout(undefined, !restored.length);   // a restored view keeps its saved spots
     this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
     for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
@@ -357,7 +359,8 @@ export class GraphNavigator {
     this.dseq = chain.seq; this.dprev = chain.prev;
     // extras (sizing.ts isExtra): characters in under 5% of the story's time points, counted across the whole story
     const total = this.tps.filter(Boolean).length;
-    this.extras = new Set([...this.nodes.values()].filter(n => isCast(n.type) && isExtra(this.timePointsOf(n), total)).map(n => n.id));
+    // while sizes are held (a settled layout taking live updates), a node keeps the extra status it settled with
+    this.extras = new Set([...this.nodes.values()].filter(n => isCast(n.type) && (this.holdSizes && n.held ? n.held.extra : isExtra(this.timePointsOf(n), total))).map(n => n.id));
     // time scope: only time points in view, and nodes touching them, exist in the layout
     const vis = [...this.nodes.values()].filter(n => this.visible(n) && this.inScope(n)), visSet = new Set(vis);
     for (const n of vis) this.fading.delete(n);
@@ -552,7 +555,7 @@ export class GraphNavigator {
   private targetR(n: N) {
     if (n.type === TP) return n.act ? 7 : 4;
     if (!n.act) return 2.6;
-    const natural = naturalRadius({ type: n.type, connections: n.deg, extra: this.extras.has(n.id) });
+    const natural = naturalRadius({ type: n.type, connections: this.connectionsOf(n), extra: this.extras.has(n.id) });
     return isDialogue(n.type) ? dialogueSize(natural, this.scale, this.bubbleWant, this.smallestCharacter) : drawnRadius(natural, this.scale);
   }
   /** The largest radius the stage leaves room for: a node never outgrows the free area above the time point media. */
@@ -563,13 +566,27 @@ export class GraphNavigator {
     if (this.frameImages.get(n.id)?.texture) { const { w, h } = this.frameSize(n); return Math.max(w, h) / 2; }
     return n.r;
   }
+  /**
+   * Sizes and spots of a settled layout hold through live updates (Nik: a graph that is building must not twitch). When the
+   * layout settles, every node keeps what sized it; sync() adds nodes around them without resizing or moving them. Any explicit
+   * re-layout (a new window, a mode, a load, a drag) lets go and sizes everything again by the current graph.
+   */
+  private holdSizes = false;
+  private connectionsOf(n: N) { return this.holdSizes && n.held ? n.held.deg : n.deg; }
+  private holdLayoutSizes() {
+    for (const n of this.nodes.values()) n.held = { deg: n.deg, extra: this.extras.has(n.id) };
+    this.holdSizes = true;
+  }
+  private releaseSizes() { this.holdSizes = false; for (const n of this.nodes.values()) n.held = undefined; }
   private refreshGaps(force = false) {
     const now = performance.now(); if (!force && now - this.gapsAt < 250) return; this.gapsAt = now;
     const pts: Extent[] = [];
     for (const n of this.sim.nodes()) if (n.act > 0 && !n.linear && Number.isFinite(n.x) && Number.isFinite(n.y)) pts.push({ id: n.id, x: n.x!, y: n.y!, r: this.extent(n) });
     if (pts.length > 1500) return;
     this.gaps = freeGaps(pts);
-    const nat = (n: N) => naturalRadius({ type: n.type, connections: n.deg, extra: this.extras.has(n.id) });
+    // a settled layout keeps its scale through live updates: new nodes take the held scale, old ones keep their sizes
+    if (this.holdSizes) return;
+    const nat = (n: N) => naturalRadius({ type: n.type, connections: this.connectionsOf(n), extra: this.extras.has(n.id) });
     const items = this.sim.nodes().filter(n => this.sized(n)).map(n => ({ natural: nat(n), gap: this.gaps.get(n.id) }));
     // Nodes never grow into each other; a pair already touching at the minimum scale is left to collision (fitScale).
     const placed = this.sim.nodes().filter(n => this.sized(n) && Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => ({ x: n.x!, y: n.y!, natural: nat(n) }));
@@ -609,12 +626,22 @@ export class GraphNavigator {
   private bandMax() { return Math.min(mediaBand(this.H, this.sim.nodes().filter(n => !n.linear).length), Math.max(0, this.H - 220)); }
   /** The lowest a free node may sit: above the time point media along the bottom. */
   private get floorY() { return Math.min(this.tpY - 40, this.tpY + 8 - this.band - 24); }
-  private freezeLayout(stableIds=new Set(this.sim.nodes().map(n=>n.id))) {
-    this.keepLayout=true;this.stableIds=stableIds;this.settleAt=0;
+  /**
+   * Stop the layout. A full settle (no ids given) takes every size to its target, places the transcript once more and holds it all;
+   * a live update (sync, a mode switch) gives the ids that were already settled and moves nothing of theirs.
+   */
+  private freezeLayout(stableIds?: Set<string>, place = true) {
+    const full = !stableIds;
+    this.keepLayout=true;this.stableIds=stableIds??new Set(this.sim.nodes().map(n=>n.id));this.settleAt=0;
     this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
-    this.placeBubbles();
+    if (full) {
+      this.holdSizes = false; this.refreshGaps(true);
+      for (const n of this.sim.nodes()) n.r = this.targetR(n);
+      if (place) this.placeBubbles();
+      this.holdLayoutSizes();
+    }
   }
-  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;}
+  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;this.releaseSizes();}
 
   // ───────────────────────────────────────────── layout
   private levelY(n: N) {
@@ -833,8 +860,6 @@ export class GraphNavigator {
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
       n.r += (this.targetR(n) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;   // grows with weight and with the free space around it
     }
-    // sizes keep easing after the layout freezes, so bubbles are kept apart every frame, not only while the layout moves
-    this.placeBubbles();
     const band = this.bandTarget();
     this.band += (band - this.band) * 0.14; if (Math.abs(band - this.band) < 0.5) this.band = band;
     // Nodes a mode switch hid fade out where they stand, then leave.
@@ -1301,7 +1326,7 @@ export class GraphNavigator {
     if (mode === this.mode) return;
     const kept = this.sim.nodes().filter(n => shownIn(mode, n.type));
     for (const n of this.sim.nodes()) if (!shownIn(mode, n.type)) this.fading.add(n);
-    this.mode = mode; this.renderModes();
+    this.mode = mode; this.renderModes(); this.releaseSizes();
     // Like a live update: every node already on screen holds still while the newcomers settle around it, then all freeze.
     this.sim.stop(); this.keepLayout = false; this.settleAt = 0;
     this.commit(0, true, true);
