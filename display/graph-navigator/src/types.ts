@@ -52,6 +52,8 @@ export const TYPE_HUE: Record<string, number> = {
 export const typeHue = (t: string) => {
   const k = t.replace(/^L[1-6]\./, '');
   if (TYPE_HUE[k] !== undefined) return TYPE_HUE[k];
+  // every kind of place (location, setting, place) shares the location hue
+  if (/^(locations?|places?|settings?)$/i.test(k)) return TYPE_HUE.LOCATION;
   // unknown types: spread by golden angle, skipping the red band reserved for time points
   let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
   return 30 + ((h * 137.5) % 300);

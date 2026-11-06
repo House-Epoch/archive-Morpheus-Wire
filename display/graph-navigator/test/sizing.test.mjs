@@ -3,52 +3,119 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SIZE, naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, clampRatio, mediaBand, tpMediaSize, ringTarget, isTimePointNote, sizeKind,
+  SIZE, TIERS, TIER_BAND, naturalRadius, drawnRadius, dialogueSize, tierOf, tierRank, isExtra, EXTRA_SHARE, areaBox, frameBox, renderedSize,
+  areaScale, rowScale, sharedScale, fitScale, freeGaps, aspectBox, clampRatio, mediaBand, tpMediaSize, ringTarget, isTimePointNote,
 } from '../src/sizing.ts';
+import { bubbleBox } from '../src/dialogue.ts';
 
-const node = (type, level, sdeg) => ({ type, level, sdeg });
-const cast = sdeg => node('L4.CAST', 'L4', sdeg);
-const place = sdeg => node('L4.LOCATION', 'L4', sdeg);
-const prop = sdeg => node('L4.PROP', 'L4', sdeg);
+const node = (type, connections, extra = false) => ({ type, connections, extra });
+const cast = c => node('L4.CAST', c);
 // Drawn radius of every node at one zoom: natural size x the shared scale its free gaps give.
 const drawn = (nodes, gaps, maxR) => {
   const items = nodes.map((n, i) => ({ natural: naturalRadius(n), gap: gaps[i] }));
   const k = sharedScale(items, maxR);
   return { k, r: items.map(i => i.natural * k) };
 };
-const assertOrdered = (nodes, r, label) => {
-  for (let i = 0; i < nodes.length; i++) for (let j = 0; j < nodes.length; j++)
-    if (nodes[i].sdeg > nodes[j].sdeg) assert.ok(r[i] > r[j], `${label}: ${nodes[i].type} with ${nodes[i].sdeg} must draw larger than ${nodes[j].type} with ${nodes[j].sdeg}`);
+
+// One node of each kind as the navigator draws it, at shared scale `k`: its rendered size (the radius of a circle of its area).
+// Characters and dots are circles; a location is a picture frame of its aspect ratio; a line of dialogue is a bubble card.
+const KINDS = [
+  ['character', 'L4.CAST', false], ['extra', 'L4.CAST', true], ['dialogue', 'L6.DIALOGUE', false], ['location', 'L4.LOCATION', false],
+  ['action', 'L6.ACTION', false], ['prop', 'L4.PROP', false], ['other', 'L2.THEME', false], ['wardrobe', 'L6.WARDROBE', false],
+];
+const rendered = (type, extra, connections, k, ctx) => {
+  const r = drawnRadius(naturalRadius(node(type, connections, extra)), k);
+  if (/DIALOGUE/.test(type)) return renderedSize(bubbleBox(dialogueSize(naturalRadius(node(type, connections)), k, ctx.want, ctx.smallest)));
+  if (/LOCATION/.test(type)) return renderedSize(frameBox(ctx.ratio, r));
+  return r;
 };
 
-test('kinds: characters, places, everything else', () => {
-  assert.equal(sizeKind('L4.CAST'), 'cast');
-  assert.equal(sizeKind('CHARACTER'), 'cast');
-  assert.equal(sizeKind('L4.LOCATION'), 'place');
-  assert.equal(sizeKind('L6.DIALOGUE'), 'other');
+test('tiers, lowest first: other, prop, action, location, dialogue, character', () => {
+  assert.deepEqual(TIERS, ['other', 'prop', 'action', 'location', 'dialogue', 'character']);
+  assert.equal(tierOf('L4.CAST'), 'character');
+  assert.equal(tierOf('CHARACTER'), 'character');
+  assert.equal(tierOf('L6.DIALOGUE'), 'dialogue');
+  assert.equal(tierOf('L4.LOCATION'), 'location');
+  assert.equal(tierOf('L2.SETTING'), 'location');
+  assert.equal(tierOf('L6.ACTION'), 'action');
+  assert.equal(tierOf('L4.PROP'), 'prop');
+  for (const t of ['L6.WARDROBE', 'L2.THEME', 'L1.TIME_OF_DAY', 'L5.BEAT', 'THING']) assert.equal(tierOf(t), 'other', t);
+  for (let i = 1; i < TIERS.length; i++) assert.ok(TIER_BAND[TIERS[i - 1]][1] <= TIER_BAND[TIERS[i]][0], `${TIERS[i - 1]} band ends at or below ${TIERS[i]}`);
 });
 
-test('more connections always means a larger natural size, whatever the kind or level', () => {
-  const kinds = [['L4.CAST', 'L4'], ['L4.LOCATION', 'L4'], ['L4.PROP', 'L4'], ['L1.TIME_OF_DAY', 'L1'], ['L2.THEME', 'L2'], ['L6.MOTIF', 'L6'], ['THING', 'U']];
-  for (let s = 0; s < 40; s++) for (const [ta, la] of kinds) for (const [tb, lb] of kinds)
-    assert.ok(naturalRadius(node(ta, la, s + 1)) > naturalRadius(node(tb, lb, s)), `${ta} ${s + 1} > ${tb} ${s}`);
+test('extras: under 5% of the story\'s time points; exactly 5% is main cast', () => {
+  assert.equal(EXTRA_SHARE, 0.05);
+  assert.equal(isExtra(5, 100), false, 'exactly 5% is main cast');
+  assert.equal(isExtra(4, 100), true, 'just under 5% is an extra');
+  assert.equal(isExtra(1, 20), false, 'exactly 5% of 20');
+  assert.equal(isExtra(0, 20), true);
+  // Julie's opening: 61 time points, 5% = 3.05, so 3 or fewer is an extra.
+  assert.equal(isExtra(3, 61), true);
+  assert.equal(isExtra(4, 61), false);
+  assert.equal(isExtra(1, 0), false, 'no time points: nobody is an extra');
+  assert.equal(tierOf('L4.CAST', true), 'action', 'an extra draws at the action tier, below locations');
+  assert.ok(tierRank('L4.CAST', true) < tierRank('L4.LOCATION'));
 });
 
-test('equal connections: characters, then locations, then the rest; root levels before expression', () => {
-  assert.ok(naturalRadius(cast(5)) > naturalRadius(place(5)));
-  assert.ok(naturalRadius(place(5)) > naturalRadius(prop(5)));
-  assert.ok(naturalRadius(node('L2.THEME', 'L2', 5)) > naturalRadius(node('L6.MOTIF', 'L6', 5)));
+test('for any two kinds, the higher tier is never smaller than the lower, at every zoom, whatever their connections', () => {
+  const rank = (type, extra) => tierRank(type, extra);
+  for (const k of [SIZE.minScale, 0.3, 0.45, 0.6, 1, 1.28]) for (const ratio of [9 / 16, 1, 16 / 9, 2.5]) for (const want of [0, 20, 60, 200]) {
+    // The navigator caps a bubble at the smallest main-cast character in view; the worst case is a character with no connections.
+    const ctx = { ratio, want, smallest: drawnRadius(naturalRadius(cast(0)), k) };
+    for (const [, ta, xa] of KINDS) for (const [, tb, xb] of KINDS) {
+      if (rank(ta, xa) <= rank(tb, xb)) continue;
+      for (const ca of [0, 1, 3, 10]) for (const cb of [0, 5, 40, 500]) {
+        const a = rendered(ta, xa, ca, k, ctx), b = rendered(tb, xb, cb, k, ctx);
+        assert.ok(a >= b - 1e-9, `${ta}${xa ? ' (extra)' : ''} with ${ca} (${a.toFixed(2)}) >= ${tb}${xb ? ' (extra)' : ''} with ${cb} (${b.toFixed(2)}) at scale ${k}`);
+      }
+    }
+  }
 });
 
-test('the order holds at two zoom levels, even when the most-connected node has the least free space', () => {
-  // Mara (8 connections) sits at the hub with the smallest gap; Elias (5) and Ines (3) have room; a location and a prop too.
-  const nodes = [cast(8), cast(5), cast(3), place(4), prop(2), node('L2.THEME', 'L2', 1)];
-  const zoomedOut = drawn(nodes, [20, 60, 90, 40, 30, 25], 256);    // 14 time points in view: crowded
-  const zoomedIn = drawn(nodes, [140, 400, 600, 300, 200, 180], 256); // 1 time point in view: sparse
-  assertOrdered(nodes, zoomedOut.r, 'zoomed out');
-  assertOrdered(nodes, zoomedIn.r, 'zoomed in');
-  assert.ok(zoomedIn.k > zoomedOut.k, 'free space scales every node up together');
-  assert.ok(zoomedOut.r[0] === Math.max(...zoomedOut.r) && zoomedIn.r[0] === Math.max(...zoomedIn.r), 'Mara is the largest at both zooms');
+test('within a tier, more connections is larger, at every zoom', () => {
+  for (const [, type, extra] of KINDS) for (const k of [SIZE.minScale, 0.45, 1]) for (let c = 0; c < 300; c++)
+    assert.ok(drawnRadius(naturalRadius(node(type, c + 1, extra)), k) > drawnRadius(naturalRadius(node(type, c, extra)), k), `${type} ${c + 1} > ${c}`);
+});
+
+test('within-tier spread: the lead is clearly larger than a one-scene walk-on at every zoom', () => {
+  // Julie: Evan Mercer has 138 connections; Officer Reed, the least-connected main cast, 20.
+  for (const k of [SIZE.minScale, 0.4, 0.6, 1]) {
+    const ratio = drawnRadius(naturalRadius(cast(138)), k) / drawnRadius(naturalRadius(cast(20)), k);
+    assert.ok(ratio >= 1.4, `lead / walk-on = ${ratio.toFixed(2)} at scale ${k}`);
+  }
+});
+
+test('the main cast is the largest in view: an extra is smaller than any location', () => {
+  for (const k of [SIZE.minScale, 0.6, 1]) {
+    const extra = drawnRadius(naturalRadius(node('L4.CAST', 500, true)), k), place = drawnRadius(naturalRadius(node('L4.LOCATION', 0)), k);
+    assert.ok(extra <= place, `extra ${extra} <= location ${place}`);
+  }
+});
+
+test('a bubble fills its slot but stays between its tier and the smallest character', () => {
+  const nat = naturalRadius(node('L6.DIALOGUE', 3)), k = 0.4, base = drawnRadius(nat, k);
+  assert.equal(dialogueSize(nat, k, 0, 100), base, 'never under its tier size');
+  assert.equal(dialogueSize(nat, k, 60, 100), 60, 'grows to fill its slot');
+  assert.equal(dialogueSize(nat, k, 500, 100), 100, 'never past the smallest character');
+  assert.equal(dialogueSize(nat, k, 500, 1), base, 'the tier floor wins over a tiny cap');
+});
+
+test('area sizes: a box has the rendered size it was made for; a location frame stays under 512 px', () => {
+  for (const ratio of [0.5, 1, 4]) assert.ok(Math.abs(renderedSize(areaBox(ratio, 30)) - 30) < 1e-9);
+  assert.equal(renderedSize({ r: 7 }), 7);
+  const big = frameBox(16 / 9, 400);
+  assert.ok(Math.max(big.w, big.h) <= 512 + 1e-9);
+  assert.ok(Math.abs(big.w / big.h - 16 / 9) < 1e-9, 'the cap keeps the aspect ratio');
+});
+
+test('space budgets: every node together covers at most its share of the stage; the main cast fits one row', () => {
+  const nat = [100, 80, 40];
+  const k = areaScale(nat, 1000 * 600);
+  assert.ok(Math.abs(nat.reduce((s, r) => s + Math.PI * (r * k) ** 2, 0) - SIZE.areaShare * 600000) < 1e-6);
+  assert.equal(areaScale([], 1000), Infinity);
+  const row = rowScale([100, 50], 1200);
+  assert.ok(Math.abs((2 * 100 + 2 * 50) * row - 0.8 * 1200) < 1e-9);
+  assert.equal(rowScale([], 1200), Infinity);
 });
 
 test('free space scales all nodes up or down together, within its limits', () => {
@@ -56,10 +123,11 @@ test('free space scales all nodes up or down together, within its limits', () =>
   const tight = drawn(nodes, [1, 1], 256), open = drawn(nodes, [Infinity, Infinity], 256);
   assert.equal(tight.k, SIZE.minScale, 'a crowded view stops at the minimum scale');
   assert.equal(Math.round(open.r[0] * 2), 512, 'with nothing competing the largest node reaches a 512 px circle');
-  assert.equal(open.r[0] / open.r[1], tight.r[0] / tight.r[1], 'the proportions never change');
+  assert.ok(Math.abs(open.r[0] / open.r[1] - tight.r[0] / tight.r[1]) < 1e-12, 'the proportions never change');
   assert.equal(Math.round(drawn(nodes, [Infinity, Infinity], 120).r[0]), 120, 'the stage caps the largest node');
   assert.equal(sharedScale([]), 1);
 });
+
 
 test('growing never makes nodes overlap: the fit caps the shared scale', () => {
   // Two sized nodes 100 apart and a bubble of reach 30 beside one of them.
