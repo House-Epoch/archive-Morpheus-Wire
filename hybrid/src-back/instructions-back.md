@@ -49,11 +49,12 @@ Whole-story kinds:
 - factions: organised sides or groups with their members.
 - narratives: the story threads (main plot, subplots, frame) with their spans.
 - information: what the audience or a person learns, when, and from whom (reveals, secrets, misdirection).
-Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
+A perspective's whose_id and a narrator's who_id = that person's id from the PEOPLE list (P01), or null when the view or voice is not one person in the PEOPLE list.
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name. The id fields (whose_id, who_id) are the one exception.
 
 ## TASK l5_interior
-character_interior, one item per person, for EVERY named person in the snapshot (go down the PEOPLE list and skip none, minor ones included), plus every recurring unnamed person who speaks or has an on-screen action span (the bartender, the nurse). Groups, crowds and animals get none. Each item: backstory, what they hide, what they believe, what they fear, one short line each under the viability rubric; a minor person gets the little the source shows or implies, never a skipped entry. This is the only place backstory lives. who = the person's name; spans where the interior shows on screen.
-Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
+character_interior, one item per person, for EVERY named person in the snapshot (go down the PEOPLE list and skip none, minor ones included), plus every recurring unnamed person who speaks or has an on-screen action span (the bartender, the nurse). Groups, crowds and animals get none. Each item: backstory, what they hide, what they believe, what they fear, one short line each under the viability rubric; a minor person gets the little the source shows or implies, never a skipped entry. This is the only place backstory lives. who = the person's name exactly as the PEOPLE list writes it; who_id = that person's id from the PEOPLE list (P01), or null for a person who is not in the PEOPLE list; spans where the interior shows on screen.
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name. who_id is the one exception.
 
 ## TASK l6_pre_storyboard
 Pre-storyboard L6 kinds inferred from the full context (source plus snapshot):
