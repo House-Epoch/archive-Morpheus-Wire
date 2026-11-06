@@ -16,7 +16,7 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, typ
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
-import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, type ViewMode } from './modes';
+import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS, type ViewMode } from './modes';
 import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
 
@@ -133,8 +133,8 @@ export class GraphNavigator {
         </div>
         <div data-stage class="relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
           <div data-hud class="pointer-events-none absolute left-4 top-3 z-10 text-[11px] text-ink-300"></div>
-          <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[12px] font-medium shadow-lg shadow-black/40">
-            ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" class="gn-mode rounded-full px-3.5 py-1 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
+          <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[13px] font-medium shadow-lg shadow-black/40">
+            ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" title="${MODE_HINTS[m]}" class="gn-mode h-8 rounded-full px-4 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
           </div>
         </div>
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
@@ -1147,7 +1147,8 @@ export class GraphNavigator {
     for (const n of this.sim.nodes()) if (!keptSet.has(n)) n.r = this.targetR(n);
     const pinned = kept.filter(n => !n.linear).map(n => ({ n, fx: n.fx, fy: n.fy }));
     for (const { n } of pinned) { n.fx = n.x; n.fy = n.y; n.vx = n.vy = 0; }
-    this.refreshCollide(); this.sim.alpha(0.3); for (let i = 0; i < 40; i++) this.sim.tick();
+    // Long enough for newcomers that start on top of each other to part (each tick moves a node only a little).
+    this.refreshCollide(); this.sim.alpha(0.3); for (let i = 0; i < 160; i++) this.sim.tick();
     for (const { n, fx, fy } of pinned) { n.fx = fx; n.fy = fy; n.vx = n.vy = 0; }
     this.freezeLayout(new Set(kept.map(n => n.id)));
     this.opts.onViewChange?.();

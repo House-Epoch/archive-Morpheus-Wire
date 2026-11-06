@@ -43,6 +43,8 @@ export function mediaStory(): Graph {
     { id: 'prop_logbook', type: 'L4.PROP', label: 'Keeper\'s logbook' },
     { id: 'prop_key', type: 'L4.PROP', label: 'Brass key' },
     { id: 'prop_lantern', type: 'L4.PROP', label: 'Storm lantern' },
+    { id: 'wardrobe_oilskin', type: 'L4.WARDROBE', label: 'Oilskin coat' },
+    { id: 'action_climb', type: 'L6.ACTION', label: 'Mara climbs the stair' },
     { id: 'tod_dusk', type: 'L1.TIME_OF_DAY', label: 'Dusk' },
     { id: 'tod_night', type: 'L1.TIME_OF_DAY', label: 'Night' },
     { id: 'tod_dawn', type: 'L1.TIME_OF_DAY', label: 'Dawn' },
@@ -54,6 +56,9 @@ export function mediaStory(): Graph {
   const link = (source: string, target: string, kind: string) => edges.push({ source, target, kind });
   link('loc_stair', 'loc_lighthouse', 'inside'); link('loc_keepers_room', 'loc_lighthouse', 'inside');
   link('cast_elias', 'theme_isolation', 'expresses'); link('cast_mara', 'theme_inheritance', 'expresses');
+  link('wardrobe_oilskin', 'cast_elias', 'worn_by'); link('action_climb', 'cast_mara', 'done_by');
+  for (const tp of ['tp_05', 'tp_06', 'tp_07']) link('wardrobe_oilskin', tp, 'time_point');
+  link('action_climb', 'tp_05', 'time_point');
   link('arc_mara', 'cast_mara', 'follows'); link('arc_mara', 'theme_inheritance', 'develops');
   link('loc_lighthouse', 'theme_isolation', 'expresses'); link('prop_key', 'theme_inheritance', 'symbolises');
   let line = 0;

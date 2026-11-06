@@ -2,7 +2,7 @@
 // Run: node --test test/modes.test.mjs   (from display/graph-navigator; Node >= 22.13 strips the types)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS } from '../src/modes.ts';
+import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS } from '../src/modes.ts';
 
 const FOCUS = ['L4.CAST', 'CHARACTER', 'L4.LOCATION', 'L4.PROP', 'L4.WARDROBE', 'L6.DIALOGUE', 'L5.ACTION', 'ACTION', 'TIME_POINT'];
 const OTHER = ['L1.TIME_OF_DAY', 'L2.THEME', 'L5.ARC', 'L6.MOTIF', 'L3.EVENT', 'L5.BEAT', 'L4.INFORMATION', 'L2.GOAL', 'UNKNOWN', ''];
@@ -10,6 +10,7 @@ const OTHER = ['L1.TIME_OF_DAY', 'L2.THEME', 'L5.ARC', 'L6.MOTIF', 'L3.EVENT', '
 test('Focus is the default, labelled for clients', () => {
   assert.equal(DEFAULT_MODE, 'focus');
   assert.deepEqual(MODE_LABELS, { focus: 'Focus', detailed: 'Detailed' });
+  assert.match(MODE_HINTS.focus, /wardrobe/); assert.match(MODE_HINTS.detailed, /themes/);
 });
 
 test('Focus shows characters, locations, props, wardrobe, dialogue, actions and time points', () => {
