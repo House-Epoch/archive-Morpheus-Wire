@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // web-home server.mjs: every response, the page document included, keeps the strict script-src 'self' policy
-// with no 'unsafe-eval'. The graph renderer runs under it because the navigator imports 'pixi.js/unsafe-eval'.
+// with no 'unsafe-eval'. The graph renderer runs under it because Story Atom's navigator module loads 'pixi.js/unsafe-eval'.
 // Boots the real server on a spare port.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
