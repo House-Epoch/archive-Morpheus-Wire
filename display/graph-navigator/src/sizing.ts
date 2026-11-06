@@ -61,7 +61,8 @@ export function radiusRange(n: SizeInput, room = Infinity): { min: number; max: 
 export function fitRadius(n: SizeInput, gap: number | undefined, room = Infinity): number {
   const { min, max } = radiusRange(n, room);
   if (gap === undefined || !Number.isFinite(gap)) return max;
-  return Math.max(min, Math.min(max, gap * SIZE.share[sizeKind(n.type)]));
+  // More connections claim more of the gap too, so the busier of two crowded characters still draws larger.
+  return Math.max(min, Math.min(max, gap * SIZE.share[sizeKind(n.type)] * (0.7 + 0.3 * importance(n.sdeg))));
 }
 
 export interface Extent { id: string; x: number; y: number; r: number }

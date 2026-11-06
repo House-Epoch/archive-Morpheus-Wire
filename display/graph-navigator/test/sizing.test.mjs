@@ -42,6 +42,10 @@ test('more connections means a larger character', () => {
   assert.ok(fitRadius(cast(4), Infinity) < fitRadius(cast(9), Infinity));
 });
 
+test('in the same crowded gap, more connections still draw larger', () => {
+  assert.ok(fitRadius(cast(8), 200) > fitRadius(cast(2), 200));
+});
+
 test('characters win the space over locations in the same gap', () => {
   for (const gap of [60, 150, 400]) assert.ok(fitRadius(cast(6), gap) > fitRadius(place(6), gap), `gap ${gap}`);
 });
