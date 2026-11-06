@@ -3,13 +3,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SIZE, baseRadius, importance, radiusRange, fitRadius, freeGaps, aspectBox, clampRatio, mediaBand, tpMediaSize, ringTarget,
-  isTimePointNote, sizeKind,
+  SIZE, naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, clampRatio, mediaBand, tpMediaSize, ringTarget, isTimePointNote, sizeKind,
 } from '../src/sizing.ts';
 
-const cast = (sdeg, extra = {}) => ({ type: 'L4.CAST', level: 'L4', sdeg, act: true, pictured: true, ...extra });
-const place = (sdeg, extra = {}) => ({ type: 'L4.LOCATION', level: 'L4', sdeg, act: true, pictured: true, ...extra });
-const prop = (sdeg, extra = {}) => ({ type: 'L4.PROP', level: 'L4', sdeg, act: true, pictured: false, ...extra });
+const node = (type, level, sdeg) => ({ type, level, sdeg });
+const cast = sdeg => node('L4.CAST', 'L4', sdeg);
+const place = sdeg => node('L4.LOCATION', 'L4', sdeg);
+const prop = sdeg => node('L4.PROP', 'L4', sdeg);
+// Drawn radius of every node at one zoom: natural size x the shared scale its free gaps give.
+const drawn = (nodes, gaps, maxR) => {
+  const items = nodes.map((n, i) => ({ natural: naturalRadius(n), gap: gaps[i] }));
+  const k = sharedScale(items, maxR);
+  return { k, r: items.map(i => i.natural * k) };
+};
+const assertOrdered = (nodes, r, label) => {
+  for (let i = 0; i < nodes.length; i++) for (let j = 0; j < nodes.length; j++)
+    if (nodes[i].sdeg > nodes[j].sdeg) assert.ok(r[i] > r[j], `${label}: ${nodes[i].type} with ${nodes[i].sdeg} must draw larger than ${nodes[j].type} with ${nodes[j].sdeg}`);
+};
 
 test('kinds: characters, places, everything else', () => {
   assert.equal(sizeKind('L4.CAST'), 'cast');
@@ -18,77 +28,56 @@ test('kinds: characters, places, everything else', () => {
   assert.equal(sizeKind('L6.DIALOGUE'), 'other');
 });
 
-test('a character with nothing around it grows to a 512 px circle', () => {
-  assert.equal(fitRadius(cast(16), Infinity) * 2, 512);
-  assert.equal(fitRadius(cast(16), undefined) * 2, 512);
+test('more connections always means a larger natural size, whatever the kind or level', () => {
+  const kinds = [['L4.CAST', 'L4'], ['L4.LOCATION', 'L4'], ['L4.PROP', 'L4'], ['L1.TIME_OF_DAY', 'L1'], ['L2.THEME', 'L2'], ['L6.MOTIF', 'L6'], ['THING', 'U']];
+  for (let s = 0; s < 40; s++) for (const [ta, la] of kinds) for (const [tb, lb] of kinds)
+    assert.ok(naturalRadius(node(ta, la, s + 1)) > naturalRadius(node(tb, lb, s)), `${ta} ${s + 1} > ${tb} ${s}`);
 });
 
-test('a crowded character is never smaller than today\'s size', () => {
-  for (const sdeg of [0, 1, 4, 9, 30]) {
-    const today = Math.max(baseRadius(sdeg, 'L4'), SIZE.frameMin);
-    assert.ok(fitRadius(cast(sdeg), 0) >= today, `sdeg ${sdeg}`);
-    assert.ok(fitRadius(cast(sdeg, { pictured: false }), 0) >= baseRadius(sdeg, 'L4'));
-  }
+test('equal connections: characters, then locations, then the rest; root levels before expression', () => {
+  assert.ok(naturalRadius(cast(5)) > naturalRadius(place(5)));
+  assert.ok(naturalRadius(place(5)) > naturalRadius(prop(5)));
+  assert.ok(naturalRadius(node('L2.THEME', 'L2', 5)) > naturalRadius(node('L6.MOTIF', 'L6', 5)));
 });
 
-test('size follows the free space: more room, larger, up to the cap', () => {
-  const a = fitRadius(cast(9), 80), b = fitRadius(cast(9), 200), c = fitRadius(cast(9), 2000);
-  assert.ok(a < b && b < c, `${a} < ${b} < ${c}`);
-  assert.equal(c, SIZE.castMax * importance(9));
+test('the order holds at two zoom levels, even when the most-connected node has the least free space', () => {
+  // Mara (8 connections) sits at the hub with the smallest gap; Elias (5) and Ines (3) have room; a location and a prop too.
+  const nodes = [cast(8), cast(5), cast(3), place(4), prop(2), node('L2.THEME', 'L2', 1)];
+  const zoomedOut = drawn(nodes, [20, 60, 90, 40, 30, 25], 256);    // 14 time points in view: crowded
+  const zoomedIn = drawn(nodes, [140, 400, 600, 300, 200, 180], 256); // 1 time point in view: sparse
+  assertOrdered(nodes, zoomedOut.r, 'zoomed out');
+  assertOrdered(nodes, zoomedIn.r, 'zoomed in');
+  assert.ok(zoomedIn.k > zoomedOut.k, 'free space scales every node up together');
+  assert.ok(zoomedOut.r[0] === Math.max(...zoomedOut.r) && zoomedIn.r[0] === Math.max(...zoomedIn.r), 'Mara is the largest at both zooms');
 });
 
-test('more connections means a larger character', () => {
-  assert.ok(fitRadius(cast(1), Infinity) < fitRadius(cast(4), Infinity));
-  assert.ok(fitRadius(cast(4), Infinity) < fitRadius(cast(9), Infinity));
+test('free space scales all nodes up or down together, within its limits', () => {
+  const nodes = [cast(8), cast(2)];
+  const tight = drawn(nodes, [1, 1], 256), open = drawn(nodes, [Infinity, Infinity], 256);
+  assert.equal(tight.k, SIZE.minScale, 'a crowded view stops at the minimum scale');
+  assert.equal(Math.round(open.r[0] * 2), 512, 'with nothing competing the largest node reaches a 512 px circle');
+  assert.equal(open.r[0] / open.r[1], tight.r[0] / tight.r[1], 'the proportions never change');
+  assert.equal(Math.round(drawn(nodes, [Infinity, Infinity], 120).r[0]), 120, 'the stage caps the largest node');
+  assert.equal(sharedScale([]), 1);
 });
 
-test('in the same crowded gap, more connections still draw larger', () => {
-  assert.ok(fitRadius(cast(8), 200) > fitRadius(cast(2), 200));
-});
-
-test('characters win the space over locations in the same gap', () => {
-  for (const gap of [60, 150, 400]) assert.ok(fitRadius(cast(6), gap) > fitRadius(place(6), gap), `gap ${gap}`);
-});
-
-test('two neighbours sized from the same gap never overlap', () => {
-  // Two characters 300 apart: each takes its share of the gap to the other's edge; the pair settles clear of each other.
-  let ra = 30, rb = 30;
-  for (let i = 0; i < 60; i++) {
-    const g = freeGaps([{ id: 'a', x: 0, y: 0, r: ra }, { id: 'b', x: 300, y: 0, r: rb }]);
-    ra = fitRadius(cast(9), g.get('a')); rb = fitRadius(cast(9), g.get('b'));
-  }
-  assert.ok(ra + rb < 300, `${ra} + ${rb} must stay under 300`);
-  assert.ok(ra > 80, 'and still grows well past the dot');
+test('growing never makes nodes overlap: the fit caps the shared scale', () => {
+  // Two sized nodes 100 apart and a bubble of reach 30 beside one of them.
+  const pts = [{ x: 0, y: 0, natural: 20 }, { x: 100, y: 0, natural: 30 }, { x: 0, y: 60, r: 30 }];
+  const k = fitScale(pts, 6);
+  assert.equal(k, (60 - 6 - 30) / 20, 'the tightest pair decides');
+  assert.ok(20 * k + 30 * k + 6 <= 100 && 20 * k + 30 + 6 <= 60 + 1e-9);
+  assert.equal(fitScale([{ x: 0, y: 0, r: 5 }, { x: 1, y: 0, r: 5 }]), Infinity, 'bubbles alone never limit it');
+  const items = [{ natural: 20, gap: Infinity }, { natural: 30, gap: Infinity }];
+  assert.equal(sharedScale(items, 256, 2), 2, 'the fit is a ceiling');
+  assert.equal(sharedScale(items, 256, 0.1), SIZE.minScale, 'never below the minimum');
 });
 
 test('a location frame keeps its aspect ratio, 512 px on the long side at most', () => {
-  const r = fitRadius(place(16), Infinity);
-  assert.equal(r * 2, 512);
-  assert.deepEqual(aspectBox(9 / 16, r * 2), { w: 288, h: 512 });
-  assert.deepEqual(aspectBox(16 / 9, r * 2), { w: 512, h: 288 });
+  assert.deepEqual(aspectBox(9 / 16, 512), { w: 288, h: 512 });
+  assert.deepEqual(aspectBox(16 / 9, 512), { w: 512, h: 288 });
   assert.equal(clampRatio(null), 16 / 9);
   assert.equal(clampRatio(10), 2.5);
-});
-
-test('size scales by hierarchy level: root levels draw larger than expression', () => {
-  assert.ok(baseRadius(4, 'L1') > baseRadius(4, 'L4'));
-  assert.ok(baseRadius(4, 'L4') > baseRadius(4, 'L6'));
-  assert.ok(fitRadius(prop(4, { type: 'L2.THEME', level: 'L2' }), Infinity) > fitRadius(prop(4, { type: 'L6.MOTIF', level: 'L6' }), Infinity));
-});
-
-test('plain dots grow a little with room, never to picture size', () => {
-  const r = fitRadius(prop(9), Infinity);
-  assert.ok(r > baseRadius(9, 'L4') && r <= SIZE.dotMax * 1.1);
-  assert.ok(fitRadius(cast(9, { pictured: false }), Infinity) <= SIZE.dotMax * 1.1);
-});
-
-test('out of scope nodes keep the faint dot', () => {
-  assert.deepEqual(radiusRange(cast(9, { act: false })), { min: 2.6, max: 2.6 });
-});
-
-test('the stage caps the largest size, never below the smallest', () => {
-  assert.equal(radiusRange(cast(16), 120).max, 120);
-  assert.equal(radiusRange(cast(16), 5).max, radiusRange(cast(16), 5).min);
 });
 
 test('free gaps: distance to the nearest other edge', () => {

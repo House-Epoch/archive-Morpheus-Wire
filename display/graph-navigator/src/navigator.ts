@@ -16,7 +16,7 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, typ
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
-import { SIZE, sizeKind, fitRadius, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
+import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
@@ -375,6 +375,12 @@ export class GraphNavigator {
       }
       if (!moved) break;
     }
+    // media floor: nothing sits on the time point media along the bottom (a hard limit, like the rules below)
+    if (this.anchored) for (const n of this.sim.nodes()) {
+      if (n.linear || n.fx != null) continue;
+      const lim = this.floorY - this.extent(n);
+      if (n.y! > lim) { n.y = lim; if (n.vy! > 0) n.vy = 0; }
+    }
     // sub-location rule: a location inside another sits below its parent
     const ilinks = ((this.sim.force('link') as any)?.links?.() ?? []) as L[];
     for (const l of ilinks) {
@@ -425,7 +431,7 @@ export class GraphNavigator {
   private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
   private snapAppearance() {
     const focus=this.selected??this.hover,near=focus?this.scopedNeighbours(focus):null;
-    this.refreshGaps(true);
+    this.band=this.bandTarget();this.refreshGaps(true);
     for(const n of this.sim.nodes()){
       n.r=this.targetR(n);
       n.a=focus&&n!==focus&&!near!.has(n.id)?0.12:n.act?0.95:0.28;
@@ -433,19 +439,22 @@ export class GraphNavigator {
   }
 
   // ───────────────────────────────────────────── sizing (sizing.ts; Nik 2026-10-28)
-  // Each node's free gap (distance to the nearest other node's edge), refreshed four times a second; sizes ease toward it.
-  private gaps = new Map<string, number>(); private gapsAt = 0; private collideAt = new Map<string, number>();
+  // Each node's free gap (distance to the nearest other node's edge), refreshed four times a second. Together they set one shared
+  // scale for every in-view node; sizes ease toward natural radius x scale, so connections keep their order at every zoom.
+  private gaps = new Map<string, number>(); private gapsAt = 0; private collideAt = new Map<string, number>(); private scale = 1;
   /** The height the time point media along the bottom take now (eased), so the graph above keeps clear of them. */
   private band = 0;
-  private pictured(n: N) { return !!this.frameImages.get(n.id)?.texture; }
-  /** The radius a node eases toward: time points, beats and dialogue keep today's sizes; the rest follow their free space. */
+  /** Nodes sized by their connections: in view, not on the timeline, not speech bubbles. */
+  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type); }
+  /** The radius a node eases toward: time points, beats and dialogue keep today's sizes; the rest are natural size x scale. */
   private targetR(n: N) {
     if (n.type === TP) return n.act ? 7 : 4;
     if (n.linear || isDialogue(n.type)) return n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6;
-    return fitRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0, act: n.act > 0, pictured: this.pictured(n) }, this.gaps.get(n.id), this.room());
+    if (!n.act) return 2.6;
+    return naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 }) * this.scale;
   }
   /** The largest radius the stage leaves room for: a node never outgrows the free area above the time point media. */
-  private room() { return Math.max(SIZE.frameMin, Math.min(this.W * 0.45, (this.floorY - 44) * 0.5)); }
+  private room() { return Math.max(8, Math.min(256, this.W * 0.45, (this.floorY - 44) * 0.5)); }
   /** How far a node reaches from its centre (its picture, its bubble, or its dot). */
   private extent(n: N) {
     if (isDialogue(n.type)) { const b = this.bb(n); return (b.w + b.h) / 4; }
@@ -458,11 +467,25 @@ export class GraphNavigator {
     for (const n of this.sim.nodes()) if (n.act > 0 && !n.linear && Number.isFinite(n.x) && Number.isFinite(n.y)) pts.push({ id: n.id, x: n.x!, y: n.y!, r: this.extent(n) });
     if (pts.length > 1500) return;
     this.gaps = freeGaps(pts);
+    const nat = (n: N) => naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 });
+    const items = this.sim.nodes().filter(n => this.sized(n)).map(n => ({ natural: nat(n), gap: this.gaps.get(n.id) }));
+    // Nodes never grow into each other; speech bubbles keep drawing over the graph as before, so one parked bubble cannot shrink it.
+    const placed = this.sim.nodes().filter(n => this.sized(n) && Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => ({ x: n.x!, y: n.y!, natural: nat(n) }));
+    this.scale = sharedScale(items, this.room(), fitScale(placed));
     // Collision follows the sizes once they have moved noticeably; a frozen layout never moves again.
     if (this.keepLayout) return;
     let moved = false;
     for (const n of this.sim.nodes()) { const was = this.collideAt.get(n.id) ?? 0; if (Math.abs(n.r - was) > 4) { this.collideAt.set(n.id, n.r); moved = true; } }
     if (moved) this.refreshCollide();
+  }
+  /**
+   * The time point media band: as tall as the tallest picture standing on the timeline in view. Reserved as soon as a time point
+   * has media, so the graph settles above it before the picture arrives.
+   */
+  private bandTarget() {
+    let band = 0;
+    if (this.anchored) for (const t of this.tps) if (t?.act && t.thumbnail_url) band = Math.max(band, this.frameSize(t).h);
+    return band;
   }
   /** Width of one time point's slot on the timeline (the IN VIEW zoom). */
   private slot() { const [lo, hi] = this.windowRange(); return this.W / Math.max(1, hi - lo + 1); }
@@ -647,15 +670,10 @@ export class GraphNavigator {
     // The picture dictates the shape. Portrait profiles remain portraits; storyboard frames keep their wide aspect.
     // Time points with media grow along the bottom up to 1K, as wide as their slot allows (sizing.ts).
     if (n.type === TP) return n.act ? tpMediaSize(n.thumbnail_ratio, this.slot(), this.bandMax()) : { w: 22, h: 22 / (n.thumbnail_ratio || 16 / 9) };
-    const kind = sizeKind(n.type);
-    // A character's picture is a circle as wide as its free space allows, up to 512 px; never smaller than today's 44 px.
-    if (kind === 'cast') { const d = Math.max(44, n.r * 2); return { w: d, h: d }; }
-    // A location keeps its picture's aspect ratio, 512 px on the long side at most.
-    if (kind === 'place') return aspectBox(n.thumbnail_ratio, Math.max(34, n.r * 2));
-    // A pictured prop point is shown larger than its plain dot, so the picture reads at a glance.
-    if (isRoundFrame(n.type)) { const d = Math.max(44, Math.min(76, n.r * 2.6)); return { w: d, h: d }; }
-    const box = aspectBox(n.thumbnail_ratio, Math.max(34, n.r * 2));
-    return box.h > 82 ? aspectBox(n.thumbnail_ratio, Math.max(34, n.r * 2) * 82 / box.h) : box;
+    // Every picture is exactly as large as its node (2 x radius), so connections keep their order: characters and props are
+    // circles; locations and the rest keep the picture's aspect ratio, the long side 2 x radius.
+    const d = Math.max(8, n.r * 2);
+    return isRoundFrame(n.type) ? { w: d, h: d } : aspectBox(n.thumbnail_ratio, d);
   }
   /** Where a node's picture is centred: a time point's media stands on the timeline, its bottom edge just under the point. */
   private frameY(n: N, h: number) { return n.type === TP ? n.y! + 8 - h / 2 : n.y!; }
@@ -713,9 +731,7 @@ export class GraphNavigator {
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
       n.r += (this.targetR(n) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;   // grows with weight and with the free space around it
     }
-    // The time point media band: as tall as the tallest picture standing on the timeline in view.
-    let band = 0;
-    if (this.anchored) for (const t of this.tps) if (t?.act && this.frameImages.get(t.id)?.texture) band = Math.max(band, this.frameSize(t).h);
+    const band = this.bandTarget();
     this.band += (band - this.band) * 0.14; if (Math.abs(band - this.band) < 0.5) this.band = band;
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
     for (const entry of this.frameImages.values()) entry.container.visible = false;

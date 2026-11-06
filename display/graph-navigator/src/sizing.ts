@@ -1,13 +1,14 @@
 // Node sizing on the graph (Nik 2026-10-28; Cloud Studio ce20d69). Pure rules, no Pixi or DOM, so node tests cover them.
 //
-// - A node's size follows the free space around it: the distance to the nearest other node's edge. A node takes a share of that
-//   gap, so two neighbours never grow into each other and the layout keeps comfortable spacing. The physics are unchanged.
-// - Characters win the space: up to a 512 px circle around their picture when nothing competes, never smaller than the plain dot
-//   when crowded. More connections in view means larger.
-// - Locations keep their picture's own aspect ratio, 512 px on the long side at most; they give way to characters.
+// - Connections set the order (Nik 2026-11-06): a node's natural size comes from its connection count, so a more-connected node
+//   never draws smaller than a less-connected one, at any zoom. There is no fixed minimum for characters.
+// - Free space scales every node up or down together: one shared scale from the gaps between nodes (the distance to the nearest
+//   other node's edge), so nothing reorders when the view is crowded or sparse. The physics are unchanged.
+// - Characters are circles around their picture, up to 512 px. Locations keep their picture's own aspect ratio, 512 px on the
+//   long side at most.
 // - Time points with media grow along the bottom in their native aspect ratio, up to 1024 px on the long side, sized by how many
 //   time points share the width (the IN VIEW zoom) and by how crowded the graph above them is.
-// - Size scales by hierarchy level: the root levels draw larger than the expression level.
+// - At equal connections, characters draw before locations before the rest, and root levels before expression.
 // - Time point notes are working notes for the model and never appear on the navigator.
 import { isCast } from './identities.ts';
 import type { Level } from './types.ts';
@@ -17,52 +18,60 @@ export const isPlace = (t: string) => /(^|\.)(location|place|setting)$/i.test(t)
 export const sizeKind = (t: string): SizeKind => isCast(t) ? 'cast' : isPlace(t) ? 'place' : 'other';
 
 export const SIZE = {
-  /** Radius of a pictured character: a 512 px circle. */
+  /** Radius of the largest node: a 512 px circle (characters) or 512 px on the long side (locations). */
   castMax: 256,
-  /** Half the long side of a pictured location: 512 px. */
-  placeMax: 256,
   /** Long side of a time point's media: 1K. */
   tpMax: 1024,
-  /** Radius cap of a node drawn as a plain dot (no picture). */
-  dotMax: 40,
-  /** The smallest pictured character or location (today's picture size). */
-  frameMin: 22,
-  /** The share of the free gap a node may grow into. Characters take the most, so they win the space. */
-  share: { cast: 0.7, place: 0.45, other: 0.4 } as Record<SizeKind, number>,
+  /** The share of the free gap the shared scale lets nodes grow into. */
+  share: 0.55,
+  /** The shared scale never shrinks nodes below this fraction of their natural size. */
+  minScale: 0.6,
 } as const;
 
-/** The root levels of the hierarchy draw larger; expression (L6) and unassigned stay at today's size. */
-export const LEVEL_SCALE: Record<Level | 'T', number> = { L1: 1.4, L2: 1.3, L3: 1.2, L4: 1.1, L5: 1.05, L6: 1, U: 1, T: 1 };
+// Ties only: at the same connection count, characters draw before locations before the rest, and root levels before expression.
+const KIND_RANK: Record<SizeKind, number> = { cast: 2, place: 1, other: 0 };
+const LEVEL_RANK: Record<Level | 'T', number> = { L1: 3, L2: 2.5, L3: 2, L4: 1.5, L5: 1, L6: 0.5, U: 0, T: 0 };
+const step = (k: number) => 10 + 9 * Math.sqrt(k);
 
-/** Today's dot radius for a node with `sdeg` live connections: the floor a crowded node never goes below. */
-export const baseRadius = (sdeg: number, level: Level | 'T' = 'U') => Math.min(30, 3 + 2.6 * Math.sqrt(Math.max(0, sdeg))) * (LEVEL_SCALE[level] ?? 1);
-
-/** How important a node is, 0.45 (no live connections) to 1 (eight or more): scales how far it may grow. */
-export const importance = (sdeg: number) => Math.min(1, 0.45 + Math.sqrt(Math.max(0, sdeg)) / 5);
-
-export interface SizeInput { type: string; level: Level | 'T'; sdeg: number; act: boolean; pictured: boolean }
-
+export interface SizeInput { type: string; level: Level | 'T'; sdeg: number }
 /**
- * The smallest and largest radius a node may take. `room` caps the largest (half the free height of the stage), never below the
- * smallest. Out-of-scope nodes keep today's faint dot.
+ * A node's natural radius (Nik 2026-11-06): its connection count decides it, so more connections always means larger, at any
+ * zoom. Kind (character, location, other) and hierarchy level only break ties between equal counts: they move a node less than
+ * half way to the next count's size, so they can never reorder two different counts.
  */
-export function radiusRange(n: SizeInput, room = Infinity): { min: number; max: number } {
-  if (!n.act) return { min: 2.6, max: 2.6 };
-  const base = baseRadius(n.sdeg, n.level), kind = sizeKind(n.type);
-  const min = n.pictured && kind !== 'other' ? Math.max(base, SIZE.frameMin) : base;
-  const cap = !n.pictured ? Math.max(base, Math.min(SIZE.dotMax * (LEVEL_SCALE[n.level] ?? 1), base * 2))
-    : kind === 'cast' ? SIZE.castMax * importance(n.sdeg)
-    : kind === 'place' ? SIZE.placeMax * importance(n.sdeg)
-    : Math.max(base, Math.min(SIZE.dotMax * (LEVEL_SCALE[n.level] ?? 1), base * 2));
-  return { min, max: Math.max(min, Math.min(cap, room)) };
+export function naturalRadius(n: SizeInput): number {
+  const s = Math.max(0, Math.floor(n.sdeg)), tie = (KIND_RANK[sizeKind(n.type)] * 4 + (LEVEL_RANK[n.level] ?? 0)) / 12;
+  return step(s) + 0.4 * tie * (step(s + 1) - step(s));
 }
 
-/** The radius a node wants: its share of the free gap around it, within its range. No gap known yet: as large as allowed. */
-export function fitRadius(n: SizeInput, gap: number | undefined, room = Infinity): number {
-  const { min, max } = radiusRange(n, room);
-  if (gap === undefined || !Number.isFinite(gap)) return max;
-  // More connections claim more of the gap too, so the busier of two crowded characters still draws larger.
-  return Math.max(min, Math.min(max, gap * SIZE.share[sizeKind(n.type)] * (0.7 + 0.3 * importance(n.sdeg))));
+/**
+ * The one scale every in-view node is drawn at: natural radius x scale. Free space sets it (the gap each node has, over its
+ * natural size, taken at the 40th percentile so a few crowded nodes do not shrink everything), between minScale and the scale at
+ * which the largest node reaches `maxR`. One scale for all keeps the connection order at every zoom level.
+ */
+export function sharedScale(items: readonly { natural: number; gap: number | undefined }[], maxR: number = SIZE.castMax, fit = Infinity): number {
+  if (!items.length) return 1;
+  const hi = Math.max(SIZE.minScale, maxR / Math.max(...items.map(i => i.natural)));
+  const want = items.map(i => i.gap === undefined || !Number.isFinite(i.gap) ? Infinity : i.gap * SIZE.share / i.natural).sort((a, b) => a - b);
+  const k = want[Math.floor((want.length - 1) * 0.4)];
+  return Math.max(SIZE.minScale, Math.min(hi, k, fit));
+}
+
+/** A node where it stands: sized nodes carry their natural radius; the rest (speech bubbles) a fixed reach. */
+export interface Placed { x: number; y: number; natural?: number; r?: number }
+/**
+ * The largest shared scale at which no sized node touches another node or bubble (`pad` px apart). sharedScale takes it as a
+ * ceiling, so growing never makes nodes overlap; only the minimum scale can, and collision then pushes them apart.
+ */
+export function fitScale(pts: readonly Placed[], pad = 6): number {
+  let k = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const a = pts[i], b = pts[j], grow = (a.natural ?? 0) + (b.natural ?? 0);
+    if (!grow) continue;
+    const room = Math.hypot(a.x - b.x, a.y - b.y) - pad - (a.natural ? 0 : a.r ?? 0) - (b.natural ? 0 : b.r ?? 0);
+    k = Math.min(k, Math.max(0, room) / grow);
+  }
+  return k;
 }
 
 export interface Extent { id: string; x: number; y: number; r: number }
