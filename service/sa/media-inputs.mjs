@@ -175,6 +175,13 @@ export async function locationSlice(store, project_id, nodeId) {
     scene_looks: sceneLooks(n, text),
   });
   const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
+  // A scene look is the look of the room it plays in: one whose every time point plays inside a sub-location goes with that room.
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const playsAt = new Map(here.map(t => [t.id, t.location]));
+  const within = (room, at) => { for (const seen = new Set(); at && !seen.has(at); at = byId.get(at)?.fields?.parent) { if (at === room) return true; seen.add(at); } return false; };
+  const roomOfLook = l => subs.find(s => l.time_points.length && l.time_points.every(id => within(s.id, playsAt.get(id))))?.id ?? null;
+  const ownLooks = sceneLooks(loc, text).filter(l => !roomOfLook(l));
+  const room = s => ({ ...place(s), scene_looks: [...place(s).scene_looks, ...sceneLooks(loc, text).filter(l => roomOfLook(l) === s.id)] });
   const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
     .map(p => ({ node: p.id, name: clean(p.name), description: text(p.description), appearance: text(p.fields?.appearance) }));
   // Parent locations & surrounding world environment on the outside perimeter of this location slice
@@ -203,11 +210,11 @@ export async function locationSlice(store, project_id, nodeId) {
   const parent_slice = parentPlaces.length || worldSurround.length
     ? { parents: parentPlaces, surrounding: worldSurround }
     : null;
-  const slice = { ...place(loc), sub_locations: subs.map(place), props, ...(parent_slice ? { parent_slice } : {}) };
+  const slice = { ...place(loc), scene_looks: ownLooks, sub_locations: subs.map(room), props, ...(parent_slice ? { parent_slice } : {}) };
   const tags = [
     slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
     slice.architecture && `Architecture: ${slice.architecture}`, slice.era && `Era: ${slice.era}`, slice.weather && `Weather: ${slice.weather}`,
-    ...slice.scene_looks.map(l => `Scene look: ${[l.look, l.lighting && `lit ${l.lighting}`, l.weather].filter(Boolean).join(', ')}`),
+    ...sceneLooks(loc, text).map(l => `Scene look: ${[l.look, l.lighting && `lit ${l.lighting}`, l.weather].filter(Boolean).join(', ')}`),
     ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
