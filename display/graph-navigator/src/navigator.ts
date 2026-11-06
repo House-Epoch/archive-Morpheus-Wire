@@ -647,7 +647,7 @@ export class GraphNavigator {
     this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
     if (full) {
       this.holdSizes = false; this.refreshGaps(true);
-      for (const n of this.sim.nodes()) n.r = this.targetR(n);
+      // sizes keep easing toward their targets (frame); a jump of every size at once would redraw the whole graph in one frame
       if (place) this.placeBubbles();
       this.holdLayoutSizes();
     }
