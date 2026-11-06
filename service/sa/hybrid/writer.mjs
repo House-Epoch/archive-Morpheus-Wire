@@ -311,6 +311,15 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     for (const k of REF_KEYS) if (k in f) { const v = f[k]; const r = Array.isArray(v) ? v.map(ref) : ref(v); if (Array.isArray(r) ? r.some(Boolean) : r) out[k + '_node'] = r; }
     if (!('provenance' in out)) { out.provenance = str(f.quote) ? 'evidence' : 'inferred'; out.evidence = str(f.quote); }
     const refs = REF_KEYS.flatMap(k => (k in f ? arr(Array.isArray(f[k]) ? f[k] : [f[k]]) : []));
+    // a person's own interior / narrator role / perspective is a section of that person's character node, not a node of its own
+    const fold = FOLD[n.kind];
+    const person = fold ? planned.find(c => c.kind === 'characters' && c.hid === hid(f[fold.by])) : null;
+    if (person) {
+      const item = { ...Object.fromEntries(fold.keep.filter(k => str(f[k])).map(k => [k, f[k]])), time_points: tpsOfNode(n), provenance: out.provenance };
+      if (str(out.evidence)) item.evidence = out.evidence;
+      (person.fields[fold.field] ??= []).push(swap(item));
+      continue;
+    }
     add({ kind: n.kind, hid: n.id, name: nm, description: itemDesc(n.kind, f), fields: out, tps: tpsOfNode(n), refs });
   }
 
@@ -442,6 +451,12 @@ function swapHandles(v, handleName) {
 
 // fields of the compiled item kinds that name another node (handles, names, slugs): resolved to node ids as `<field>_node`
 const REF_KEYS = ['involves', 'members', 'who', 'a', 'b', 'place', 'whose', 'learned_by', 'from', 'owner', 'world', 'persona_of'];
+// kinds that fold into the character they are about (field = character field, by = the item field naming the person)
+const FOLD = {
+  character_interior: { field: 'interior', by: 'who', keep: ['backstory', 'hides', 'believes', 'fears'] },
+  narrator: { field: 'narrator', by: 'who', keep: ['mode'] },
+  perspective: { field: 'perspective', by: 'whose', keep: ['how'] },
+};
 const NAMERS = {
   goals: (f, l) => `${l(f.who)}: ${f.want}`,
   conflicts: f => f.over || f.sides,

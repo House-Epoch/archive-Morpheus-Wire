@@ -18,6 +18,8 @@ export function makeServiceRunner({ config = {}, project_id, run = null, generat
   let spent = 0, seq = 0;
   const stats = w => (metrics.waves[w] ??= { calls: 0, ok: 0, failed: 0, replayed: 0, prompt_tokens: 0, cached_tokens: 0, output_tokens: 0, cost_usd: 0 });
   const logLine = o => { if (outDir) fs.appendFileSync(path.join(outDir, 'calls.jsonl'), JSON.stringify(o) + '\n'); };
+  // the parsed answers beside calls.jsonl, so a run folder can be re-measured or the writer replayed without paying again
+  const logAnswer = o => { if (outDir) fs.appendFileSync(path.join(outDir, 'answers.jsonl'), JSON.stringify(o) + '\n'); };
 
   // `front` can be overridden per call: the front waves (W0-W2) and the back waves (W3-W5) read different instructions.
   async function ask({ wave, job, snapshot = '', task, schema, shard = 0, cacheWave, effort, front: callFront }) {
@@ -47,7 +49,7 @@ export function makeServiceRunner({ config = {}, project_id, run = null, generat
     }
     if (res && !fresh) st.replayed++;
     logLine({ id, wave, job, ms: Date.now() - ta, ...(usage ?? {}), cached_share: usage ? +(usage.cached_tokens / Math.max(1, usage.prompt_tokens)).toFixed(4) : null, ...(res && !fresh ? { replayed: true } : {}), ...(error ? { error } : {}) });
-    if (parsed) { st.ok++; return parsed; }
+    if (parsed) { st.ok++; logAnswer({ id, wave, job, answer: parsed }); return parsed; }
     st.failed++; metrics.failed_calls.push({ wave, job, error: error || 'no answer' });
     return null;
   }

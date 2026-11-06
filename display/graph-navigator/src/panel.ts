@@ -219,6 +219,30 @@ function details(e: PanelNode) {
   return out.length ? section('Details', null, `<dl class="mwp-dl">${out.join('')}</dl>`) : '';
 }
 
+// ── a person's folded sections: Inner life, Narrator, Perspective (fields on the character node) ───────────────────────────
+
+/** "Time points 3–9 (5)" from the entry's time point ids; '' when none of them is in the graph. */
+function spanOf(v: PanelView, raw: unknown): string {
+  const nos = (Array.isArray(raw) ? raw : []).map(id => v.node(String(id))).filter((n): n is PanelNode => !!n && n.type === TP).map(tpNo).sort((a, b) => a - b);
+  if (!nos.length) return '';
+  return `Time point${nos.length === 1 ? ' ' + nos[0] : 's ' + nos[0] + '–' + nos[nos.length - 1] + ' (' + nos.length + ')'}`;
+}
+const entriesOf = (val: unknown): Record<string, unknown>[] => (Array.isArray(val) ? val : []).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
+const textOf = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
+function foldedHtml(v: PanelView, e: PanelNode): string {
+  const block = (rows: [string, string][], span: string) => {
+    const kv = rows.filter(([, t]) => t).map(([k, t]) => `<div class="mwp-kv"><dt>${esc(k)}</dt><dd>${esc(t)}</dd></div>`).join('');
+    return kv || span ? `<dl class="mwp-dl">${kv}</dl>${span ? `<p class="mwp-quiet">${esc(span)}</p>` : ''}` : '';
+  };
+  const one = (title: string, key: string, rows: (x: Record<string, unknown>) => [string, string][]) => {
+    const list = entriesOf(e.props?.[key]).map(x => block(rows(x), spanOf(v, x.time_points))).filter(Boolean);
+    return list.length ? section(title, list.length > 1 ? list.length : null, list.join('')) : '';
+  };
+  return one('Inner life', 'interior', x => [['Backstory', textOf(x.backstory)], ['Hides', textOf(x.hides)], ['Believes', textOf(x.believes)], ['Fears', textOf(x.fears)]])
+    + one('Narrator', 'narrator', x => [['Mode', textOf(x.mode)]])
+    + one('Perspective', 'perspective', x => [['How', textOf(x.how)]]);
+}
+
 // ── the name, with the rename pencil ────────────────────────────────────────────────────────────────────────────────────
 
 function titleHtml(e: PanelNode, name: string, rename: RenameState | null) {
@@ -321,6 +345,6 @@ export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): strin
 
   return `<div class="mwp" style="--mwp-hue:${hue}">
     <button type="button" class="mwp-close" data-mwp-act="close"${parts.locked ? ' disabled' : ''} aria-label="Close details" title="Close (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    ${picture}${identity}${parts.confirm}${parts.identities}${actionHtml}${mediaHtml}${tpHtml}${dlgHtml}${namesHtml}${areasHtml}${disHtml}${looks}${details(e)}${linksHtml}
+    ${picture}${identity}${parts.confirm}${parts.identities}${actionHtml}${mediaHtml}${tpHtml}${dlgHtml}${namesHtml}${areasHtml}${disHtml}${looks}${isCast(e.type) ? foldedHtml(v, e) : ''}${details(e)}${linksHtml}
   </div>`;
 }

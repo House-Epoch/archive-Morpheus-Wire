@@ -50,7 +50,7 @@ function fixture() {
     node('plot', 'plot.1', { beat: 'P02 asks P01 about the key in L01; L09 is never named', spans: '0001-0002' }, '0001-0002'),
     node('factions', 'factions.1', { name: 'Cafe staff', members: ['P01', 'P02'], basis: 'workplace', spans: '0001-0006' }, '0001-0006', ['P01', 'P02']),
     node('relationships', 'relationships.1', { a: 'P01', b: 'P02', bond: 'P01 and P02 are rivals in L01', spans: '0001-0002' }, '0001-0002'),
-    node('character_interior', 'character_interior.1', { who: 'P01', description: 'P01 hides a debt from P02 and fears L02 closing', spans: '0001-0006' }, '0001-0006', ['P01']),
+    node('character_interior', 'character_interior.1', { who: 'P01', backstory: 'P01 hides a debt from P02 and fears L02 closing', spans: '0001-0006' }, '0001-0006', ['P01']),
     // L6 pre-storyboard kinds
     node('color', 'color.1', { palette: ['P01 red', 'L01 cream'], where: 'the walls of L01', spans: '0001-0002' }, '0001-0002'),
     node('ambience', 'ambience.L01', { place: 'L01', description: 'the hum of L01 fridges', spans: '0001-0002' }, '0001-0002'),
@@ -87,7 +87,7 @@ test('handles: no roster handle remains in any stored text, names appear, ids an
   const s = await setup();
   const graph = fixture();
   const r = await writeHybridGraph(s.store, s.project_id, graph, { input: s.input, run: 'run_handles' });
-  for (const k of ['goals', 'arcs', 'plot', 'relationships', 'character_interior', 'color', 'ambience', 'progression']) assert.ok(r.by_kind[k] > 0, `kind ${k} written`);
+  for (const k of ['goals', 'arcs', 'plot', 'relationships', 'color', 'ambience', 'progression']) assert.ok(r.by_kind[k] > 0, `kind ${k} written`);
 
   const rows = await s.store.list('sa_nodes', { project_id: s.project_id });
   const byName = n => rows.find(x => x.name === n);
@@ -116,11 +116,11 @@ test('handles: no roster handle remains in any stored text, names appear, ids an
   assert.equal(rows.find(n => n.kind === 'arcs').fields.end, 'Julie trusts Present day again');
   assert.equal(rows.find(n => n.kind === 'arcs').fields.start, 'Julie guards the key');
   assert.equal(rows.find(n => n.kind === 'relationships').fields.bond, 'Julie and Milo are rivals in Cafe');
-  assert.equal(rows.find(n => n.kind === 'character_interior').description, 'Julie hides a debt from Milo and fears Cafe – Kitchen closing');
+  assert.equal(julie.fields.interior[0].backstory, 'Julie hides a debt from Milo and fears Cafe – Kitchen closing');
+  assert.equal(rows.find(n => n.kind === 'character_interior'), undefined, 'the interior is a character field');
   assert.equal(rows.find(n => n.kind === 'ambience').description, 'the hum of Cafe fridges');
   assert.equal(rows.find(n => n.kind === 'progression').fields.movement, 'Present day is quiet, then Julie rushes in');
   assert.deepEqual(rows.find(n => n.kind === 'color').fields.palette, ['Julie red', 'Cafe cream']);
-  assert.equal(rows.find(n => n.kind === 'character_interior').name, 'Julie');
   const tp1 = tpRows.find(t => t.id === 'time_point_0001');
   assert.equal(tp1.action, 'Julie wipes the counter while Milo asks about the key.');
   assert.equal(tp1.dialogue[0].line, 'Where is the key, Julie?');
@@ -132,7 +132,6 @@ test('handles: no roster handle remains in any stored text, names appear, ids an
   assert.equal(rows.find(n => n.kind === 'arcs').fields.who_node, julie.id);
   assert.equal(rows.find(n => n.kind === 'relationships').fields.a_node, julie.id);
   assert.equal(rows.find(n => n.kind === 'relationships').fields.b_node, milo.id);
-  assert.equal(rows.find(n => n.kind === 'character_interior').fields.who_node, julie.id);
   assert.equal(rows.find(n => n.kind === 'ambience').fields.place_node, cafe.id);
   assert.equal(tp1.location, cafe.id);
   assert.deepEqual([...tp1.cast].sort(), [julie.id, milo.id].sort());

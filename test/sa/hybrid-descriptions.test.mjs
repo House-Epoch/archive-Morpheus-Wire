@@ -34,14 +34,15 @@ function graph() {
 
 const byKind = async (s, kind) => s.store.list('sa_nodes', { project_id: s.project_id, kind });
 
-test('writer: character_interior, arcs and story_time carry their text as description', async () => {
+test('writer: arcs and story_time carry (the interior is a character field) their text as description', async () => {
   const s = await setup();
   await writeHybridGraph(s.store, s.project_id, graph(), { input: s.input, run: 'run_test' });
 
-  const [ci] = await byKind(s, 'character_interior');
-  assert.ok(ci, 'character_interior written');
-  assert.equal(ci.description, 'Lost her father young. Hides: the debt. Believes: work is safety. Fears: being idle.');
-  for (const t of ['Lost her father young.', 'the debt', 'work is safety', 'being idle']) assert.ok(ci.description.includes(t), `ci has ${t}`);
+  assert.equal((await byKind(s, 'character_interior')).length, 0, 'the interior folds into the character');
+  const [julie] = await byKind(s, 'characters');
+  const [ci] = julie.fields.interior;
+  assert.deepEqual([ci.backstory, ci.hides, ci.believes, ci.fears], ['Lost her father young.', 'the debt', 'work is safety', 'being idle']);
+  assert.equal(julie.description, null);
 
   const [arc] = await byKind(s, 'arcs');
   assert.ok(arc, 'arcs written');

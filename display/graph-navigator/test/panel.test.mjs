@@ -164,3 +164,18 @@ test('provenance shows as a badge next to the kind, and not again as a property'
   }
   assert.ok(!/data-provenance/.test(detailHtml(view(), node('cast_jun'), parts())), 'no badge without provenance');
 });
+
+test('a person shows folded Inner life, Narrator and Perspective sections only when present', () => {
+  const evan = { id: 'cast_evan', type: 'L4.CAST', label: 'Evan', props: {
+    interior: [{ backstory: 'Raised by his aunt', hides: 'The debt', believes: 'He can fix it', fears: 'Being found out', time_points: ['time_point_0001', 'time_point_0003'], provenance: 'inferred' }],
+    narrator: [{ mode: 'first person, looking back', time_points: ['time_point_0002'], provenance: 'evidence' }],
+    perspective: [{ how: 'Close on his hands', time_points: [], provenance: 'inferred' }] } };
+  const html = detailHtml(view(), evan, parts()), t = text(html);
+  assert.match(html, /aria-label="Inner life"/);
+  assert.match(t, /Backstory Raised by his aunt Hides The debt Believes He can fix it Fears Being found out Time points 1–3 \(2\)/);
+  assert.match(t, /Narrator Mode first person, looking back Time point 2/);
+  assert.match(t, /Perspective How Close on his hands/);
+  const bare = detailHtml(view(), { ...evan, props: { interior: [], narrator: [{}] } }, parts());
+  assert.doesNotMatch(bare, /Inner life|aria-label="Narrator"|aria-label="Perspective"/);
+  assert.doesNotMatch(detailHtml(view(), node('cast_jun'), parts()), /Inner life/);
+});
