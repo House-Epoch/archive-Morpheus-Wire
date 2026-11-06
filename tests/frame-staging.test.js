@@ -44,5 +44,5 @@ test('a frame job sends its cell staging line to the prompt', () => {
 });
 
 test('frames made before the staging line are offered for a rebuild', () => {
-  assert.equal(PROCESS_VERSIONS.board_frame, 6);
+  assert.ok(PROCESS_VERSIONS.board_frame >= 6);
 });

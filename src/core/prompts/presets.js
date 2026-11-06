@@ -415,7 +415,7 @@ const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 // Story Atom's staging line for the moment (Nik 2026-11-05, benched in evidence/quick-wins/1-staging): the camera and every place stay as the
 // render has them; the frame takes only how each person is staged. Story Atom's fixed lip-sync words are for the clip and leave the still.
 const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '', staging = '', groups = [] }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, set = false, action = '', staging = '', groups = [] }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -424,12 +424,15 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
   const castImage = cast ? ++image : 0;
   const styleImage = style ? ++image : 0;
   const placeImage = location ? ++image : 0;
+  const setImage = set ? ++image : 0;
   return join(
     `Edit image 1. Maintain the original geometry and shot angle to create a new scene${people ? ' with the actors' : ''}, as a new cinematic still, from the pre-conceptual placement and imaging in image 1${setting ? ', ' + setting : ''}.`,
     'Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure.',
     castImage && `Image ${castImage} shows the actors: their faces, hair and clothes.`,
     styleImage && `Image ${styleImage} shows the film look.`,
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
+    // Frames 2 to 4 of a board: its painted frame 1, for the look of the set only (Nik 2026-11-05, benched in evidence/quick-wins/3-set-carry).
+    setImage && `Image ${setImage} is an earlier frame of this same set, seen from another camera: take only the look of its walls, furniture, materials and light. It changes no position, size or framing in image 1.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',
     // One grey figure stands in for a group on the staging: the frame paints all of its people there (Nik 2026-11-05).
     ...(Array.isArray(groups) ? groups : []).filter(g => clean(g?.name) && Number(g?.people) > 1).map(g => `The figure tagged ${clean(g.name)} is ${Math.floor(Number(g.people))} people: paint all ${Math.floor(Number(g.people))} of them in that spot${castImage ? `, as image ${castImage} shows them` : ''}.`),

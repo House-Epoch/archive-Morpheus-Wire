@@ -1,5 +1,5 @@
 import { cancelProviderJob, collectProviderJob, executeProviderJob, readProviderJob } from './execution/jobs.js';
-import { prepareWaveItem } from './tools/execution.js';
+import { frameOneDone, prepareWaveItem } from './tools/execution.js';
 
 // The media job queue. Admission and the newest-request-wins rule live in SQL (mwcp_execution prepare + mwcp_usurp):
 // a newer request for the same output cancels an older one still queued; one already running finishes and its result
@@ -25,6 +25,11 @@ export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
   const old = (await readProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id })).data;
   if (!old.wave_id || !old.item_key) return { skipped: 'not_a_wave_item' };
   for (const w of old.waiting_parent ?? []) {
+    // A board frame waiting for its frame 1 in the same wave: ready once frame 1's latest job is final.
+    if (w.wave_id && w.item) {
+      if (!frameOneDone(await ctx.repo.wave(ctx.owner, 'read', { project_id: q.project_id, wave_id: w.wave_id }), w.item)) return { waiting: w.step + ' of ' + w.node };
+      continue;
+    }
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: q.project_id, node: w.node })).links ?? [];
     if (!links.some(l => l.slot === w.slot && !l.is_stale)) return { waiting: w.step + ' of ' + w.node };
   }

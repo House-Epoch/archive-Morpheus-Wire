@@ -308,6 +308,8 @@ async function stateInputs(ctx, p, given, answer = {}) {
 // The inputs a route is prepared with: the caller's own, then each step it left out read from the graph. Returns { requested,
 // waiting }; `waiting` lists the parent images not stored yet (the job is then prepared as waiting_parent, see below).
 async function requestedInputs(ctx, p, answer) {
+  // A caller that knows a parent is still being made (a board frame waiting for its frame 1) says so: the job waits for it.
+  if (p.waiting_for?.length) return { requested: [], waiting: p.waiting_for };
   const given = p.inputs || [];
   if (p.route === 'identity_variant') {
     if (!p.parent_node) throw fail('parent_node_required');
