@@ -140,7 +140,7 @@ test('a top-down made after the perspective takes it as materials only, and open
   const p = worldTopDownPrompt({ name: 'Hall', description: '', items: 'Table', style_line: 'A look.', perspective: true });
   assert.ok(p.startsWith('Edit image 1.'));
   assert.match(p, /A look\./);
-  assert.match(p, /Image 2 is the same place seen from inside: take only its materials, colours and plants from it\. It changes no position, size or framing in image 1\./);
+  assert.match(p, /Image 2 is the same place seen from inside and carries that look: take only its materials, colours and plants from it\. It changes no position, size or framing in image 1\./);
   assert.doesNotMatch(worldTopDownPrompt({ name: 'Hall', items: 'Table' }), /Image 2/);
   assert.match(presetPrompt('location_final', { name: 'Hall', contents: [], groundingLegend: 'A001 = Table' }), /Image 2 is the same place/);
   assert.ok(worldPerspectivePrompt({ name: 'Hall', items: 'Table', lighting: 'L', style_line: 'A look.' }).startsWith('Edit image 1.'));

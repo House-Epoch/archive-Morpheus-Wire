@@ -1,4 +1,4 @@
-import { LOCATION_FINAL_INPUTS, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
+import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
 // below and never a prompt; a prompt sent with one is refused with preset_route_prompt. The other routes keep caller prompts.
@@ -115,6 +115,8 @@ export function presetPrompt(route, f) {
 const worldFields = f => ({
   name: f.name,
   style_line: f.style_line,
+  look: worldLook(f.contents),
+  reference: f.exploration === true ? 'exploration' : f.style_image === true ? 'style' : null,
   description: (f.contents ?? []).map(c => String(c)).find(c => c.length > 40 && !/^(refers_to|parent|Surrounding)/.test(c)) ?? '',
   items: String(f.groundingLegend).split('\n').map(l => l.replace(/^[A-Z]\d{3}(?:\S*[A-Z]\d{3})?\s*=\s*/, '').split(' — ')[0].trim()).filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(', '),
 });
