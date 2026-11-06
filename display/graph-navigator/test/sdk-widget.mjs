@@ -521,6 +521,15 @@ try{
  await blankPicker.close();
 
 
+ // A standalone card asks the host for its measured content height, so every human control is visible without scrolling inside the card.
+ const assertCardFits=async(p,selector,heights,message)=>{
+  const fit=await p.evaluate(({selector,heights})=>{
+   const card=document.querySelector(selector),top=card.getBoundingClientRect().top-card.scrollTop;
+   const controls=[...card.querySelectorAll('button,input,textarea')].filter(c=>c.getClientRects().length);
+   return {requested:window[heights].at(-1),content:card.scrollHeight,controls:Math.ceil(Math.max(...controls.map(c=>c.getBoundingClientRect().bottom-top)))};
+  },{selector,heights});
+  assert.ok(fit.requested>=fit.content&&fit.requested>=fit.controls,message+' '+JSON.stringify(fit));
+ };
  // The actual packaged widget renders APPROVE without graph metadata and only a human click can press.
  const approvalPage=async(mode='normal')=>{
   const p=await browser.newPage({viewport:{width:900,height:700}});p.on('pageerror',e=>errors.push(e.message));
@@ -554,7 +563,7 @@ try{
  };
  const approval=await approvalPage();
  assert.equal(await approval.locator('#approval-approve').isEnabled(),true);
- assert.ok(await approval.evaluate(()=>window.approvalHeights.includes(640)),'standalone approval requests enough intrinsic height for its human controls');
+ await assertCardFits(approval,'#approval','approvalHeights','standalone approval requests enough intrinsic height for its human controls');
  assert.match(await approval.locator('#approval-estimate').textContent(),/32 credits.*1 item/);
  assert.equal(await approval.locator('#approval-context').textContent(),'Harbour Lantern · References and director boards');
  assert.ok(!(await approval.locator('#approval-context').textContent()).includes('project_approval'));
@@ -723,7 +732,7 @@ try{
  assert.equal(await frames.evaluate(()=>window.followups.length),0);
  assert.equal(await frames.locator('#frame-context').textContent(),'Harbour Lantern · Director boards');
  assert.ok(!(await frames.locator('body').textContent()).includes('private-frame-ticket'));
- assert.ok(await frames.evaluate(()=>window.frameHeights.includes(640)));
+ await assertCardFits(frames,'#frame-review','frameHeights','frame review requests enough intrinsic height for its loaded frames and controls');
  assert.match(await frames.locator('#frame-review').textContent(),/No charge or generation/);
  // Removed preview elements cannot poison fresh-image readiness after a status refresh.
  await frames.evaluate(()=>window.oldFrameImage=document.querySelector('#frame-list img'));
