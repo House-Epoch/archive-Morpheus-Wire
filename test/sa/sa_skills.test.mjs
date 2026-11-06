@@ -12,7 +12,7 @@ const root = new URL('../../skills/', import.meta.url);
 const ANSWERS = { binding_time_of_day: '{"changes":[],"groups":[]}' };
 const fixture = () => {
   const calls = [];
-  return { calls, config: { provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+  return { calls, config: { build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
     callModel: async ({ callType }) => { calls.push(callType); return { text: ANSWERS[callType] ?? '{"action":"Ren waits by the door."}', input: 1, output: 1 }; } } };
 };
 async function freshProject(config) {
@@ -66,7 +66,7 @@ test('sa-addsource inserts the source and builds only its new time points', asyn
 test('one engine run per project across the sa-* build tools', async () => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  const config = { provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+  const config = { build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
     callModel: async () => { await gate; return { text: '{"action":"A person waits."}', input: 1, output: 1 }; } };
   const { ctx, user, project_id } = await freshProject(config);
   const first = await callTool(ctx, user, 'story_atom_timegraph_start', { project_id });
@@ -80,7 +80,7 @@ test('one engine run per project across the sa-* build tools', async () => {
 test('sa-graphbinding drives a fresh project through inverted_collision_binding then parallel_2_wave_micro and reports both', async () => {
   const calls = [];
   // main's PLAN-010 CONFIG (effort low, one pass, noCodeMerges, collision buckets, two-wave locations) with a fixture model
-  const config = { ...CONFIG, provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+  const config = { ...CONFIG, build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
     callModel: async ({ callType }) => {
       calls.push(callType);
       const text = callType === 'time_graph' ? '{"characters":["Ren"],"locations":["Harbor Office"],"action":"Ren waits by the door."}'
@@ -107,7 +107,7 @@ test('sa-graphbinding drives a fresh project through inverted_collision_binding 
 });
 
 test('story_atom_pregraph_start runs time_graph and then the same binding execution, with the same step stats', async () => {
-  const config = { ...CONFIG, provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
+  const config = { ...CONFIG, build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0, waitPollMs: 5,
     callModel: async ({ callType }) => ({ input: 1, output: 1, text: callType === 'time_graph' ? '{"characters":["Ren"],"locations":["Harbor Office"]}'
       : callType === 'binding_time_of_day' ? '{"changes":[],"groups":[]}' : '{}' }) };
   const { ctx, user, project_id } = await freshProject(config);

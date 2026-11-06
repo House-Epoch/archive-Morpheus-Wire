@@ -13,7 +13,7 @@ const refusing = () => {
   p.fetch = async () => { p.calls++; return new Response(JSON.stringify({ error: { message: 'unauthorized' } }), { status: 401, headers: { 'content-type': 'application/json' } }); };
   return p;
 };
-const configWith = fetch => ({ ...CONFIG, provider: 'openai', openaiKey: 'fixture-only', openaiBase: 'http://127.0.0.1:9/v1', fetch, stage1Batch: 1, waitPollMs: 5, defs: null });
+const configWith = fetch => ({ ...CONFIG, build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', openaiBase: 'http://127.0.0.1:9/v1', fetch, stage1Batch: 1, waitPollMs: 5, defs: null });
 const TEXT = Array.from({ length: 24 }, (_, i) => `Ren waits by door ${i + 1}.`).join('\n\n');
 
 async function freshProject(config) {

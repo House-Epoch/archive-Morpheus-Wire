@@ -68,7 +68,10 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
       let step = 0, stage = 'stage1';
       const report = event => {
         if (!event || typeof event !== 'object') return;
-        if (event.type === 'stage2_mode' || (event.type === 'binding_loop' && event.loop === 'R0') || (event.type === 'binding_write' && event.round === 1)) {
+        if (event.type === 'hybrid_wave') {   // the hybrid build: one progress tick per finished wave, the wave name as the stage
+          stage = String(event.wave);
+          progress(++step, stage).catch(() => {});
+        } else if (event.type === 'stage2_mode' || (event.type === 'binding_loop' && event.loop === 'R0') || (event.type === 'binding_write' && event.round === 1)) {
           stage = 'binding_1';
           progress(++step, stage).catch(() => {});
         } else if ((event.type === 'binding_loop' && event.loop === 'R1') || (event.type === 'binding_write' && event.round === 2) || (event.type === 'progress' && String(event.stage || '').startsWith('binding_2_'))) {
