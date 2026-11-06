@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { customScene, customWorld } from '../src/core/tools/custom-spatial.js';
-import { ensureLocationWorld, packJson, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
+import { ensureLocationWorld, packJson, WORLD_PROCESS, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
 import { ensureBoardScene, SCENE_PROCESS, SCENE_SLOT, sceneIsCurrent } from '../src/core/execution/spatial-scene.js';
 
 const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#445566' } }).png().toBuffer();
@@ -13,7 +13,7 @@ const worldJsx = '```jsx\n<Scope changed />\n```';
 const sceneJsx = '```jsx\n<Scene id="scene_1" changed />\n```';
 const board = { node: 'board_a', location: { node }, cast: [], time_points: [{ time_point: 'time_point_0001', action: 'One' }, { time_point: 'time_point_0002', action: 'Two' }] };
 
-function setup({ world = true, scene = false, sceneAt, worldAt } = {}) {
+function setup({ world = true, scene = false, sceneAt, worldAt, worldWith = WORLD_PROCESS } = {}) {
   const calls = [], applied = [], links = [], blobs = new Map(), changed = [], flags = [];
   let minted = 0;
   const client = {
@@ -65,7 +65,7 @@ function setup({ world = true, scene = false, sceneAt, worldAt } = {}) {
   const seed = async () => {
     if (world) {
       for (const [slot, media_id] of [[WORLD_SLOTS.top, 'media_old_top'], [WORLD_SLOTS.view, 'media_old_view'], [WORLD_SLOTS.bundle, 'media_old_world']]) {
-        links.push({ node, slot, media_id, is_stale: false, workspace_id: 'workspace_a', role: 'board', created_at: worldAt ?? '2026-11-01T00:00:00Z', association_meta: { legend: 'A001 = Table' } });
+        links.push({ node, slot, media_id, is_stale: false, workspace_id: 'workspace_a', role: 'board', created_at: worldAt ?? '2026-11-01T00:00:00Z', association_meta: { legend: 'A001 = Table', ...(worldWith ? { made_with: worldWith } : {}) } });
       }
       blobs.set('o/media_old_world', await packJson({ version: 1, scopes: { [scope]: { w: 10, d: 8 } } }));
     }

@@ -109,7 +109,7 @@ test('out of rounds with no clean world: it fails plainly', async () => {
   await assert.rejects(runWorldLoop({ client, luna, location: place, scope, stopAfterRounds: 3 }), (e) => e.code === 'world_not_made');
 });
 
-import { ensureLocationWorld, spatialProjects, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
+import { ensureLocationWorld, spatialProjects, WORLD_PROCESS, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
 import { locationPerspectivePrompt } from '../src/core/prompts/presets.js';
 import { orderPresetInputs } from '../src/core/prompts/route-prompts.js';
 
@@ -121,7 +121,7 @@ test('with worlds off, or another project, nothing happens', async () => {
 });
 
 test('a place that already has a world is not built again', async () => {
-  const ctx = { spatial: {}, worldWriter: {}, worldProjects: null, owner: 'o', repo: { media: async () => ({ links: [{ slot: WORLD_SLOTS.top, is_stale: false }] }) } };
+  const ctx = { spatial: {}, worldWriter: {}, worldProjects: null, owner: 'o', repo: { media: async () => ({ links: [{ slot: WORLD_SLOTS.top, is_stale: false, association_meta: { made_with: WORLD_PROCESS } }] }) } };
   assert.equal(await ensureLocationWorld(ctx, { project_id: 'p', node: 'n' }), null);
 });
 
