@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KINDS, WAVES, assertStyleConfirmed, estimate, requestImageEdit, selected, waveItems } from '../execution/waves.js';
+import { KINDS, WAVES, assertStyleConfirmed, buildOrder, estimate, requestImageEdit, selected, waveItems } from '../execution/waves.js';
 import { WORKSPACE_RATIOS, withFinalPrompts } from '../execution/jobs.js';
 import { approveStoryboard, reviewResults, submitReview } from '../execution/review.js';
 import { mediaId, nodeId, projectId, waveId, workspaceId } from '../ids.js';
@@ -76,7 +76,7 @@ async function generateAll(ctx, p) {
     items.push(...found.items.map(it => ({ ...it, wave_kind: wave })));
     unrouted.push(...found.unrouted);
   }
-  const ordered = [...new Map(items.sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9)).map(i => [i.key, i])).values()];
+  const ordered = [...new Map(buildOrder(items).map(i => [i.key, i])).values()];
   const unique = [];
   for (const item of ordered) {
     const refusal = await preflightItem(ctx, p, item);
