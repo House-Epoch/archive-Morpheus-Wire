@@ -236,8 +236,9 @@ export async function storyboardPlan(bi, slotsOf) {
 }
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
 // graph is refused (board_changed) rather than prepared from a board the person did not approve.
-// One cell of a storyboard's plan: its source, action and dialogue, and Story Atom's staging line as the shot.
-export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.sublocation_name ? { where: t.sublocation_name } : {}), dialogue: t.dialogue ?? [] });
+// One cell of a storyboard's plan: its source, action and dialogue, the composed staging as the shot, and Story Atom's own staging line
+// (staging) apart from it, which a single frame paints from.
+export const boardCell = t => ({ time_point: t.time_point, verbatim: t.source ?? '', ...(t.action ? { action: t.action } : {}), ...(t.staging ? { shot: t.staging } : {}), ...(t.story_staging ? { staging: t.story_staging } : {}), ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(t.sublocation_name ? { where: t.sublocation_name } : {}), dialogue: t.dialogue ?? [] });
 
 export async function composePreStoryboardInputs(bi, auditor = null) {
   const audited = await auditBoardSlices(bi, { bi, prompter: auditor ?? null });
@@ -269,6 +270,7 @@ export async function composePreStoryboardInputs(bi, auditor = null) {
       ...(rep?.verbatim ? { source: rep.verbatim } : {}),
       ...(rep?.action ? { action: rep.action } : {}),
       ...(dedupedShot.length ? { staging: dedupedShot.join('; ') } : {}),
+      ...(tp.staging ? { story_staging: tp.story_staging ?? tp.staging } : {}),
     };
   });
   return { ...bi, time_points: nextTps };
@@ -310,7 +312,7 @@ export function boardFrameJob({ time_point, render, legend, sheets, style = null
   const cell = cells[index];
   return {
     inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(groups.length ? { groups } : {}) },
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(groups.length ? { groups } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
