@@ -19,12 +19,14 @@ export const KINDS = ['time', 'space', 'genre', 'theme', 'setting', 'era', 'prin
 const pad = n => String(n).padStart(4, '0');
 const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 const ranges = nums => { const s = [...new Set(nums)].sort((a, b) => a - b), out = []; for (const n of s) { const r = out.at(-1); if (r && n === r[1] + 1) r[1] = n; else out.push([n, n]); } return out.map(([a, b]) => (a === b ? pad(a) : pad(a) + '-' + pad(b))).join(','); };
-/** "0001-0040,0050" -> [1..40, 50]; unreadable parts are skipped (indexing, not checking). */
+/** "0001-0040,0050" -> [1..40, 50]; unreadable parts are skipped (indexing, not checking). Ranges stop at MAX_TP so a
+ *  typo like "0001-9999999999" cannot spin the loop; callers keep only real time points anyway. */
+const MAX_TP = 100000;
 function expandRanges(spec) {
   const out = new Set();
   for (const part of String(spec ?? '').split(',')) {
     const m = part.trim().replace(/^tp/i, '').match(/^(\d+)(?:\s*-\s*(?:tp)?(\d+))?$/i); if (!m) continue;
-    for (let n = Number(m[1]); n <= Number(m[2] ?? m[1]); n++) out.add(n);
+    for (let n = Number(m[1]), end = Math.min(MAX_TP, Number(m[2] ?? m[1])); n <= end; n++) out.add(n);
   }
   return [...out].sort((x, y) => x - y);
 }
