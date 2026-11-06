@@ -89,7 +89,8 @@ try {
         {source:'line',target:'tp_7',kind:'time_point'},{source:'line',target:'actor',kind:'spoken_by'},
         {source:'action',target:'tp_7',kind:'time_point'},{source:'action',target:'actor',kind:'done_by'},
         ...[6,7,8].map(i=>({source:'beat',target:'tp_'+i,kind:'time_point'}))]};
-    await window.nav.load(window.graph);window.nav.setWindow(6,3);window.nav.selectById('tp_7');
+    // Story beats are part of the Detailed view (Focus hides them).
+    window.nav.setMode('detailed');await window.nav.load(window.graph);window.nav.setWindow(6,3);window.nav.selectById('tp_7');
   });
   await page.waitForFunction(()=>window.nav.sim.alpha()===0);
   const stable=await page.evaluate(()=>{const beat=window.nav.nodes.get('beat');return {view:window.nav.captureView(),snapshot:window.nav.snapshot(),beat:{x:beat.x,y:beat.y,bx0:beat.bx0,bx1:beat.bx1}};});

@@ -68,6 +68,8 @@ test('growing never makes nodes overlap: the fit caps the shared scale', () => {
   assert.equal(k, (60 - 6 - 30) / 20, 'the tightest pair decides');
   assert.ok(20 * k + 30 * k + 6 <= 100 && 20 * k + 30 + 6 <= 60 + 1e-9);
   assert.equal(fitScale([{ x: 0, y: 0, r: 5 }, { x: 1, y: 0, r: 5 }]), Infinity, 'bubbles alone never limit it');
+  assert.equal(fitScale([{ x: 0, y: 0, natural: 20 }, { x: 10, y: 0, natural: 20 }, { x: 500, y: 0, natural: 20 }]), (490 - 6) / 40,
+    'a pair already overlapping at the minimum scale is left to collision, not used to shrink everything');
   const items = [{ natural: 20, gap: Infinity }, { natural: 30, gap: Infinity }];
   assert.equal(sharedScale(items, 256, 2), 2, 'the fit is a ceiling');
   assert.equal(sharedScale(items, 256, 0.1), SIZE.minScale, 'never below the minimum');
