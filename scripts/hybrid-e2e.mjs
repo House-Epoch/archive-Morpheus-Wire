@@ -95,15 +95,33 @@ const sceneOf = new Map(); for (const sc of storyMap.scenes ?? []) for (const id
 const coaster = tpRows.filter(t => /coaster/i.test([t.action, ...strs(t.dialogue)].join(' ')));
 saveRead('bar-window.json', coaster.map(t => ({ id: t.id, location: t.location, scene: sceneOf.get(t.id)?.scene_id, scene_location: sceneOf.get(t.id)?.location, text: String(t.action ?? '').slice(0, 160) })));
 const emptyDesc = Object.fromEntries(['character_interior', 'arcs', 'story_time'].map(k => [k, { nodes: nodes.filter(n => n.kind === k).length, empty: nodes.filter(n => n.kind === k && !String(n.description ?? '').trim()).length }]));
-const interior = nodes.find(n => n.kind === 'character_interior'); if (interior) saveRead('character_interior-sample.json', await tool('story_atom_node', { project_id, node: interior.id }));
+const interior = nodes.find(n => n.kind === 'character_interior' && !n.retired); if (interior) saveRead('character_interior-sample.json', await tool('story_atom_node', { project_id, node: interior.id }));
+// fold: a person's interior / narrator / perspective live on the characters node; wardrobe stays separate
+const live = nodes.filter(n => !n.retired);
+const present = v => Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : Boolean(String(v ?? '').trim());
+const foldOf = name => live.filter(n => n.name === name).map(n => { const f = n.fields ?? {}; return { id: n.id, kind: n.kind, interior: present(f.interior), narrator: present(f.narrator), perspective: present(f.perspective),
+  interior_with_time_points: (f.interior ?? []).every?.(i => (i.time_points ?? []).length > 0) && present(f.interior), narrator_with_time_points: present(f.narrator) && f.narrator.every(i => (i.time_points ?? []).length > 0), perspective_with_time_points: present(f.perspective) && f.perspective.every(i => (i.time_points ?? []).length > 0) }; });
+const numbered = base => live.filter(n => (n.name ?? '').startsWith(base + ' ') && /^\d+$/.test(n.name.slice(base.length + 1))).map(n => ({ id: n.id, kind: n.kind, name: n.name }));
+const person = { 'Evan Mercer': foldOf('Evan Mercer'), 'Julie Hart': foldOf('Julie Hart') };
+const evan = live.find(n => n.kind === 'characters' && n.name === 'Evan Mercer'), julie = live.find(n => n.kind === 'characters' && n.name === 'Julie Hart');
+for (const [n, who] of [[evan, 'evan'], [julie, 'julie']]) if (n) saveRead(`fold-node-${who}.json`, await tool('story_atom_node', { project_id, node: n.id }));
+const chars = live.filter(n => n.kind === 'characters');
+const fold = {
+  by_name: person, numbered_duplicates: [...numbered('Evan Mercer'), ...numbered('Julie Hart')],
+  remaining: Object.fromEntries(['character_interior', 'narrator', 'perspective'].map(k => [k, live.filter(n => n.kind === k).map(n => n.name)])),
+  wardrobe_for_evan: live.filter(n => n.kind === 'wardrobe' && /evan/i.test([n.name, JSON.stringify(n.fields ?? {})].join(' '))).length,
+  wardrobe_total: live.filter(n => n.kind === 'wardrobe').length,
+  characters: { total: chars.length, with_interior: chars.filter(n => present(n.fields?.interior)).length, with_narrator: chars.filter(n => present(n.fields?.narrator)).length, with_perspective: chars.filter(n => present(n.fields?.perspective)).length },
+};
 const measures = {
+  fold,
   // count = handles in stored text; handle_ids = handles in identity keys (id, key, hybrid_id, _hybrid, target, *_id, *_node), which stay by design
   handles: { count: textHits.length, by_key: textHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}), hits: textHits.slice(0, 100),
     handle_ids: { count: idHits.length, by_key: idHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}) } },
   time_of_day: { changes: changes.length, declared_change_points: declaredStart.length, declared_start_tps: declaredStart, mismatches },
   scenes: { count: (storyMap.scenes ?? []).length, before: 116 },
   bar: { coaster_tps: coaster.length, by_scene_location: Object.entries(coaster.reduce((a, t) => { const k = `${t.location ?? '-'} | scene: ${sceneOf.get(t.id)?.location ?? '-'}`; a[k] = (a[k] ?? 0) + 1; return a; }, {})) },
-  empty_descriptions: emptyDesc,
+  empty_descriptions: emptyDesc,   // character_interior is folded into characters; interior presence is measured under fold.characters
 };
 write('measures.json', measures);
 
@@ -128,7 +146,7 @@ write('summary.md', `# Hybrid end-to-end run
 - nodes per kind: ${JSON.stringify(byKind)}
 - window read: ${win[0].id} .. ${win[win.length - 1].id}
 - sa_time_points ids matching (first 5): ${tps.slice(0, 5).map(t => t.id).join(', ')}; last: ${tps[tps.length - 1].id}
-- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
+- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; fold ${JSON.stringify({ evan: fold.by_name['Evan Mercer'], julie: fold.by_name['Julie Hart'], numbered: fold.numbered_duplicates.length, remaining: fold.remaining, wardrobe_evan: fold.wardrobe_for_evan, characters: fold.characters })}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
 - read-tools: ${fs.readdirSync(path.join(out, 'read-tools')).join(', ')}
 `);
 log('done', failedFinal === 0 ? 'OK' : 'FAILED CALLS ' + failedFinal);
