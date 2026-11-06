@@ -1,4 +1,4 @@
-FROM node:24-alpine AS widget
+﻿FROM node:24-alpine AS widget
 WORKDIR /build
 COPY display/graph-navigator ./display/graph-navigator
 RUN npm ci --prefix display/graph-navigator --workspaces=false
@@ -12,6 +12,7 @@ COPY service ./service
 COPY config ./config
 COPY skill ./skill
 COPY pregraph ./pregraph
+COPY hybrid ./hybrid
 COPY skills ./skills
 COPY --from=widget /build/dist ./dist
 COPY test ./test
