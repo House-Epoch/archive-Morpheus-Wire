@@ -9,7 +9,7 @@ import { validateProject } from '../../service/sa/validator.mjs';
 const V = (v, basis = 'evidence', quote = '') => ({ v, basis, quote });
 const WALLS = { '000': 'glass door to the street', '060': 'espresso bar', '120': 'brick wall with a clock', '180': 'window onto the alley', '240': 'shelf of mugs', '300': 'stairs up' };
 const ANSWER = (o = {}) => ({ tp: '0001', location: { handle: 'L01', new_place: null, int_ext: 'INT' }, characters: [], mentioned: [], props: [], wardrobe: [], dialogue: [],
-  action: '', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: 'P01' }, narrative_voice: null, story_time: 'S1', time_of_day: null, ...o });
+  action: '', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: 'P01' }, narrative_voice: null, story_time: 'S1', ...o });
 
 function fixture() {
   const julie = { id: 'P01', name: 'Julie', roster: true, members: ['P01', 'person.julie'], names: ['Julie', 'JULIE'], tps: '0001-0006', tp_count: 6, kind: 'person', aka: ['Jules'], persona_of: null };
@@ -19,7 +19,7 @@ function fixture() {
   const kitchen = { id: 'L02', name: 'Cafe – Kitchen', roster: true, members: ['L02'], names: ['Kitchen'], tps: '0003-0006', tp_count: 4, building: 'Cafe', room: 'Kitchen', parent: 'L01', walls: WALLS };
   const tg = [
     { tp: '0001', answer: ANSWER({ characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: false, doing: 'wipes the counter' }, { handle: 'P02', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: true, doing: 'asks' }],
-      props: [{ ref: 'prop.key', name: 'brass key', held_by: 'P01' }], dialogue: [{ speaker: 'P02', line: 'Where is the key?' }], action: 'Julie wipes the counter while Milo asks about the key.', time_of_day: 'morning' }) },
+      props: [{ ref: 'prop.key', name: 'brass key', held_by: 'P01' }], dialogue: [{ speaker: 'P02', line: 'Where is the key?' }], action: 'Julie wipes the counter while Milo asks about the key.' }) },
     { tp: '0002', answer: ANSWER({ characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: true, doing: 'answers' }, { handle: 'P02', new_entry: null, kind: 'person', count: 1, on_screen: false, speaks: true, doing: '' }],
       dialogue: [{ speaker: 'Julie', line: 'In my apron.' }, { speaker: 'P02', line: 'Check again.' }], action: 'Julie pats her apron.' }) },
     { tp: '0003', answer: ANSWER({ location: { handle: 'L02', new_place: null, int_ext: 'INT' }, characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: false, doing: 'cooks' }, { handle: 'P03', new_entry: null, kind: 'group', count: 3, on_screen: true, speaks: false, doing: '' }], action: 'Julie cooks as the regulars watch.' }) },
@@ -54,7 +54,9 @@ function fixture() {
     node('action', 'action.0001', { text: tg[0].answer.action }, '0001'),
   ];
   const wardrobe_states = nodes.filter(n => n.kind === 'wardrobe').map(n => n.fields);
-  const graph = { time_points: 8, people: [julie, milo, crowd], places: [cafe, kitchen], nodes, kinds: {}, tg, wardrobe_states, metrics: {} };
+  // the writer reads the tiled time of day per time point (engine tileTimeOfDay), never the Time Graph answer
+  const time_of_day_by_tp = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'morning']));
+  const graph = { time_points: 8, people: [julie, milo, crowd], places: [cafe, kitchen], nodes, kinds: {}, tg, wardrobe_states, time_of_day_by_tp, metrics: {} };
   return graph;
 }
 

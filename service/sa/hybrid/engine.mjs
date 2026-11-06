@@ -32,6 +32,16 @@ function expandRanges(spec) {
 }
 const sl = x => String(x ?? '').normalize('NFKD').replace(/[^\x00-\x7f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const isHandle = s => /^(P\d{2,3}|L\d{2,3}|S\d{1,2})$/.test(String(s ?? '').trim());
+/** Time of day (TASK time_of_day) is declared once as change points; code tiles every time point from them (indexing only).
+ *  A change point holds until the next one, and the first one also holds before its start. Returns { [n]: value | null }. */
+const tpOfStart = s => Number(String(s ?? '').match(/\d+/)?.[0] ?? 0);
+export function tileTimeOfDay(changes, nums) {
+  const cps = (Array.isArray(changes) ? changes : []).map((c, i) => ({ start: tpOfStart(c?.starts_tp), v: String(c?.time_of_day ?? '').trim().toLowerCase() || null, i }))
+    .sort((a, b) => a.start - b.start || a.i - b.i);
+  const out = {};
+  for (const n of nums) { let cur = cps[0]; for (const c of cps) { if (c.start > n) break; cur = c; } out[n] = cur?.v ?? null; }
+  return out;
+}
 
 // ------------------------------------------------------------------ front: W0, W1, W2, compile
 async function runFront({ R, FRONT, TPS, waves, state }) {
@@ -59,7 +69,7 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
     'LANES (handle | name | period | order | kind)', ...W0.lanes.map(l => `${l.h} | ${l.name} | ${l.period} | ${l.order} | ${l.kind}`)].join('\n');
 
   if (has('w1')) {
-    const grouped = [['grouped_a', SC.single], ['grouped_b', SC.single], ['grouped_c', SC.single]];
+    const grouped = [['grouped_a', SC.single], ['grouped_b', SC.single], ['grouped_c', SC.single], ['time_of_day', SC.single]];
     // one wave, same snapshot: the grouped calls go out right after the Time Graph warm-ups, on the warmed shard keys
     const nShards = Math.min(24, Math.ceil(TPS.length / 30));
     const jobs = [...TPS.slice(0, nShards).map(tp => ({ tp })), ...grouped.map(([task, schema]) => ({ task, schema })), ...TPS.slice(nShards).map(tp => ({ tp }))];
@@ -68,7 +78,7 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
       : R.ask({ wave: 'w1_grouped', front: FRONT, cacheWave: 'w1_grouped', job: j.task, snapshot: snapshot0, task: `TASK ${j.task}`, schema: j.schema, shard: i }), { shards: nShards });
     const at = new Map(jobs.map((j, i) => [j.tp ?? j.task, res[i]]));
     state.tg = TPS.map(tp => ({ tp: tp.id, answer: at.get(tp) ?? null }));
-    state.grouped = { a: at.get('grouped_a') ?? null, b: at.get('grouped_b') ?? null, c: at.get('grouped_c') ?? null };
+    state.grouped = { a: at.get('grouped_a') ?? null, b: at.get('grouped_b') ?? null, c: at.get('grouped_c') ?? null, tod: at.get('time_of_day') ?? null };
   }
 
   // index the Time Graph (exact-slug merge = same ref string); `newParent` collects the building of each new room
@@ -284,7 +294,8 @@ async function runBack({ R, FRONT, waves, state, back }) {
     // L2
     for (const k of ['setting', 'era', 'principles', 'tone']) items(k, GR.a?.[k]);
     for (const l of W0.lanes) add('story_time', l.h, l, TP.filter(t => t.answer?.story_time?.trim() === l.h).map(t => t.n));
-    const tod = new Map(); for (const t of TP) { const v = String(t.answer?.time_of_day ?? '').trim().toLowerCase(); if (v) tod.set(v, [...(tod.get(v) ?? []), t.n]); }
+    const todByN = tileTimeOfDay(GR.tod?.time_of_day, ALL_TPS);
+    const tod = new Map(); for (const n of ALL_TPS) { const v = todByN[n]; if (v) tod.set(v, [...(tod.get(v) ?? []), n]); }
     for (const [v, ns] of tod) add('time_of_day', 'time_of_day.' + sl(v), { value: v }, ns);
     // L3
     for (const k of ['world', 'existence', 'advancements']) items(k, GR.b?.[k]);
@@ -345,9 +356,10 @@ export async function runHybrid({ input, runner, waves = WAVES, from = null }) {
   runner.save?.();
   return {
     time_points: TPS.length,
-    people: state.graph?.people ?? [], places: state.graph?.places ?? [],
+    people: state.graph?.people ?? [], places: state.graph?.places ?? [], lanes: state.W0?.lanes ?? [],
     nodes: out.nodes, kinds: out.kinds,
     tg: state.tg ?? [], wardrobe_states: out.wardrobe_states,
+    time_of_day_by_tp: tileTimeOfDay(state.grouped?.tod?.time_of_day, TPS.map(t => t.n)),
     metrics: runner.metrics,
     front: { W0: state.W0, tg: state.tg, grouped: state.grouped, w2: state.w2, graph: state.graph },
     back,

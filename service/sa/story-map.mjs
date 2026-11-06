@@ -645,9 +645,12 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     return false;
   };
 
+  // A place stored on the time point (the build's own answer for that moment) is what the moment is filed under. A heading found in the
+  // text only places a moment that has no stored place: a heading that starts partway through a slice must not pull the slice's earlier words into the next scene.
+  const hasStoredPlace = t => Boolean(t.location);
   const rawPlaces = orderedTps.map(t => {
     const h = headingAtTp.get(t.id);
-    if (h?.location_id) return h.location_id;
+    if (h?.location_id && !hasStoredPlace(t)) return h.location_id;
     const rawLoc = t.location ? canonOf(t.location) : (nodeLocByTp.get(t.id) ?? null);
     return topLocation(rawLoc, byId) ?? rawLoc ?? null;
   });
@@ -658,7 +661,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   for (let i = 0; i < mentionFilteredPlaces.length; i++) {
     const t = orderedTps[i];
     if (headingAtTp.has(t.id)) {
-      runningPlace = headingAtTp.get(t.id).location_id ?? mentionFilteredPlaces[i] ?? runningPlace;
+      runningPlace = hasStoredPlace(t) ? mentionFilteredPlaces[i] ?? runningPlace : headingAtTp.get(t.id).location_id ?? mentionFilteredPlaces[i] ?? runningPlace;
       mentionFilteredPlaces[i] = runningPlace;
       continue;
     }

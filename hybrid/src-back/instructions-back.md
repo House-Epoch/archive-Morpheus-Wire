@@ -38,6 +38,7 @@ Whole-story L5 kinds, each item anchored to the time points where it plays (span
 - conflicts: who or what opposes whom, over what.
 - arcs: per main person: start, turn (with its time point), end.
 - plot: the plot beats in story order (setup, inciting incident, rising action, midpoint, climax, resolution as the story has them).
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 
 ## TASK l5_frame
 Whole-story kinds:
@@ -48,9 +49,11 @@ Whole-story kinds:
 - factions: organised sides or groups with their members.
 - narratives: the story threads (main plot, subplots, frame) with their spans.
 - information: what the audience or a person learns, when, and from whom (reveals, secrets, misdirection).
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 
 ## TASK l5_interior
 character_interior for every named person in the snapshot: backstory, what they hide, what they believe, what they fear. This is the only place backstory lives. Short lines; spans where the interior shows on screen.
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 
 ## TASK l6_pre_storyboard
 Pre-storyboard L6 kinds inferred from the full context (source plus snapshot):
@@ -58,6 +61,7 @@ Pre-storyboard L6 kinds inferred from the full context (source plus snapshot):
 - sound: the sound design per stretch: key effects and music cues, with spans.
 - ambience: per place id: the room tone and air of the place (hum of fridges, rain on glass), one line, with spans.
 - progression: how look, sound and pace build across the story: acts or movements, each with its spans and what changes.
+Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 media_style is NOT yours: it is a supplied style reference image.
 
 ## TASK staging

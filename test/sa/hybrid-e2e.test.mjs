@@ -15,7 +15,7 @@ const pad = n => String(n).padStart(4, '0');
 const V = { v: 'x', basis: 'evidence', quote: 'q' };
 const item = (extra = {}) => ({ name: 'n', spans: '0001-0004', involves: ['P01'], ...extra });
 const walls = { '000': 'a', '060': 'b', '120': 'c', '180': 'd', '240': 'e', '300': 'f' };
-const single = o => ({ people: [], buildings: [], lanes: [], space: null, genre: [], theme: [], setting: [], era: [], principles: [], tone: [], world: [], existence: [], advancements: [], events: [], ...o });
+const single = o => ({ people: [], buildings: [], lanes: [], space: null, genre: [], theme: [], setting: [], era: [], principles: [], tone: [], world: [], existence: [], advancements: [], events: [], time_of_day: [], ...o });
 const grouped = names => Object.fromEntries(names.map(k => [k, [{ name: 'n', description: 'd', time_points: '0001-0004', quote: 'q' }]]));
 const singleBack = o => ({ goals: [], conflicts: [], arcs: [], plot: [], perspective: [], narrator: [], relationships: [], motifs: [], factions: [], narratives: [], information: [], character_interior: [], color: [], sound: [], ambience: [], progression: [], ...o });
 const answer = task => {
@@ -27,10 +27,11 @@ const answer = task => {
     case 'grouped_a': return single({ space: { name: 'sp', reach: 'r', quote: 'q' }, ...grouped(['genre', 'theme', 'setting', 'era', 'principles', 'tone']) });
     case 'grouped_b': return single(grouped(['world', 'existence', 'advancements']));
     case 'grouped_c': return single({ events: [{ name: 'e', summary: 's', time_points: '0001-0004', involves: ['P01'], quote: 'q' }] });
+    case 'time_of_day': return single({ time_of_day: [{ starts_tp: '0001', time_of_day: 'morning', basis: 'stated', quote: 'q' }] });
     case 'time_graph': return { tp: task.match(/time point: (\d+)/)[1], location: { handle: 'L02', new_place: null, int_ext: 'INT' },
       characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: true, doing: 'talks' }], mentioned: [],
       props: [{ ref: 'lamp', name: 'Lamp', held_by: 'P01' }], wardrobe: [{ who: 'P01', wearing: 'red coat' }], dialogue: [{ speaker: 'P01', line: 'hi' }],
-      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1', time_of_day: 'day' };
+      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1' };
     case 'culture': return { cultures: [{ name: 'c', world: 'n', description: 'd', members: ['P01'], time_points: '0001-0004', quote: 'q' }] };
     case 'mopup_bind': return { merges: [], parents: [] };
     case 'enrich_entity': return { id: 'P01', count: 1, identity: Object.fromEntries(['gender', 'age', 'build', 'height', 'face', 'hair', 'skin', 'eyes', 'marks', 'voice'].map(k => [k, V])),

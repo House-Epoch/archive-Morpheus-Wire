@@ -53,7 +53,7 @@ R.metrics.snapshot0_tokens = countTokens(snapshot0);
 // ------------------------------------------------------------------ W1
 if (WAVES.has('w1')) {
   const t0 = Date.now();
-  const grouped = [['grouped_a', SC.single], ['grouped_b', SC.single], ['grouped_c', SC.single]];
+  const grouped = [['grouped_a', SC.single], ['grouped_b', SC.single], ['grouped_c', SC.single], ['time_of_day', SC.single]];
   // one wave, same snapshot: the grouped calls go out right after the Time Graph warm-ups, on the warmed shard keys
   const nShards = Math.min(24, Math.ceil(TPS.length / 30));
   const jobs = [...TPS.slice(0, nShards).map(tp => ({ tp })), ...grouped.map(([task, schema]) => ({ task, schema })), ...TPS.slice(nShards).map(tp => ({ tp }))];
@@ -64,7 +64,7 @@ time point: ${j.tp.id}`, schema: SC.time_graph, shard: j.tp.n - 1 })
   const tg = TPS.map(tp => res[jobs.findIndex(j => j.tp === tp)]);
   const gr = grouped.map(([task]) => res[jobs.findIndex(j => j.task === task)]);
   save('tg.json', TPS.map((tp, i) => ({ tp: tp.id, answer: tg[i] })));
-  save('grouped.json', { a: gr[0], b: gr[1], c: gr[2] });
+  save('grouped.json', { a: gr[0], b: gr[1], c: gr[2], tod: gr[3] });
   R.metrics.w1_wall_ms = Date.now() - t0;
 }
 

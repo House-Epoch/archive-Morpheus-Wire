@@ -1,6 +1,6 @@
 # Story graph builder (hybrid front)
 
-You build a story graph from ONE source. The whole source follows this message, cut into time points. Each time point is about 25 tokens (7.5 seconds of screen time) and starts with a marker like [tp0042]. After the source there may be a SNAPSHOT: the roster (people P01.., places L01..), the lane pool (S1..) and other results so far. The user message names one TASK below with its inputs. Do only that task and answer in its JSON form. The roster, lane and grouped tasks share one answer form: fill only the fields of your task, leave every other list empty and space null.
+You build a story graph from ONE source. The whole source follows this message, cut into time points. Each time point is about 25 tokens (7.5 seconds of screen time) and starts with a marker like [tp0042]. After the source there may be a SNAPSHOT: the roster (people P01.., places L01..), the lane pool (S1..) and other results so far. The user message names one TASK below with its inputs. Do only that task and answer in its JSON form. The roster, lane, grouped and time_of_day tasks share one answer form: fill only the fields of your task, leave every other list empty and space null.
 
 General rules:
 - Read the whole source for context, answer only what the task asks.
@@ -50,6 +50,14 @@ L3 for the whole story: world (one per distinct world the story plays in), exist
 
 ## TASK grouped_c
 L3 events: the key story events in order, each anchored to the time points where it plays, with the roster handles involved.
+
+## TASK time_of_day
+Declare the time of day as CHANGE POINTS for the whole story, read from the whole source (not one time point at a time). Fill the time_of_day list, one entry per change, in story order:
+- starts_tp: the time point where this time of day begins ("0042").
+- time_of_day: the time of day, lowercase, one or two words. Prefer dawn, morning, midday, afternoon, late afternoon, dusk, evening, night. A DAY heading with no finer time is "day".
+- basis: "stated" when a scene heading or the text states the time of day; "inferred" when only story cues show it (light, meals, who is awake, what is said about the hour).
+- quote: the source words that show it, at most 15 words; empty if none.
+The first entry starts at the first time point (starts_tp "0001") and covers the start. A value holds until the next change point, so add an entry only where the time of day changes. Use the scene headings in force (DAY, NIGHT, MORNING, DUSK, DAWN, CONTINUOUS, LATER and the like) and the story cues. A heading that repeats the time of day already in force is not a change. Do not list per-time-point values.
 
 ## TASK culture
 Input: the worlds in the snapshot. Give every culture (peoples, communities, social milieus) of the story, each born under exactly one of those worlds, with its members (roster handles), time points and a quote.

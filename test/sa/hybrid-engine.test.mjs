@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createProviderTaskLedger } from '../../service/sa/provider_task_ledger.mjs';
 import { makeServiceRunner } from '../../service/sa/hybrid/runner.mjs';
-import { runHybrid, KINDS } from '../../service/sa/hybrid/engine.mjs';
+import { runHybrid, KINDS, tileTimeOfDay } from '../../service/sa/hybrid/engine.mjs';
 
 const pad = n => String(n).padStart(4, '0');
 const N_TP = 12;
@@ -17,7 +17,7 @@ const input = (() => {
 const V = { v: 'x', basis: 'evidence', quote: 'q' };
 const item = (extra = {}) => ({ name: 'n', spans: '0001-0004', involves: ['P01'], ...extra });
 const walls = { '000': 'a', '060': 'b', '120': 'c', '180': 'd', '240': 'e', '300': 'f' };
-const single = o => ({ people: [], buildings: [], lanes: [], space: null, genre: [], theme: [], setting: [], era: [], principles: [], tone: [], world: [], existence: [], advancements: [], events: [], ...o });
+const single = o => ({ people: [], buildings: [], lanes: [], space: null, genre: [], theme: [], setting: [], era: [], principles: [], tone: [], world: [], existence: [], advancements: [], events: [], time_of_day: [], ...o });
 const grouped = names => Object.fromEntries(names.map(k => [k, [{ name: 'n', description: 'd', time_points: '0001-0004', quote: 'q' }]]));
 const singleBack = o => ({ goals: [], conflicts: [], arcs: [], plot: [], perspective: [], narrator: [], relationships: [], motifs: [], factions: [], narratives: [], information: [], character_interior: [], color: [], sound: [], ambience: [], progression: [], ...o });
 const answer = task => {
@@ -29,10 +29,11 @@ const answer = task => {
     case 'grouped_a': return single({ space: { name: 'sp', reach: 'r', quote: 'q' }, ...grouped(['genre', 'theme', 'setting', 'era', 'principles', 'tone']) });
     case 'grouped_b': return single(grouped(['world', 'existence', 'advancements']));
     case 'grouped_c': return single({ events: [{ name: 'e', summary: 's', time_points: '0001-0004', involves: ['P01'], quote: 'q' }] });
+    case 'time_of_day': return single({ time_of_day: [{ starts_tp: '0001', time_of_day: 'morning', basis: 'stated', quote: 'q' }] });
     case 'time_graph': return { tp: task.match(/time point: (\d+)/)[1], location: { handle: 'L02', new_place: null, int_ext: 'INT' },
       characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: true, doing: 'talks' }], mentioned: [],
       props: [{ ref: 'lamp', name: 'Lamp', held_by: 'P01' }], wardrobe: [{ who: 'P01', wearing: 'red coat' }], dialogue: [{ speaker: 'P01', line: 'hi' }],
-      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1', time_of_day: 'day' };
+      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1' };
     case 'culture': return { cultures: [{ name: 'c', world: 'n', description: 'd', members: ['P01'], time_points: '0001-0004', quote: 'q' }] };
     case 'mopup_bind': return { merges: [], parents: [] };
     case 'enrich_entity': return { id: 'P01', count: 1, identity: Object.fromEntries(['gender', 'age', 'build', 'height', 'face', 'hair', 'skin', 'eyes', 'marks', 'voice'].map(k => [k, V])),
@@ -79,7 +80,7 @@ test('a 12-time-point input comes out with all 40 kinds, and every node has time
   const by = t => log.filter(c => c.callType === t).length;
   assert.equal(by('hybrid_w0'), 3);
   assert.equal(by('hybrid_w1_time_graph'), N_TP);
-  assert.equal(by('hybrid_w1_grouped'), 3);
+  assert.equal(by('hybrid_w1_grouped'), 4);   // grouped_a, grouped_b, grouped_c, time_of_day
   assert.equal(by('hybrid_w2'), 1);   // culture only: no new entries and no same-name rooms, so no mopup pack
   assert.equal(by('hybrid_w3_entity'), 1);
   assert.equal(by('hybrid_w3_building'), 1);
@@ -156,4 +157,31 @@ test('from = the front state runs only w3..compile; generation + 1 makes new bac
 
 test('back waves without a front state fail loudly', async () => {
   await assert.rejects(runHybrid({ input, runner: runner({ callModel: fake() }), waves: ['w3'] }), /HYBRID_FRONT_MISSING/);
+});
+
+// TASK time_of_day answers with the given change points; every other task gets the normal fake answer
+const withTimeOfDay = changes => async args => {
+  if (!args.prompt.startsWith('TASK time_of_day')) return fake()(args);
+  return { text: JSON.stringify(single({ time_of_day: changes })), input: 2000, output: 200, cached: 1500 };
+};
+const NUMS = Array.from({ length: N_TP }, (_, i) => i + 1);
+
+test('two time-of-day change points tile 12 time points into exactly 2 runs, and the time_of_day nodes carry those spans', async () => {
+  const g = await runHybrid({ input, runner: runner({ callModel: withTimeOfDay([
+    { starts_tp: '0001', time_of_day: 'morning', basis: 'stated', quote: 'DAY' },
+    { starts_tp: '0007', time_of_day: 'night', basis: 'stated', quote: 'NIGHT' }]) }) });
+  assert.deepEqual(NUMS.map(n => g.time_of_day_by_tp[n]), [...Array(6).fill('morning'), ...Array(6).fill('night')]);
+  const runs = [];
+  for (const n of NUMS) { const v = g.time_of_day_by_tp[n]; if (runs.at(-1)?.v === v) runs.at(-1).n.push(n); else runs.push({ v, n: [n] }); }
+  assert.equal(runs.length, 2, 'time of day changes only at the declared points');
+  const todNodes = g.nodes.filter(n => n.kind === 'time_of_day');
+  assert.deepEqual(todNodes.map(n => [n.id, n.fields.value, n.time_points, n.tp_count]),
+    [['time_of_day.morning', 'morning', '0001-0006', 6], ['time_of_day.night', 'night', '0007-0012', 6]]);
+  assert.equal(g.kinds.time_of_day, 2);
+});
+
+test('tileTimeOfDay: changes are read in story order, the first one also holds before its start, and a change holds until the next', () => {
+  const t = tileTimeOfDay([{ starts_tp: '0003', time_of_day: 'Dusk' }, { starts_tp: '0002', time_of_day: 'night' }], [1, 2, 3, 8, 12]);
+  assert.deepEqual(t, { 1: 'night', 2: 'night', 3: 'dusk', 8: 'dusk', 12: 'dusk' });
+  assert.deepEqual(tileTimeOfDay([], [1, 2]), { 1: null, 2: null }, 'no change points, no time of day');
 });

@@ -23,7 +23,6 @@ export const time_graph = mk('time_graph', {
   camera: obj({ shot: en('wide', 'medium', 'close', 'insert', 'over the shoulder', 'pov', 'aerial'), angle: en('eye level', 'high', 'low', 'overhead'), move: en('static', 'pan', 'tilt', 'track', 'push in', 'pull out', 'handheld', 'crane'), subject: N }),
   narrative_voice: N,
   story_time: S,
-  time_of_day: N,
 });
 export const grouped_a = mk('grouped_a', { space: obj({ name: S, reach: S, quote: S }), genre: arr(item), theme: arr(item), setting: arr(item), era: arr(item), principles: arr(item), tone: arr(item) });
 export const grouped_b = mk('grouped_b', { world: arr(item), existence: arr(item), advancements: arr(item) });
@@ -41,4 +40,6 @@ export const single = mk('single', {
   space: { anyOf: [grouped_a.schema.properties.space, { type: 'null' }] },
   ...Object.fromEntries(['genre', 'theme', 'setting', 'era', 'principles', 'tone'].map(k => [k, grouped_a.schema.properties[k]])),
   ...grouped_b.schema.properties, events: grouped_c.schema.properties.events,
+  // TASK time_of_day: change points only (starts_tp + the time of day that holds from there until the next change)
+  time_of_day: arr(obj({ starts_tp: S, time_of_day: S, basis: en('stated', 'inferred'), quote: S })),
 });
