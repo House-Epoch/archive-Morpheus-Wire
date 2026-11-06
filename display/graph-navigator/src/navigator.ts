@@ -1055,15 +1055,15 @@ export class GraphNavigator {
       this.gRaf = requestAnimationFrame(step);
     }; this.gRaf = requestAnimationFrame(step); }
   }
-  // One details panel (Nik 2026-10-28): a single click on a node selects it and pulls out the side panel for it; the second click of
-  // a double-click opens the same panel and keeps the node the first click selected (clicks.ts). A click on nothing clears it.
+  // One details panel (Nik 2026-11-06): a single click selects a node (and highlights what it touches) without opening the panel;
+  // a double-click, or the panel button, opens the one panel, keeping the node the first click selected (clicks.ts).
+  // A click on nothing clears the selection.
   private lastClick: ClickMark | null = null;
   private click(ev: PointerEvent) {
     const last = this.lastClick; this.lastClick = null;
     if (opensPanel(last, ev, this.selected?.id ?? null)) { if (!this.panelOpen) this.setPanelOpen(true); return; }
     const n = this.hit(this.toWorld(ev));
     this.lastClick = clickMark(ev, n?.id ?? null);
-    if (n && !this.panelOpen) this.setPanelOpen(true);
     this.select(n);
   }
   select(n: N | null) {

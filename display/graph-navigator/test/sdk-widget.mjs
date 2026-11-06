@@ -52,7 +52,6 @@ try{
  let visible=false;for(let i=0;i<50;i++){if(await count()>700){visible=true;break;}await page.waitForTimeout(100);}
  assert.equal(visible,true,'the packaged widget hydrates a visible media frame');
  const box=await canvas.boundingBox();
- assert.equal(await page.locator('[data-panel-toggle]').getAttribute('aria-expanded'),'false','the graph starts with its sidebar collapsed');
  await page.mouse.click(box.x+box.width/2+20,box.y+box.height-34);
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'time_point_0001');
  const measured=await page.evaluate(()=>window.savedState.navigator_view.viewport);
@@ -61,10 +60,7 @@ try{
 
  // The existing packaged graph keeps its canvas controls while the right sidebar collapses.
  const sidebarToggle=page.locator('[data-panel-toggle]');
- // One details panel (Nik 2026-10-28): a single click on a node pulls out its details panel. Collapse it again for the checks below.
- assert.equal(await sidebarToggle.getAttribute('aria-expanded'),'true','a single click on a node pulls out its details panel');
- await sidebarToggle.click();
- await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='false');
+ assert.equal(await sidebarToggle.getAttribute('aria-expanded'),'false','the graph starts with its sidebar collapsed');
  await page.evaluate(origin=>{
   const timepoints=Array.from({length:12},(_,i)=>({id:'time_point_'+String(i+1).padStart(4,'0'),index:i,label:i===0?'Frame':'Frame '+(i+1),...(i===0?{thumbnail_url:origin+'/image.svg'}:{})}));
   window.sidebarGraph={project:{id:'project_generic',name:'Generic'},timepoints,
