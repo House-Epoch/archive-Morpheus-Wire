@@ -16,6 +16,7 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, typ
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
+import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS, type ViewMode } from './modes';
 import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
 
@@ -101,8 +102,14 @@ export class GraphNavigator {
   center = 0; span = 6; anchored = true;
   hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
   selected: N | null = null; hover: N | null = null;
+  /** Focus (the default) or Detailed: which kinds of node are on screen (modes.ts). */
+  mode: ViewMode = DEFAULT_MODE;
+  // Nodes a mode switch hid: drawn while they fade out, then dropped.
+  private fading = new Set<N>();
+  // Nodes that have had a place in the layout, so a mode switch can bring them back where they were.
+  private placed = new Set<string>();
 
-  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private el: { modes: HTMLElement; stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
   private panelOpen = false;
   private ready: Promise<void>;
   private keepLayout = false;
@@ -126,6 +133,9 @@ export class GraphNavigator {
         </div>
         <div data-stage class="relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
           <div data-hud class="pointer-events-none absolute left-4 top-3 z-10 text-[11px] text-ink-300"></div>
+          <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[13px] font-medium shadow-lg shadow-black/40">
+            ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" title="${MODE_HINTS[m]}" class="gn-mode h-8 rounded-full px-4 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
+          </div>
         </div>
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
@@ -148,8 +158,8 @@ export class GraphNavigator {
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
-    this.setPanelOpen(false);
+    this.el = { modes: q('modes'), stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.setPanelOpen(false); this.renderModes();
     this.ready = this.init();
   }
 
@@ -202,6 +212,8 @@ export class GraphNavigator {
     this.span=Math.max(1,Math.round(finite(saved?.span,6)));this.windowStart=null;
     this.hiddenLevels=new Set(strings(saved?.hiddenLevels));this.hiddenTypes=new Set(strings(saved?.hiddenTypes));
     this.hiddenNodes=new Set(strings(saved?.hiddenNodes));this.solo=new Set(strings(saved?.solo));this.open=new Set(strings(saved?.expanded));
+    // The mode a saved view names, else the one already chosen (Focus on a new navigator).
+    if(saved?.mode)this.mode=asMode(saved.mode);this.fading.clear();this.placed.clear();this.renderModes();
     this.anchored=saved?.anchored!==false;this.setPanelOpen(saved?.panelOpen===true,false);this.measure();
     g.timepoints.forEach(t => this.addTimepoint(t, true));
     g.nodes.forEach(n => this.addNode(n, true));
@@ -316,15 +328,18 @@ export class GraphNavigator {
     if (tp && !o.linear && o.deg === 1) { o.x = (tp.tx ?? 0) + (Math.random() - .5) * 40; o.y = this.levelY(o) + (Math.random() - .5) * 20; }
     if (!quiet) this.commit(0.25);
   }
-  private commit(heat: number, passive = false) {
+  private commit(heat: number, passive = false, keepSpots = false) {
     this.computeActivity();
     // time scope: only time points in view, and nodes touching them, exist in the layout
     const vis = [...this.nodes.values()].filter(n => this.visible(n) && this.inScope(n)), visSet = new Set(vis);
-    for (const n of vis) if (!n.linear && n.r < 0.5) {      // re-entering: start beside its in-view time points
+    for (const n of vis) this.fading.delete(n);
+    // re-entering: start beside its in-view time points (a mode switch keeps the spot a node already had)
+    for (const n of vis) if (!n.linear && n.r < 0.5 && !(keepSpots && this.placed.has(n.id))) {
       let sx = 0, c = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.timeIndex!)) { sx += t.tx!; c++; } }
       if (c) { n.x = sx / c + (Math.random() - .5) * 30; n.y = this.levelY(n) + (Math.random() - .5) * 20; n.vx = n.vy = 0; }
     }
-    for (const n of this.nodes.values()) if (!visSet.has(n)) { n.r = 0; n.a = 0; this.labOff.delete(n.id); }
+    for (const n of this.nodes.values()) if (!visSet.has(n) && !this.fading.has(n)) { n.r = 0; n.a = 0; this.labOff.delete(n.id); }
+    for (const n of vis) if (!n.linear) this.placed.add(n.id);
     this.sim.nodes(vis);
     // spread to fill the frame: fewer nodes in scope -> stronger repulsion, so they use the whole space
     const free = vis.filter(n => !n.linear).length || 1, area = this.W * (this.floorY - 20);
@@ -652,6 +667,7 @@ export class GraphNavigator {
   }
   visible(n: N) {
     if (n.type === TP) return true;
+    if (!shownIn(this.mode, n.type)) return false;
     if (this.solo.size) return this.solo.has(n.type) || this.solo.has(n.level) || this.solo.has(n.id);
     return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type) && !this.hiddenNodes.has(n.id);
   }
@@ -733,6 +749,9 @@ export class GraphNavigator {
     }
     const band = this.bandTarget();
     this.band += (band - this.band) * 0.14; if (Math.abs(band - this.band) < 0.5) this.band = band;
+    // Nodes a mode switch hid fade out where they stand, then leave.
+    for (const n of this.fading) { n.a += (0 - n.a) * 0.08; if (n.a < 0.02) { this.fading.delete(n); n.r = 0; n.a = 0; } }
+    const drawn = this.fading.size ? [...nodes, ...this.fading] : nodes;
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
     for (const entry of this.frameImages.values()) entry.container.visible = false;
     const any = [false, false, false];
@@ -747,7 +766,7 @@ export class GraphNavigator {
       }
       if (any[pass]) e.stroke([{ width: .6, color: 0x64748b, alpha: focus ? .03 : .07 }, { width: .9, color: 0x9fb4d8, alpha: focus ? .08 : .2 }, { width: 1.4, color: 0xffffff, alpha: .7 }][pass]);
     }
-    for (const n of [...nodes].sort((p, q) => p.act - q.act)) {
+    for (const n of [...drawn].sort((p, q) => p.act - q.act)) {
       if (n.type === TP && !this.anchored) continue;
       const h = nodeHue(n), act = n.act > 0, x = n.x!, y = n.y!;
       const frame = this.frameImage(n);
@@ -804,7 +823,7 @@ export class GraphNavigator {
       const r = this.frameImages.get(into.id)?.container.visible ? this.frameSize(into).w / 2 : into.r;
       this.topG.circle(into.x!, into.y!, r + 7).fill({ color: 0x5cc8ff, alpha: .12 }).stroke({ width: 3, color: 0x5cc8ff, alpha: .95 });
     }
-    this.drawLabels(nodes, focus, near);
+    this.drawLabels(drawn, focus, near);
   }
 
   // Names are titles over their nodes (EJ 2026-10-25): each sits centred just above its node and is never joined to it by a line.
@@ -989,6 +1008,7 @@ export class GraphNavigator {
     this.el.bar.addEventListener('lostpointercapture',endOwnBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
     this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
+    this.el.modes.addEventListener('click', ev => { const b = (ev.target as HTMLElement).closest('[data-mode]') as HTMLElement | null; if (b) this.setMode(asMode(b.dataset.mode)); });
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
     this.el.vis.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
     this.el.detail.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
@@ -1098,7 +1118,7 @@ export class GraphNavigator {
       camera:{x:this.world.x,y:this.world.y,scale:this.world.scale.x},viewport:{width:this.W,height:this.H},panelOpen:this.panelOpen,
       detailScroll:this.detailScrollTarget(),tracksScroll:this.el.vis.scrollTop,
       trackListScroll:Object.fromEntries([...this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]')].map(el=>[el.dataset.scrollKey!,el.scrollTop])),
-      hiddenLevels:[...this.hiddenLevels],hiddenTypes:[...this.hiddenTypes],hiddenNodes:[...this.hiddenNodes],solo:[...this.solo],expanded:[...this.open],
+      hiddenLevels:[...this.hiddenLevels],hiddenTypes:[...this.hiddenTypes],hiddenNodes:[...this.hiddenNodes],solo:[...this.solo],expanded:[...this.open],mode:this.mode,
       layout:[...this.nodes.values()].filter(n=>!n.linear&&this.visible(n)&&this.inScope(n)&&Number.isFinite(n.x)&&Number.isFinite(n.y)).slice(0,500)
         .map(n=>({id:n.id,x:n.x!,y:n.y!,...this.labOff.get(n.id)}))};
   }
@@ -1109,6 +1129,34 @@ export class GraphNavigator {
     if (id == null) { this.select(null); return true; }
     const n = this.nodes.get(id); if (!n || !this.inScope(n)) return false;
     this.select(n); return true;
+  }
+  /**
+   * Focus or Detailed (the toggle at the top centre). The selection, the positions and the zoom stay; nodes the new mode hides
+   * fade out where they stand, and nodes it shows fade back in where they were.
+   */
+  setMode(mode: ViewMode) {
+    if (mode === this.mode) return;
+    const kept = this.sim.nodes().filter(n => shownIn(mode, n.type));
+    for (const n of this.sim.nodes()) if (!shownIn(mode, n.type)) this.fading.add(n);
+    this.mode = mode; this.renderModes();
+    // Like a live update: every node already on screen holds still while the newcomers settle around it, then all freeze.
+    this.sim.stop(); this.keepLayout = false; this.settleAt = 0;
+    this.commit(0, true, true);
+    // Newcomers take their size now (they still fade in), so they settle clear of each other and of the nodes already there.
+    const keptSet = new Set(kept); this.refreshGaps(true);
+    for (const n of this.sim.nodes()) if (!keptSet.has(n)) n.r = this.targetR(n);
+    const pinned = kept.filter(n => !n.linear).map(n => ({ n, fx: n.fx, fy: n.fy }));
+    for (const { n } of pinned) { n.fx = n.x; n.fy = n.y; n.vx = n.vy = 0; }
+    // Long enough for newcomers that start on top of each other to part (each tick moves a node only a little).
+    this.refreshCollide(); this.sim.alpha(0.3); for (let i = 0; i < 160; i++) this.sim.tick();
+    for (const { n, fx, fy } of pinned) { n.fx = fx; n.fy = fy; n.vx = n.vy = 0; }
+    this.freezeLayout(new Set(kept.map(n => n.id)));
+    this.opts.onViewChange?.();
+  }
+  private renderModes() {
+    for (const b of this.el.modes.querySelectorAll<HTMLElement>('[data-mode]')) {
+      b.setAttribute('aria-checked', String(b.dataset.mode === this.mode));   // graph-navigator.css styles the chosen view
+    }
   }
   /** Time points on (anchored) or hidden (radial gravity mode). */
   setRadial(on: boolean) { if (this.anchored === !on) return; this.anchored = !on;this.userLayoutChange(); this.commit(0.5);this.opts.onViewChange?.(); }
@@ -1131,7 +1179,7 @@ export class GraphNavigator {
       selected: this.selected ? { id: this.selected.id, type: this.selected.type, label: this.selected.label, neighbours: this.scopedNeighbours(this.selected).size } : null,
       inScope: scoped.length, byType, heaviest: top, totals: this.stats(),
       settled: (this.sim?.alpha() ?? 0) < 0.01,
-      visibility: { solo: [...this.solo], hideLevels: [...this.hiddenLevels], hideTypes: [...this.hiddenTypes] },
+      visibility: { mode: this.mode, solo: [...this.solo], hideLevels: [...this.hiddenLevels], hideTypes: [...this.hiddenTypes] },
     };
   }
   /** Node ids/labels/types (for an agent picking something to select). */
@@ -1230,8 +1278,8 @@ export class GraphNavigator {
   private renderVis() {
     this.updatePanelMode();
     const byLevel: Partial<Record<Level, Record<string, number>>> = {};
-    for (const n of this.nodes.values()) if (n.type !== TP && n.act > 0) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] = (byLevel[l]![n.type] ?? 0) + 1; }
-    for (const n of this.nodes.values()) if (n.type !== TP) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] ??= 0; }
+    for (const n of this.nodes.values()) if (n.type !== TP && n.act > 0 && shownIn(this.mode, n.type)) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] = (byLevel[l]![n.type] ?? 0) + 1; }
+    for (const n of this.nodes.values()) if (n.type !== TP && shownIn(this.mode, n.type)) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] ??= 0; }
     const eye = (on: boolean) => on
       ? `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`
       : `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.4"/></svg>`;
