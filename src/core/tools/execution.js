@@ -306,13 +306,14 @@ async function prepareStoryboardItem(ctx, p, request) {
 
 // One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
-export function boardFrameJob({ time_point, render, legend, sheets, style = null, dissect, workspace_id, groups = [] }) {
+// Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only.
+export function boardFrameJob({ time_point, render, legend, sheets, style = null, set = null, dissect, workspace_id, groups = [] }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   return {
-    inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(groups.length ? { groups } : {}) },
+    inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(groups.length ? { groups } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
@@ -331,6 +332,19 @@ export function frameCast(legend, cast = [], fallback = []) {
   return staged.length ? staged : fallback;
 }
 
+// Frame 1 of a board is done in a wave when its item's latest job is final, painted or not (an item with no job was refused at prepare).
+const FINAL_JOB = new Set(['ingested', 'provider_failed', 'cancelled', 'failed', 'expired', 'superseded']);
+export const frameOneDone = (wave, item) => { const last = (wave?.jobs ?? []).filter(j => j.item_key === item).at(-1); return !last || FINAL_JOB.has(last.state); };
+// The same-set picture of frames 2 to 4: the board's frame 1. Frame 1 in this wave and still being made: wait for it. Otherwise its kept
+// picture, if any. Nothing here reads the story: the first cell of the board is frame 1.
+export async function boardSetPicture(ctx, { project_id, workspace_id, wave_id = null, first }) {
+  const wave = wave_id ? await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id }) : null;
+  const item = (wave?.items ?? []).find(i => i.route === 'board_frame' && i.time_point === first);
+  if (item && !frameOneDone(wave, item.key)) return { set: null, waiting: { step: 'set', node: first, slot: 'storyboard_frame', wave_id, item: item.key } };
+  const { slot } = await currentSlots(ctx, project_id, first, workspace_id);
+  return { set: slot('storyboard_frame') ?? null, waiting: null };
+}
+
 async function prepareBoardFrameItem(ctx, p, request) {
   const { project_id } = p, { workspace_id, time_point } = request;
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
@@ -345,8 +359,10 @@ async function prepareBoardFrameItem(ctx, p, request) {
   await fillStyleRef(ctx, { project_id, workspace_id }, compose);
   const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: frameCast(legend, compose.cast, tp.cast) }] });
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
-  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, dissect, workspace_id, groups: frameGroups(legend, compose.cast) });
-  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  const first = dissect.board.time_points[0]?.time_point;
+  const { set, waiting } = first && first !== time_point ? await boardSetPicture(ctx, { project_id, workspace_id, wave_id: request.wave_id ?? null, first }) : { set: null, waiting: null };
+  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, set, dissect, workspace_id, groups: frameGroups(legend, compose.cast) });
+  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 
 // beatWindow lives in routes.js (video-prompt.js needs it without a cycle); kept exported here.
