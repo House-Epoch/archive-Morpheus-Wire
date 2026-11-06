@@ -202,18 +202,26 @@ export class GraphNavigator {
       .force('time', (alpha: number) => this.timeForce(alpha))
       .force('gimbal', () => this.gimbal());
     this.measure();
+    // A resize redraws at once (canvas, timeline); the layout re-runs once the size stops changing, so an animated panel (one
+    // resize per frame) does not restart the layout on every frame of its slide.
+    let relayout = 0;
     new ResizeObserver(() => {
       const before=[this.W,this.H];this.measure();
       if(before[0]===this.W&&before[1]===this.H)return;
-      this.userLayoutChange();this.placeLinear(true);this.renderBar(false);this.reheat(0.2);
+      this.placeLinear(true);this.renderBar(false);
+      clearTimeout(relayout);relayout=window.setTimeout(()=>{this.userLayoutChange();this.reheat(0.2);},150);
     }).observe(this.el.stage);
     this.sim.on('end',()=>{if(this.nodeDragActive||this.timelineDragActive)return;this.freezeLayout();this.opts.onViewChange?.();});
     this.app.ticker.add(() => this.frame());
     this.bindInput();
   }
+  /** The Focus / Detailed toggle's box in stage coordinates (centre and size), measured with the stage. */
+  private modesBox: { x: number; y: number; w: number; h: number } | null = null;
   private measure() {
     const r=this.el.stage.getBoundingClientRect();if(!r.width||!r.height)return;
     this.W=r.width;this.H=r.height;
+    const m=this.el.modes.getBoundingClientRect();
+    this.modesBox=m.width?{x:m.left-r.left+m.width/2,y:m.top-r.top+m.height/2,w:m.width,h:m.height}:null;
     // Sidebar changes resize the element without a window resize. Keep the backing
     // canvas in the same coordinate space used for drawing and pointer hit tests.
     if(this.app.screen.width!==this.W||this.app.screen.height!==this.H)this.app.renderer.resize(this.W,this.H);
@@ -357,6 +365,7 @@ export class GraphNavigator {
     // dialogue in story order (dialogue.ts): each line's number in the whole story, and the line it follows
     const chain = dialogueChain([...this.nodes.values()].filter(n => isDialogue(n.type)).map(n => ({ id: n.id, tp: this.tpOf(n) })));
     this.dseq = chain.seq; this.dprev = chain.prev;
+    this.titleCut.clear();   // a new layout gives every name its full length again
     // extras (sizing.ts isExtra): characters in under 5% of the story's time points, counted across the whole story
     const total = this.tps.filter(Boolean).length;
     // while sizes are held (a settled layout taking live updates), a node keeps the extra status it settled with
@@ -428,9 +437,9 @@ export class GraphNavigator {
       }
     }
     // characters and locations never overlap each other: a touching pair parts sideways, half each
-    const big = this.sim.nodes().filter(n => !n.linear && n.a > .05 && this.overTranscript(n));
+    const big = this.sim.nodes().filter(n => !n.linear && n.a > .05 && this.overTranscript(n)), reach = big.map(n => this.extent(n));
     for (let it = 0; it < 3; it++) for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
-      const A = big[i], B = big[j], need = this.extent(A) + this.extent(B) + 8;
+      const A = big[i], B = big[j], need = reach[i] + reach[j] + 8;
       const dx = B.x! - A.x!, dy = B.y! - A.y!, d = Math.hypot(dx, dy);
       if (d >= need) continue;
       const ux = d > 1e-6 ? dx / d : 1, uy = d > 1e-6 ? dy / d : 0, m = (need - d) / 2;
@@ -491,6 +500,8 @@ export class GraphNavigator {
   }
   /** Main-cast characters and locations sit above the transcript; every other kind may sit below it. */
   private overTranscript(n: N) { return (isCast(n.type) && !this.extras.has(n.id)) || /location|place|setting/i.test(n.type); }
+  /** Names cut shorter to fit (drawLabels), kept cut until the layout changes. */
+  private titleCut = new Set<string>();
   /** Characters drawn as extras (sizing.ts isExtra), and how many of the story's time points a node is in. */
   private extras = new Set<string>();
   private timePointsOf(n: N) { let c = 0; for (const id of this.adj.get(n.id) ?? []) if (this.nodes.get(id)?.type === TP) c++; return c; }
@@ -1007,7 +1018,9 @@ export class GraphNavigator {
         titles.set(n.id, t);
       }
       seen.add(n.id);
-      const name = shortTitle(n.label), s = name.length > 30 ? name.slice(0, 29) + '…' : name;
+      // a name already cut to fit keeps its cut until the layout changes, so its text is set once, not again every frame
+      const name = shortTitle(n.label), full = name.length > 30 ? name.slice(0, 29) + '…' : name;
+      const s = this.titleCut.has(n.id) && full.length > 16 ? full.slice(0, 15).trimEnd() + '…' : full;
       const rank = n.r / top, fs = n === focus || rank > .6 ? 15 : rank > .3 ? 13 : 12;
       if (t.text !== s) t.text = s;
       if (t.style.fontSize !== fs) t.style.fontSize = fs;
@@ -1038,8 +1051,8 @@ export class GraphNavigator {
       boxes.push({ id: d.id, x: d.x!, y: d.y!, w: f.w, h: f.h });
     }
     // the Focus / Detailed toggle at the top centre is never covered by a title
-    { const r = this.el.modes.getBoundingClientRect(), s = this.el.stage.getBoundingClientRect();
-      if (r.width) boxes.push({ x: (r.left - s.left + r.width / 2 - this.world.x) / k, y: (r.top - s.top + r.height / 2 - this.world.y) / k, w: (r.width + 12) / k, h: (r.height + 8) / k }); }
+    { const m = this.modesBox;   // measured with the stage (measure), never per frame: that would force a page layout each frame
+      if (m) boxes.push({ x: (m.x - this.world.x) / k, y: (m.y - this.world.y) / k, w: (m.w + 12) / k, h: (m.h + 8) / k }); }
     const clashes = (id: string, x: number, y: number, w: number, h: number) => boxes.some(o => o.id !== id && Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
     for (const it of items) {
       // a character's name always shows (Nik 2026-11-06): with no free spot above or under it, it sits on its own circle
@@ -1053,8 +1066,8 @@ export class GraphNavigator {
       if (star) for (const dy of [0, -it.h, it.h, -2 * it.h, 2 * it.h, -3 * it.h, 3 * it.h]) for (const dx of [0, -it.w / 3, it.w / 3, -it.w / 1.5, it.w / 1.5]) spots.push([it.x + dx, it.n.y! + dy]);
       let fit = spots.find(([x, c]) => !clashes(it.n.id, x, c, it.w, it.h));
       // still nowhere: a long name is cut shorter and tried again before it is placed over its own circle regardless
-      if (fit === undefined && star && it.t.text.length > 16) {
-        it.t.text = it.t.text.slice(0, 15).trimEnd() + '…'; it.w = it.t.width + 10 / k;
+      if (fit === undefined && star && it.t.text.length > 16 && !this.titleCut.has(it.n.id)) {
+        this.titleCut.add(it.n.id); it.t.text = it.t.text.slice(0, 15).trimEnd() + '…'; it.w = it.t.width + 10 / k;
         fit = spots.map(([x, c]) => [x === it.x ? x : it.x + Math.sign(x - it.x) * it.w / 3, c] as [number, number]).find(([x, c]) => !clashes(it.n.id, x, c, it.w, it.h));
       }
       if (fit === undefined && !star) { it.t.visible = false; continue; }
