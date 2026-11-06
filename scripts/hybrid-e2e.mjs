@@ -134,9 +134,9 @@ const charOfHid = new Map(chars.map(c => [c.fields?.hybrid_id, c]));
 const leftIds = new Set(leftNodes.map(n => n.fields?.who_id).filter(Boolean));
 const unaccounted = producedItems.filter(i => !('who_id' in i) ? !foldedNames.has(lc(i.who)) && !leftNames.has(lc(i.who)) : !charOfHid.has(i.who_id) && !leftIds.has(i.who_id) && !leftNames.has(lc(i.name)));
 // one node per person: for every person (named or not), the live nodes that stand for them besides their characters node
-// (another characters node of the same name, or a character_interior / narrator / perspective node carrying their roster id)
+// (another characters node, or a character_interior / narrator / perspective node, with their exact name or carrying their roster id)
 const FOLD_ID = { character_interior: 'who_id', narrator: 'who_id', perspective: 'whose_id' };
-const extraNodesOf = c => live.filter(n => n.id !== c.id && ((n.kind === 'characters' && lc(n.name) === lc(c.name)) || (FOLD_ID[n.kind] && n.fields?.[FOLD_ID[n.kind]] === c.fields?.hybrid_id)));
+const extraNodesOf = c => live.filter(n => n.id !== c.id && (n.kind === 'characters' || FOLD_ID[n.kind]) && (lc(n.name) === lc(c.name) || (FOLD_ID[n.kind] && n.fields?.[FOLD_ID[n.kind]] === c.fields?.hybrid_id)));
 const recurring = n => (n.time_points ?? []).length > 1;
 const interiorM = {
   produced: { count: producedItems.length, who: producedItems.map(i => i.who), with_who_id: producedItems.filter(i => String(i.who_id ?? '').trim()).length,

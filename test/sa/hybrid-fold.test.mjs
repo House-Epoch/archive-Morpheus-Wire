@@ -106,3 +106,15 @@ test('fold: an id that names no roster person keeps the item as its own node, wi
   assert.equal(left[0].fields.who_id, 'P77');
   assert.equal(all.find(n => n.kind === 'characters').fields.interior, undefined);
 });
+
+test('fold: a slug roster id (a person added mid-story, person.L01.regular) folds like a P handle', async () => {
+  const s = await setup();
+  const reg = { id: 'person.L01.regular', name: 'Regular at the end', roster: false, members: ['person.L01.regular'], names: ['Regular at the end'], tps: '0002-0003', tp_count: 2, kind: 'person', aka: [], persona_of: null };
+  const regNode = node('characters', 'person.L01.regular', { name: 'Regular at the end', person_kind: 'person', aka: [], persona_of: null, count: 1, identity: null, wardrobe: [] }, '0002-0003');
+  const ci = node('character_interior', 'ci.1', { name: 'Regular at the end', who: 'Regular at the end', who_id: 'person.L01.regular', backstory: 'A bar regular.', hides: 'Nothing shown.', believes: 'The bar is home.', fears: 'closing time', spans: '0002', involves: ['person.L01.regular', 'P01'] }, '0002');
+  await writeHybridGraph(s.store, s.project_id, graphOf([julie, reg], [...base, regNode, ci]), { input: s.input });
+  const all = await rows(s);
+  assert.equal(all.filter(n => n.kind === 'character_interior').length, 0);
+  assert.deepEqual(all.filter(n => n.name === 'Regular at the end').map(n => n.kind), ['characters']);
+  assert.deepEqual(all.find(n => n.fields?.hybrid_id === 'person.L01.regular').fields.interior.map(i => i.fears), ['closing time']);
+});
