@@ -79,11 +79,11 @@ const ROUND = ['cylinder', 'cone', 'sphere'];
 export const plainObjects = (room) => (room?.stickers ?? []).filter((s) => s.type === 'CUSTOM' && !s.meta?.form && !ROUND.includes(s.meta?.shape3d)).map((s) => s.id);
 
 const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
-Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Every object names its material. Anything that hangs or is mounted takes z, its height in metres above the floor. Build it as a real, working place that people use every day: every thing stands, rests or hangs where it would be in a place like this, on what would hold it and at the height it would be, so the place works the way people use it. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
+Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Every object names its material. Anything that hangs or is mounted takes z, its height in metres above the floor. Build it as a real, working place that people use every day: every thing stands, rests or hangs where it would be in a place like this, on what would hold it and at the height it would be, so the place works the way people use it. A place can hold rooms of its own: its sub_locations, each with the scene looks of what happens there. Build each as its own room with its own job, set apart where a real one would be and joined the way the story moves between them, so every room works as that room and nothing that does one room's work stands in another. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
 Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
 Write to the scope ${scope}. Do not build people into the place.
 Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
-Once it lints clean you get two pictures of your work: from above, and from a person's eye height inside the room. Each item carries a tag, and you get a list of what each tag is. Compare them with the location. Is anything missing, in the wrong place, or blocking the action? Then look at it as a production designer would: is there anything here a person would never see in a real place like this? Fix it. Check every size against real life, in metres: a hand-held thing is about 0.2 m across, not 1 m. If the story says a wall is glass or stone, use the nearest material. These are plain stand-in shapes, so do not chase surface detail. Most places need one or two looks.
+Once it lints clean you get two pictures of your work: from above, and from a person's eye height inside the room. Each item carries a tag, and you get a list of what each tag is. Compare them with the location. Is anything missing, in the wrong place, or blocking the action? Then look at it as a production designer would: is there anything here a person would never see in a real place like this? Does every room do its own job, and only its own? Fix it. Check every size against real life, in metres: a hand-held thing is about 0.2 m across, not 1 m. If the story says a wall is glass or stone, use the nearest material. These are plain stand-in shapes, so do not chase surface detail. Most places need one or two looks.
 If something is wrong, answer with a new \`\`\`jsx block. If only the inside view is blocked, answer with a line CAMERA x y, in the room's metres, to stand somewhere better. When you are satisfied, answer with the single word DONE on its own line.
 
 GUIDES
@@ -239,7 +239,12 @@ export function lunaWriter(env, fetchImpl = globalThis.fetch, log = () => {}) {
 
 export const runningWorlds = new Map();
 
+// Raise this when a change to how places are built should reach worlds already stored: the next item there builds the place again.
+// A world stored before versions counts as 1. 2: each room of a place is its own room doing its own job (Nik 2026-11-05: the bar's
+// kitchen and dining room ran together).
+export const WORLD_PROCESS = 2;
 export const hasFreshWorld = (links) => links.some((l) => l.slot === WORLD_SLOTS.top && !l.is_stale);
+export const hasCurrentWorld = (links) => links.some((l) => l.slot === WORLD_SLOTS.top && !l.is_stale && (l.association_meta?.made_with ?? 1) >= WORLD_PROCESS);
 
 // What a writer needs to build this place: the graph's words and the picked reference picture, if any.
 export async function worldInputs(ctx, { project_id, workspace_id, node, links }) {
@@ -258,7 +263,7 @@ export async function storeWorld(ctx, { project_id, workspace_id, node, made }) 
     bundle: await storeDerived(ctx, project_id, { bytes: await packJson(made.bundle), filename: 'world_bundle.png', mime_type: 'image/png', kind: 'morpheus.spatial_world/v1', internal: true }),
   };
   for (const [part, media_id] of Object.entries(stored)) {
-    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, ...(part === 'view' && made.camera ? { camera: made.camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, made_with: WORLD_PROCESS, ...(part === 'view' && made.camera ? { camera: made.camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
   }
   ctx.log?.({ event: 'spatial_world_made', node, rounds: made.rounds, lookRounds: made.lookRounds, finished: made.finished });
   return stored;
@@ -302,7 +307,8 @@ async function reshootOffShape(ctx, { project_id, workspace_id, node, links }) {
 }
 
 // Before a location's first picture: build its world once, store it, and link its two shots as that location's grounding.
-// Does nothing when worlds are off, or the place already has a world whose shots are 16:9. A failure is flagged and stops the item, which stays
+// Does nothing when worlds are off, or the place already has a current world whose shots are 16:9. A world from an older process is
+// built again and the old one retired, so scenes stage again in the new one. A failure is flagged and stops the item, which stays
 // retryable: it never falls back to the text path. Concurrent items for one place share the one run.
 export async function ensureLocationWorld(ctx, { project_id, workspace_id, node }) {
   if (!ctx.spatial || !ctx.worldWriter || !node) return null;
@@ -311,10 +317,13 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
   if (runningWorlds.has(key)) return runningWorlds.get(key);
   const run = (async () => {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
-    if (hasFreshWorld(links)) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
+    if (hasCurrentWorld(links)) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
     const { location, reference } = await worldInputs(ctx, { project_id, workspace_id, node, links });
     const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, log: (l) => ctx.log?.({ ...l, node }) });
-    return storeWorld(ctx, { project_id, workspace_id, node, made });
+    const stored = await storeWorld(ctx, { project_id, workspace_id, node, made });
+    const older = links.filter((l) => Object.values(WORLD_SLOTS).includes(l.slot) && !l.is_stale && l.media_id);
+    if (older.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('rebuilt-' + stored.bundle).slice(0, 100), items: older.map((l) => ({ node, media_id: l.media_id, reason: 'This world was built by an older process. The place was built again.' })) });
+    return stored;
   })().catch(async (error) => {
     ctx.log?.({ event: 'spatial_world_failed', node, code: error.code ?? error.message });
     await ctx.storyAtom.raiseFlag(ctx.owner, { project_id, kind: 'provider_failure', node, message: 'The 3D world of ' + node + ' could not be made (' + (error.code ?? 'failed') + '). Try again.' }).catch(() => {});

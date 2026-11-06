@@ -20,7 +20,7 @@ const saysDone = (text) => /^\s*DONE\s*$/m.test(text);
 
 const instructionsFor = (scope, duration, guides) => `You stage one storyboard as a SpatialLang scene inside a place that is already built. It is shown as still snapshots, one per moment, taken from where everyone actually stands.
 Write one <Scene id="${SCENE}" at="${scope}" duration={${duration}}> with a <Cast> holding each person's id, name and a descriptor of what they wear, and one <Beat t label> per moment, in order, evenly across the duration. The label is what happens in that moment.
-Each beat has its own <Shot>. Pick the shot type and side that best tell that moment, stay close enough that people read clearly, and do not shoot two beats the same way. Name only poses from the guide, and read what a pose does: seated poses sit down. People must not stand inside furniture.
+Each beat has its own <Shot>. Pick the shot type and side that best tell that moment, stay close enough that people read clearly, and do not shoot two beats the same way. Name only poses from the guide, and read what a pose does: seated poses sit down. People must not stand inside furniture. A moment that says where it plays happens in that room of the place: stage it there, with that room in the shot.
 Answer with one \`\`\`jsx block holding the whole scene. You then get one snapshot per moment and a list of what each tag in it is.
 Check each snapshot against its moment. Is the right person in the shot, standing where the moment needs them? Would someone reading the moment recognise it here? Is anyone hidden or inside furniture? Then look at each snapshot as a production designer would: would anyone walking into this moment see something that never happens in real life, a thing where nobody would put it or resting on nothing, a space that does not work the way people use it? Fix it for the scene with <Move> or <Set field="on">.
 These are stand-in mannequins for placement only. Faces, clothes, hands and small gestures are painted later, so do not chase them. Fix only what would mislead the painter about who is where and what the camera sees. Most scenes need two or three rounds.
@@ -42,7 +42,7 @@ export function frameLegend(legend, codes) {
 export async function openScene(client, jobId, { scope, cast, moments }) {
   const guides = (await client.tool(jobId, 'spatial_guide', { topic: 'scenes' })).text;
   const place = (await client.tool(jobId, 'spatial_open', { target: scope })).text;
-  const list = moments.map((m, i) => `${i + 1}. ${m.what}${m.dialogue ? `\n   Said: ${m.dialogue}` : ''}${m.staging ? `\n   Staging notes: ${m.staging}` : ''}`).join('\n');
+  const list = moments.map((m, i) => `${i + 1}. ${m.what}${m.where ? `\n   Where: ${m.where}` : ''}${m.dialogue ? `\n   Said: ${m.dialogue}` : ''}${m.staging ? `\n   Staging notes: ${m.staging}` : ''}`).join('\n');
   return { instructions: instructionsFor(scope, moments.length * SECONDS_PER_MOMENT, guides), content: [textPart(`THE BUILT PLACE\n${place}\n\nTHE CAST\n${JSON.stringify(cast, null, 1)}\n\nTHE MOMENTS, IN ORDER\n${list}`)] };
 }
 
@@ -102,6 +102,7 @@ export async function runSceneLoop({ client, luna, bundle, scope, cast, moments,
 export function momentsOf(bi) {
   return (bi.time_points ?? []).map((t) => ({
     what: String(t.action || t.source || '').trim(),
+    where: t.sublocation_name ?? null,
     staging: t.staging ?? null,
     dialogue: (Array.isArray(t.dialogue) ? t.dialogue : []).map((d) => (d.speaker ? `${d.speaker}: ${d.line}` : d.line)).join(' ') || null,
   }));
@@ -113,7 +114,8 @@ export const runningScenes = new Map();
 // Raise this when a change to staging, such as a new stand-in, should reach scenes already staged: the next frame made there stages it again.
 // 3: each look judges the space as a real, working place and fixes what no one would ever see (Nik 2026-11-05: food on the bar floor;
 // "it needs to be functional, it needs to be rational", never a list of things).
-export const SCENE_PROCESS = 3;
+// 4: each moment names the room it plays in, and is staged there (the bar's kitchen moments were staged among the tables).
+export const SCENE_PROCESS = 4;
 export const sceneIsCurrent = (scene, world) => (scene.association_meta?.made_with ?? 0) >= SCENE_PROCESS && (!scene.created_at || !world?.created_at || scene.created_at >= world.created_at);
 export async function worldLinkOf(ctx, project_id, place) {
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];

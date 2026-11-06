@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "072e70f507742cc01b00a243ea88941348def810",
+  "commit": "24ac1853b6a2478b58617331dd880f6a572fa6f4",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
@@ -39,7 +39,7 @@
     "src/core/execution/native.js": "d2f39bd42439c386d7349835eb2612f7160770f433e2cac58a684b7a4d6783d4",
     "src/core/execution/openai-images.js": "c68a7b9bf75bd23893cd36a62ed45af7368c5689555104a915010b9c0eaa209f",
     "src/core/execution/preset-links.js": "48f7989ac5d56f420baddd7f7e6ea1cffbed6de76d20cc3d60c8e42e43d064c1",
-    "src/core/execution/process-versions.js": "a9451ad2e9efa9959c0f8eae21addc7130dfbdbe81c813d376f7fb06bd0f723a",
+    "src/core/execution/process-versions.js": "a90dbb8c80c8562d9214757bfcc0eeaf2e7130ca26ba349f6ac43c4d6b1dd267",
     "src/core/execution/provider-io.js": "835e073b64b94f4ff18ad8a829a8dea40e697154ce0f49e9b337a1c40c446b10",
     "src/core/execution/provider-output.js": "5170ef24bbe07335fc6c7b5a30f41d2771bef9ed5fcd80d141f41ae21465c190",
     "src/core/execution/provider-session.js": "a2d91b0e3ba6cfd2cae602c4a4f4e6d03efbcaed818192ecad3c7a81fd3c327f",
@@ -47,8 +47,8 @@
     "src/core/execution/review.js": "f5bb67f4ab5324b06907b50dc90390f6f8bbbcb8c5fdbcc19beb4f1f4675c02d",
     "src/core/execution/routes.js": "64edbc41fb7430a5e9aeda6466a8ecf840cbbebd2d415a05fb4ae3807b8a554d",
     "src/core/execution/spatial-client.js": "c57c605c7492213285894547f14a724276e4ac48b02599fee50deae574cbd403",
-    "src/core/execution/spatial-scene.js": "9d8002c78af230300fbe388268d3d796943e3bde7eb056d31613567a6058f09c",
-    "src/core/execution/spatial-world.js": "0ebecc3127e480b8be51ff8c8446638eadfec6245501985b51ee363ea2cc77bd",
+    "src/core/execution/spatial-scene.js": "c4917217c7ac1587b9aa1a10b9dcad02e2e2584163c645e4dcd21ac3ba056d70",
+    "src/core/execution/spatial-world.js": "5933c07d5e325ed0da2feed292d50b8248bed83656091c855926f0ad36cc83a4",
     "src/core/execution/trailer.js": "054d4462df483e1d64b11c39720279ecd00f8df97fdc66398283604a9910fff1",
     "src/core/execution/video-prompt.js": "3a73433bb7bc3d38ee33ff58cf14ac6146c4ef686163b967c44c35f7acdce6b8",
     "src/core/execution/waves.js": "e5d1b205220c4850f947149d06a4fec314ea62fe8358629b16221bd3213ee97d",
