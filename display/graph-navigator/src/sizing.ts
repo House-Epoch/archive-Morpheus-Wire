@@ -1,47 +1,21 @@
-// Node sizing on the graph (Nik 2026-10-28, tiers 2026-11-06). Pure rules, no Pixi or DOM, so node tests cover them.
+// Node sizing on the graph (Nik 2026-10-28; Cloud Studio ce20d69). Pure rules, no Pixi or DOM, so node tests cover them.
 //
-// - Kind first, connections second (Nik 2026-11-06): every kind sits in a prominence tier, character > dialogue > location >
-//   action > prop > everything else. Each tier owns a band of sizes that never overlaps the next, so no node of a lower tier is
-//   ever larger than a node of a higher tier at the same zoom. Within a tier, more connections means larger (a main character
-//   still outsizes a walk-on). Everything else shrinks to small dots.
-// - The rendered size is a node's area, given as the radius of a circle of the same area: a character's or a dot's radius, and
-//   for a location picture or a speech bubble the radius of the circle its box matches (areaBox). So a wide, short bubble and a
-//   round character compare by how much of the screen they take.
+// - Connections set the order (Nik 2026-11-06): a node's natural size comes from its connection count, so a more-connected node
+//   never draws smaller than a less-connected one, at any zoom. There is no fixed minimum for characters.
 // - Free space scales every node up or down together: one shared scale from the gaps between nodes (the distance to the nearest
 //   other node's edge), so nothing reorders when the view is crowded or sparse. The physics are unchanged.
-// - Characters are circles around their picture, up to 512 px. Locations keep their picture's own aspect ratio.
+// - Characters are circles around their picture, up to 512 px. Locations keep their picture's own aspect ratio, 512 px on the
+//   long side at most.
 // - Time points with media grow along the bottom in their native aspect ratio, up to 1024 px on the long side, sized by how many
 //   time points share the width (the IN VIEW zoom) and by how crowded the graph above them is.
+// - At equal connections, characters draw before locations before the rest, and root levels before expression.
 // - Time point notes are working notes for the model and never appear on the navigator.
 import { isCast } from './identities.ts';
 import type { Level } from './types.ts';
 
-export const isPlace = (t: string) => /(^|\.)(location|place|setting)s?$/i.test(t);
-export const isDialogueType = (t: string) => /(^|\.)dialogues?$/i.test(t);
-export const isActionType = (t: string) => /(^|\.)actions?$/i.test(t);
-export const isPropType = (t: string) => /(^|\.)props?$/i.test(t);
-
-/** Prominence tiers, lowest first (Nik 2026-11-06): character > dialogue > location > action > prop > everything else. */
-export const TIERS = ['other', 'prop', 'action', 'location', 'dialogue', 'character'] as const;
-export type Tier = typeof TIERS[number];
-/**
- * Extras (Nik 2026-11-06): a character present in under 5% of the story's time points, counted across the whole story, not only
- * in view. Exactly 5% is main cast. Julie's opening has 61 time points, so a character in 3 or fewer is an extra.
- */
-export const EXTRA_SHARE = 0.05;
-export const isExtra = (timePoints: number, total: number) => total > 0 && timePoints < EXTRA_SHARE * total;
-/** A kind's tier; an extra draws at the action tier, below locations, so only the main cast competes for the largest sizes. */
-export const tierOf = (t: string, extra = false): Tier =>
-  isCast(t) ? (extra ? 'action' : 'character') : isDialogueType(t) ? 'dialogue' : isPlace(t) ? 'location' : isActionType(t) ? 'action' : isPropType(t) ? 'prop' : 'other';
-export const tierRank = (t: string, extra = false) => TIERS.indexOf(tierOf(t, extra));
-
-/**
- * Each tier's natural reach, [lowest, highest), at scale 1. The bands never overlap: a tier's highest is at most the next tier's
- * lowest. A node with no connections sits at its band's bottom and grows toward the top with every connection, never reaching it.
- */
-export const TIER_BAND: Record<Tier, readonly [number, number]> = {
-  other: [3, 6], prop: [7, 11], action: [12, 20], location: [22, 38], dialogue: [40, 46], character: [48, 300],
-};
+export type SizeKind = 'cast' | 'place' | 'other';
+export const isPlace = (t: string) => /(^|\.)(location|place|setting)$/i.test(t);
+export const sizeKind = (t: string): SizeKind => isCast(t) ? 'cast' : isPlace(t) ? 'place' : 'other';
 
 export const SIZE = {
   /** Radius of the largest node: a 512 px circle (characters) or 512 px on the long side (locations). */
@@ -51,53 +25,23 @@ export const SIZE = {
   /** The share of the free gap the shared scale lets nodes grow into. */
   share: 0.55,
   /** The shared scale never shrinks nodes below this fraction of their natural size. */
-  minScale: 0.2,
-  /** Every node keeps this much reach, in px, on top of its scaled size, so the smallest dots stay visible. */
-  floor: 2,
-  /** The most of the free stage area all nodes in view may cover together. */
-  areaShare: 0.24,
+  minScale: 0.6,
 } as const;
 
-/** How many connections take a node half way up its tier's band. */
-const HALF = 80;
+// Ties only: at the same connection count, characters draw before locations before the rest, and root levels before expression.
+const KIND_RANK: Record<SizeKind, number> = { cast: 2, place: 1, other: 0 };
+const LEVEL_RANK: Record<Level | 'T', number> = { L1: 3, L2: 2.5, L3: 2, L4: 1.5, L5: 1, L6: 0.5, U: 0, T: 0 };
+const step = (k: number) => 10 + 9 * Math.sqrt(k);
 
-export interface SizeInput { type: string; level?: Level | 'T'; connections: number; extra?: boolean }
+export interface SizeInput { type: string; level: Level | 'T'; sdeg: number }
 /**
- * A node's natural reach (Nik 2026-11-06): its tier's band decides the range, its connections across the whole story where it
- * sits in it (so a lead outsizes a walk-on in every view, not only where the lead is busy). More
- * connections is always larger within a tier, and a lower tier is never larger than a higher one.
+ * A node's natural radius (Nik 2026-11-06): its connection count decides it, so more connections always means larger, at any
+ * zoom. Kind (character, location, other) and hierarchy level only break ties between equal counts: they move a node less than
+ * half way to the next count's size, so they can never reorder two different counts.
  */
 export function naturalRadius(n: SizeInput): number {
-  const [lo, hi] = TIER_BAND[tierOf(n.type, n.extra)], s = Math.max(0, Math.floor(n.connections));
-  return lo + (hi - lo) * s / (s + HALF);
-}
-
-/** The size a node is drawn at, in px, at one shared scale: the order of natural sizes holds at every scale. */
-export const drawnRadius = (natural: number, scale: number) => SIZE.floor + natural * Math.max(0, scale);
-
-/**
- * A speech bubble's size: the size `want` that fills its place in the transcript (its time point's slot, so its line reads), but
- * never past the smallest character in view and never under its tier size at the shared scale. Tiers keep their order: the
- * bubble is at least the dialogue tier (above every location, action and prop) and at most the smallest character.
- */
-export function dialogueSize(natural: number, scale: number, want: number, smallestCharacter = Infinity): number {
-  return Math.max(drawnRadius(natural, scale), Math.min(smallestCharacter, want));
-}
-
-/** A box of aspect ratio `ratio` (width / height) with the area of a circle of radius `size`: its rendered size is `size`. */
-export function areaBox(ratio: number, size: number): { w: number; h: number } {
-  const h = Math.max(0, size) * Math.sqrt(Math.PI / ratio);
-  return { w: h * ratio, h };
-}
-/** A shape's rendered size: the radius of the circle with its area. */
-export const renderedSize = (box: { w: number; h: number } | { r: number }) => 'r' in box ? box.r : Math.sqrt(box.w * box.h / Math.PI);
-/**
- * A location picture's frame: its own aspect ratio, the area its size gives it, and never past 512 px on the long side (a cap
- * only ever makes a location smaller, so it never outgrows a higher tier).
- */
-export function frameBox(ratio: number | null | undefined, size: number): { w: number; h: number } {
-  const b = areaBox(clampRatio(ratio), size), long = Math.max(b.w, b.h), cap = SIZE.castMax * 2;
-  return long > cap ? { w: b.w * cap / long, h: b.h * cap / long } : b;
+  const s = Math.max(0, Math.floor(n.sdeg)), tie = (KIND_RANK[sizeKind(n.type)] * 4 + (LEVEL_RANK[n.level] ?? 0)) / 12;
+  return step(s) + 0.4 * tie * (step(s + 1) - step(s));
 }
 
 /**
@@ -111,21 +55,6 @@ export function sharedScale(items: readonly { natural: number; gap: number | und
   const want = items.map(i => i.gap === undefined || !Number.isFinite(i.gap) ? Infinity : i.gap * SIZE.share / i.natural).sort((a, b) => a - b);
   const k = want[Math.floor((want.length - 1) * 0.4)];
   return Math.max(SIZE.minScale, Math.min(hi, k, fit));
-}
-
-/**
- * The largest shared scale at which every node in view together (speech bubbles included) covers at most `share` of the free
- * stage area. Fewer nodes in view (zoomed in) leave each more room; more nodes (zoomed out) shrink them all alike.
- */
-export function areaScale(naturals: readonly number[], area: number, share: number = SIZE.areaShare): number {
-  const used = naturals.reduce((s, r) => s + Math.PI * r * r, 0);
-  return used > 0 && area > 0 ? Math.sqrt(share * area / used) : Infinity;
-}
-
-/** The largest shared scale at which these characters, side by side, take at most `share` of the stage width. */
-export function rowScale(naturals: readonly number[], width: number, share = 0.8): number {
-  const across = naturals.reduce((s, r) => s + 2 * r, 0);
-  return across > 0 && width > 0 ? share * width / across : Infinity;
 }
 
 /** A node where it stands: sized nodes carry their natural radius; the rest (speech bubbles) a fixed reach. */
