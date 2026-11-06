@@ -45,26 +45,35 @@ export function locationDraftPrompt({ style_line, name, contents = [], parent_co
 // Round 2: image 2 is the STYLE REFERENCE, so the step 2 prompt ends with the match line (styleMatch). Used by the location
 // icon and by a sub-location's own step 2 (its input is the parent's step 1 draft).
 export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of image 2 exactly.';
-// A location with a world: its render is edited, alone, into the real place. Found on the bench (logs/location-bench): any
-// second image, a style picture or the painted draft, costs the geometry, so style goes in as words.
+// A location with a world: its render is edited into the real place. Found on the bench (logs/location-bench): a painted draft or style
+// picture sent as an equal second image costs the geometry. A look-only picture after the render, the exploration picture the person
+// picked or else the style picture, is told it changes no position, size or framing (benched in evidence/quick-wins/2-location-look).
 const WORLD_KEEP = 'every wall, opening, pillar, stair, bed, table and other object, with its same outline, size and position';
 const WORLD_ONLY = 'Each shape in the blockout becomes the real thing in the same place, and the only large objects in the place are the ones in the blockout.';
 const WORLD_DETAIL = 'real materials on every surface, plants growing inside any beds, small things resting on the tabletops. Open floor stays open floor: put nothing new standing on it, and add no new pillar, furniture, bed, plant, wall or opening.';
 // A description or lighting sits mid-sentence here, so its own closing mark comes off.
 const worldPhrase = text => clean(text).replace(/[\s.,;:]+$/, '');
 const worldItems = items => (clean(items) ? 'The things in it: ' + clean(items) + '.' : '');
+// The place's era, architecture and scene looks, read from its tags by the labels Story Atom and locationContentsTags give them.
+const LOOK_TAG = /^(?:Architecture|Era|Scene look): /;
+export const worldLook = contents => [...new Set((contents ?? []).map(c => worldPhrase(c)).filter(c => LOOK_TAG.test(c)))].map(c => c + '.').join(' ');
+// What image 2 is, when a look picture is sent: the style line before it then names a picture that is really there.
+const LOOK_PICTURE = Object.freeze({ exploration: "the person's chosen picture of this place", style: 'the style reference picture' });
+const worldReference = reference => LOOK_PICTURE[reference]
+  && `Image 2 is ${LOOK_PICTURE[reference]} and carries that look: take only its materials, colours, mood and light. It changes no position, size or framing in image 1.`;
 
-export function worldTopDownPrompt({ name, description, items, style_line, perspective = false }) {
-  return join(`Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`, style_line,
+export function worldTopDownPrompt({ name, description, items, style_line, look = '', reference = null, perspective = false }) {
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of ${clean(name)} seen straight down from above with the roof off${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}. Repaint it as a real overhead photograph of that place in even overcast light.`, look, style_line,
+    !perspective && worldReference(reference),
     `Keep exactly: the camera, framing and straight-down view; ${WORLD_KEEP}. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL} Outside the walls, plain ground only.`,
     worldItems(items),
-    perspective && 'Image 2 is the same place seen from inside: take only its materials, colours and plants from it. It changes no position, size or framing in image 1.',
+    perspective && 'Image 2 is the same place seen from inside and carries that look: take only its materials, colours and plants from it. It changes no position, size or framing in image 1.',
     'No people. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
 
-export function worldPerspectivePrompt({ name, description, items, lighting, style_line }) {
-  return join(`Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}${worldPhrase(lighting) ? ', ' + worldPhrase(lighting) : ''}. Repaint it as a real photographed place.`, style_line,
+export function worldPerspectivePrompt({ name, description, items, lighting, style_line, look = '', reference = null }) {
+  return join(`Edit image 1. Image 1 is a plain 3D blockout of the inside of ${clean(name)}${worldPhrase(description) ? ': ' + worldPhrase(description) : ''}${worldPhrase(lighting) ? ', ' + worldPhrase(lighting) : ''}. Repaint it as a real photographed place.`, look, style_line, worldReference(reference),
     `Keep exactly: the camera position, lens and perspective; ${WORLD_KEEP} and distance from the camera. ${WORLD_ONLY}`,
     `Detail goes on and in what is already there: ${WORLD_DETAIL}`,
     worldItems(items),
@@ -133,6 +142,8 @@ export function locationContentsTags(slice = {}) {
     dropPeopleSentences(slice.description, names),
     dropPeopleSentences(slice.appearance, names),
     ...list('fixtures'),
+    ...[['Architecture', slice.architecture], ['Era', slice.era], ['Weather', slice.weather]].map(([label, v]) => (dropPeopleSentences(v, names) ? `${label}: ${dropPeopleSentences(v, names)}` : '')),
+    ...[].concat(slice.scene_looks ?? []).filter(l => l && typeof l === 'object').map(l => [l.look, l.lighting && `lit ${clean(l.lighting)}`, l.weather].map(x => dropPeopleSentences(x, names)).filter(Boolean).join(', ')).filter(Boolean).map(l => `Scene look: ${l}`),
     ...list('props'),
     ...list('objects'),
     ...list('sublocations'),

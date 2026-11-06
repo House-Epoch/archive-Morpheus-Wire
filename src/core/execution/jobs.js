@@ -224,6 +224,20 @@ export async function groundingPictures(ctx, p) {
   return out;
 }
 
+// A location with a world. Its draft or perspective: the render, then one look-only picture, the exploration picture the person picked,
+// else the style picture (none when the graph has neither). Its top-down comes after the perspective: the overhead render, then the
+// perspective for materials. No draft. A perspective not stored yet is returned as { waiting }.
+export async function worldRouteInputs(ctx, p, answer = {}) {
+  if (p.route === 'location_final') {
+    const perspective = await chainedImage(ctx, p, 'perspective', answer);
+    return perspective.waiting ? { waiting: perspective.waiting } : [...await groundingPictures(ctx, p), perspective.image];
+  }
+  const picked = await chainedImage(ctx, p, 'exploration', answer);
+  const style = picked.image || answer?.style_ref ? answer : await storyAnswer(ctx, p, p.node ?? null);
+  const look = picked.image ?? (style?.style_ref ? { role: 'image_references', media_id: style.style_ref, ...(style.media_style ? { node: style.media_style } : {}), step: 'style' } : null);
+  return [...await groundingPictures(ctx, p), ...(look ? [look] : [])];
+}
+
 // One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
 // reference is Story Atom's: without one the route is refused (style_not_confirmed).
 async function chainedImage(ctx, p, step, answer) {
@@ -307,15 +321,9 @@ async function requestedInputs(ctx, p, answer) {
   if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer);
   const steps = CHAINED_STEPS[p.route];
   if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
-  // A location with a world: its render alone is edited. Any second image costs the geometry.
-  if ((p.route === 'location_draft' || p.route === 'location_icon') && await groundingLegendOf(ctx, p)) {
-    return { requested: await groundingPictures(ctx, p), waiting: [] };
-  }
-  // The top-down of a world comes after its perspective: its overhead render, then the perspective for materials. No draft.
-  if (p.route === 'location_final' && await groundingLegendOf(ctx, p)) {
-    const perspective = await chainedImage(ctx, p, 'perspective', answer);
-    if (perspective.waiting) return { requested: [], waiting: [perspective.waiting] };
-    return { requested: [...await groundingPictures(ctx, p), perspective.image], waiting: [] };
+  if (['location_draft', 'location_icon', 'location_final'].includes(p.route) && await groundingLegendOf(ctx, p)) {
+    const requested = await worldRouteInputs(ctx, p, answer);
+    return requested.waiting ? { requested: [], waiting: [requested.waiting] } : { requested, waiting: [] };
   }
   const filled = [...given], waiting = [];
   for (const step of steps) {
@@ -369,8 +377,9 @@ export async function prepareProviderJob(ctx, p) {
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
     const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
+    const style_image = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style');
     const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
-    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, ...(grounding ? { grounding, groundingLegend } : {}) });
+    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
     // A world's perspective is 16:9, whatever an older wave froze.
     if (p.route === 'location_icon' && groundingLegend) {
       route = { ...base, args: { ...base.args, aspect_ratio: WORLD_ASPECT } };
