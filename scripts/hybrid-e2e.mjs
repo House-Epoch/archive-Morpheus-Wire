@@ -129,11 +129,23 @@ const isNamed = n => isPerson(n) && String(n.name ?? '').split(/\s+/).filter(Boo
 const people = chars.filter(isPerson), named = people.filter(isNamed), unnamed = people.filter(n => !isNamed(n));
 const has = n => present(n.fields?.interior);
 const foldedNames = new Set(foldedBy.map(c => lc(c.name))), leftNames = new Set(leftNodes.map(n => lc(n.name)));
+// by id: a produced item whose who_id is a character's roster id (characters keep it as fields.hybrid_id) is that person's
+const charOfHid = new Map(chars.map(c => [c.fields?.hybrid_id, c]));
+const leftIds = new Set(leftNodes.map(n => n.fields?.who_id).filter(Boolean));
+const unaccounted = producedItems.filter(i => !('who_id' in i) ? !foldedNames.has(lc(i.who)) && !leftNames.has(lc(i.who)) : !charOfHid.has(i.who_id) && !leftIds.has(i.who_id) && !leftNames.has(lc(i.name)));
+// one node per person: for every person (named or not), the live nodes that stand for them besides their characters node
+// (another characters node, or a character_interior / narrator / perspective node, with their exact name or carrying their roster id)
+const FOLD_ID = { character_interior: 'who_id', narrator: 'who_id', perspective: 'whose_id' };
+const extraNodesOf = c => live.filter(n => n.id !== c.id && (n.kind === 'characters' || FOLD_ID[n.kind]) && (lc(n.name) === lc(c.name) || (FOLD_ID[n.kind] && n.fields?.[FOLD_ID[n.kind]] === c.fields?.hybrid_id)));
+const recurring = n => (n.time_points ?? []).length > 1;
 const interiorM = {
-  produced: { count: producedItems.length, who: producedItems.map(i => i.who), answers_file: answerLines.length > 0 },
+  produced: { count: producedItems.length, who: producedItems.map(i => i.who), with_who_id: producedItems.filter(i => String(i.who_id ?? '').trim()).length,
+    id_is_a_character: producedItems.filter(i => charOfHid.has(i.who_id)).length, answers_file: answerLines.length > 0 },
   folded: { count: foldedCount, characters: foldedBy },
-  remaining_nodes: { count: leftNodes.length, names: leftNodes.map(n => n.name) },
-  dropped: { count: producedItems.length - foldedCount - leftNodes.length, names: producedItems.map(i => i.who).filter(w => !foldedNames.has(lc(w)) && !leftNames.has(lc(w))) },
+  remaining_nodes: { count: leftNodes.length, names: leftNodes.map(n => n.name), who_id: leftNodes.map(n => n.fields?.who_id ?? null) },
+  dropped: { count: producedItems.length - foldedCount - leftNodes.length, names: unaccounted.map(i => i.who) },
+  one_node_per_person: { people_with_two_nodes: people.map(c => ({ name: c.name, extra: extraNodesOf(c).map(n => `${n.kind} ${n.id} ${n.name}`) })).filter(x => x.extra.length),
+    unnamed_recurring: unnamed.filter(recurring).map(c => ({ name: c.name, id: c.id, roster_id: c.fields?.hybrid_id, tps: c.time_points.length, interior: has(c), nodes: 1 + extraNodesOf(c).length })) },
   coverage: { rule: 'named = person_kind person and every word of the name capitalised (lowercase particles allowed); roles and descriptions are unnamed; groups and animals excluded', characters_total: chars.length, groups_animals: chars.length - people.length,
     named_total: named.length, named_with_interior: named.filter(has).length, named_without_interior: named.filter(n => !has(n)).map(n => n.name),
     unnamed_total: unnamed.length, unnamed_with_interior: unnamed.filter(has).length, unnamed_with_interior_names: unnamed.filter(has).map(n => n.name) },
@@ -172,7 +184,7 @@ write('summary.md', `# Hybrid end-to-end run
 - nodes per kind: ${JSON.stringify(byKind)}
 - window read: ${win[0].id} .. ${win[win.length - 1].id}
 - sa_time_points ids matching (first 5): ${tps.slice(0, 5).map(t => t.id).join(', ')}; last: ${tps[tps.length - 1].id}
-- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; interior ${JSON.stringify({ produced: interiorM.produced.count, folded: interiorM.folded.count, remaining: interiorM.remaining_nodes.count, dropped: interiorM.dropped, named: `${interiorM.coverage.named_with_interior}/${interiorM.coverage.named_total}`, named_without: interiorM.coverage.named_without_interior, unnamed_with_interior: `${interiorM.coverage.unnamed_with_interior}/${interiorM.coverage.unnamed_total}` })}; fold ${JSON.stringify({ evan: fold.by_name['Evan Mercer'], julie: fold.by_name['Julie Hart'], numbered: fold.numbered_duplicates.length, remaining: fold.remaining, wardrobe_evan: fold.wardrobe_for_evan, characters: fold.characters })}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
+- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; interior ${JSON.stringify({ produced: interiorM.produced.count, folded: interiorM.folded.count, remaining: interiorM.remaining_nodes.count, dropped: interiorM.dropped, named: `${interiorM.coverage.named_with_interior}/${interiorM.coverage.named_total}`, named_without: interiorM.coverage.named_without_interior, unnamed_with_interior: `${interiorM.coverage.unnamed_with_interior}/${interiorM.coverage.unnamed_total}`, with_who_id: interiorM.produced.with_who_id, id_is_a_character: interiorM.produced.id_is_a_character, people_with_two_nodes: interiorM.one_node_per_person.people_with_two_nodes, unnamed_recurring: interiorM.one_node_per_person.unnamed_recurring.length })}; fold ${JSON.stringify({ evan: fold.by_name['Evan Mercer'], julie: fold.by_name['Julie Hart'], numbered: fold.numbered_duplicates.length, remaining: fold.remaining, wardrobe_evan: fold.wardrobe_for_evan, characters: fold.characters })}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
 - read-tools: ${fs.readdirSync(path.join(out, 'read-tools')).join(', ')}
 `);
 log('done', failedFinal === 0 ? 'OK' : 'FAILED CALLS ' + failedFinal);

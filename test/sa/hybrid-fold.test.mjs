@@ -65,3 +65,56 @@ test('fold: a rewrite after an unfolded write removes the old rows', async () =>
   const again = await writeHybridGraph(s.store, s.project_id, graph([...base, ...items]), { input: s.input });
   assert.equal(again.created, 0); assert.equal(again.removed, 0);
 });
+
+// the person is the roster id the item carries (who_id / whose_id), so a shortened or reworded name still folds
+const teen = { id: 'P39', name: 'Teenager at bus stop', roster: true, members: ['P39', 'P41'], names: ['Teenager at bus stop'], tps: '0005-0006', tp_count: 2, kind: 'person', aka: [], persona_of: null };
+const teenNode = node('characters', 'P39', { name: 'Teenager at bus stop', person_kind: 'person', aka: [], persona_of: null, count: 1, identity: null, wardrobe: [] }, '0005-0006');
+const byId = [
+  node('character_interior', 'ci.1', { name: 'Teenager at bus stop', who: 'Teenager', who_id: 'P39', backstory: 'At a bus stop.', hides: 'Nothing shown.', believes: 'No belief is shown.', fears: 'the knife', spans: '0005', involves: ['P39'] }, '0005'),
+  node('character_interior', 'ci.2', { name: 'Evan', who: 'Evan', who_id: 'P01', backstory: 'Runs the bar.', hides: 'doubt', believes: 'care matters', fears: 'being left', spans: '0001-0004', involves: ['P01', 'P39'] }, '0001-0004'),
+  node('narrator', 'n.1', { who: 'Evan', who_id: 'P01', mode: 'voice-over', spans: '0001' }, '0001'),
+  node('perspective', 'p.1', { whose: 'the teenager', whose_id: 'P41', how: 'from the kerb', spans: '0006' }, '0006'),
+  node('perspective', 'p.2', { whose: 'Evan Mercer', whose_id: null, how: 'the audience at large', spans: '0002' }, '0002'),
+  node('narrator', 'n.2', { who: 'none', who_id: null, mode: 'no narrator', spans: '0003-0004' }, '0003-0004'),
+];
+const graphOf = (ppl, nodes) => ({ time_points: 8, people: ppl, places: [], tg: [], metrics: {}, kinds: {}, wardrobe_states: [], nodes });
+
+test('fold: the roster id folds a shortened name onto its one character; no second node for the person', async () => {
+  const s = await setup();
+  await writeHybridGraph(s.store, s.project_id, graphOf([julie, teen], [...base, teenNode, ...byId]), { input: s.input });
+  const all = await rows(s);
+  assert.equal(all.filter(n => n.kind === 'character_interior').length, 0, 'every interior folded');
+  assert.deepEqual(all.filter(n => /teenager/i.test(n.name)).map(n => [n.kind, n.name]), [['characters', 'Teenager at bus stop']], 'one node for the teenager');
+  const t = all.find(n => n.kind === 'characters' && n.fields.hybrid_id === 'P39');
+  assert.deepEqual(t.fields.interior.map(i => i.fears), ['the knife']);
+  assert.deepEqual(t.fields.perspective.map(p => p.how), ['from the kerb'], 'a merged roster handle (P41) resolves to its person');
+  const e = all.find(n => n.kind === 'characters' && n.fields.hybrid_id === 'P01');
+  assert.deepEqual(e.fields.interior.map(i => i.hides), ['doubt'], 'who_id decides the person, not the order of involves');
+  assert.deepEqual(e.fields.narrator.map(i => i.mode), ['voice-over']);
+  assert.deepEqual(e.fields.perspective, undefined, 'a null whose_id is not matched by name');
+  assert.deepEqual(all.filter(n => n.kind === 'perspective').map(n => n.fields.how), ['the audience at large']);
+  assert.deepEqual(all.filter(n => n.kind === 'narrator').map(n => n.fields.mode), ['no narrator']);
+});
+
+test('fold: an id that names no roster person keeps the item as its own node, with the id as written', async () => {
+  const s = await setup();
+  const stray = node('character_interior', 'ci.9', { name: 'Stranger', who: 'Evan Mercer', who_id: 'P77', backstory: 'Unknown.', hides: '', believes: '', fears: '', spans: '0002' }, '0002');
+  await writeHybridGraph(s.store, s.project_id, graphOf([julie], [...base, stray]), { input: s.input });
+  const all = await rows(s);
+  const left = all.filter(n => n.kind === 'character_interior');
+  assert.equal(left.length, 1);
+  assert.equal(left[0].fields.who_id, 'P77');
+  assert.equal(all.find(n => n.kind === 'characters').fields.interior, undefined);
+});
+
+test('fold: a slug roster id (a person added mid-story, person.L01.regular) folds like a P handle', async () => {
+  const s = await setup();
+  const reg = { id: 'person.L01.regular', name: 'Regular at the end', roster: false, members: ['person.L01.regular'], names: ['Regular at the end'], tps: '0002-0003', tp_count: 2, kind: 'person', aka: [], persona_of: null };
+  const regNode = node('characters', 'person.L01.regular', { name: 'Regular at the end', person_kind: 'person', aka: [], persona_of: null, count: 1, identity: null, wardrobe: [] }, '0002-0003');
+  const ci = node('character_interior', 'ci.1', { name: 'Regular at the end', who: 'Regular at the end', who_id: 'person.L01.regular', backstory: 'A bar regular.', hides: 'Nothing shown.', believes: 'The bar is home.', fears: 'closing time', spans: '0002', involves: ['person.L01.regular', 'P01'] }, '0002');
+  await writeHybridGraph(s.store, s.project_id, graphOf([julie, reg], [...base, regNode, ci]), { input: s.input });
+  const all = await rows(s);
+  assert.equal(all.filter(n => n.kind === 'character_interior').length, 0);
+  assert.deepEqual(all.filter(n => n.name === 'Regular at the end').map(n => n.kind), ['characters']);
+  assert.deepEqual(all.find(n => n.fields?.hybrid_id === 'person.L01.regular').fields.interior.map(i => i.fears), ['closing time']);
+});
