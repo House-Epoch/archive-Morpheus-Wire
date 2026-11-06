@@ -401,7 +401,10 @@ export function boardEditPrompt({ frames = [], grounded = false, legend = '' }) 
 // location last, so the location and look come through. The words say only what each block is, the room and the time: action, clothes and
 // descriptions all moved things. Blind: every word beyond the fixed text comes from the fields.
 const FRAME_PERSON = /^\S+ = .+? \(person\)/;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '', groups = [] }) {
+// Story Atom's staging line for the moment (Nik 2026-11-05, benched in evidence/quick-wins/1-staging): the camera and every place stay as the
+// render has them; the frame takes only how each person is staged. Story Atom's fixed lip-sync words are for the clip and leave the still.
+const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, action = '', staging = '', groups = [] }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -420,6 +423,7 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     // One grey figure stands in for a group on the staging: the frame paints all of its people there (Nik 2026-11-05).
     ...(Array.isArray(groups) ? groups : []).filter(g => clean(g?.name) && Number(g?.people) > 1).map(g => `The figure tagged ${clean(g.name)} is ${Math.floor(Number(g.people))} people: paint all ${Math.floor(Number(g.people))} of them in that spot${castImage ? `, as image ${castImage} shows them` : ''}.`),
     objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
+    clean(staging) && `The camera, the framing and every ${people ? "figure's place stay exactly as image 1 has them, and every grey figure is still painted as its actor" : 'place stay exactly as image 1 has them'}. From this staging take only how each person sits or stands, where they face and look, what they do and wear: ${clean(String(staging).replace(LIP_SYNC, ''))}`,
     clean(action) && `In this moment: ${clean(action)}`,
     'Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
