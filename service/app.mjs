@@ -6,6 +6,7 @@
 //   GET  /health
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
+import { navigatorModule, NAVIGATOR_PATH } from './sdk/navigator-module.mjs';
 import { randomUUID } from 'node:crypto';
 import { TOOLS, callTool, SKILL, REINFORCEMENT, hostTools, hostRefuses } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
@@ -79,6 +80,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
   const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
+  const navigator = navigatorModule({ dir: deps.navigatorDir, headers: cors });
   if (store.commit) store.onCommit = () => sdkBridge.stream.notify();
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
   const metadataUrl = (publicUrl || '') + '/.well-known/oauth-protected-resource';
@@ -143,6 +145,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
       if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);
+      // The Graph Navigator module and stylesheet a host page imports (service/sdk/navigator-module.mjs).
+      if (path.startsWith(NAVIGATOR_PATH) && (req.method === 'GET' || req.method === 'HEAD')) return await navigator(req, res, path);
       if (path.startsWith('/upload/')) {
         const token = path.slice('/upload/'.length);
         if (req.method === 'PUT' || req.method === 'POST') {

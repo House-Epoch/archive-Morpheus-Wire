@@ -918,7 +918,7 @@ export class GraphNavigator {
   }
 
   // ───────────────────────────────────────────── input
-  private toWorld(ev: PointerEvent | WheelEvent) {
+  private toWorld(ev: { clientX: number; clientY: number }) {
     const r = this.app.canvas.getBoundingClientRect();
     return { x: (ev.clientX - r.left - this.world.x) / this.world.scale.x, y: (ev.clientY - r.top - this.world.y) / this.world.scale.y };
   }
@@ -937,6 +937,8 @@ export class GraphNavigator {
     }
     return best;
   }
+  /** The node under a screen point, or null: for a host's own pointer work, such as a picture dropped on a node (set it as hover to ring it). */
+  nodeAt(clientX: number, clientY: number) { return this.hit(this.toWorld({ clientX, clientY })); }
   private bindInput() {
     const cv = this.app.canvas; let drag: null | { x: number; y: number; wx: number; wy: number; moved: boolean; node: N | null } = null;
     cv.addEventListener('pointerdown', ev => {

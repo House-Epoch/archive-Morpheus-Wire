@@ -2,7 +2,7 @@ FROM node:24-alpine AS widget
 WORKDIR /build
 COPY display/graph-navigator ./display/graph-navigator
 RUN npm ci --prefix display/graph-navigator --workspaces=false
-RUN cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs
+RUN cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs && npx vite build --config vite.module.config.ts
 
 FROM node:22-alpine
 WORKDIR /app
