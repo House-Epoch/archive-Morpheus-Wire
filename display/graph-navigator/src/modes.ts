@@ -7,6 +7,11 @@ export type ViewMode = 'focus' | 'detailed';
 export const DEFAULT_MODE: ViewMode = 'focus';
 /** Client-facing names, in the toggle's order. */
 export const MODE_LABELS: Record<ViewMode, string> = { focus: 'Focus', detailed: 'Detailed' };
+/** What each view shows (the toggle's tooltip). */
+export const MODE_HINTS: Record<ViewMode, string> = {
+  focus: 'Characters, locations, props, wardrobe, dialogue, actions and time points',
+  detailed: 'Everything in the story graph, including themes, arcs and time of day',
+};
 
 const TIME_POINT = 'TIME_POINT';
 const FOCUS_KINDS = /(^|\.)(cast|characters?|locations?|places?|settings?|props?|wardrobes?|dialogues?|actions?)$/i;
