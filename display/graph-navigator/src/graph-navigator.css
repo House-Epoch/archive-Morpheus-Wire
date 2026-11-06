@@ -29,6 +29,11 @@
   font-family: var(--font-sans); color: var(--color-ink-100); background: var(--color-ink-900); }
 .sa-graph-navigator *, .sa-graph-navigator *::before, .sa-graph-navigator *::after { box-sizing: border-box; border: 0 solid; margin: 0; }
 .sa-graph-navigator button, .sa-graph-navigator input { font: inherit; color: inherit; background: none; }
+/* Focus / Detailed toggle at the top centre: the chosen view reads in the focus colour (after the reset above, which strips button colours). */
+.sa-graph-navigator .gn-modes { border: 1px solid var(--color-ink-700); }
+.sa-graph-navigator .gn-mode { color: #9aa3b8; }
+.sa-graph-navigator .gn-mode:hover { color: #e4e8f4; }
+.sa-graph-navigator .gn-mode[aria-checked="true"] { color: var(--color-focus); background: rgba(92, 200, 255, .16); box-shadow: inset 0 0 0 1px rgba(92, 200, 255, .45); }
 .sa-graph-navigator canvas { display: block; }
 .sa-graph-navigator ::-webkit-scrollbar { width: 8px; height: 8px; }
 .sa-graph-navigator ::-webkit-scrollbar-thumb { background: var(--color-ink-700); border-radius: 8px; }

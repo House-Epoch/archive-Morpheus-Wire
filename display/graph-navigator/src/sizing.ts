@@ -61,7 +61,7 @@ export function sharedScale(items: readonly { natural: number; gap: number | und
 export interface Placed { x: number; y: number; natural?: number; r?: number }
 /**
  * The largest shared scale at which no sized node touches another node or bubble (`pad` px apart). sharedScale takes it as a
- * ceiling, so growing never makes nodes overlap; only the minimum scale can, and collision then pushes them apart.
+ * ceiling, so growing never makes nodes overlap. A pair that already touches at the minimum scale is left to collision.
  */
 export function fitScale(pts: readonly Placed[], pad = 6): number {
   let k = Infinity;
@@ -69,7 +69,9 @@ export function fitScale(pts: readonly Placed[], pad = 6): number {
     const a = pts[i], b = pts[j], grow = (a.natural ?? 0) + (b.natural ?? 0);
     if (!grow) continue;
     const room = Math.hypot(a.x - b.x, a.y - b.y) - pad - (a.natural ? 0 : a.r ?? 0) - (b.natural ? 0 : b.r ?? 0);
-    k = Math.min(k, Math.max(0, room) / grow);
+    // A pair already touching at the minimum scale is for collision to part; it must not hold every node small.
+    const kp = Math.max(0, room) / grow;
+    if (kp >= SIZE.minScale) k = Math.min(k, kp);
   }
   return k;
 }
