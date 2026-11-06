@@ -97,8 +97,9 @@ test('fE: a required item with a route prices by that route (identity variant on
   ];
   const ctx = { owner: OWNER, storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
   const out = await waveItems(ctx, PROJECT, WS, 'references');
-  assert.deepEqual(out.items.map(i => i.route), ['identity_variant', 'prop_base', 'prop_grid']);
-  assert.equal(out.items[0].credits, 2, 'a 2k character sheet edit (Nik 2026-10-31)');
+  // build order (waves.js buildOrder, Nik 2026-11-06): an edit of another node's picture (the age variant names its parent) follows the identity items
+  assert.deepEqual(out.items.map(i => i.route), ['prop_base', 'prop_grid', 'identity_variant']);
+  assert.equal(out.items.find(i => i.route === 'identity_variant').credits, 2, 'a 2k character sheet edit (Nik 2026-10-31)');
 });
 
 // ---------------------------------------------------------------- fB: the prop slice fills the prop routes (presetFields)
