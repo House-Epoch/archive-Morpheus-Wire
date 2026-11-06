@@ -98,6 +98,9 @@ test('cost uses the frozen price and wave() warms each shard, bounds in-flight a
   const lines = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(lines.length, 12);
   assert.equal(lines[0].wave, 'w5');
+  const answers = fs.readFileSync(path.join(dir, 'answers.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(answers.length, 12);
+  assert.ok(answers.every(a => a.wave === 'w5' && a.answer && typeof a.answer === 'object'));
   const metrics = JSON.parse(fs.readFileSync(path.join(dir, 'metrics.json'), 'utf8'));
   assert.equal(metrics.total.calls, 12);
   fs.rmSync(dir, { recursive: true, force: true });
