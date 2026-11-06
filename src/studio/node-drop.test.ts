@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropFailure, dropTargetOf, mergeFailure, nodeAt, pickPicture, renameFailure, unmergeFailure } from './node-drop.ts';
+import { dropFailure, dropTargetOf, mergeFailure, pickPicture, renameFailure, unmergeFailure } from './node-drop.ts';
 
 test('mergeFailure / unmergeFailure: plain words for each refusal the merge routes give', () => {
   const err = (message: string, detail?: string) => Object.assign(Error(message), detail ? { detail } : {});
@@ -30,15 +30,6 @@ test('dropTargetOf: characters, places and props take a picture; other nodes do 
   assert.deepEqual(dropTargetOf({ id: 'prop_locket', type: 'L4.PROP', label: 'Silver Locket' }), { id: 'prop_locket', name: 'Silver Locket', kind: 'prop' });
   for (const type of ['TIME_POINT', 'L6.DIALOGUE', 'L6.WARDROBE', 'L6.MEDIA_STYLE', 'L5.BEAT']) assert.equal(dropTargetOf({ id: 'x', type, label: 'x' }), null, type);
   assert.equal(dropTargetOf(null), null);
-});
-
-test('nodeAt: the navigator\'s own hit-test at the screen point', () => {
-  const mei = { id: 'character_mei', type: 'L4.CAST', label: 'Mei' };
-  const nav = { toWorld: (e: { clientX: number; clientY: number }) => ({ x: e.clientX - 10, y: e.clientY - 20 }), hit: (p: { x: number; y: number }) => (p.x === 90 && p.y === 80 ? mei : null) };
-  assert.equal(nodeAt(nav, 100, 100), mei);
-  assert.equal(nodeAt(nav, 0, 0), null);
-  // A navigator build without the hit-test drops nothing rather than throwing.
-  assert.equal(nodeAt({}, 100, 100), null);
 });
 
 test('pickPicture: the first PNG, JPEG or WebP; a GIF, a document or an oversized file is explained', () => {

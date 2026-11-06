@@ -342,6 +342,25 @@ app.get('/studio-api/stream', route(async (req, res) => {
   res.end();
 }));
 
+// The Story Atom Graph Navigator module and stylesheet (src/studio/navigator.ts imports them): Story Atom's /sdk/navigator/ files,
+// passed through from this origin (the page's CSP takes scripts from 'self' only), so the page shows exactly the navigator Story
+// Atom ships. Public: the files hold no account data. Story Atom's ETag passes both ways, so an unchanged build is not re-sent.
+const NAVIGATOR_FILES = new Set(['graph-navigator.js', 'graph-navigator.css']);
+app.get('/studio-api/navigator/:file', route(async (req, res) => {
+  const file = req.params.file;
+  if (!NAVIGATOR_FILES.has(file)) throw fail(404, 'not_found');
+  const seen = req.get('if-none-match');
+  const upstream = await fetch(SERVICES.sa.replace(/\/+$/, '') + '/sdk/navigator/' + file, { headers: seen ? { 'If-None-Match': seen } : {}, signal: AbortSignal.timeout(15000) });
+  const etag = upstream.headers.get('etag');
+  res.set({ 'Cache-Control': 'no-cache', ...(etag ? { ETag: etag } : {}) });
+  if (upstream.status === 304) return void res.status(304).end();
+  if (!upstream.ok) {
+    console.log(JSON.stringify({ event: 'navigator_failed', file, status: upstream.status }));
+    throw fail(502, 'navigator_unavailable');
+  }
+  res.type(upstream.headers.get('content-type') || 'application/octet-stream').send(Buffer.from(await upstream.arrayBuffer()));
+}));
+
 // The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
 app.get('/studio-api/source', route(async (req, res) => {
   const person = await personFor(req);

@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-// The live site's CSP has no 'unsafe-eval'; PixiJS needs this shim to draw the graph under it.
-import 'pixi.js/unsafe-eval';
-import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
-import '../vendor/graph-navigator/graph-navigator.css';
-import '../vendor/graph-navigator/mw-panel.css';
+import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
@@ -12,7 +8,7 @@ import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
-import { dropFailure, dropTargetOf, mergeFailure, nodeAt, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
+import { dropFailure, dropTargetOf, mergeFailure, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -74,7 +70,24 @@ type GraphPanelProps = {
   onMerge?: (node: string, into: string) => Promise<void>;
   onUnmerge?: (node: string) => Promise<void>;
 };
+// The Story Atom navigator module (src/studio/navigator.ts); null until it has loaded. A failed load is retried quietly.
+function useNavigator() {
+  const [mod, setMod] = useState<NavigatorModule | null>(null);
+  useEffect(() => {
+    let live = true, wait = 1000, timer = 0;
+    const tryLoad = () => loadNavigator().then(m => { if (live) setMod(m); }, () => {
+      if (!live) return;
+      timer = window.setTimeout(tryLoad, wait);
+      wait = Math.min(wait * 2, 30000);
+    });
+    tryLoad();
+    return () => { live = false; clearTimeout(timer); };
+  }, []);
+  return mod?.GraphNavigator ?? null;
+}
+
 function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge }: GraphPanelProps) {
+  const Navigator = useNavigator();
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
   renameRef.current = onRename;
@@ -104,7 +117,7 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
     return () => clearTimeout(t);
   }, [phase, project]);
   useEffect(() => {
-    if (!box.current) return;
+    if (!box.current || !Navigator) return;
     setPhase('loading'); setNodes(-1); setDetail(null);
     shapedRef.current = null; rawRef.current = null; setRange(null);
     let built: GraphNavigator | null = null; // the navigator reports view changes while it is still being built
@@ -113,7 +126,7 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
       const [lo, hi] = built.windowRange();
       setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
     };
-    const nav = built = new GraphNavigator(box.current, {
+    const nav = built = new Navigator(box.current, {
       onWindow: readWindow,
       onViewChange: readWindow,
       // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
@@ -218,16 +231,16 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
     };
     void run();
     return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
-  }, [token, project]);
+  }, [token, project, Navigator]);
 
   // Drag a picture onto a node: the node under the pointer is ringed (the navigator's hover) and named; anywhere else drops nothing.
   const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   // The node under the pointer, ringed as the navigator rings a hovered node, when it can take a picture; null elsewhere.
   const targetAt = (e: DragEvent) => {
     const nav = navRef.current;
-    const hit = nav ? nodeAt(nav, e.clientX, e.clientY) : null;
+    const hit = nav ? nav.nodeAt(e.clientX, e.clientY) : null;
     const target = dropTargetOf(hit);
-    if (nav) nav.hover = (target ? hit : null) as typeof nav.hover;
+    if (nav) nav.hover = target ? hit : null;
     return target;
   };
   const unring = () => { if (navRef.current) navRef.current.hover = null; };
