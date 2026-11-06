@@ -16,6 +16,7 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, typ
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
+import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
@@ -71,6 +72,8 @@ const hsl = (h: number, s: number, l: number) => {
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
 };
+// Time point notes are for the model only (Nik 2026-10-28): they never enter the navigator, so they are never drawn, listed or counted.
+const withoutNotes = (g: Graph): Graph => g.nodes.some(isTimePointNote) ? { ...g, nodes: g.nodes.filter(n => !isTimePointNote(n)) } : g;
 const nodeHue = (n: N) => n.type === TP ? 0 : typeHue(n.type);
 const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 85 : 35) : act ? 82 : 20;
 
@@ -186,7 +189,7 @@ export class GraphNavigator {
 
   // ───────────────────────────────────────────── data
   async load(g: Graph, view?: NavigatorViewState) {
-    await this.ready;
+    await this.ready; g = withoutNotes(g);
     this.clearDetailScrollRestore();
     this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
@@ -234,7 +237,7 @@ export class GraphNavigator {
   }
   // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
   async sync(g: Graph) {
-    await this.ready;
+    await this.ready; g = withoutNotes(g);
     const [oldLo]=this.windowRange(),centerId=this.tps[this.center]?.id,centerOffset=this.center-oldLo;
     const anchor=this.selected?.type===TP&&this.inWindow(this.selected.timeIndex!)?this.selected.id:centerId??this.tps[oldLo]?.id;
     const anchorOffset=(anchor?this.nodes.get(anchor)?.timeIndex??oldLo:oldLo)-oldLo;
@@ -324,7 +327,7 @@ export class GraphNavigator {
     for (const n of this.nodes.values()) if (!visSet.has(n)) { n.r = 0; n.a = 0; this.labOff.delete(n.id); }
     this.sim.nodes(vis);
     // spread to fill the frame: fewer nodes in scope -> stronger repulsion, so they use the whole space
-    const free = vis.filter(n => !n.linear).length || 1, area = this.W * (this.tpY - 60);
+    const free = vis.filter(n => !n.linear).length || 1, area = this.W * (this.floorY - 20);
     (this.sim.force('charge') as ReturnType<typeof forceManyBody<N>>).strength(-Math.max(30, Math.min(600, area / free / 9)) * (this.anchored ? 1 : 0.4)).distanceMax(Math.max(this.W, this.H));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).distance(l => l.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(area / free) * 0.9)));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).links(this.links.filter(l => visSet.has(l.source) && visSet.has(l.target)));
@@ -371,6 +374,12 @@ export class GraphNavigator {
         if (Math.abs(n.x! - D.x!) < hx && Math.abs(n.y! - D.y!) < hy) { n.y = D.y! + hy; if (n.vy! < 0) n.vy = 0; moved = true; }
       }
       if (!moved) break;
+    }
+    // media floor: nothing sits on the time point media along the bottom (a hard limit, like the rules below)
+    if (this.anchored) for (const n of this.sim.nodes()) {
+      if (n.linear || n.fx != null) continue;
+      const lim = this.floorY - this.extent(n);
+      if (n.y! > lim) { n.y = lim; if (n.vy! > 0) n.vy = 0; }
     }
     // sub-location rule: a location inside another sits below its parent
     const ilinks = ((this.sim.force('link') as any)?.links?.() ?? []) as L[];
@@ -422,11 +431,68 @@ export class GraphNavigator {
   private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
   private snapAppearance() {
     const focus=this.selected??this.hover,near=focus?this.scopedNeighbours(focus):null;
+    this.band=this.bandTarget();this.refreshGaps(true);
     for(const n of this.sim.nodes()){
-      n.r=n.type===TP?(n.act?7:4):(n.act?Math.min(30,3+2.6*Math.sqrt(n.sdeg??0)):2.6);
+      n.r=this.targetR(n);
       n.a=focus&&n!==focus&&!near!.has(n.id)?0.12:n.act?0.95:0.28;
     }
   }
+
+  // ───────────────────────────────────────────── sizing (sizing.ts; Nik 2026-10-28)
+  // Each node's free gap (distance to the nearest other node's edge), refreshed four times a second. Together they set one shared
+  // scale for every in-view node; sizes ease toward natural radius x scale, so connections keep their order at every zoom.
+  private gaps = new Map<string, number>(); private gapsAt = 0; private collideAt = new Map<string, number>(); private scale = 1;
+  /** The height the time point media along the bottom take now (eased), so the graph above keeps clear of them. */
+  private band = 0;
+  /** Nodes sized by their connections: in view, not on the timeline, not speech bubbles. */
+  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type); }
+  /** The radius a node eases toward: time points, beats and dialogue keep today's sizes; the rest are natural size x scale. */
+  private targetR(n: N) {
+    if (n.type === TP) return n.act ? 7 : 4;
+    if (n.linear || isDialogue(n.type)) return n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6;
+    if (!n.act) return 2.6;
+    return naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 }) * this.scale;
+  }
+  /** The largest radius the stage leaves room for: a node never outgrows the free area above the time point media. */
+  private room() { return Math.max(8, Math.min(256, this.W * 0.45, (this.floorY - 44) * 0.5)); }
+  /** How far a node reaches from its centre (its picture, its bubble, or its dot). */
+  private extent(n: N) {
+    if (isDialogue(n.type)) { const b = this.bb(n); return (b.w + b.h) / 4; }
+    if (this.frameImages.get(n.id)?.texture) { const { w, h } = this.frameSize(n); return Math.max(w, h) / 2; }
+    return n.r;
+  }
+  private refreshGaps(force = false) {
+    const now = performance.now(); if (!force && now - this.gapsAt < 250) return; this.gapsAt = now;
+    const pts: Extent[] = [];
+    for (const n of this.sim.nodes()) if (n.act > 0 && !n.linear && Number.isFinite(n.x) && Number.isFinite(n.y)) pts.push({ id: n.id, x: n.x!, y: n.y!, r: this.extent(n) });
+    if (pts.length > 1500) return;
+    this.gaps = freeGaps(pts);
+    const nat = (n: N) => naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 });
+    const items = this.sim.nodes().filter(n => this.sized(n)).map(n => ({ natural: nat(n), gap: this.gaps.get(n.id) }));
+    // Nodes never grow into each other; speech bubbles keep drawing over the graph as before, so one parked bubble cannot shrink it.
+    const placed = this.sim.nodes().filter(n => this.sized(n) && Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => ({ x: n.x!, y: n.y!, natural: nat(n) }));
+    this.scale = sharedScale(items, this.room(), fitScale(placed));
+    // Collision follows the sizes once they have moved noticeably; a frozen layout never moves again.
+    if (this.keepLayout) return;
+    let moved = false;
+    for (const n of this.sim.nodes()) { const was = this.collideAt.get(n.id) ?? 0; if (Math.abs(n.r - was) > 4) { this.collideAt.set(n.id, n.r); moved = true; } }
+    if (moved) this.refreshCollide();
+  }
+  /**
+   * The time point media band: as tall as the tallest picture standing on the timeline in view. Reserved as soon as a time point
+   * has media, so the graph settles above it before the picture arrives.
+   */
+  private bandTarget() {
+    let band = 0;
+    if (this.anchored) for (const t of this.tps) if (t?.act && t.thumbnail_url) band = Math.max(band, this.frameSize(t).h);
+    return band;
+  }
+  /** Width of one time point's slot on the timeline (the IN VIEW zoom). */
+  private slot() { const [lo, hi] = this.windowRange(); return this.W / Math.max(1, hi - lo + 1); }
+  /** The tallest the time point media may grow: less when the graph above is crowded, and always leaving the graph room. */
+  private bandMax() { return Math.min(mediaBand(this.H, this.sim.nodes().filter(n => !n.linear).length), Math.max(0, this.H - 220)); }
+  /** The lowest a free node may sit: above the time point media along the bottom. */
+  private get floorY() { return Math.min(this.tpY - 40, this.tpY + 8 - this.band - 24); }
   private freezeLayout(stableIds=new Set(this.sim.nodes().map(n=>n.id))) {
     this.keepLayout=true;this.stableIds=stableIds;this.settleAt=0;
     this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
@@ -438,7 +504,7 @@ export class GraphNavigator {
     if (n.type === TP) return this.tpY;
     if (n.linear) return this.beatY;
     if (!this.anchored) return this.H / 2;
-    const top = 50, base = (this.tpY || this.H - 60) - 40, t = n.type.toLowerCase();
+    const top = 50, base = this.floorY, t = n.type.toLowerCase();
     const w = /location/.test(t) ? 0.08 : /character|cast/.test(t) ? 0.34 : /prop/.test(t) ? 0.88 + ((([...n.id].reduce((x, c) => (x * 37 + c.charCodeAt(0)) | 0, 3)) >>> 0) % 1000) / 1000 * 0.06 : /dialogue/.test(t) ? 0.64 : /action/.test(t) ? 0.72 + ((([...n.id].reduce((x, c) => (x * 33 + c.charCodeAt(0)) | 0, 5)) >>> 0) % 1000) / 1000 * 0.12 : 0.6;
     return top + w * (base - top) + (/character|cast/.test(t) ? 40 : 0);
   }
@@ -518,23 +584,25 @@ export class GraphNavigator {
         let first: N | null = null;
         for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.timeIndex!) && (!first || t.timeIndex! < first.timeIndex!)) first = t; }
         if (first) { target = first.fx!; k = 0.6; }
-        const top = 50, base = this.tpY - 40, cap = top + 0.72 * (base - top);
+        const top = 50, base = this.floorY, cap = top + 0.72 * (base - top);
         if (n.y! < cap) { n.y = cap; if (n.vy! < 0) n.vy = 0; }
       }
       n.tx = target; n.vx! += (target - n.x!) * k * Math.max(alpha, 0.05 * Math.min(5, 1 + this.scrollV * 0.6));
     }
-    // selection: pull the selected node and everything it touches in toward the centre
+    // selection: pull the selected node toward the centre, and everything it touches onto a ring around it, so its hierarchy
+    // gathers around the node instead of collapsing into it (Nik 2026-10-28)
     const sel = this.selected;
     if (sel && !sel.linear) {
-      const near = this.scopedNeighbours(sel), cx = this.W / 2, cy = (this.tpY - 40) / 2 + 20;
+      const near = this.scopedNeighbours(sel), cx = this.W / 2, cy = this.floorY / 2 + 20;
+      const hub = { x: sel.x!, y: sel.y!, r: this.extent(sel) };
       for (const n of this.sim.nodes()) {
         if (n.linear || (n !== sel && !near.has(n.id))) continue;
-        const k = n === sel ? 0.08 : 0.05;
-        n.vx! += (cx - n.x!) * k * alpha * 4; n.vy! += (cy - n.y!) * k * alpha * 2;
+        const to = n === sel ? { x: cx, y: cy } : ringTarget(hub, { x: n.x!, y: n.y!, r: this.extent(n) }), k = n === sel ? 0.08 : 0.05;
+        n.vx! += (to.x - n.x!) * k * alpha * 4; n.vy! += (to.y - n.y!) * k * alpha * 2;
       }
     }
     // fixed frame with a safety margin, sized to each node's label so text never leaves the page
-    const M = 56, top = 44, bottom = this.anchored ? this.tpY - 56 : this.H - 24;
+    const M = 56, top = 44, bottom = this.anchored ? Math.min(this.tpY - 56, this.floorY) : this.H - 24;
     for (const n of this.sim.nodes()) {
       if (n.linear) continue;
       const r = Math.max(n.r + 2, n.lw ?? 0), m = M - 24, rt = n.r + 2 + (n.lh ?? 0);
@@ -598,19 +666,17 @@ export class GraphNavigator {
     entry.container.destroy({ children: true });
     entry.texture?.destroy(true);
   }
-  private frameSize(n: N) {
-    // The selected image dictates the shape. Portrait profiles remain portraits;
-    // storyboard frames retain their wide aspect instead of being cropped into circles.
-    const spacing=this.W/Math.max(1,this.span);
-    const base=n.type===TP?Math.min(66,Math.max(22,spacing*0.7)):Math.max(34,n.r*2);
-    // A pictured cast or prop point is shown larger than its plain dot, so the picture reads at a glance.
-    if(isRoundFrame(n.type)){const d=Math.max(44,Math.min(76,n.r*2.6));return {w:d,h:d};}
-    const raw=n.thumbnail_ratio;
-    const ratio=typeof raw==='number'&&Number.isFinite(raw)&&raw>0?Math.max(.44,Math.min(2.5,raw)):16/9;
-    const maxHeight=n.type===TP?54:82;
-    const w=Math.max(18,Math.min(base,maxHeight*ratio));
-    return {w,h:w/ratio};
+  private frameSize(n: N): { w: number; h: number } {
+    // The picture dictates the shape. Portrait profiles remain portraits; storyboard frames keep their wide aspect.
+    // Time points with media grow along the bottom up to 1K, as wide as their slot allows (sizing.ts).
+    if (n.type === TP) return n.act ? tpMediaSize(n.thumbnail_ratio, this.slot(), this.bandMax()) : { w: 22, h: 22 / (n.thumbnail_ratio || 16 / 9) };
+    // Every picture is exactly as large as its node (2 x radius), so connections keep their order: characters and props are
+    // circles; locations and the rest keep the picture's aspect ratio, the long side 2 x radius.
+    const d = Math.max(8, n.r * 2);
+    return isRoundFrame(n.type) ? { w: d, h: d } : aspectBox(n.thumbnail_ratio, d);
   }
+  /** Where a node's picture is centred: a time point's media stands on the timeline, its bottom edge just under the point. */
+  private frameY(n: N, h: number) { return n.type === TP ? n.y! + 8 - h / 2 : n.y!; }
   private frameImage(n: N): FrameImage | null {
     const url = n.thumbnail_url;
     let entry = this.frameImages.get(n.id);
@@ -659,13 +725,14 @@ export class GraphNavigator {
       else{this.settleAt=now+250;this.sim.restart();}
     }
     const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
+    this.refreshGaps();
     for (const n of nodes) {
-      const tr = n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6;   // Obsidian-style: grows with weight
-      const tpR = n.act ? 7 : 4;
       const dim = focus && n !== focus && !near!.has(n.id);
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
-      n.r += ((n.type === TP ? tpR : tr) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;
+      n.r += (this.targetR(n) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;   // grows with weight and with the free space around it
     }
+    const band = this.bandTarget();
+    this.band += (band - this.band) * 0.14; if (Math.abs(band - this.band) < 0.5) this.band = band;
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
     for (const entry of this.frameImages.values()) entry.container.visible = false;
     const any = [false, false, false];
@@ -685,7 +752,7 @@ export class GraphNavigator {
       const h = nodeHue(n), act = n.act > 0, x = n.x!, y = n.y!;
       const frame = this.frameImage(n);
       if (frame) {
-        const { w, h: height } = this.frameSize(n);
+        const { w, h: height } = this.frameSize(n), y = this.frameY(n, height);
         frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
         frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
         const selected = n === this.selected || n === this.hover;
@@ -700,7 +767,8 @@ export class GraphNavigator {
           continue;
         }
         frame.sprite.anchor.set(0.5);
-        const radius=Math.min(8,height/5);
+        // Rounded corners grow with the picture.
+        const radius=Math.max(Math.min(8,height/5),Math.min(18,Math.min(w,height)*0.06));
         frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         // Keep the canonical type color at all times. Selection adds a separate halo.
         g.roundRect(x-w/2,y-height/2,w,height,radius).stroke({width:2.5,color,alpha:n.a});
@@ -739,9 +807,10 @@ export class GraphNavigator {
     this.drawLabels(nodes, focus, near);
   }
 
-  // Names are titles over their nodes (EJ 2026-10-25): each sits centred just above its node, never moved off it and never joined to it
-  // by a line. Every named node in view keeps its title unless it would overlap one already placed: the focus first, then the richest
-  // nodes (most connections), which also get the larger type. With a node in focus only it and its neighbours are titled.
+  // Names are titles over their nodes (EJ 2026-10-25): each sits centred just above its node and is never joined to it by a line.
+  // Every named node in view shows its name at all times, not only on hover (Nik 2026-10-28): the focus first, then the largest
+  // nodes, which also get the larger type. A title that would overlap one already placed moves under its node instead; with a node
+  // in focus the others' titles fade but stay.
   private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
     const k = this.world.scale.x;
     const boxes: { x: number; y: number; w: number; h: number }[] = [];
@@ -762,9 +831,8 @@ export class GraphNavigator {
     // the titles: who is named, in what order
     const named = (n: N) => n.type !== TP && !isDialogue(n.type) && !!n.label;
     const inView = (n: N) => { const sx = n.x! * k + this.world.x, sy = n.y! * k + this.world.y; return sx > -40 && sx < this.W + 40 && sy > -20 && sy < this.H + 20; };
-    const pick: N[] = [];
-    if (focus) { if (named(focus)) pick.push(focus); for (const id of near!) { const m = this.nodes.get(id); if (m && m !== focus && named(m) && this.visible(m)) pick.push(m); } }
-    else pick.push(...nodes.filter(n => named(n) && n.act));
+    const pick: N[] = nodes.filter(n => named(n) && n.act > 0 && n.a > .1);
+    if (focus && named(focus) && !pick.includes(focus)) pick.push(focus);
     const ranked = pick.filter(n => n === focus || inView(n)).sort((a, b) => Number(b === focus) - Number(a === focus) || b.r - a.r).slice(0, 160);
     const top = Math.max(1, ...ranked.filter(n => n !== focus).map(n => n.r));
     const titles: Map<string, Text> = ((this as any)._titleText ??= new Map());
@@ -784,12 +852,13 @@ export class GraphNavigator {
       if (t.style.fontSize !== fs) t.style.fontSize = fs;
       t.scale.set(1 / k);
       const w = t.width + 10 / k, h = t.height + 4 / k;
-      const x = n.x!, y = n.y! - (this.frameImages.get(n.id)?.texture ? this.frameSize(n).h / 2 : n.r) - h / 2 - 3 / k;
-      return { n, t, x, y, w, h };
+      const reach = this.frameImages.get(n.id)?.texture ? this.frameSize(n).h / 2 : n.r;
+      const x = n.x!, y = n.y! - reach - h / 2 - 3 / k, below = n.y! + reach + h / 2 + 3 / k;
+      return { n, t, x, y, w, h, below };
     });
     for (const [id, t] of titles) if (!seen.has(id)) { t.visible = false; titles.delete(id); spare.push(t); }
     // the layout keeps room for the same titles as before (the focus and its neighbours, else the 16 richest); the rest never move it
-    const fed = new Set((focus ? items : items.slice(0, 16)).map(i => i.n));
+    const fed = new Set((focus ? items.filter(i => i.n === focus || near!.has(i.n.id)) : items.slice(0, 16)).map(i => i.n));
     let changed = false;
     for (const n of nodes) {
       if (isDialogue(n.type)) { const b = this.bb(n); if (n.lw !== b.w / 2) { n.lw = b.w / 2; n.lh = 0; changed = true; } continue; }
@@ -798,15 +867,17 @@ export class GraphNavigator {
       if (Math.abs((n.lw ?? 0) - lw) > 4 || Math.abs((n.lh ?? 0) - lh) > 4) { n.lw = lw; n.lh = lh; changed = true; }
     }
     if (changed && (this.selected || !this.hover)) { this.refreshCollide(); this.reheat(0.12); }
-    // place: a title that would overlap one already placed is left out (the focus never is)
+    // place: every title shows; one that would overlap a title already placed moves under its node, then a line further up
     const lg = this.leaderG.clear(), pad = 3 / k;
+    for (const d of nodes) if (isDialogue(d.type) && d.a > .15) { const b = this.bb(d); if (!b.dot) boxes.push({ x: d.x!, y: d.y!, w: b.w, h: b.h }); }
+    const clashes = (x: number, y: number, w: number, h: number) => boxes.some(o => Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
     for (const it of items) {
-      const clash = boxes.some(o => Math.abs(o.x - it.x) < (o.w + it.w) / 2 + pad && Math.abs(o.y - it.y) < (o.h + it.h) / 2 + pad);
-      if (clash && it.n !== focus) { it.t.visible = false; continue; }
-      boxes.push(it);
-      it.t.visible = true; it.t.position.set(it.x, it.y);
-      it.t.alpha = focus && it.n !== focus && !near!.has(it.n.id) ? .25 : 1;
-      lg.roundRect(it.x - it.w / 2, it.y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: focus ? .78 : .55 });
+      const y = [it.y, it.below, it.y - it.h - pad].find(c => !clashes(it.x, c, it.w, it.h)) ?? it.y;
+      boxes.push({ x: it.x, y, w: it.w, h: it.h });
+      it.t.visible = true; it.t.position.set(it.x, y);
+      const faded = focus && it.n !== focus && !near!.has(it.n.id);
+      it.t.alpha = faded ? .3 : 1;
+      lg.roundRect(it.x - it.w / 2, y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: faded ? .25 : focus ? .78 : .55 });
     }
     const pool: Text[] = ((this as any)._bubbleText ??= []);
     const dl = nodes.filter(n => isDialogue(n.type) && n.a > .15);
@@ -839,7 +910,7 @@ export class GraphNavigator {
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
       if (this.frameImages.get(n.id)?.container.visible) {
         const { w, h } = this.frameSize(n);
-        if (Math.abs(n.x! - p.x) <= w / 2 + 3 && Math.abs(n.y! - p.y) <= h / 2 + 3) d = 0;
+        if (Math.abs(n.x! - p.x) <= w / 2 + 3 && Math.abs(this.frameY(n, h) - p.y) <= h / 2 + 3) d = 0;
       }
       if (n.linear && n.type !== TP && Math.abs(n.y! - p.y) < n.r + 4 && p.x >= n.bx0! - n.r && p.x <= n.bx1! + n.r) d = 0;
       if (isDialogue(n.type)) { const b = this.bb(n); if (Math.abs(n.x! - p.x) <= b.w / 2 + 3 && Math.abs(n.y! - p.y) <= b.h / 2 + 3) d = 0; }
@@ -1000,8 +1071,9 @@ export class GraphNavigator {
       this.gRaf = requestAnimationFrame(step);
     }; this.gRaf = requestAnimationFrame(step); }
   }
-  // A single click selects, as always; a double-click on a node pulls out the side panel for it, keeping the node the first click
-  // selected (clicks.ts).
+  // One details panel (Nik 2026-11-06): a single click selects a node (and highlights what it touches) without opening the panel;
+  // a double-click, or the panel button, opens the one panel, keeping the node the first click selected (clicks.ts).
+  // A click on nothing clears the selection.
   private lastClick: ClickMark | null = null;
   private click(ev: PointerEvent) {
     const last = this.lastClick; this.lastClick = null;

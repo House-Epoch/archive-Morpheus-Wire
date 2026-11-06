@@ -1,6 +1,7 @@
-// Clicks on the graph (Nik 2026-10-30): a single click selects a node, as always; a double-click on a node pulls out the side
-// panel for it. The second click of a double-click keeps the node the first click selected: selecting pulls the node and its
-// neighbours toward the centre, so the second click can land on another node or on nothing.
+// Clicks on the graph (Nik 2026-11-06): a single click selects a node, highlighting what it is connected to, and never opens the
+// panel; a double-click on a node (or the panel button) pulls out the one details panel. The second click of a double-click keeps
+// the node the first click selected: selecting pulls the node and its neighbours toward the centre, so the second click can land
+// on another node or on nothing.
 
 /** Where and when a click selected a node. */
 export interface ClickMark { t: number; x: number; y: number; id: string }
