@@ -40,7 +40,7 @@ export const tierRank = (t: string, extra = false) => TIERS.indexOf(tierOf(t, ex
  * lowest. A node with no connections sits at its band's bottom and grows toward the top with every connection, never reaching it.
  */
 export const TIER_BAND: Record<Tier, readonly [number, number]> = {
-  other: [3, 6], prop: [7, 11], action: [12, 20], location: [24, 72], dialogue: [80, 90], character: [92, 300],
+  other: [3, 6], prop: [7, 11], action: [12, 20], location: [22, 38], dialogue: [40, 46], character: [48, 300],
 };
 
 export const SIZE = {
@@ -59,7 +59,7 @@ export const SIZE = {
 } as const;
 
 /** How many connections take a node half way up its tier's band. */
-const HALF = 40;
+const HALF = 80;
 
 export interface SizeInput { type: string; level?: Level | 'T'; connections: number; extra?: boolean }
 /**

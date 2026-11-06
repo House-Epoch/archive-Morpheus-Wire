@@ -47,12 +47,16 @@ test('a bubble card: 4:1, the area of its size; the text font is held at 12 px; 
   assert.ok(Math.abs(bubbleBox(bubbleSizeForWidth(200)).w - 200) < 1e-9);
 });
 
-test('the transcript: story order reads left to right, then top to bottom; no card covers another or leaves the page', () => {
+test('the transcript: each line stays over its time point; story order reads left to right; no card covers another or leaves the page', () => {
   for (const [width, perTp, w] of [[1388, 7, 180], [1388, 61, 64], [800, 2, 260]]) {
     const cards = [];
     for (let t = 0; t < perTp; t++) for (let n = 0; n < 1 + (t % 3); n++) cards.push({ id: `${t}_${n}`, tp: t, x: (t + 0.5) * width / perTp, w, h: 40 });
     const at = flowCards(cards, 100, width);
-    for (const c of cards) { const p = at.get(c.id); assert.ok(p.x - c.w / 2 >= 0 && p.x + c.w / 2 <= width + 1e-9, `card ${c.id} on the page`); }
+    for (const c of cards) {
+      const p = at.get(c.id);
+      assert.ok(p.x - c.w / 2 >= 0 && p.x + c.w / 2 <= width + 1e-9, `card ${c.id} on the page`);
+      assert.equal(p.x, Math.max(8 + w / 2, Math.min(width - 8 - w / 2, c.x)), `card ${c.id} stays over its time point`);
+    }
     for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
       const a = at.get(cards[i].id), b = at.get(cards[j].id);
       assert.ok(Math.abs(a.x - b.x) >= w - 1e-9 || Math.abs(a.y - b.y) >= 40 - 1e-9, `${cards[i].id} and ${cards[j].id} do not overlap`);
@@ -60,7 +64,7 @@ test('the transcript: story order reads left to right, then top to bottom; no ca
     for (let i = 1; i < cards.length; i++) {
       const a = at.get(cards[i - 1].id), b = at.get(cards[i].id), same = cards[i - 1].tp === cards[i].tp;
       if (same) assert.ok(b.x === a.x && b.y > a.y, 'the next line of the same time point sits under it');
-      else assert.ok(b.x > a.x || b.y > a.y, 'the next time point\'s line sits to the right, or on a later row');
+      else assert.ok(b.x >= a.x, 'the next time point\'s line is never to the left of the one before it');
     }
   }
 });

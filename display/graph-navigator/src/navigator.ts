@@ -26,6 +26,17 @@ const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
 // Cast and prop pictures sit in circles like their dots; places and time points keep the picture's own shape.
 const isRoundFrame = (t: string) => isCast(t) || /(^|\.)props?$/i.test(t);
+/**
+ * A node's title: a sub-location named after its parents ("The Last Light Bar – The Last Light Bar – kitchen") shows its own
+ * part ("Kitchen"); its parent is drawn above it.
+ */
+const shortTitle = (label: string) => {
+  const parts = label.split(/\s+[–—-]\s+/).filter((p, i, a) => p && p !== a[i - 1]);
+  const own = parts.length > 1 ? parts[parts.length - 1] : label;
+  return own.charAt(0).toUpperCase() + own.slice(1);
+};
+/** The height kept free above the timeline for the transcript of dialogue, under the characters and locations. */
+const TRANSCRIPT_ROOM = 110;
 // A picture or bubble dimmed by another node's focus stays readable: it never fades below `floor` (a fade-out still reaches 0).
 const dimFloor = (a: number, floor: number, gain = 5) => Math.max(a, Math.min(floor, a * gain));
 /** A speech bubble's shape: as wide as its tier size, its line wrapped and cut to fit; `text` is false when only its number fits. */
@@ -133,9 +144,11 @@ export class GraphNavigator {
     <div data-layout class="gn-layout h-full bg-ink-900 text-[12px] text-ink-100">
       <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">
         <div class="flex flex-col items-center gap-2 border-r border-ink-700 bg-ink-950/60 py-3">
-          <span class="text-[10px] font-semibold tracking-[.2em] text-ink-300 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
-          <input data-span type="range" min="1" max="20" value="6" class="gn-vrange flex-1">
-          <span data-spanval class="text-sm font-bold tabular-nums text-focus">6</span>
+          <input data-span type="range" min="1" max="20" value="6" aria-label="Time points in view" class="gn-vrange flex-1">
+          <div class="flex flex-col items-center leading-tight">
+            <span data-spanval class="text-sm font-bold tabular-nums text-focus">6</span>
+            <span class="text-[10px] font-semibold tracking-wide text-ink-100">in view</span>
+          </div>
         </div>
         <div data-stage class="relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
           <div data-hud class="pointer-events-none absolute left-4 top-3 z-10 text-[11px] text-ink-300"></div>
@@ -388,14 +401,30 @@ export class GraphNavigator {
     this.placeBubbles();
     const dl = this.sim.nodes().filter(n => isDialogue(n.type) && n.a > .05);
     // actions/props vs bubbles: 5px clearance, drop to the first open spot below (re-checked against every bubble)
-    const CLR = 5, low = this.sim.nodes().filter(n => !n.linear && n.a > .15 && /action|prop/i.test(n.type));
-    for (const n of low) for (let pass = 0; pass < 6; pass++) {
-      let moved = false;
-      for (const D of dl) {
-        const b = this.bb(D), hx = b.w / 2 + n.r + CLR, hy = b.h / 2 + n.r + CLR;
-        if (Math.abs(n.x! - D.x!) < hx && Math.abs(n.y! - D.y!) < hy) { n.y = D.y! + hy; if (n.vy! < 0) n.vy = 0; moved = true; }
+    // no node covers a bubble. The transcript sits under the characters and locations (placeBubbles), and they keep above the
+    // room it needs; actions, props and the rest drop below any bubble they would cover, re-checked against every bubble.
+    const CLR = 5, others = this.sim.nodes().filter(n => !n.linear && n.type !== TP && !isDialogue(n.type) && n.a > .05);
+    for (const n of others) {
+      const r = this.extent(n);
+      if (this.overTranscript(n)) {
+        const ceil = this.floorY - TRANSCRIPT_ROOM - r;
+        if (this.anchored && n.y! > ceil) { n.y = ceil; if (n.vy! > 0) n.vy = 0; }
+        continue;
       }
-      if (!moved) break;
+      for (let pass = 0; pass < 6; pass++) {
+        let moved = false;
+        for (const D of dl) {
+          const b = this.bb(D), hx = b.w / 2 + r + CLR, hy = b.h / 2 + r + CLR;
+          if (Math.abs(n.x! - D.x!) < hx && Math.abs(n.y! - D.y!) < hy) { n.y = D.y! + hy; if (n.vy! < 0) n.vy = 0; moved = true; }
+        }
+        if (!moved) break;
+      }
+    }
+    // the page: no free node's dot, picture or circle runs past the stage's edges
+    for (const n of this.sim.nodes()) {
+      if (n.linear || n.fx != null || isDialogue(n.type)) continue;
+      const r = this.extent(n) + 6;
+      if (n.x! < r) { n.x = r; if (n.vx! < 0) n.vx = 0; } else if (n.x! > this.W - r) { n.x = this.W - r; if (n.vx! > 0) n.vx = 0; }
     }
     // media floor: nothing sits on the time point media along the bottom (a hard limit, like the rules below)
     if (this.anchored) for (const n of this.sim.nodes()) {
@@ -432,8 +461,8 @@ export class GraphNavigator {
     const cards = dl.map(n => { const b = this.bb(n), i = this.tpOf(n), t = this.anchored ? this.tps[i] : undefined;
       return { id: n.id, tp: i, x: t?.fx ?? n.x!, w: b.w, h: b.h }; });
     const base = this.anchored ? 50 + 0.62 * (this.floorY - 50) : this.H * 0.6;
-    let under = 0;   // just under the lowest character in view
-    for (const n of this.sim.nodes()) if (n.act > 0 && isCast(n.type) && n.a > .15) under = Math.max(under, n.y! + this.extent(n) + 12);
+    let under = 0;   // just under the lowest character or location in view
+    for (const n of this.sim.nodes()) if (n.act > 0 && n.a > .05 && this.overTranscript(n)) under = Math.max(under, n.y! + this.extent(n) + 12);
     const bottom = this.anchored ? this.floorY : this.H - 24;
     let top = Math.min(Math.max(base, under), bottom - 40);
     let spots = flowCards(cards, top, this.W);
@@ -442,6 +471,8 @@ export class GraphNavigator {
     if (low > bottom) { top = Math.max(70, top - (low - bottom)); spots = flowCards(cards, top, this.W); }
     for (const n of dl) { const p = spots.get(n.id)!; n.x = p.x; n.y = p.y; n.vx = n.vy = 0; }
   }
+  /** Main-cast characters and locations sit above the transcript; every other kind may sit below it. */
+  private overTranscript(n: N) { return (isCast(n.type) && !this.extras.has(n.id)) || /location|place|setting/i.test(n.type); }
   /** Characters drawn as extras (sizing.ts isExtra), and how many of the story's time points a node is in. */
   private extras = new Set<string>();
   private timePointsOf(n: N) { let c = 0; for (const id of this.adj.get(n.id) ?? []) if (this.nodes.get(id)?.type === TP) c++; return c; }
@@ -621,6 +652,9 @@ export class GraphNavigator {
       }
       const into = (a: number, b: number) => Math.max(a - half, Math.min(b + half, n.x!));
       let target = first ? into(lo, hi) : this.W / 2, k = first ? 0.3 : 0.08;
+      // inside its stretch a node drifts gently toward the stretch's middle, so the outward push of the others never piles
+      // nodes along the page edges (a strong pull here would bunch a sparse view into one column)
+      if (first && target === n.x) { target = n.x! + ((lo + hi) / 2 - n.x!) * 0.1; k = 0.3; }
       if (/action/i.test(n.type)) {
         if (first) { target = into(first.fx!, first.fx!); k = 0.6; }
         const top = 50, base = this.floorY, cap = top + 0.72 * (base - top);
@@ -795,7 +829,7 @@ export class GraphNavigator {
         if (l.tp && !hot) continue;
         e.moveTo(s.x!, s.y!).lineTo(t.x!, t.y!); any[pass] = true;
       }
-      if (any[pass]) e.stroke([{ width: .6, color: 0x64748b, alpha: focus ? .02 : .05 }, { width: .8, color: 0x9fb4d8, alpha: focus ? .05 : .13 }, { width: 1.4, color: 0xffffff, alpha: .7 }][pass]);
+      if (any[pass]) e.stroke([{ width: .6, color: 0x64748b, alpha: focus ? .02 : .05 }, { width: .8, color: 0x9fb4d8, alpha: focus ? .05 : .13 }, { width: 1.2, color: 0xffffff, alpha: .45 }][pass]);
     }
     // The order of the lines (dialogue.ts): a light link from each line to the next one spoken, edge to edge over the graph, with
     // an arrowhead at the next line. Down a column it runs bottom to top; to the next column, from the right edge to the left edge.
@@ -921,14 +955,15 @@ export class GraphNavigator {
         titles.set(n.id, t);
       }
       seen.add(n.id);
-      const s = n.label.length > 30 ? n.label.slice(0, 29) + '…' : n.label;
+      const name = shortTitle(n.label), s = name.length > 30 ? name.slice(0, 29) + '…' : name;
       const rank = n.r / top, fs = n === focus || rank > .6 ? 15 : rank > .3 ? 13 : 12;
       if (t.text !== s) t.text = s;
       if (t.style.fontSize !== fs) t.style.fontSize = fs;
       t.scale.set(1 / k);
       const w = t.width + 10 / k, h = t.height + 4 / k;
       const reach = this.frameImages.get(n.id)?.texture ? this.frameSize(n).h / 2 : n.r;
-      const x = n.x!, y = n.y! - reach - h / 2 - 3 / k, below = n.y! + reach + h / 2 + 3 / k;
+      // a title stays whole on the page: near an edge it slides inward instead of being cut off
+      const x = Math.max(w / 2 + 4, Math.min(this.W - w / 2 - 4, n.x!)), y = n.y! - reach - h / 2 - 3 / k, below = n.y! + reach + h / 2 + 3 / k;
       return { n, t, x, y, w, h, below };
     });
     for (const [id, t] of titles) if (!seen.has(id)) { t.visible = false; titles.delete(id); spare.push(t); }

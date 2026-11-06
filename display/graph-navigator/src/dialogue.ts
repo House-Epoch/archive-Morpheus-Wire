@@ -53,10 +53,10 @@ export const bubbleLines = (box: { w: number; h: number }) =>
 export interface Card { id: string; tp: number; x: number; w: number; h: number }
 /**
  * Where each bubble sits (the transcript): in story order, the lines of one time point form a column under that time point's x,
- * first line on top. A row takes as many columns as fit across the page; in it, each column sits as near its time point as it can
- * while staying after the column before it (left to right) and inside the page. Only a full row wraps, to a new row under it.
- * So reading the bubbles left to right, then top to bottom, follows the story, and no bubble ever covers another or leaves the
- * page sideways. `cards` must be in story order (dialogueOrder); `x` is the time point's position.
+ * first line on top, kept at that x (inside the page) so every line stays over its moment on the timeline. Each column takes the
+ * first row where it clears the columns already there; where time points are too close for their columns to sit side by side,
+ * the later one drops to a row below. So the lines read left to right with the timeline, no bubble ever covers another, and
+ * none leaves the page. `cards` must be in story order (dialogueOrder); `x` is the time point's position.
  */
 export function flowCards(cards: readonly Card[], top: number, width: number, gap = 8, margin = 8): Map<string, { x: number; y: number }> {
   const out = new Map<string, { x: number; y: number }>();
@@ -67,20 +67,18 @@ export function flowCards(cards: readonly Card[], top: number, width: number, ga
     if (last && last.tp === c.tp) { last.cards.push(c); last.w = Math.max(last.w, c.w); last.h += gap + c.h; }
     else cols.push({ tp: c.tp, x: c.x, w: c.w, h: c.h, cards: [c] });
   }
-  // rows: as many columns as fit across the page
-  const rows: Col[][] = [];
-  let used = Infinity;
+  // each column at its time point (inside the page), in the first row whose columns it clears
+  const rows: { right: number; h: number; cols: { col: Col; x: number }[] }[] = [];
   for (const col of cols) {
-    if (used + gap + col.w > width - 2 * margin) { rows.push([col]); used = col.w; } else { rows[rows.length - 1].push(col); used += gap + col.w; }
+    const x = Math.max(margin + col.w / 2, Math.min(width - margin - col.w / 2, col.x)), left = x - col.w / 2;
+    let row = rows.find(r => r.right + gap <= left);
+    if (!row) { row = { right: -Infinity, h: 0, cols: [] }; rows.push(row); }
+    row.cols.push({ col, x }); row.right = x + col.w / 2; row.h = Math.max(row.h, col.h);
   }
   let rowTop = top;
   for (const row of rows) {
-    // forward: at its time point, or just after the column before it; back: inside the right edge, before the column after it
-    const xs = row.map(c => c.x);
-    for (let i = 0; i < row.length; i++) xs[i] = Math.max(xs[i], margin + row[i].w / 2, i ? xs[i - 1] + (row[i - 1].w + row[i].w) / 2 + gap : -Infinity);
-    for (let i = row.length - 1; i >= 0; i--) xs[i] = Math.min(xs[i], width - margin - row[i].w / 2, i < row.length - 1 ? xs[i + 1] - (row[i + 1].w + row[i].w) / 2 - gap : Infinity);
-    row.forEach((col, i) => { let y = rowTop; for (const c of col.cards) { out.set(c.id, { x: xs[i], y: y + c.h / 2 }); y += c.h + gap; } });
-    rowTop += Math.max(...row.map(c => c.h)) + gap;
+    for (const { col, x } of row.cols) { let y = rowTop; for (const c of col.cards) { out.set(c.id, { x, y: y + c.h / 2 }); y += c.h + gap; } }
+    rowTop += row.h + gap;
   }
   return out;
 }

@@ -123,7 +123,7 @@ test('free space scales all nodes up or down together, within its limits', () =>
   const tight = drawn(nodes, [1, 1], 256), open = drawn(nodes, [Infinity, Infinity], 256);
   assert.equal(tight.k, SIZE.minScale, 'a crowded view stops at the minimum scale');
   assert.equal(Math.round(open.r[0] * 2), 512, 'with nothing competing the largest node reaches a 512 px circle');
-  assert.equal(open.r[0] / open.r[1], tight.r[0] / tight.r[1], 'the proportions never change');
+  assert.ok(Math.abs(open.r[0] / open.r[1] - tight.r[0] / tight.r[1]) < 1e-12, 'the proportions never change');
   assert.equal(Math.round(drawn(nodes, [Infinity, Infinity], 120).r[0]), 120, 'the stage caps the largest node');
   assert.equal(sharedScale([]), 1);
 });
