@@ -71,6 +71,42 @@ for (const n of picks) saveRead(`node-${n.kind}-${n.id.replace(/[^\w.-]/g, '_')}
 const mid = Math.max(0, Math.floor(tps.length / 2) - 4), win = tps.slice(mid, mid + 8);
 saveRead('window.json', await tool('story_atom_window', { project_id, from: win[0].id, to: win[win.length - 1].id }));
 
+// measure: content checks read from the in-process store and the same story_map the service serves
+const HANDLE = /\b(P\d{2,3}|L\d{2,3}|S\d{1,2})\b/g;
+const strs = v => leaves(v).map(l => l.s);
+function leaves(v, key = '') { return v == null ? [] : typeof v === 'string' ? [{ key, s: v }] : typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => leaves(x, Array.isArray(v) ? key : k)) : []; }
+const tpRows = await store.list('sa_time_points', { project_id }); tpRows.sort((a, b) => a.order - b.order);
+const handleHits = [];
+for (const n of nodes) for (const [f, v] of [['name', n.name], ['description', n.description], ['fields', n.fields], ['appearance', n.appearance]]) for (const l of leaves(v, f)) for (const m of l.s.match(HANDLE) ?? []) handleHits.push({ where: `sa_nodes ${n.id} ${f}`, key: l.key, kind: n.kind, handle: m });
+for (const t of tpRows) for (const f of ['action', 'dialogue']) for (const s of strs(t[f])) for (const m of s.match(HANDLE) ?? []) handleHits.push({ where: `sa_time_points ${t.id} ${f}`, key: f, kind: 'time_point', handle: m });
+const IDENTITY_KEY = k => ['id', 'key', 'hybrid_id', '_hybrid', 'target'].includes(k) || /_(id|node)$/.test(k);
+const textHits = handleHits.filter(h => !IDENTITY_KEY(h.key)), idHits = handleHits.filter(h => IDENTITY_KEY(h.key));
+// declared time-of-day change points: the answer is read back from the provider receipts (a receipt result holding time_of_day change points)
+const receipts = await store.list('sa_provider_tasks', { project_id });
+const declared = receipts.map(r => { try { return JSON.parse(r.result?.text ?? r.result); } catch { return null; } })
+  .find(a => Array.isArray(a?.time_of_day) && a.time_of_day.some(c => c && 'starts_tp' in c))?.time_of_day ?? [];
+const declaredStart = declared.map(c => Number(String(c.starts_tp).match(/\d+/)?.[0] ?? 0)).sort((a, b) => a - b);
+const tpNum = t => Number(String(t.id).match(/(\d+)$/)?.[1]);
+const changes = [], mismatches = [];
+tpRows.forEach((t, i) => { if (i && t.time_of_day !== tpRows[i - 1].time_of_day) { changes.push(tpNum(t)); if (!declaredStart.includes(tpNum(t))) mismatches.push({ tp: t.id, from: tpRows[i - 1].time_of_day, to: t.time_of_day }); } });
+const storyMap = await tool('story_atom_projects', { action: 'story_map', project_id, include_details: true });
+saveRead('story-map.json', storyMap);
+const sceneOf = new Map(); for (const sc of storyMap.scenes ?? []) for (const id of sc.time_points ?? []) sceneOf.set(id, sc);
+const coaster = tpRows.filter(t => /coaster/i.test([t.action, ...strs(t.dialogue)].join(' ')));
+saveRead('bar-window.json', coaster.map(t => ({ id: t.id, location: t.location, scene: sceneOf.get(t.id)?.scene_id, scene_location: sceneOf.get(t.id)?.location, text: String(t.action ?? '').slice(0, 160) })));
+const emptyDesc = Object.fromEntries(['character_interior', 'arcs', 'story_time'].map(k => [k, { nodes: nodes.filter(n => n.kind === k).length, empty: nodes.filter(n => n.kind === k && !String(n.description ?? '').trim()).length }]));
+const interior = nodes.find(n => n.kind === 'character_interior'); if (interior) saveRead('character_interior-sample.json', await tool('story_atom_node', { project_id, node: interior.id }));
+const measures = {
+  // count = handles in stored text; handle_ids = handles in identity keys (id, key, hybrid_id, _hybrid, target, *_id, *_node), which stay by design
+  handles: { count: textHits.length, by_key: textHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}), hits: textHits.slice(0, 100),
+    handle_ids: { count: idHits.length, by_key: idHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}) } },
+  time_of_day: { changes: changes.length, declared_change_points: declaredStart.length, declared_start_tps: declaredStart, mismatches },
+  scenes: { count: (storyMap.scenes ?? []).length, before: 116 },
+  bar: { coaster_tps: coaster.length, by_scene_location: Object.entries(coaster.reduce((a, t) => { const k = `${t.location ?? '-'} | scene: ${sceneOf.get(t.id)?.location ?? '-'}`; a[k] = (a[k] ?? 0) + 1; return a; }, {})) },
+  empty_descriptions: emptyDesc,
+};
+write('measures.json', measures);
+
 // summary
 const metrics = JSON.parse(fs.readFileSync(path.join(out, 'metrics.json'), 'utf8'));
 const byKind = {}; for (const n of nodes) byKind[n.kind] = (byKind[n.kind] ?? 0) + 1;
@@ -92,6 +128,7 @@ write('summary.md', `# Hybrid end-to-end run
 - nodes per kind: ${JSON.stringify(byKind)}
 - window read: ${win[0].id} .. ${win[win.length - 1].id}
 - sa_time_points ids matching (first 5): ${tps.slice(0, 5).map(t => t.id).join(', ')}; last: ${tps[tps.length - 1].id}
+- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
 - read-tools: ${fs.readdirSync(path.join(out, 'read-tools')).join(', ')}
 `);
 log('done', failedFinal === 0 ? 'OK' : 'FAILED CALLS ' + failedFinal);

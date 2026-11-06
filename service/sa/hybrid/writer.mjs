@@ -91,6 +91,12 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   }
   const propNodes = gnodes.filter(n => n.kind === 'props');
   for (const p of propNodes) { frontId.set(str(p.id), p.id); for (const x of arr(p.fields?.names)) if (norm(x) && !names.has(norm(x))) names.set(norm(x), p.id); }
+  // roster handle -> canonical name, for stored text only (ids, keys and relation targets keep the handle)
+  const handleName = new Map();
+  for (const n of [...people, ...places]) if (ROSTER_HANDLE.test(str(n.id)) && norm(n.name)) handleName.set(str(n.id), n.name);
+  for (const n of [...people, ...places]) for (const m of arr(n.members)) if (ROSTER_HANDLE.test(str(m)) && !handleName.has(str(m)) && norm(n.name)) handleName.set(str(m), n.name);
+  for (const l of arr(graph.lanes)) if (ROSTER_HANDLE.test(str(l?.h)) && norm(l.name)) handleName.set(str(l.h), str(l.name));
+  const swap = v => swapHandles(v, handleName);
   const hid = ref => { const r = str(ref); return !r ? null : frontId.get(r) ?? names.get(norm(r)) ?? null; };   // -> hybrid graph id | null
   const prodOf = new Map();                                                   // hybrid graph id -> production node id (filled as nodes are allocated)
   const ref = r => { const h = hid(r); return h ? prodOf.get(h) ?? null : null; };
@@ -125,10 +131,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   // ------------------------------------------------------------------ plan the nodes
   const add = ({ kind, hid: h = null, key = null, name, description = null, fields = {}, tps = [], refs = [], parents = [], relations = [], pre = null }) => {
     const k = key ?? `${kind}|${h ?? name}|${norm(name)}`;
-    const id = pre ?? reserve(kind, k, name);
+    const id = pre ?? reserve(kind, k, name);       // ids and keys come from the raw name, so a rewrite keeps its rows
+    const text = swap(name);                         // every stored text value: roster handles -> names
     if (h) prodOf.set(h, id);
-    nameOfProd.set(id, name);
-    planned.push({ key: k, hid: h, kind, id, name: clip(name, 160) || kind, description: description || null, fields: { ...fields, _hybrid: { key: k, ...NOTE } },
+    nameOfProd.set(id, text);
+    planned.push({ key: k, hid: h, kind, id, name: clip(text, 160) || kind, description: swap(description) || null, fields: { ...swap(fields), _hybrid: { key: k, ...NOTE } },
       tps: uniq(tps).filter(Boolean), refs, parents, relations });
     return id;
   };
@@ -233,13 +240,13 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     const lines = arr(a.dialogue).filter(d => str(d.line));
     const dialogue = lines.map(d => {
       const h = hid(d.speaker), sp = t.people.find(x => x.h === h);
-      const e = { line: str(d.line) };
-      const nm = h ? nameOfProd.get(prodOf.get(h)) : str(d.speaker);
+      const e = { line: swap(str(d.line)) };
+      const nm = h ? nameOfProd.get(prodOf.get(h)) : swap(str(d.speaker));
       if (nm) e.speaker = nm;
       e.delivery = sp && !sp.on_screen ? 'off_screen' : 'on_camera';
       return e;
     });
-    rowPatch.set(tpId, { location: place, cast, props, action: str(a.action) || null, dialogue, time_of_day: todEnum(a.time_of_day) });
+    rowPatch.set(tpId, { location: place, cast, props, action: swap(str(a.action)) || null, dialogue, time_of_day: todEnum(graph.time_of_day_by_tp?.[t.n]) });
 
     // camera: the Time Graph's camera plus the staging frame (visible people carry their outfit state)
     const f = frameOf(t.n), cam = a.camera ?? {};
@@ -304,7 +311,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     for (const k of REF_KEYS) if (k in f) { const v = f[k]; const r = Array.isArray(v) ? v.map(ref) : ref(v); if (Array.isArray(r) ? r.some(Boolean) : r) out[k + '_node'] = r; }
     if (!('provenance' in out)) { out.provenance = str(f.quote) ? 'evidence' : 'inferred'; out.evidence = str(f.quote); }
     const refs = REF_KEYS.flatMap(k => (k in f ? arr(Array.isArray(f[k]) ? f[k] : [f[k]]) : []));
-    add({ kind: n.kind, hid: n.id, name: nm, description: itemDesc(f), fields: out, tps: tpsOfNode(n), refs });
+    add({ kind: n.kind, hid: n.id, name: nm, description: itemDesc(n.kind, f), fields: out, tps: tpsOfNode(n), refs });
   }
 
   // ------------------------------------------------------------------ parents (born_from): DAG-allowed + a reference stated by the model; never same-kind
@@ -415,6 +422,24 @@ function clean(o) {
   return out;
 }
 
+// roster handles as the Time Graph writes them (P01, L03, S2). Stored text swaps them for the roster name; unknown tokens stay.
+const ROSTER_HANDLE = /^(P\d{2,3}|L\d{2,3}|S\d{1,2})$/;
+const HANDLE_TOKEN = /\b(P\d{2,3}|L\d{2,3}|S\d{1,2})\b/g;
+// identity keys: row ids, internal keys, relation targets and node-id lists are never text and never change. Reference fields
+// (involves, members, a, b, place, who, ...) are NOT here: their `<field>_node` ids / relations / edges are resolved from the raw
+// values first, then the stored field value is the human-readable text with handles swapped for names.
+const NOT_TEXT = new Set(['id', 'key', 'hybrid_id', '_hybrid', '_semantic_relations', '_retired', 'target', 'worn_by',
+  'wearing', 'of_node', 'parent', 'wardrobe_states']);
+const notText = k => NOT_TEXT.has(k) || /_(node|id)$/.test(k);
+/** Deterministic word-boundary swap of roster handles inside every string of a value (strings, arrays, nested objects).
+ *  Keys in NOT_TEXT and *_node / *_id keys are returned untouched. A handle without a roster name is left as written. */
+function swapHandles(v, handleName) {
+  if (typeof v === 'string') return v.replace(HANDLE_TOKEN, m => handleName.get(m) ?? m);
+  if (Array.isArray(v)) return v.map(x => swapHandles(x, handleName));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, notText(k) ? x : swapHandles(x, handleName)]));
+  return v;
+}
+
 // fields of the compiled item kinds that name another node (handles, names, slugs): resolved to node ids as `<field>_node`
 const REF_KEYS = ['involves', 'members', 'who', 'a', 'b', 'place', 'whose', 'learned_by', 'from', 'owner', 'world', 'persona_of'];
 const NAMERS = {
@@ -441,4 +466,17 @@ function itemName(kind, f, label) {
   return clip(named || f.name || f.value || '', 160);
 }
 const DESC_KEYS = ['description', 'summary', 'want', 'bond', 'meaning', 'aim', 'thread', 'change', 'mode', 'how', 'tone', 'reach', 'unit'];
-function itemDesc(f) { for (const k of DESC_KEYS) if (typeof f[k] === 'string' && f[k].trim()) return f[k].trim(); return null; }
+// kinds whose text lives in fields the generic keys above do not name: the description is those fields laid out in order (labels only, no new words)
+const sentence = s => (/[.!?]$/.test(s) ? s : s + '.');
+const labelled = (lead, pairs) => [str(lead), ...pairs.map(([k, v]) => (str(v) ? `${k}: ${str(v)}` : ''))].filter(Boolean).map(sentence).join(' ') || null;
+const DESCRIBE = {
+  character_interior: f => labelled(f.backstory, [['Hides', f.hides], ['Believes', f.believes], ['Fears', f.fears]]),
+  arcs: f => [f.start, f.turn, f.end].map(str).filter(Boolean).join(' -> ') || null,
+  story_time: f => { const meta = [str(f.kind), Number.isFinite(f.order) ? `order ${f.order}` : ''].filter(Boolean).join(', '); return [str(f.period), meta ? `(${meta})` : ''].filter(Boolean).join(' ') || null; },
+  information: f => labelled(f.what, [['Learned by', f.learned_by], ['From', f.from]]),
+  conflicts: f => labelled(f.sides, [['Over', f.over]]),
+  color: f => labelled(arr(f.palette).map(str).filter(Boolean).join(', '), [['Where', f.where]]),
+  sound: f => labelled(f.effects, [['Music', f.music]]),
+  time_of_day: f => str(f.value) || null,
+};
+function itemDesc(kind, f) { if (DESCRIBE[kind]) { const d = DESCRIBE[kind](f); if (d) return d; } for (const k of DESC_KEYS) if (typeof f[k] === 'string' && f[k].trim()) return f[k].trim(); return null; }

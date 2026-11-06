@@ -186,7 +186,12 @@ if (WAVES.has('compile')) {
   // L2
   for (const k of ['setting', 'era', 'principles', 'tone']) items(k, GR.a?.[k]);
   for (const l of W0.lanes) add('story_time', l.h, l, TP.filter(t => t.answer?.story_time?.trim() === l.h).map(t => t.n));
-  const tod = new Map(); for (const t of TP) { const v = String(t.answer?.time_of_day ?? '').trim().toLowerCase(); if (v) tod.set(v, [...(tod.get(v) ?? []), t.n]); }
+  // time of day: the TASK time_of_day change points (grouped.json tod) tiled onto every time point; a change holds until the next one
+  // (same rule as service/sa/hybrid/engine.mjs tileTimeOfDay)
+  const todStart = s => Number(String(s ?? '').match(/\d+/)?.[0] ?? 0);
+  const todCps = (GR.tod?.time_of_day ?? []).map((c, i) => ({ start: todStart(c?.starts_tp), v: String(c?.time_of_day ?? '').trim().toLowerCase() || null, i })).sort((a, b) => a.start - b.start || a.i - b.i);
+  const tod = new Map();
+  for (const { n } of TP) { let cur = todCps[0]; for (const c of todCps) { if (c.start > n) break; cur = c; } const v = cur?.v; if (v) tod.set(v, [...(tod.get(v) ?? []), n]); }
   for (const [v, ns] of tod) add('time_of_day', 'time_of_day.' + sl(v), { value: v }, ns);
   // L3
   for (const k of ['world', 'existence', 'advancements']) items(k, GR.b?.[k]);
