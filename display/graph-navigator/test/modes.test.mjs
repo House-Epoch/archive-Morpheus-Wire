@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS } from '../src/modes.ts';
 
-const FOCUS = ['L4.CAST', 'CHARACTER', 'L4.LOCATION', 'L4.PROP', 'L4.WARDROBE', 'L6.DIALOGUE', 'L5.ACTION', 'ACTION', 'TIME_POINT'];
+const FOCUS = ['L4.CAST', 'CHARACTER', 'L4.LOCATION', 'L4.WARDROBE', 'L6.DIALOGUE', 'L5.ACTION', 'ACTION', 'TIME_POINT'];
 const OTHER = ['L1.TIME_OF_DAY', 'L2.THEME', 'L5.ARC', 'L6.MOTIF', 'L3.EVENT', 'L5.BEAT', 'L4.INFORMATION', 'L2.GOAL', 'UNKNOWN', ''];
 
 test('Focus is the default, labelled for clients', () => {
@@ -13,7 +13,9 @@ test('Focus is the default, labelled for clients', () => {
   assert.match(MODE_HINTS.focus, /wardrobe/); assert.match(MODE_HINTS.detailed, /themes/);
 });
 
-test('Focus shows characters, locations, props, wardrobe, dialogue, actions and time points', () => {
+test('Focus shows characters, locations, wardrobe, dialogue, actions and time points', () => {
+  assert.equal(shownIn('focus', 'L4.PROP'), false, 'props stay out of Focus');
+  assert.equal(shownIn('detailed', 'L4.PROP'), true, 'props show in Detailed');
   for (const t of FOCUS) assert.equal(shownIn('focus', t), true, t);
 });
 
