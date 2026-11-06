@@ -113,8 +113,34 @@ const fold = {
   wardrobe_total: live.filter(n => n.kind === 'wardrobe').length,
   characters: { total: chars.length, with_interior: chars.filter(n => present(n.fields?.interior)).length, with_narrator: chars.filter(n => present(n.fields?.narrator)).length, with_perspective: chars.filter(n => present(n.fields?.perspective)).length },
 };
+// interior: what the l5_interior wave produced (answers.jsonl) against what the writer folded onto characters and what stayed as its own node
+const answersFile = path.join(out, 'answers.jsonl');
+const answerLines = fs.existsSync(answersFile) ? fs.readFileSync(answersFile, 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l)) : [];
+const producedItems = answerLines.filter(a => a.wave === 'w4_l5' && a.job === 'l5_interior').flatMap(a => a.answer?.character_interior ?? []);
+const lc = s => String(s ?? '').trim().toLowerCase();
+const foldedBy = chars.map(c => ({ name: c.name, items: (c.fields?.interior ?? []).length })).filter(c => c.items);
+const foldedCount = foldedBy.reduce((a, c) => a + c.items, 0);
+const leftNodes = live.filter(n => n.kind === 'character_interior');
+// named rule: a single person (person_kind 'person', not group/animal) whose name is a proper name: every word (and hyphen part) is capitalised, bar lowercase particles (de, van, ...).
+// A role or description ("Uber driver", "Man in a nice jacket", "Door-holder") is unnamed.
+const PARTICLE = new Set(['de', 'del', 'di', 'da', 'la', 'le', 'van', 'von', 'der', 'bin', 'al', 'el']);
+const isPerson = n => (n.fields?.person_kind ?? 'person') === 'person';
+const isNamed = n => isPerson(n) && String(n.name ?? '').split(/\s+/).filter(Boolean).every(w => PARTICLE.has(w) || w.split('-').every(x => /^[A-Z]/.test(x)));
+const people = chars.filter(isPerson), named = people.filter(isNamed), unnamed = people.filter(n => !isNamed(n));
+const has = n => present(n.fields?.interior);
+const foldedNames = new Set(foldedBy.map(c => lc(c.name))), leftNames = new Set(leftNodes.map(n => lc(n.name)));
+const interiorM = {
+  produced: { count: producedItems.length, who: producedItems.map(i => i.who), answers_file: answerLines.length > 0 },
+  folded: { count: foldedCount, characters: foldedBy },
+  remaining_nodes: { count: leftNodes.length, names: leftNodes.map(n => n.name) },
+  dropped: { count: producedItems.length - foldedCount - leftNodes.length, names: producedItems.map(i => i.who).filter(w => !foldedNames.has(lc(w)) && !leftNames.has(lc(w))) },
+  coverage: { rule: 'named = person_kind person and every word of the name capitalised (lowercase particles allowed); roles and descriptions are unnamed; groups and animals excluded', characters_total: chars.length, groups_animals: chars.length - people.length,
+    named_total: named.length, named_with_interior: named.filter(has).length, named_without_interior: named.filter(n => !has(n)).map(n => n.name),
+    unnamed_total: unnamed.length, unnamed_with_interior: unnamed.filter(has).length, unnamed_with_interior_names: unnamed.filter(has).map(n => n.name) },
+};
 const measures = {
   fold,
+  interior: interiorM,
   // count = handles in stored text; handle_ids = handles in identity keys (id, key, hybrid_id, _hybrid, target, *_id, *_node), which stay by design
   handles: { count: textHits.length, by_key: textHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}), hits: textHits.slice(0, 100),
     handle_ids: { count: idHits.length, by_key: idHits.reduce((a, h) => { a[h.key] = (a[h.key] ?? 0) + 1; return a; }, {}) } },
@@ -146,7 +172,7 @@ write('summary.md', `# Hybrid end-to-end run
 - nodes per kind: ${JSON.stringify(byKind)}
 - window read: ${win[0].id} .. ${win[win.length - 1].id}
 - sa_time_points ids matching (first 5): ${tps.slice(0, 5).map(t => t.id).join(', ')}; last: ${tps[tps.length - 1].id}
-- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; fold ${JSON.stringify({ evan: fold.by_name['Evan Mercer'], julie: fold.by_name['Julie Hart'], numbered: fold.numbered_duplicates.length, remaining: fold.remaining, wardrobe_evan: fold.wardrobe_for_evan, characters: fold.characters })}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
+- measures: handles ${measures.handles.count} (identity-key handle_ids ${measures.handles.handle_ids.count}); time_of_day changes ${measures.time_of_day.changes} vs declared ${measures.time_of_day.declared_change_points} (mismatches ${measures.time_of_day.mismatches.length}); scenes ${measures.scenes.count} (116 before); coaster tps ${measures.bar.coaster_tps}; interior ${JSON.stringify({ produced: interiorM.produced.count, folded: interiorM.folded.count, remaining: interiorM.remaining_nodes.count, dropped: interiorM.dropped, named: `${interiorM.coverage.named_with_interior}/${interiorM.coverage.named_total}`, named_without: interiorM.coverage.named_without_interior, unnamed_with_interior: `${interiorM.coverage.unnamed_with_interior}/${interiorM.coverage.unnamed_total}` })}; fold ${JSON.stringify({ evan: fold.by_name['Evan Mercer'], julie: fold.by_name['Julie Hart'], numbered: fold.numbered_duplicates.length, remaining: fold.remaining, wardrobe_evan: fold.wardrobe_for_evan, characters: fold.characters })}; empty descriptions ${JSON.stringify(measures.empty_descriptions)} (details: measures.json)
 - read-tools: ${fs.readdirSync(path.join(out, 'read-tools')).join(', ')}
 `);
 log('done', failedFinal === 0 ? 'OK' : 'FAILED CALLS ' + failedFinal);

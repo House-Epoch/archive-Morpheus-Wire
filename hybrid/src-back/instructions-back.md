@@ -52,7 +52,7 @@ Whole-story kinds:
 Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 
 ## TASK l5_interior
-character_interior for every named person in the snapshot: backstory, what they hide, what they believe, what they fear. This is the only place backstory lives. Short lines; spans where the interior shows on screen.
+character_interior, one item per person, for EVERY named person in the snapshot (go down the PEOPLE list and skip none, minor ones included), plus every recurring unnamed person who speaks or has an on-screen action span (the bartender, the nurse). Groups, crowds and animals get none. Each item: backstory, what they hide, what they believe, what they fear, one short line each under the viability rubric; a minor person gets the little the source shows or implies, never a skipped entry. This is the only place backstory lives. who = the person's name; spans where the interior shows on screen.
 Write names, never handles (P01, L03, S2): use the person's, place's or lane's name.
 
 ## TASK l6_pre_storyboard
