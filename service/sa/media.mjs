@@ -374,16 +374,9 @@ export async function requiredMedia(store, project_id, workspace_id) {
       const wornBy = Array.isArray(n.fields?.worn_by) ? n.fields.worn_by : (typeof n.fields?.worn_by === 'string' ? [n.fields.worn_by] : []);
       const wearer = wornBy.find(id => isCast(id));
       const wearerRoot = wearer ? rootOf(isCast(byId.get(wearer)?.fields?.identity_of) ? byId.get(wearer).fields.identity_of : wearer) : null;
-      if (hasLook && wearerRoot && present.has(wearerRoot)) {
-        const allOutfits = nodes.filter(w => w.kind === 'wardrobe'
-          && Boolean((typeof w.fields?.appearance === 'string' && w.fields.appearance.trim()) || (typeof w.description === 'string' && w.description.trim()))
-          && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : []).some(id => rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id) === wearerRoot))
-          .sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0));
-        const mainId = allOutfits[0]?.id ?? null;
-        if (n.id !== mainId || n.fields?.confirmed === true) {
-          need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
-        }
-      }
+      // Nik 2026-11-06: every outfit gets its own state reference, the main outfit (the one on the turnaround sheet) included:
+      // an edit of the wearer's identity sheet that changes only the outfit, made once that sheet exists (parent).
+      if (hasLook && wearerRoot && present.has(wearerRoot)) need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
     }
     else if (n.kind === 'locations' && n.fields?.parent) {
       // Nik 2026-11-03: a room where story happens gets its own top-down and sheet, like a place. Other rooms reuse their building's.

@@ -127,7 +127,7 @@ test('Nik 2026-10-30: one sheet per person; Chou born_from Madame Chou gives one
   assert.deepEqual(await cast(), ['character_ivo'], 'character_chou is listed first and already has its sheet');
 });
 
-test('wardrobe beyond main outfit, sublocation when room_matters is true, and referenced_cast exclusion', async () => {
+test('every outfit, the main one included, gets a wardrobe item; sublocation when room_matters is true, and referenced_cast exclusion', async () => {
   const { graphFields } = await import('../../service/sa/media-inputs.mjs');
   const store = await seed([
     { id: 'wardrobe_main', kind: 'wardrobe', name: 'work coat', fields: { worn_by: ['character_ivo'], appearance: 'brown canvas coat' }, time_points: [tp(1), tp(2)] },
@@ -141,8 +141,9 @@ test('wardrobe beyond main outfit, sublocation when room_matters is true, and re
   await store.update('sa_time_points', { project_id: P, id: tp(2) }, { location: 'location_inner_room' });
   const req = await requiredMedia(store, P, W);
   assert.ok(!req.some(i => i.node === 'character_offscreen'), 'referenced_cast off-camera character is excluded from required media');
-  assert.ok(!req.some(i => i.node === 'wardrobe_main'), 'main outfit worn on the turnaround sheet needs no separate wardrobe item');
-  assert.ok(req.some(i => i.node === 'wardrobe_gala' && i.slot === 'wardrobe' && i.route === 'wardrobe'), 'secondary outfit with appearance gets a wardrobe route item');
+  assert.ok(req.some(i => i.node === 'wardrobe_main' && i.slot === 'wardrobe' && i.route === 'wardrobe' && i.parent === 'character_ivo'),
+    'Nik 2026-11-06: the main outfit worn on the turnaround sheet gets its own wardrobe state reference too, parented on its wearer');
+  assert.ok(req.some(i => i.node === 'wardrobe_gala' && i.slot === 'wardrobe' && i.route === 'wardrobe' && i.parent === 'character_ivo'), 'secondary outfit with appearance gets a wardrobe route item');
   assert.ok(['location_draft', 'location_icon', 'location_final'].every(slot => req.some(i => i.node === 'location_inner_room' && i.slot === slot)), 'room with room_matters: true gets a sublocation route item');
 
   const wf = await graphFields(store, { project_id: P, node: 'wardrobe_gala' });
@@ -150,4 +151,20 @@ test('wardrobe beyond main outfit, sublocation when room_matters is true, and re
   assert.equal(wf.wardrobe_slice.appearance, 'black velvet suit');
   assert.equal(wf.identity.character_name, 'Ivo');
   assert.equal(wf.identity.wardrobe, 'gala suit: black velvet suit');
+});
+
+test('Nik 2026-11-06: board inputs carry the active outfit\'s state reference per person per time point; a linked outfit asks for nothing more', async () => {
+  const link = (id, ch) => ({ link_id: 'l_' + id, media_id: 'media_' + ch.repeat(32), role: 'reference', slot: 'wardrobe' });
+  const store = await seed([
+    { id: 'wardrobe_work', kind: 'wardrobe', name: 'Ivo: work', fields: { worn_by: ['character_ivo'], appearance: 'grey overalls', cause: 'work day' }, time_points: [tp(1)], media: [link('work', 'a')] },
+    { id: 'wardrobe_rain', kind: 'wardrobe', name: 'Ivo: rain', fields: { worn_by: ['character_ivo'], appearance: 'yellow slicker', cause: 'rain starts' }, time_points: [tp(2)], media: [link('rain', 'b')] },
+  ]);
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(1) });
+  const ivo = b.cast.find(c => c.node === 'character_ivo');
+  assert.deepEqual(ivo.outfits.map(o => [o.node, o.time_points, o.media_id]), [
+    ['wardrobe_work', [tp(1)], 'media_' + 'a'.repeat(32)],
+    ['wardrobe_rain', [tp(2)], 'media_' + 'b'.repeat(32)],
+  ], 'each time point of the board names the outfit worn there and that outfit\'s own picture');
+  const req = await requiredMedia(store, P, W);
+  assert.ok(!req.some(i => ['wardrobe_work', 'wardrobe_rain'].includes(i.node)), 'both outfits are pictured, the main one included, so no wardrobe item is left');
 });
