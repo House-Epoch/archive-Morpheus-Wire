@@ -45,7 +45,9 @@ export const outfitsOnBoard = (nodes, ids, inBoard) => timelineFirst(nodes.filte
     const media_id = currentLinks(w.media || []).find(l => !l.stale && ['reference', 'icon', 'state', 'sheet'].includes(l.role))?.media_id ?? null;
     return { node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)), ...(media_id ? { media_id } : {}) };
   })
-  .filter(o => o.time_points.length);
+  .filter(o => o.time_points.length)
+  // in board order: the outfit worn at the board's earlier time point first (each time point's active outfit is the one listing it)
+  .sort((a, b) => [...inBoard].findIndex(t => a.time_points.includes(t)) - [...inBoard].findIndex(t => b.time_points.includes(t)));
 
 // A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
 const sceneLooks = (n, text = v => v) => (Array.isArray(n.fields?.scene_looks) ? n.fields.scene_looks : []).filter(l => l && typeof l === 'object')
