@@ -39,6 +39,10 @@ export const stageOf = name => {
   // A frame redo rebuilds with its storyboard; a clip's extension with its clip.
   return STAGE[route.wave] ?? (name.startsWith('frame_') ? STAGE.storyboards : name === 'clip_extend' ? STAGE.output : null);
 };
+// The order a wave's items are made in: by stage, and inside a stage an edit of another node's picture (a wardrobe state reference,
+// an age variant, a confirmed state: items naming a parent or of_node) after the identity pictures it edits, so the wearer's sheet is
+// prepared first and its outfits follow it (Nik 2026-11-06). Stable: equal items keep Story Atom's order.
+export const buildOrder = items => [...items].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || Number(Boolean(a.parent || a.of_node)) - Number(Boolean(b.parent || b.of_node)));
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
@@ -266,7 +270,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       unique[i] = { ...unique[i], ...inspectBoardManifest(bi) };
     }
   }
-  return { items: await withVideoPrompts(ctx, project_id, workspace_id, unique), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+  return { items: await withVideoPrompts(ctx, project_id, workspace_id, buildOrder(unique)), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
 // The clip's video prompt (Nik 2026-10-31), written once per director board when the wave is frozen and carried on the clip item
