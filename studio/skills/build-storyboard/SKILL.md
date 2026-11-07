@@ -1,6 +1,6 @@
 ---
 name: build-storyboard
-description: Prepares the storyboard frames for up to four consecutive time points (one frame each, 8 seconds each, a clip of at most 30 seconds (the last time point is trimmed to 6 s)). The person reviews the frames and approves the storyboard before any image, video or final output is made. The composed director board is shown like any other media.
+description: Prepares the storyboard frames for up to four consecutive time points (one frame each, 7.5 seconds each, so a clip of at most 30 seconds). The person reviews the frames and approves the storyboard before any image, video or final output is made. The composed director board is shown like any other media.
 type: skill
 status: built
 tags: [studio, media, storyboard, frames, internal-board, locked]
@@ -10,7 +10,7 @@ relatedTo: [make-references, generate-cast-references, generate-location-referen
 # build-storyboard
 
 ## What it does
-Turns up to four consecutive time points into storyboard frames: one frame per time point, 8 seconds each. The frames are made in one Nano Banana 2.1 edit of a 2x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is the first video input and is shown to the person with its link. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an approval request, whose card shows the price. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame. The storyboard is approved with `approve_storyboard` once every frame of its board is kept: the last `submit` that keeps all frames records the approval on the server (the result carries `storyboard_approved`), and only then can that board's clips start. Clips waiting for kept frames and an approved storyboard is by design.
+Turns up to four consecutive time points into storyboard frames: one frame per time point, 7.5 seconds each. The frames are made in one Nano Banana 2.1 edit of a 2x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is the first video input and is shown to the person with its link. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an approval request, whose card shows the price. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame. The storyboard is approved with `approve_storyboard` once every frame of its board is kept: the last `submit` that keeps all frames records the approval on the server (the result carries `storyboard_approved`), and only then can that board's clips start. Clips waiting for kept frames and an approved storyboard is by design.
 
 ## When to use it
 - The reference pictures the scenes need are done (`make-references`, or the cast and location skills).
@@ -47,7 +47,7 @@ Routes per MEDIA_LOCKED §7 and §8.
 ## Rules it keeps
 - All media is visible, director boards included: the chat shows the board and the final prompt when it is composed, with its link. There is no `board_internal` refusal.
 - The approval card shows frames x price. The person hears about frames and the director board, and reviews the frames first.
-- At most four frames per storyboard. One time point is one frame; one frame is 8 seconds, so the four frames cover 32 s of story, but a clip is at most 30 seconds (the video limit; the last time point is trimmed to 6 s). A board is never split for this.
+- At most four frames per storyboard. One time point is one frame; one frame is 7.5 seconds, so the four frames cover exactly 30 s of story, the video limit. A board is never split.
 - Nothing is made before approval. A rejected frame is redone alone.
 - Stored frames carry no tags.
 

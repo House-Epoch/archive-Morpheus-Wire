@@ -1,5 +1,5 @@
 // Skill: build-storyboard (MEDIA_LOCKED §7). The director board is INTERNAL ONLY: it is composed by Morpheus Wire, is never shown, previewed,
-// linked or downloadable, and never named to the person. The person sees storyboard FRAMES (one time point = one frame = 8 s). This entry
+// linked or downloadable, and never named to the person. The person sees storyboard FRAMES (one time point = one frame = 7.5 s). This entry
 // maps the chosen time points onto the chat wave tool, wave "storyboards": request_approval (the frames card, with its price).
 // The one-shot four-frame edit (Nano Banana 2.1) and the internal composition run in Morpheus Wire after approval.
 // The person's review of the frames is reviewStoryboard: results reads the frames as one list, submit keeps or redoes each frame.
@@ -10,7 +10,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const BUILD_STORYBOARD = {
   name: 'build-storyboard',
-  description: 'Prepares the storyboard frames for up to four consecutive time points (one frame each, 8 seconds each, so a clip of at most 30 seconds (the last time point is trimmed to 6 s)). The person approves the frames on the card, which shows the price. Speaks of frames only.',
+  description: 'Prepares the storyboard frames for up to four consecutive time points (one frame each, 7.5 seconds each, so a clip of at most 30 seconds). The person approves the frames on the card, which shows the price. Speaks of frames only.',
   input_schema: {
     type: 'object',
     properties: {

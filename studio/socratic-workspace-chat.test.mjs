@@ -11,16 +11,16 @@ import {
 } from './socratic-workspace-chat.mjs';
 import { createConversationService } from './conversation-runtime.mjs';
 
-test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 words = 8 seconds = 1 time point', () => {
+test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 tokens = 7.5 seconds = 1 time point', () => {
   assert.equal(parseRuntimeSeconds('2:30'), 150);
   assert.equal(parseRuntimeSeconds('90 seconds'), 90);
   assert.equal(parseRuntimeSeconds('3 minutes'), 180);
   const math = timeMathForRuntime(150);
   assert.deepEqual(math, {
     runtime_seconds: 150,
-    target_time_points: 19,
-    target_beats: 19,
-    target_words: 475,
+    target_time_points: 20,
+    target_beats: 20,
+    target_words: 500,
   });
   assert.equal(timeMathForRuntime(60).target_time_points, 8);
   assert.equal(timeMathForRuntime(null), null);

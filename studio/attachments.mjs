@@ -10,7 +10,7 @@ import { SECONDS_PER_TIME_POINT as TP_SEC } from './time-math.mjs';
 
 /**
  * Inspects a real audio attachment buffer (>= 256 bytes) with ffprobe to extract duration_s,
- * 8-second beat count (ceil(duration_s / 8)), and any embedded ID3 lyrics. Returns null on fake/tiny buffers.
+ * 7.5-second beat count (ceil(duration_s / 7.5)), and any embedded ID3 lyrics. Returns null on fake/tiny buffers.
  */
 export function inspectAudio(bytes) {
   if (!bytes || bytes.length < 256) return null;
@@ -118,12 +118,12 @@ export async function turnContent(text, files = [], { inspect = inspectAudio } =
   return images.length ? [{ type: 'text', text: str }, ...images] : str;
 }
 
-// Audio (Nik D-20261028-022): the chat knows the track's length, its 8-second beat count, any lyrics and its transcript, and asks
+// Audio (Nik D-20261028-022): the chat knows the track's length, its 7.5-second beat count, any lyrics and its transcript, and asks
 // what the track is for before acting on it.
 const AUDIO_TEXT_CHARS = 6000;
 
 /**
- * Aligns lyric or transcript text to 8-second time-point beats (Beat 1 = 0-8s, Beat 2 = 8-16s, ...).
+ * Aligns lyric or transcript text to 7.5-second time-point beats (Beat 1 = 0-7.5s, Beat 2 = 7.5-15s, ...).
  * Supports LRC timestamps ([mm:ss.xx]) or proportional word slicing across the track's beat count.
  */
 export function alignLyricsToBeats(text, beats) {
