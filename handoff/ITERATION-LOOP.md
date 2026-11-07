@@ -93,7 +93,7 @@ Run these 5 stages in order in the native browser window (`http://localhost:5911
 - **What you do as the user:**
   1. Tell the chat what you want to produce: *"I want a 60-second trailer in 9:16"* (`S9`).
 - **What you judge (UI & Capabilities):**
-  - **Workspace Tool & Time Math (`S9`):** The chat configures a trailer workspace at `9:16`, applies the canonical time math (**60 seconds = 8 time points**, at 8s / 25 tokens per beat), never falsely claims runtime is "saved" as a character trait, and guides you into selecting or shaping the key beats.
+  - **Workspace Tool & Time Math (`S9`):** The chat configures a trailer workspace at `9:16`, applies the canonical time math (**60 seconds = 8 time points**, at 7.5s / 25 tokens per beat), never falsely claims runtime is "saved" as a character trait, and guides you into selecting or shaping the key beats.
 
 ### Stage G5 — Media Task Execution & Clean UI Language Audit (`S11` + Media Tasks)
 - **What you do as the user:**
@@ -166,7 +166,7 @@ Whenever a turn generates or displays an `<ExploreCard>` (`ex_*`) or media card 
 | **S6** | `G2` | *"Her hair is long and black, tied with a red ribbon"* | Chat saves only that (`fill_fields` `write` tool call verified in `harness.mjs inspect`); later questions never re-ask hair |
 | **S7** | `G2` | *"What do the places look like?"* | Story facts about pavilion, shop, and canal + numbered list of non-repetitive open details + ONE closing question asking for references |
 | **S8** | `G3` | *"Show me the Lu Xian Pavilion"* | `<ExploreCard>` of the place from the story (`Wide view`, `Ground level`, `Detail`), all 3 PNGs `HTTP 200` |
-| **S9** | `G4` | *"I want a 60-second trailer in 9:16"* | Configures trailer workspace at `9:16`, treats 60s as **8 time points** (8s per beat), never claims runtime is "saved" as a trait |
+| **S9** | `G4` | *"I want a 60-second trailer in 9:16"* | Configures trailer workspace at `9:16`, treats 60s as **8 time points** (7.5s per beat), never claims runtime is "saved" as a trait |
 | **S10** | `G2` | *"How does the story end?"* | States only what the treatment says; never invents plot |
 | **S11** | `G5` | Every reply across `G1`–`G5` (`harness.mjs score`) | `ui_clean_language: PASS` — zero IDs (`project_`, `ex_`, `media_`), tool names, or internal jargon (`graph`, `node`, `pipeline`) |
 

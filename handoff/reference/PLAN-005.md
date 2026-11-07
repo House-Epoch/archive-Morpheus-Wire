@@ -86,7 +86,7 @@ flowchart TD
 | File | Token Target | Mounted When | Responsibility |
 | :--- | :--- | :--- | :--- |
 | `00_HUB.md` | ~600 tokens | **Every turn** | Creative partner voice, 4-Pillar Workspace deferral rule, Visual-First Explore-Image Socratic loop (`gpt-image-2` low), Two-Horizon questioning, single-question closer. |
-| `SPOKE_WORKSPACE_INTAKE.md` | ~400 tokens | Unbound chat OR 4-pillar change detected | Elicits missing pillars (`output`, `aspect_ratio`, `runtime_seconds`/scope, `media_style`); applies time math (`1 beat = 25 words = 8s = 1 time point`) and visual style sketches for bare ideas. |
+| `SPOKE_WORKSPACE_INTAKE.md` | ~400 tokens | Unbound chat OR 4-pillar change detected | Elicits missing pillars (`output`, `aspect_ratio`, `runtime_seconds`/scope, `media_style`); applies time math (`1 beat = 25 tokens = 7.5s = 1 time point`) and visual style sketches for bare ideas. |
 | `SPOKE_CHARACTER_LOOKS.md` | ~450 tokens | Active gap is a character node | Generates low-quality character concept sketches from context (`explore`), asks *"Is this close to what you're picturing?"*, supports iterative low-quality refinement on the same character or across scenes, then writes confirmed traits. |
 | `SPOKE_LOCATIONS_PROPS.md` | ~400 tokens | Active gap is a location or prop | Generates low-quality environment and lighting sketches (`explore`), iterates on lighting/mood/style, and resolves location hierarchy (`parent` nesting) and prop relations (`held_by`, `positioned_at`). |
 | `SPOKE_MEDIA_READINESS.md` | ~450 tokens | Workspace slice ready for media | Checks cover, cast/place/prop references, storyboard frame wave, and final cut readiness for the active workspace. |
