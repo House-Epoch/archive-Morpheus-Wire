@@ -5,7 +5,7 @@ description: Render one 480p Seedance 2.5 clip with native audio per approved st
 
 # Video: one clip per approved storyboard
 
-Each approved storyboard becomes one clip of at most 30 seconds: 8 seconds per time point (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), in the board's order, with
+Each approved storyboard becomes one clip of at most 30 seconds: 7.5 seconds per time point (a board is 4 time points, 30 s exactly), in the board's order, with
 native audio. Dialogue rides inside the source text; it is neither pre-split nor pre-stretched. Comic workspaces make
 comic pages instead (`morpheus_output_routing`).
 
