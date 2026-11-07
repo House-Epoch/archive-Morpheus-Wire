@@ -299,7 +299,7 @@ export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): strin
   const outfits = worn.filter((m, i) => worn.findIndex(o => o.source_node === m.source_node) === i);
   const lOpen = v.open.has('looks-worn'), lList = lOpen ? outfits : outfits.slice(0, LIMITS.media);
   const looksWorn = outfits.length ? section('Outfits', outfits.length, `<div class="mwp-media">${lList.map(m => { const name = m.label || 'Outfit'; return `<button type="button" class="mwp-look" data-node="${esc(m.source_node!)}" aria-label="Open ${esc(name)}">
-      <img src="${esc(m.thumbnail_url)}" alt="" loading="lazy" data-media-id="${esc(m.media_id)}"><span>${esc(name)}<span class="mwp-go" aria-hidden="true">›</span></span></button>`; }).join('')}</div>${more('looks-worn', lOpen, outfits.length, LIMITS.media)}`) : '';
+      <img src="${esc(m.thumbnail_url)}" alt="" loading="lazy" data-media-id="${esc(m.media_id)}"><span><span class="mwp-look-name">${esc(name)}</span><span class="mwp-go" aria-hidden="true">›</span></span></button>`; }).join('')}</div>${more('looks-worn', lOpen, outfits.length, LIMITS.media)}`) : '';
   const gallery = (title: string, key: string, list: typeof rest) => {
     const open = v.open.has(key), shown = open ? list : list.slice(0, LIMITS.media);
     return list.length ? section(title, list.length, `<div class="mwp-media" data-media-gallery>${shown.map(m => `<figure>

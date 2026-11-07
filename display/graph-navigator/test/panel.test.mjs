@@ -197,6 +197,6 @@ test('a wearer panel lists each outfit once under Outfits: its picture and name,
   assert.match(looks, /coat-icon\.webp/);
   assert.doesNotMatch(looks, /coat-sheet\.webp/, 'the other pictures stay in the outfit panel');
   assert.match(looks, /<button type="button" class="mwp-look" data-node="wardrobe_mei_coat" aria-label="Open Navy coat">/);
-  assert.match(looks, /<span>Navy coat<span class="mwp-go" aria-hidden="true">›<\/span><\/span>/, 'named, with the same chevron as other openable rows');
+  assert.match(looks, /<span><span class="mwp-look-name">Navy coat<\/span><span class="mwp-go" aria-hidden="true">›<\/span><\/span>/, 'named (its own element, so a long name ellipsizes), with the same chevron as other openable rows');
   assert.doesNotMatch(text(lookPart.split('</section>')[0]), /wardrobe_|m_coat/, 'no ids in the words');
 });

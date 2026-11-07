@@ -134,7 +134,7 @@
 .mwp-look:hover, .mwp-look:focus-visible { border-color: var(--color-focus); }
 .mwp .mwp-look:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 10px; }
 .mwp-look > span { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11.5px; min-width: 0; }
-.mwp-look > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mwp-look-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mwp-look .mwp-go { margin-left: auto; flex: none; }
 @media (prefers-reduced-motion: reduce) { .mwp-look { transition: none; } }
 .mwp-tag { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 600; letter-spacing: .04em; color: var(--color-ink-900); background: var(--mwp-accent); }
