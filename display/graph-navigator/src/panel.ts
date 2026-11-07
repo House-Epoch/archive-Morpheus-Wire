@@ -293,13 +293,13 @@ export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): strin
       <div class="mwp-stats">${stat(connections, 'connection', 'connections')}${isTp ? '' : stat(tps.length, 'time point', 'time points')}</div>
     </header>`;
   // (3) media by priority (the picture above is not repeated). A person's outfits (pictures of another node, marked appearance)
-  // get their own Appearance section: one card per outfit, its first picture (the outfit icon), named, the whole card opening it.
+  // get their own Outfits section (apart from Looks, the person's identities): one card per outfit, its first picture (the outfit icon), named, the whole card opening it.
   const rest = media.filter(m => m.thumbnail_url !== hero);
   const worn = isTp ? [] : rest.filter(m => m.section === 'appearance' && m.source_node && m.source_node !== e.id);
   const outfits = worn.filter((m, i) => worn.findIndex(o => o.source_node === m.source_node) === i);
   const lOpen = v.open.has('looks-worn'), lList = lOpen ? outfits : outfits.slice(0, LIMITS.media);
-  const looksWorn = outfits.length ? section('Appearance', outfits.length, `<div class="mwp-media">${lList.map(m => { const name = m.label || 'Outfit'; return `<button type="button" class="mwp-look" data-node="${esc(m.source_node!)}" aria-label="Open ${esc(name)}">
-      <img src="${esc(m.thumbnail_url)}" alt="" loading="lazy" data-media-id="${esc(m.media_id)}"><span>${esc(name)}</span></button>`; }).join('')}</div>${more('looks-worn', lOpen, outfits.length, LIMITS.media)}`) : '';
+  const looksWorn = outfits.length ? section('Outfits', outfits.length, `<div class="mwp-media">${lList.map(m => { const name = m.label || 'Outfit'; return `<button type="button" class="mwp-look" data-node="${esc(m.source_node!)}" aria-label="Open ${esc(name)}">
+      <img src="${esc(m.thumbnail_url)}" alt="" loading="lazy" data-media-id="${esc(m.media_id)}"><span>${esc(name)}<span class="mwp-go" aria-hidden="true">›</span></span></button>`; }).join('')}</div>${more('looks-worn', lOpen, outfits.length, LIMITS.media)}`) : '';
   const gallery = (title: string, key: string, list: typeof rest) => {
     const open = v.open.has(key), shown = open ? list : list.slice(0, LIMITS.media);
     return list.length ? section(title, list.length, `<div class="mwp-media" data-media-gallery>${shown.map(m => `<figure>
