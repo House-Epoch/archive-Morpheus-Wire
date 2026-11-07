@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { NO_MOUTHING, audioWindow, lipsyncFor, sliceArgs } from '../src/core/execution/audio-segment.js';
 import { LIPSYNC_VOICEOVER_PREPROMPT, MAINTAIN_SAMPLE_AUDIO_SKILL, videoClipPrompt } from '../src/core/prompts/presets.js';
 
-test('audioWindow: the board sits on the song at 8 s per time point, clipped to the song end; unknown offset or past the end is none', () => {
+test('audioWindow: the board sits on the song at 7.5 s per time point, clipped to the song end; unknown offset or past the end is none', () => {
   assert.deepEqual(audioWindow({ offset: 0, seconds: 15 }), { start_sec: 0, duration_sec: 15 });
-  assert.deepEqual(audioWindow({ offset: 6, seconds: 30, song_seconds: 200 }), { start_sec: 48, duration_sec: 30 });
-  assert.deepEqual(audioWindow({ offset: 2, seconds: 30 }), { start_sec: 16, duration_sec: 30 });
-  assert.deepEqual(audioWindow({ offset: 23, seconds: 30, song_seconds: 200 }), { start_sec: 184, duration_sec: 16 });
-  assert.equal(audioWindow({ offset: 25, seconds: 30, song_seconds: 200 }), null);
+  assert.deepEqual(audioWindow({ offset: 6, seconds: 30, song_seconds: 200 }), { start_sec: 45, duration_sec: 30 });
+  assert.deepEqual(audioWindow({ offset: 2, seconds: 30 }), { start_sec: 15, duration_sec: 30 });
+  assert.deepEqual(audioWindow({ offset: 23, seconds: 30, song_seconds: 200 }), { start_sec: 172.5, duration_sec: 27.5 });
+  assert.deepEqual(audioWindow({ offset: 26, seconds: 30, song_seconds: 200 }), { start_sec: 195, duration_sec: 5 });
+  assert.equal(audioWindow({ offset: 27, seconds: 30, song_seconds: 200 }), null);
   assert.equal(audioWindow({ offset: -1, seconds: 30 }), null);
   assert.equal(audioWindow({ offset: undefined, seconds: 30 }), null);
 });
@@ -27,7 +28,7 @@ test('lipsyncFor: singing in the action with a song is a singing lip-sync; on-ca
   assert.equal(lipsyncFor([{ action: 'She walks', dialogue: [{ speaker: 'Guard (O.S.)', line: 'Over here!', delivery: 'off_screen' }] }], false), 'voiceover');
   assert.equal(lipsyncFor([{ action: 'She walks', dialogue: [{ speaker: 'Julie (V.O.)', line: 'I remember.' }, { speaker: 'Evan', line: 'Sit.' }] }], false), false, 'mixed V.O. + on-camera uses acting preprompt');
   assert.equal(lipsyncFor([{ action: 'Rain on the window' }], true), null);
-  const voPrompt = videoClipPrompt({ action: '0-8s: Julie looks out the window.', lipsync: 'voiceover', style_line: 'Noir' });
+  const voPrompt = videoClipPrompt({ action: '0-7.5s: Julie looks out the window.', lipsync: 'voiceover', style_line: 'Noir' });
   assert.ok(voPrompt.startsWith(LIPSYNC_VOICEOVER_PREPROMPT), voPrompt);
   assert.ok(voPrompt.includes('lips closed') && !voPrompt.includes('Visible mouth articulation'));
 });

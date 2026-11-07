@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import sharp from 'sharp';
-import { beatWindow, clipSeconds } from './routes.js';
+import { beatWindow } from './routes.js';
 import { deliveryOf } from './audio-segment.js';
 import { bytesOf } from '../compose/service.js';
 
@@ -110,7 +110,7 @@ function attachSliceMeta(items, meta) {
 
 // What the model is told about each time point of the board, from Story Atom's board_inputs: its window, the verbatim words, the people
 // by name, their movement for that time point and state when known, plus surrounding 3-beat context and dialogue allowlists when present.
-export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length)) {
+export function boardSlices(bi) {
   const names = new Map();
   for (const x of [...(bi?.cast ?? []), ...(bi?.props ?? []), bi?.location]) if (x?.node && x?.name) names.set(x.node, x.name);
   const nameOf = x => (typeof x === 'object' && x?.name) || names.get(idOf(x)) || pretty(idOf(x));
@@ -119,7 +119,7 @@ export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length)) 
 
   const allowed_dialogue = [];
   const items = (bi?.time_points ?? []).map((tp, idx) => {
-    const [t0, t1] = beatWindow(idx, seconds);
+    const [t0, t1] = beatWindow(idx);
     const window = `${t0}-${t1}s`;
     const movement = [], states = [];
     for (const c of bi.cast ?? []) {
@@ -256,8 +256,8 @@ function repairSubjectText(text, subject) {
  * `forbidden_context_dialogue`, resolves missing mid-sentence subjects/doers, computes `entry_state` and `exit_state`,
  * and records `issues` for the conversation.
  */
-export async function auditBoardSlices(slicesOrBi, { bi = null, prompter = null, seconds } = {}) {
-  const baseSlices = Array.isArray(slicesOrBi) ? slicesOrBi : boardSlices(slicesOrBi, seconds);
+export async function auditBoardSlices(slicesOrBi, { bi = null, prompter = null } = {}) {
+  const baseSlices = Array.isArray(slicesOrBi) ? slicesOrBi : boardSlices(slicesOrBi);
   const sourceBi = bi ?? (!Array.isArray(slicesOrBi) ? slicesOrBi : null);
   const castNames = [...new Set([
     ...(sourceBi?.cast ?? []).map(c => c.name).filter(Boolean),
@@ -338,7 +338,7 @@ export async function auditBoardSlices(slicesOrBi, { bi = null, prompter = null,
     issues.push(`Skipped ${sk.time_point} inside board span${sk.after_time_point ? ` after ${sk.after_time_point}` : ''}: context-only beat must not be depicted.`);
   }
   if (baseSlices.cut_from) {
-    issues.push(`Non-consecutive cut from ${baseSlices.cut_from.time_point} entering ${repairedItems[0]?.window ?? '0-8s'}.`);
+    issues.push(`Non-consecutive cut from ${baseSlices.cut_from.time_point} entering ${repairedItems[0]?.window ?? '0-7.5s'}.`);
   }
 
   let entry_state = baseSlices.entry_state ?? null;
@@ -428,18 +428,18 @@ export const basisOf = ({ preset_version, director_board, slices }) => createHas
 
 // One board's prompt: null (the caller falls back to the old composition) without a prompter or a director board; the earlier record of
 // the same basis when reuse(basis) finds one (no call); else Step 1 (audit when radius context is present) + Step 2 (vision prompt).
-export async function boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds, director_board, reuse = () => null }) {
+export async function boardVideoPrompt(ctx, { project_id, workspace_id, bi, director_board, reuse = () => null }) {
   const skip = reason => { ctx.log?.({ event: 'video_prompt_skipped', board: bi?.node ?? null, reason }); return null; };
   if (!ctx.videoPrompter) return skip('no_prompter');
   if (!director_board) return skip('no_director_board');
-  const preset = loadVideoPromptPreset(), rawSlices = boardSlices(bi, seconds);
+  const preset = loadVideoPromptPreset(), rawSlices = boardSlices(bi);
   const basis = basisOf({ preset_version: preset.version, director_board, slices: rawSlices });
   const earlier = reuse(basis);
   if (earlier) return earlier;
   let slices = rawSlices;
   let issues = [];
   if (rawSlices.has_radius) {
-    const audited = await auditBoardSlices(rawSlices, { bi, prompter: ctx.videoSliceAuditor ?? null, seconds });
+    const audited = await auditBoardSlices(rawSlices, { bi, prompter: ctx.videoSliceAuditor ?? null });
     slices = audited.slices;
     issues = audited.issues;
   }

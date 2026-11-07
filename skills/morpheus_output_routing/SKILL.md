@@ -4,7 +4,7 @@ Activate during initial intent intake and whenever the creator changes the inten
 
 Capture creator's desired medium (film, trailer, video clips, comic, images, boards), audience effect, duration or page/panel count, orientation/aspect (portrait, landscape, square, explicit ratio), target resolution, style, pacing and acceptance criteria. Do not substitute system defaults for an unanswered essential choice.
 
-Video route: select the workspace's time points (25 words = 1 time point = 8 seconds), establish the required references and states, generate one storyboard per four time points of one location, review the frames, then one Seedance 2.5 clip per approved storyboard at 480p with native audio, at most 30 seconds, with dialogue checked by Whisper.
+Video route: select the workspace's time points (25 tokens = 1 time point = 7.5 seconds), establish the required references and states, generate one storyboard per four time points of one location, review the frames, then one Seedance 2.5 clip per approved storyboard at 480p with native audio, at most 30 seconds, with dialogue checked by Whisper.
 Comic route: one comic page per six workspace time points on the `comic_page` route (Nano Banana 2.1 at 2:3; not ready by default); fewer panels are fine. The page prompt uses comic jargon (onomatopoeia, speech bubbles, captions) with the text EXACTLY as written in the source; its inputs are the panel layout sheet, the cast, location and prop sheets and the style reference. Pages are not dissected. Do not require video clips or storyboards unless explicitly requested.
 Still-image route: select graph moment(s) and generate/edit approved compositions directly.
 

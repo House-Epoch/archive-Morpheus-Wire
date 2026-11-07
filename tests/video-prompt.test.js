@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { executionTools } from '../src/core/tools/execution.js';
 import { waveItems, waveItemRequest } from '../src/core/execution/waves.js';
 import { auditBoardSlices, basisOf, boardSlices, boardVideoPrompt, loadVideoPromptPreset, openaiVideoPrompter, VIDEO_PROMPT_MODEL } from '../src/core/execution/video-prompt.js';
-import { beatWindow, clipSeconds } from '../src/core/execution/routes.js';
+import { beatWindow, clipSeconds, providerClipSeconds } from '../src/core/execution/routes.js';
 import { stack } from './stack.js';
 import { users } from './helpers.js';
 import * as executionModule from '../src/core/tools/execution.js';
@@ -24,7 +24,7 @@ const BI = {
   time_points: [tp(1), tp(2, { dialogue: [{ speaker: 'Mara Quill', line: 'Who left the light on?' }] }), tp(3), tp(4)],
 };
 const OK = text => ({ id: 'resp_1', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 10, output_tokens: 20 } });
-const fakeFetch = (reply = OK('0-8s: Mara Quill sprints.'), status = 200) => {
+const fakeFetch = (reply = OK('0-7.5s: Mara Quill sprints.'), status = 200) => {
   const f = async (url, init) => {
     const res = typeof reply === 'function' ? reply(f.calls.length, JSON.parse(init.body)) : reply;
     f.calls.push({ url, init, body: JSON.parse(init.body) });
@@ -50,9 +50,9 @@ test('the prompter is null without OPENAI_API_KEY', () => {
 });
 
 test('the prompter posts one Responses call: model, medium effort, preset as instructions, slices and a downscaled png board', async () => {
-  const f = fakeFetch(OK('  **0-8s:** Mara Quill sprints.\n\n8-16s: She slows.  '));
+  const f = fakeFetch(OK('  **0-7.5s:** Mara Quill sprints.\n\n7.5-15s: She slows.  '));
   const prompter = openaiVideoPrompter({ OPENAI_API_KEY: 'sk-test' }, f);
-  const slices = [{ window: '0-8s', verbatim: 'x' }];
+  const slices = [{ window: '0-7.5s', verbatim: 'x' }];
   const out = await prompter({ instructions: 'THE PRESET', slices, image: await png(3200, 1600) });
   assert.equal(f.calls.length, 1);
   const { url, init, body } = f.calls[0];
@@ -67,7 +67,7 @@ test('the prompter posts one Responses call: model, medium effort, preset as ins
   assert.ok(image.image_url.startsWith('data:image/png;base64,'));
   const meta = await sharp(Buffer.from(image.image_url.split(',')[1], 'base64')).metadata();
   assert.deepEqual([meta.format, meta.width, meta.height], ['png', 2048, 1024], 'fit inside 2048');
-  assert.deepEqual(out, { text: '0-8s: Mara Quill sprints. 8-16s: She slows.', model: 'gpt-6-luna', usage: { input_tokens: 10, output_tokens: 20 }, response_id: 'resp_1' });
+  assert.deepEqual(out, { text: '0-7.5s: Mara Quill sprints. 7.5-15s: She slows.', model: 'gpt-6-luna', usage: { input_tokens: 10, output_tokens: 20 }, response_id: 'resp_1' });
 });
 
 test('the prompter: base url and model overrides; an error status and an empty answer are plain errors; the text is capped', async () => {
@@ -83,10 +83,10 @@ test('the prompter: base url and model overrides; an error status and an empty a
 });
 
 // ---------------------------------------------------------------- slices
-test('boardSlices: four windows 0-8 / 8-16 / 16-24 / 24-30, verbatim words, names, movement and states; empty fields left out', () => {
-  const slices = boardSlices(BI, 30);
-  assert.deepEqual(slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
-  assert.equal(beatWindow(3, 30).join('-'), '24-30');
+test('boardSlices: four windows 0-7.5 / 7.5-15 / 15-22.5 / 22.5-30, verbatim words, names, movement and states; empty fields left out', () => {
+  const slices = boardSlices(BI);
+  assert.deepEqual(slices.map(s => s.window), ['0-7.5s', '7.5-15s', '15-22.5s', '22.5-30s']);
+  assert.equal(beatWindow(3).join('-'), '22.5-30');
   assert.equal(slices[0].verbatim, 'Source line 1.');
   assert.deepEqual(slices[1].dialogue, [{ speaker: 'Mara Quill', line: 'Who left the light on?' }]);
   assert.ok(!('dialogue' in slices[0]), 'no dialogue, no field');
@@ -110,14 +110,14 @@ test('boardSlices with radius: attaches context_before, skipped, context_after, 
     context_after: [{ time_point: 'time_point_0005', source: 'Mara opens the lantern room.', action: 'Mara opens the lantern room.', dialogue: [], cast: ['character_mara_quill'] }],
     cut_from: { time_point: 'time_point_0000', location: 'location_dock', source: 'At the dock.' },
   };
-  const slices = boardSlices(biWithRadius, 16);
+  const slices = boardSlices(biWithRadius);
   assert.equal(slices.has_radius, true);
   assert.equal(slices.context_before.length, 1);
   assert.equal(slices.skipped.length, 1);
   assert.equal(slices.context_after.length, 1);
   assert.deepEqual(slices.allowed_dialogue, [
-    { window: '0-8s', speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' },
-    { window: '8-16s', speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' },
+    { window: '0-7.5s', speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' },
+    { window: '7.5-15s', speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' },
   ]);
   assert.deepEqual(slices.forbidden_context_dialogue, [
     { time_point: 'time_point_0001', source_kind: 'context_before', speaker: 'Guard', line: 'Halt!' },
@@ -129,23 +129,23 @@ test('boardSlices with radius: attaches context_before, skipped, context_after, 
     entry_state: 'Mara reaches the top of the stairs from the landing.',
     exit_state: 'Mara turns toward the lantern room door.',
     slices: [
-      { window: '0-8s', time_point: 'time_point_0002', action: 'Mara reaches the landing and looks up.', dialogue: [{ speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' }], bridge_to_next: 'She steps past the landing.' },
-      { window: '8-16s', time_point: 'time_point_0004', action: 'Mara pauses by the lantern room door.', dialogue: [{ speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' }] },
+      { window: '0-7.5s', time_point: 'time_point_0002', action: 'Mara reaches the landing and looks up.', dialogue: [{ speaker: 'Mara Quill (V.O.)', line: 'Tell me now: Who left the light on?', delivery: 'voiceover' }], bridge_to_next: 'She steps past the landing.' },
+      { window: '7.5-15s', time_point: 'time_point_0004', action: 'Mara pauses by the lantern room door.', dialogue: [{ speaker: 'Ned (O.S.)', line: 'Down here!', delivery: 'off_screen' }] },
     ],
     issues: [{ kind: 'split_quote_repaired', time_point: 'time_point_0002', detail: 'Joined split V.O. across 0001 and 0002.' }],
   });
-  const f = fakeFetch(callIdx => (callIdx === 0 ? OK(auditReply) : OK('0-8s: Mara reaches the landing. 8-16s: Mara pauses by the door.')));
+  const f = fakeFetch(callIdx => (callIdx === 0 ? OK(auditReply) : OK('0-7.5s: Mara reaches the landing. 7.5-15s: Mara pauses by the door.')));
   const prompter = openaiVideoPrompter({ OPENAI_API_KEY: 'sk-test' }, f);
   const res = await prompter({ instructions: loadVideoPromptPreset().text, slices, image: await png() });
   assert.equal(f.calls.length, 2, 'Step 1 slice audit + Step 2 clip prompt');
   assert.deepEqual(res.issues, [{ kind: 'split_quote_repaired', time_point: 'time_point_0002', detail: 'Joined split V.O. across 0001 and 0002.' }]);
-  assert.equal(res.text, '0-8s: Mara reaches the landing. 8-16s: Mara pauses by the door.');
+  assert.equal(res.text, '0-7.5s: Mara reaches the landing. 7.5-15s: Mara pauses by the door.');
 });
 
 test('basisOf is stable for the same preset, board and slices and changes with each', () => {
-  const s = boardSlices(BI, 30), base = basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s });
+  const s = boardSlices(BI), base = basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s });
   assert.match(base, /^[0-9a-f]{64}$/);
-  assert.equal(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: boardSlices(BI, 30) }));
+  assert.equal(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: boardSlices(BI) }));
   assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s }));
   assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: OTHER_BOARD, slices: s }));
   assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s.slice(1) }));
@@ -178,7 +178,7 @@ function harness({ videoPrompter, waves = [], bi = BI, links = { [bi.node]: [{ s
   };
   return h;
 }
-const prompter = (text = 'GENERATED: 0-8s Mara Quill sprints up the stairs.') => { const f = async args => { f.calls.push(args); return { text, model: 'gpt-6-luna', usage: { total_tokens: 5 } }; }; f.calls = []; return f; };
+const prompter = (text = 'GENERATED: 0-7.5s Mara Quill sprints up the stairs.') => { const f = async args => { f.calls.push(args); return { text, model: 'gpt-6-luna', usage: { total_tokens: 5 } }; }; f.calls = []; return f; };
 const output = h => waveItems(h.ctx, PROJECT, WS, 'output');
 
 test('an output wave puts video_prompt on the clip item with ONE call: preset as instructions, slices, the board picture', async () => {
@@ -187,9 +187,9 @@ test('an output wave puts video_prompt on the clip item with ONE call: preset as
   const clip = items.find(i => i.route === 'clip');
   assert.equal(vp.calls.length, 1);
   assert.equal(vp.calls[0].instructions, loadVideoPromptPreset().text);
-  assert.deepEqual(vp.calls[0].slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
+  assert.deepEqual(vp.calls[0].slices.map(s => s.window), ['0-7.5s', '7.5-15s', '15-22.5s', '22.5-30s']);
   assert.equal((await sharp(vp.calls[0].image).metadata()).width, 640);
-  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v2', 'gpt-6-luna', DIR_BOARD]);
+  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-7.5s Mara Quill sprints up the stairs.', 'v2', 'gpt-6-luna', DIR_BOARD]);
   assert.match(clip.video_prompt.basis, /^[0-9a-f]{64}$/);
   assert.ok(!Number.isNaN(Date.parse(clip.video_prompt.made_at)));
   assert.ok(JSON.stringify(clip.video_prompt).length < 4096);
@@ -283,7 +283,7 @@ test('prepare: the prompt is the [ImageN] header then the generated text, not th
   const prepared = await prepare(h);
   const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
   assert.equal(prepared.data.final_prompt, prompt, 'prepare_wave_item (clip) shows the exact Seedance prompt it froze');
-  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. GENERATED: 0-8s Mara Quill sprints up the stairs.'), prompt);
+  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. GENERATED: 0-7.5s Mara Quill sprints up the stairs.'), prompt);
   assert.ok(!prompt.includes('Source line 1') && !prompt.includes('Action 1') && !prompt.includes('speaks aloud on camera'), 'the hand-composed beats are not used');
   assert.ok(prompt.includes('Graphic noir.'), 'the style line stays');
   assert.deepEqual(spec.inputs.map(i => i.media_id), [DIR_BOARD, STYLE]);
@@ -301,7 +301,7 @@ test('prepare: an item with no video_prompt keeps the old composition exactly (t
   const h = await prepareHarness({ video_prompt: null, links: LINKS });
   await prepare(h);
   const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
-  assert.ok(prompt.includes('[Image2] is the Style Reference Sheet. 0–8s: Action 1. 8–16s: Action 2. Mara Quill speaks aloud on camera: "Who left the light on?" 16–24s: Action 3. 24–30s: Action 4.'), prompt);
+  assert.ok(prompt.includes('[Image2] is the Style Reference Sheet. 0–7.5s: Action 1. 7.5–15s: Action 2. Mara Quill speaks aloud on camera: "Who left the light on?" 15–22.5s: Action 3. 22.5–30s: Action 4.'), prompt);
   assert.ok(!('video_prompt' in spec));
 });
 
@@ -338,11 +338,11 @@ const DINER = {
     { time_point: 'time_point_0203', source: 'Rosa smiles.', cast: ['character_rosa_vega'], location: 'location_corner_diner', dialogue: [{ speaker: 'Narrator V.O.', line: "Nobody ever paid at Rosa's." }] },
   ],
 };
-test('second story (diner, 3 time points): windows 0-8 / 8-16 / 16-24, names, verbatim dialogue and voiceover', () => {
-  const seconds = clipSeconds(3);
-  assert.equal(seconds, 24);
-  const slices = boardSlices(DINER, seconds);
-  assert.deepEqual(slices.map(s => s.window), ['0-8s', '8-16s', '16-24s']);
+test('second story (diner, 3 time points): windows 0-7.5 / 7.5-15 / 15-22.5, names, verbatim dialogue and voiceover', () => {
+  assert.equal(clipSeconds(3), 22.5);
+  assert.equal(providerClipSeconds(3), 23, 'Seedance takes whole seconds: 22.5 s of story is asked for as 23 s');
+  const slices = boardSlices(DINER);
+  assert.deepEqual(slices.map(s => s.window), ['0-7.5s', '7.5-15s', '15-22.5s']);
   assert.deepEqual(slices[0].cast, ['Rosa Vega', 'Theo Park']);
   assert.deepEqual([slices[0].props, slices[0].location, slices[0].movement], [['Coffee Pot'], 'Corner Diner', [{ who: 'Rosa Vega', movement: 'pours coffee', intensity: 'low' }]]);
   assert.deepEqual(slices[1].dialogue, [{ speaker: 'Theo Park', line: 'Is this on the house?' }]);
@@ -357,11 +357,11 @@ test('second story: the wave freezes the diner board own text and prepare uses i
   const vp = async ({ slices }) => { seen.push(slices); return { text: 'DINER PLAN: ' + slices.map(s => s.window).join(' ') + ' Rosa Vega pours.', model: 'gpt-6-luna', usage: null }; };
   const h = await prepareHarness({ bi: DINER, videoPrompter: vp, links: { [DINER.node]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] } });
   assert.equal(seen.length, 1);
-  assert.equal(h.item.video_prompt.text, 'DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.');
+  assert.equal(h.item.video_prompt.text, 'DINER PLAN: 0-7.5s 7.5-15s 15-22.5s Rosa Vega pours.');
   await prepare(h);
   const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
-  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.'), prompt);
+  assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. DINER PLAN: 0-7.5s 7.5-15s 15-22.5s Rosa Vega pours.'), prompt);
   assert.ok(!prompt.includes('Rosa pours Theo') && !prompt.includes('Source line') && !prompt.includes('Mara'));
-  assert.equal(spec.arguments.params.duration, 24);
+  assert.equal(spec.arguments.params.duration, 23);
   assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis });
 });

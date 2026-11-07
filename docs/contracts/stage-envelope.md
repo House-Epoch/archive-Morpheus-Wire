@@ -39,8 +39,8 @@ job-receipt.md: the cloud's equivalent of the baseline's `--authorize-media`.
 `set_cut` stores the cut (the baseline's `story/cut.json`, kept as the project document of that path) and plans its
 Director Board blocks as the baseline's `director_boards._blocks` does:
 
-- Each moment gets an equal share of the agreed duration (default 8 s a moment).
-- Consecutive moments that share a place (their participating `loc_`/`subloc_`) and a lane form one block, up to four moments (a 30 s clip; the last moment gets 6 s).
+- Each moment gets an equal share of the agreed duration (default 7.5 s a moment).
+- Consecutive moments that share a place (their participating `loc_`/`subloc_`) and a lane form one block, up to four moments (a 30 s clip at 7.5 s a moment).
   A change of place or lane, or the four-moment limit, starts a new block. Blocks are never padded.
 - Each block is one board (`board_01`, `board_02`, …, four cells `Cam A`–`Cam D`) and later one clip. Each moment's
   slice of the clip is `clip_start_ms` / `clip_duration_ms`.

@@ -6,7 +6,7 @@
 //                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
 //                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
 //                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
-//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s (4 time points x 8 s = 32 s, capped at Seedance's 30 s)
+//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s (4 time points x 7.5 s = 30 s exactly)
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
 import { coded } from '../prompts/route-prompts.js';
 
@@ -14,10 +14,9 @@ export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt
 // GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
 export const OPENAI_GPT = 'gpt_image_2_5_openai';
 export const VIDEO_RESOLUTION = '480p';
-// 1 time point (25-token window) = 8 s; a board is 4 cells (2x2), so a clip is at most 4 x 8 = 32 s (Nik 2026-10-31).
-export const SECONDS_PER_TIME_POINT = 8, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 3;
-// Seedance's documented provider limit is 30 s; raise to 32 when Seedance is verified to accept it. Until then a 4-point board (32 s of story)
-// is a clip of 30 s and its last time point gets 6 s; boards are never split (Nik 2026-10-31).
+// Nik's law: 1 time point (25-token window) = 7.5 s; a board is 4 cells (2x2), so a full board is a clip of 4 x 7.5 = 30 s exactly.
+export const SECONDS_PER_TIME_POINT = 7.5, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 3;
+// Seedance's documented provider limit is 30 s: a full board fits it exactly; boards are never split.
 export const SEEDANCE_MAX_SECONDS = 30;
 export const CLIP_MAX_SECONDS = Math.min(BOARD_CELLS * SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS);
 
@@ -167,8 +166,11 @@ export function tablePrice(params, seconds = null) {
   if (!e) return null;
   return e.per_second ? (seconds ? round2(e.per_second * seconds) : null) : e.credits;
 }
-// A clip lasts 8 s per time point (25 words = 1 time point = 8 s, hard rule), at most 30 s. Unknown length prices the maximum.
+// A clip's story length: 7.5 s per time point (25 tokens = 1 time point = 7.5 s, hard rule), at most 30 s. Unknown length is the maximum.
 export const clipSeconds = timePoints => Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS));
+// Seedance's `duration` takes whole seconds only: the clip is asked for (and priced at) its story length rounded UP, so it always covers
+// the story (1 time point 8 s, 2 15 s, 3 23 s, 4 30 s). The timed windows inside it stay on the 7.5 s grid.
+export const providerClipSeconds = timePoints => Math.ceil(clipSeconds(timePoints));
 
 // The provider arguments for a route: { params: { model, ...route args } }, the prompt at params.prompt.
 export function providerArguments(name, extra = {}, { fallback = false } = {}) {
@@ -178,5 +180,5 @@ export function providerArguments(name, extra = {}, { fallback = false } = {}) {
   return { tool: r.tool, prompt_field: 'params.prompt', arguments: { params: fallback ? { model: r.fallback, ...r.fallback_args, ...extra } : { model: r.model, ...r.args, ...extra } } };
 }
 
-// A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
-export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+// A time point's window in the clip's timed prompt: 7.5 s each (4 frames: 0–7.5, 7.5–15, 15–22.5, 22.5–30).
+export const beatWindow = idx => [idx * SECONDS_PER_TIME_POINT, (idx + 1) * SECONDS_PER_TIME_POINT];

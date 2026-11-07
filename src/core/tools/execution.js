@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
+import { ROUTES, assertRouteReady, beatWindow, clipSeconds, providerClipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { reuseFor } from '../compose/reference-sheets.js';
@@ -428,7 +428,7 @@ async function prepareClipItem(ctx, p, request) {
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   // The frozen video prompt (one model call per board, execution/video-prompt.js) replaces the hand-composed beats; the [ImageN] header and the inputs stay.
   const beats = frozen ? frozen.text : (bi.time_points ?? []).map((tp, idx) => {
-    const [t0, t1] = beatWindow(idx, seconds);
+    const [t0, t1] = beatWindow(idx);
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';
@@ -450,7 +450,7 @@ async function prepareClipItem(ctx, p, request) {
     time_point: tp.time_point,
     lines: (tp.dialogue ?? []).map(d => String(d.line ?? '').trim()).filter(Boolean),
   }));
-  const params = { ...(request.arguments?.params ?? {}), duration: seconds };
+  const params = { ...(request.arguments?.params ?? {}), duration: providerClipSeconds(bi.time_points?.length) };
   return prepareProviderJob(ctx, {
     ...request,
     node: bi.node,
