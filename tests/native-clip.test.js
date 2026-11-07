@@ -56,13 +56,13 @@ test('payload shape: the images, the per-board prompt, duration and aspect go to
   const p = platform();
   const session = nativeHiggsfield({ HIGGSFIELD_API_KEY: KEY }, p.fetchImpl).session();
   const first = JSON.parse((await session.call('media_import_url', { url: 'https://storage.test/board.png', type: 'image' })).content[0].text);
-  const sent = await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: '[Image1] is the Director Board. 0-8s: Mara runs.', duration: 24, aspect_ratio: '21:9',
+  const sent = await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: '[Image1] is the Director Board. 0-7.5s: Mara runs.', duration: 23, aspect_ratio: '21:9',
     medias: [{ role: 'image_references', value: first.media_id }] } });
   const post = p.calls.find(c => c.path === SEEDANCE_ENDPOINT);
   assert.equal(post.method, 'POST');
   assert.equal(post.headers.Authorization, 'Key ' + KEY);
   assert.ok(post.headers['Idempotency-Key']);
-  assert.deepEqual(post.body, { prompt: '[Image1] is the Director Board. 0-8s: Mara runs.', duration: 24, resolution: '480p', aspect_ratio: '21:9', bitrate_mode: 'standard', generate_audio: true,
+  assert.deepEqual(post.body, { prompt: '[Image1] is the Director Board. 0-7.5s: Mara runs.', duration: 23, resolution: '480p', aspect_ratio: '21:9', bitrate_mode: 'standard', generate_audio: true,
     image_urls: ['https://cdn.test/in2.png'] });
   assert.deepEqual(JSON.parse(sent.content[0].text), { job_id: REQ, status: 'queued' });
   assert.ok(!JSON.stringify(sent).includes(KEY));
@@ -99,7 +99,7 @@ test('a native clip end to end with a stubbed Higgsfield: prepare (final_prompt)
   sa.state.tokens.set(s.token, { user_id: users[0] });
   const board = await readyMedia(s.db);
   assert.ok(!s.app.locals.config?.routesNotReady?.has('clip'), 'the clip route is ready with the key');
-  const prompt = '[Image1] is the Director Board. 0-8s: Mara runs.';
+  const prompt = '[Image1] is the Director Board. 0-7.5s: Mara runs.';
   const prepared = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, route: 'clip', node: 'board_0001', tool: 'generate_video', prompt,
     arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 16 } }, inputs: [{ role: 'image_references', media_id: board.media_id }],
     association: { role: 'clip', targets: [{ node: 'time_point_0001', time_point: 'time_point_0001' }], workspace_id: WS }, output_key: WS + ':board_0001_clip', idempotency_key: 'native-clip-0001' }, { client: 'chatgpt' });
