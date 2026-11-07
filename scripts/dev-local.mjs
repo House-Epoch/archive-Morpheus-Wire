@@ -148,7 +148,9 @@ const bucketApi = {
     return { data: { path, token, signedUrl: BASE + '/dev-storage/' + encodePath(path) + '?exp=' + exp + '&token=' + token }, error: null };
   },
   createSignedUrl: async path => ({ data: { signedUrl: BASE + '/dev-storage/' + encodePath(path) }, error: null }),
-  createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: BASE + '/dev-storage/' + encodePath(path), error: null })), error: null }),
+  // Like Supabase: a path with no stored object answers with a per-row error and no URL.
+  createSignedUrls: async paths => ({ data: await Promise.all(paths.map(async path => await exists(objectFile(path))
+    ? { path, signedUrl: BASE + '/dev-storage/' + encodePath(path), error: null } : { path, signedUrl: null, error: 'Object not found' })), error: null }),
   upload: async (path, body, { contentType, upsert } = {}) => {
     try {
       if (!upsert && await exists(objectFile(path))) return { data: null, error: Object.assign(Error('The resource already exists'), { statusCode: '409' }) };
