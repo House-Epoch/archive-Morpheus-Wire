@@ -292,13 +292,20 @@ export function detailHtml(v: PanelView, e: PanelNode, parts: PanelParts): strin
       ${aka.length ? `<p class="mwp-aka">Also known as ${esc(aka.join(' · '))}</p>` : ''}
       <div class="mwp-stats">${stat(connections, 'connection', 'connections')}${isTp ? '' : stat(tps.length, 'time point', 'time points')}</div>
     </header>`;
-  // (3) media by priority (the picture above is not repeated)
-  const rest = media.filter(m => m.thumbnail_url !== hero), mOpen = v.open.has('media'), mList = mOpen ? rest : rest.slice(0, LIMITS.media);
-  const mediaHtml = rest.length ? section('Media', rest.length, `<div class="mwp-media" data-media-gallery>${mList.map(m => `<figure>
+  // (3) media by priority (the picture above is not repeated). A person's outfit pictures (another node's, marked appearance)
+  // get their own Appearance section, each captioned with the outfit's name and opening that outfit.
+  const rest = media.filter(m => m.thumbnail_url !== hero);
+  const worn = isTp ? [] : rest.filter(m => m.section === 'appearance' && m.source_node && m.source_node !== e.id);
+  const gallery = (title: string, key: string, list: typeof rest) => {
+    const open = v.open.has(key), shown = open ? list : list.slice(0, LIMITS.media);
+    return list.length ? section(title, list.length, `<div class="mwp-media" data-media-gallery>${shown.map(m => `<figure>
       <img src="${esc(m.thumbnail_url)}" alt="${esc(m.label || m.role || '')}" loading="lazy" data-media-id="${esc(m.media_id)}">
       <figcaption>${m.reference ? '<span class="mwp-tag">Reference</span>' : ''}<span>${esc(m.label || m.role || '')}</span></figcaption>
-      ${m.time_point && v.node(m.time_point) ? `<button type="button" class="mwp-link" data-node="${esc(m.time_point)}">Time point ${tpNo(v.node(m.time_point))}</button>` : ''}
-    </figure>`).join('')}</div>${more('media', mOpen, rest.length, LIMITS.media)}`) : '';
+      ${m.time_point && v.node(m.time_point) ? `<button type="button" class="mwp-link" data-node="${esc(m.time_point)}">Time point ${tpNo(v.node(m.time_point))}</button>`
+        : key === 'looks-worn' && m.source_node && v.node(m.source_node) ? `<button type="button" class="mwp-link" data-node="${esc(m.source_node)}">Open outfit</button>` : ''}
+    </figure>`).join('')}</div>${more(key, open, list.length, LIMITS.media)}`) : '';
+  };
+  const mediaHtml = gallery('Media', 'media', rest.filter(m => !worn.includes(m))) + gallery('Appearance', 'looks-worn', worn);
   // (4) time points: their picture, else their label; each opens that time point (the ones in view come first)
   const tOpen = v.open.has('tps'), tFrom = Math.max(0, Math.min(tps.length - LIMITS.tiles, tps.findIndex(t => v.inView(t))));
   const tList = tOpen ? tps : tps.slice(tFrom, tFrom + LIMITS.tiles);

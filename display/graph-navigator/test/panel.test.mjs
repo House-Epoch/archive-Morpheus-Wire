@@ -179,3 +179,21 @@ test('a person shows folded Inner life, Narrator and Perspective sections only w
   assert.doesNotMatch(bare, /Inner life|aria-label="Narrator"|aria-label="Perspective"/);
   assert.doesNotMatch(detailHtml(view(), node('cast_jun'), parts()), /Inner life/);
 });
+
+test('a wearer panel lists its outfit pictures under Appearance, named by outfit and opening it; they leave Media', () => {
+  const v = view();
+  const outfit = { id: 'wardrobe_mei_coat', type: 'L4.WARDROBE', label: 'Navy coat' };
+  const nodes = v.node;
+  v.node = id => id === outfit.id ? outfit : nodes(id);
+  const mei = { ...node('cast_mei'), media: [...node('cast_mei').media,
+    { media_id: 'm_coat_icon', thumbnail_url: 'https://cdn.test/coat-icon.webp', role: 'state', slot: 'state_icon', label: 'Navy coat', section: 'appearance', source_node: outfit.id },
+    { media_id: 'm_coat_sheet', thumbnail_url: 'https://cdn.test/coat-sheet.webp', role: 'state', slot: 'wardrobe', label: 'Navy coat', section: 'appearance', source_node: outfit.id }] };
+  const html = detailHtml(v, mei, parts());
+  const [mediaPart, lookPart] = html.split('aria-label="Appearance"');
+  assert.ok(lookPart, 'an Appearance section');
+  assert.ok(!mediaPart.slice(mediaPart.indexOf('aria-label="Media"')).includes('coat-'), 'outfit pictures are not repeated under Media');
+  assert.match(lookPart, /coat-icon\.webp[\s\S]*coat-sheet\.webp/);
+  assert.match(lookPart, /<span>Navy coat<\/span>/);
+  assert.match(lookPart, /data-node="wardrobe_mei_coat">Open outfit</);
+  assert.doesNotMatch(text(lookPart.split('</section>')[0]), /wardrobe_|m_coat/, 'no ids in the words');
+});
