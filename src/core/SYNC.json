@@ -1,10 +1,10 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "f58997ff3f106774dc5a62a130f0b4cf02307f8d",
+  "commit": "5aa4d55164fd62a43a5960923eb20ea9e9fba344",
   "files": {
     "src/core/app.js": "d7219927572fa00cb91f69d43ef7aa55fb08ceeff11133e300f3f9855beb87bc",
     "src/core/board-policy.js": "c79eb238657b93aed3e3aef0d71d2d2a614288706f405c027031ded2c74fa14f",
-    "src/core/chat-preview.js": "a3b13f077408a10382231b943a4984e03fcc0caca0e8992cbfe7736a171e5ba3",
+    "src/core/chat-preview.js": "f85b2d5d30bcdeb498ddabf85780a7f3234cf216c42e7dd815c222cb2ba0de2e",
     "src/core/compose/assembly.js": "a8865477b6a676db96150840c3a9e03b68e17b60c1b1f38dc1c6da682167b846",
     "src/core/compose/cast-cells.js": "7b423bfb4639b43cdbc66f3bf2dc78d546aa8e25fe303d56e8fc24614fc07cdb",
     "src/core/compose/cast-template.js": "7dadd8a198ed1fbb26ec6be9e716b24f71fc16ef5626f49a6ac34a7d9894031d",
@@ -21,7 +21,7 @@
     "src/core/compose/style-transfer.js": "5cfd9ced194fe27414d3de5c91d9f589cd12108b7ce097067410cd13c0033d68",
     "src/core/compose/text.js": "f34ffaaa1abb44aeb455e162dba6f5084a2efaf941a5d45ad9f3b8b4a64fe41c",
     "src/core/config.js": "ca74d7e2fe5384b8459f34e6000174c9c33dbb9d9e0aecbec8cb991a77ad379a",
-    "src/core/db.js": "71a81e412c0a343cb72ec14bb948496cad06278c0503e9168fe1c7d79c96d4fe",
+    "src/core/db.js": "4bf4767181e327bca7971ff9514cd29dce304185e8253c731295958bfa508466",
     "src/core/delete-project.js": "777c0e2739d3c2862f5719f6e12a8085a217440f48d9b9ced8ecac61d93ed5f9",
     "src/core/execution/approval.js": "c2a58541fa60cb315e7fb641e1e0fd3b56a54fedf379d9d6e84988fffa24122e",
     "src/core/execution/audio-segment.js": "72366b6a7cf57396b5d226d6fb5f344aa3beaee94c04d1ce2c96d8c231d20bd9",
