@@ -878,7 +878,7 @@ export class GraphNavigator {
   // in focus the others' titles fade but stay.
   private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
     const k = this.world.scale.x;
-    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    const boxes: { x: number; y: number; w: number; h: number; id?: string }[] = [];
     // time point numbers, pinned under their points
     const pins: { n: N; s: string }[] = [];
     if (this.anchored) for (const t of this.tps) if (t && t.act) pins.push({ n: t, s: String(t.timeIndex! + 1) });
@@ -934,12 +934,20 @@ export class GraphNavigator {
       if (Math.abs((n.lw ?? 0) - lw) > 4 || Math.abs((n.lh ?? 0) - lh) > 4) { n.lw = lw; n.lh = lh; changed = true; }
     }
     if (changed && (this.selected || !this.hover)) { this.refreshCollide(); this.reheat(0.12); }
-    // place: every title shows; one that would overlap a title already placed moves under its node, then a line further up
+    // place: above the node, else under it, else a line further up. Characters, locations and the node in focus always show their
+    // title (Nik 2026-11-06); any other title that fits nowhere is left out, so the small dots under the large main cast do not
+    // pile their names on one another or over a character's circle.
     const lg = this.leaderG.clear(), pad = 3 / k;
     for (const d of nodes) if (isDialogue(d.type) && d.a > .15) { const b = this.bb(d); if (!b.dot) boxes.push({ x: d.x!, y: d.y!, w: b.w, h: b.h }); }
-    const clashes = (x: number, y: number, w: number, h: number) => boxes.some(o => Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
+    for (const d of nodes) if (isCast(d.type) && !this.extras.has(d.id) && d.act > 0 && d.a > .15) {
+      const f = this.frameImages.get(d.id)?.texture ? this.frameSize(d) : { w: d.r * 2, h: d.r * 2 };
+      boxes.push({ id: d.id, x: d.x!, y: d.y!, w: f.w, h: f.h });
+    }
+    const clashes = (id: string, x: number, y: number, w: number, h: number) => boxes.some(o => o.id !== id && Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
     for (const it of items) {
-      const y = [it.y, it.below, it.y - it.h - pad].find(c => !clashes(it.x, c, it.w, it.h)) ?? it.y;
+      const fits = [it.y, it.below, it.y - it.h - pad].find(c => !clashes(it.n.id, it.x, c, it.w, it.h));
+      if (fits === undefined && it.n !== focus && !isCast(it.n.type) && !/(^|\.)(location|place|setting)s?$/i.test(it.n.type)) { it.t.visible = false; continue; }
+      const y = fits ?? it.y;
       boxes.push({ x: it.x, y, w: it.w, h: it.h });
       it.t.visible = true; it.t.position.set(it.x, y);
       const faded = focus && it.n !== focus && !near!.has(it.n.id);
