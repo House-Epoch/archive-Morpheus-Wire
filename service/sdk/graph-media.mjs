@@ -12,6 +12,22 @@ const profileScore=m=>m.role==='icon'?0:m.slot?.includes('icon')?1:m.role==='ref
 const frameScore=m=>m.role==='frame'?0:4;
 // An outfit's pictures in its details panel: its icon crop first, then its sheet, then the other crops.
 const outfitScore=m=>m.slot==='state_icon'?0:['wardrobe','cast_state'].includes(m.slot)?1:2;
+// A picture's caption in plain words, never a slot name: "Outfit", "Turnaround", a crop's part ("Torso"), "Top-down view".
+const PART={face:'Face',torso:'Torso',full:'Full body',back:'Back',side:'Side',bust:'Bust',head:'Head',hands:'Hands'};
+const ROLE={icon:'Icon',sheet:'Sheet',reference:'Reference',state:'Outfit',frame:'Frame',board:'Board',clip:'Clip',style_ref:'Style reference'};
+export function plainLabel({role,slot=''}={}){
+ if(role==='style_ref')return 'Style reference';
+ if(slot==='state_icon')return 'Outfit';
+ if(slot==='wardrobe'||slot==='cast_state')return 'Outfit sheet';
+ if(slot==='cast_turnaround')return 'Turnaround';
+ if(slot==='location_topdown')return 'Top-down view';
+ if(/(^|_)frame$/.test(slot))return 'Frame';
+ const part=/_([a-z]+)$/.exec(slot)?.[1];
+ if(PART[part])return PART[part];
+ if(/_icon$/.test(slot))return 'Icon';
+ if(/^location_/.test(slot))return 'Location';
+ return ROLE[role]||'Picture';
+}
 const byPreference=(score)=>((a,b)=>score(a)-score(b)||(b.sequence||0)-(a.sequence||0));
 const pushUnique=(list,seen,item)=>{
  const key=[item.media_id,item.source_node||'',item.time_point||''].join(':');
@@ -42,7 +58,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      slot:link.slot||'',workspace_id:link.workspace_id||null,time_point:link.time_point||null,
      source_node:target,sequence:number(link.request_seq)||0,
      width:number(asset.width),height:number(asset.height),mime_type:'image/webp',
-     label:link.role==='style_ref'?'Style reference':String(link.slot||link.role||'Image').replaceAll('_',' ')};
+     label:plainLabel(link)};
    const list=mediaByNode.get(target)||[];list.push(img);mediaByNode.set(target,list);
  }
  const appearances=new Map();

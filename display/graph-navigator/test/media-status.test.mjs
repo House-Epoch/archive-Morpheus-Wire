@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { mediaStatusText } from '../src/media-status.ts';
 
 test('the notice shows while pictures are being made or cannot be read, and never once they are in', () => {
-  assert.equal(mediaStatusText({ status: 'partial', pending: 12 }), 'Pictures loading');
-  assert.equal(mediaStatusText({ status: 'unavailable', pending: 0 }), 'Pictures unavailable. Retrying');
+  assert.equal(mediaStatusText({ status: 'partial', pending: 12 }), 'Loading pictures');
+  assert.equal(mediaStatusText({ status: 'unavailable', pending: 0 }), 'Retrying pictures');
   assert.equal(mediaStatusText({ status: 'ready', pending: 0 }), null);
   assert.equal(mediaStatusText(undefined), null, 'a graph from before the field says nothing');
 });

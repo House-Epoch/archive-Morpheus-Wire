@@ -137,7 +137,7 @@ export class GraphNavigator {
           <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[13px] font-medium shadow-lg shadow-black/40">
             ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" title="${MODE_HINTS[m]}" class="gn-mode h-8 rounded-full px-4 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
           </div>
-          <div data-media-status role="status" aria-live="polite" hidden class="gn-media-status pointer-events-none absolute bottom-3 left-4 z-10 flex items-center gap-2 rounded-full bg-ink-950/85 px-3 py-1.5 text-[12px] text-ink-200 shadow-lg shadow-black/40"><span class="gn-media-status-dot" aria-hidden="true"></span><span data-media-status-text></span></div>
+          <div data-media-status role="status" aria-live="polite" class="pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2"><div data-media-status-pill hidden class="gn-media-status flex items-center gap-2 rounded-full bg-ink-950/85 px-3 py-1.5 text-[12px] text-ink-100 shadow-lg shadow-black/40"><span class="gn-media-status-dot" aria-hidden="true"></span><span data-media-status-text></span></div></div>
         </div>
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
@@ -250,12 +250,15 @@ export class GraphNavigator {
     this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
     for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
-  // The pictures notice: shown while the graph's previews are still being made or could not be read (src/media-status.ts).
+  // The pictures notice under the view toggle: shown while the graph's previews are still being made or could not be read
+  // (src/media-status.ts). The live region stays rendered so screen readers announce it; only its pill hides. Unchanged text
+  // is not rewritten, so a stream of snapshots does not repeat the announcement.
   private showMediaStatus(g: Graph) {
-    const text = mediaStatusText(g.project?.media);
-    this.el.mediaStatus.hidden = !text;
-    this.el.mediaStatus.dataset.state = g.project?.media?.status ?? '';
-    this.el.mediaStatus.querySelector<HTMLElement>('[data-media-status-text]')!.textContent = text ?? '';
+    const text = mediaStatusText(g.project?.media) ?? '', label = this.el.mediaStatus.querySelector<HTMLElement>('[data-media-status-text]')!;
+    if (label.textContent === text) return;
+    const pill = this.el.mediaStatus.querySelector<HTMLElement>('[data-media-status-pill]')!;
+    pill.hidden = !text; pill.dataset.state = g.project?.media?.status ?? '';
+    label.textContent = text;
   }
   // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
   async sync(g: Graph) {

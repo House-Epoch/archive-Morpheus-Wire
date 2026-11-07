@@ -31,12 +31,12 @@
 .sa-graph-navigator button, .sa-graph-navigator input { font: inherit; color: inherit; background: none; }
 /* Focus / Detailed toggle at the top centre: the chosen view reads in the focus colour (after the reset above, which strips button colours). */
 .sa-graph-navigator .gn-modes { border: 1px solid var(--color-ink-700); }
-/* The pictures notice (src/media-status.ts): a pulsing dot while previews load, a still amber one while they cannot be read. */
+/* The pictures notice (src/media-status.ts): a pulsing dot while previews load, a slower amber one while the read is retried. */
 .sa-graph-navigator .gn-media-status { border: 1px solid var(--color-ink-700); }
 /* Tailwind's flex would otherwise keep a hidden notice drawn as an empty pill. */
 .sa-graph-navigator .gn-media-status[hidden] { display: none; }
-.sa-graph-navigator .gn-media-status-dot { width: 7px; height: 7px; border-radius: 9999px; background: rgb(92, 200, 255); animation: gn-media-pulse 1.2s ease-in-out infinite; }
-.sa-graph-navigator .gn-media-status[data-state="unavailable"] .gn-media-status-dot { background: #f2b544; animation: none; }
+.sa-graph-navigator .gn-media-status-dot { width: 7px; height: 7px; border-radius: 9999px; background: var(--color-focus); animation: gn-media-pulse 1.2s ease-in-out infinite; }
+.sa-graph-navigator .gn-media-status[data-state="unavailable"] .gn-media-status-dot { background: var(--color-solo); animation-duration: 2.4s; }
 @keyframes gn-media-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sa-graph-navigator .gn-media-status-dot { animation: none; } }
 .sa-graph-navigator .gn-mode { color: #9aa3b8; }
@@ -129,6 +129,11 @@
 .mwp-media figcaption { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; font-size: 11px; color: var(--color-ink-300); min-width: 0; }
 .mwp-media figcaption span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mwp-media .mwp-link { padding: 0 8px 6px; font-size: 11px; }
+/* An outfit card in a person's Appearance: the whole card opens the outfit. */
+.mwp-look { display: block; min-width: 0; padding: 0; text-align: left; border-radius: 10px; overflow: hidden; background: var(--color-ink-900); border: 1px solid var(--color-ink-700); color: var(--color-ink-100); cursor: pointer; transition: border-color .15s; }
+.mwp-look:hover, .mwp-look:focus-visible { border-color: var(--color-focus); }
+.mwp-look span { display: block; padding: 6px 8px; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .mwp-look { transition: none; } }
 .mwp-tag { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 600; letter-spacing: .04em; color: var(--color-ink-900); background: var(--mwp-accent); }
 
 /* (4) time points */

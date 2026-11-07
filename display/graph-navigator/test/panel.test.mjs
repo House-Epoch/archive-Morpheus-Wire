@@ -180,7 +180,7 @@ test('a person shows folded Inner life, Narrator and Perspective sections only w
   assert.doesNotMatch(detailHtml(view(), node('cast_jun'), parts()), /Inner life/);
 });
 
-test('a wearer panel lists its outfit pictures under Appearance, named by outfit and opening it; they leave Media', () => {
+test('a wearer panel lists each outfit once under Appearance: its picture and name, the card opening it; none stay in Media', () => {
   const v = view();
   const outfit = { id: 'wardrobe_mei_coat', type: 'L4.WARDROBE', label: 'Navy coat' };
   const nodes = v.node;
@@ -192,8 +192,11 @@ test('a wearer panel lists its outfit pictures under Appearance, named by outfit
   const [mediaPart, lookPart] = html.split('aria-label="Appearance"');
   assert.ok(lookPart, 'an Appearance section');
   assert.ok(!mediaPart.slice(mediaPart.indexOf('aria-label="Media"')).includes('coat-'), 'outfit pictures are not repeated under Media');
-  assert.match(lookPart, /coat-icon\.webp[\s\S]*coat-sheet\.webp/);
-  assert.match(lookPart, /<span>Navy coat<\/span>/);
-  assert.match(lookPart, /data-node="wardrobe_mei_coat">Open outfit</);
+  const looks = lookPart.split('</section>')[0];
+  assert.match(looks, /<span class="mwp-n">1<\/span>/, 'one card per outfit, not one per picture');
+  assert.match(looks, /coat-icon\.webp/);
+  assert.doesNotMatch(looks, /coat-sheet\.webp/, 'the other pictures stay in the outfit panel');
+  assert.match(looks, /<button type="button" class="mwp-look" data-node="wardrobe_mei_coat" aria-label="Open Navy coat">/);
+  assert.match(looks, /<span>Navy coat<\/span>/);
   assert.doesNotMatch(text(lookPart.split('</section>')[0]), /wardrobe_|m_coat/, 'no ids in the words');
 });

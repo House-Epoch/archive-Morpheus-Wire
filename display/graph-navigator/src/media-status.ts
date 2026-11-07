@@ -4,7 +4,7 @@ export type MediaState = { status?: string; pending?: number };
 
 /** Client-facing words for the notice, or null when there is nothing to say (ready, or a graph from before this field). */
 export function mediaStatusText(media: MediaState | undefined | null): string | null {
-  if (media?.status === 'partial') return 'Pictures loading';
-  if (media?.status === 'unavailable') return 'Pictures unavailable. Retrying';
+  if (media?.status === 'partial') return 'Loading pictures';
+  if (media?.status === 'unavailable') return 'Retrying pictures';
   return null;
 }

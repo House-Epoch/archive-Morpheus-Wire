@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {createSdkBridge,GRAPH_MEDIA_BUDGET_MS} from '../../service/sdk/bridge.mjs';
 import {createGraphStream,streamTicket,MEDIA_RETRY_MS} from '../../service/sdk/graph-stream.mjs';
-import {decorateGraphMedia,decorateCastIdentities} from '../../service/sdk/graph-media.mjs';
+import {decorateGraphMedia,decorateCastIdentities,plainLabel} from '../../service/sdk/graph-media.mjs';
 import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {issueToken} from '../../service/sa/auth.mjs';
@@ -105,8 +105,17 @@ test('an outfit opens on its own picture in the details panel; its frame stays p
   assert.equal(suit.thumbnail_url,undefined,'a wardrobe frame shows no picture');
   assert.deepEqual(suit.media.map(m=>m.media_id),['media_suit_icon','media_suit_sheet','media_suit_torso'],'panel: icon crop, then sheet, then crops');
   assert.equal(suit.media[0].section,'profile');
+  assert.deepEqual(suit.media.map(m=>m.label),['Outfit','Outfit sheet','Torso'],'captions in plain words, never slot names');
   assert.equal(dre.thumbnail_url,'https://storage.example/dre_icon.webp','the wearer frame is its base icon, never an outfit');
   const appearance=dre.media.filter(m=>m.section==='appearance');
   assert.deepEqual(appearance.map(m=>m.media_id),['media_suit_icon','media_suit_sheet','media_suit_torso']);
   assert.ok(appearance.every(m=>m.label==='Flight suit'),'the wearer panel labels each outfit picture with the outfit name');
+});
+
+test('captions are plain words, never slot names',()=>{
+  const cases=[[{role:'icon',slot:'base_icon'},'Icon'],[{role:'sheet',slot:'cast_turnaround'},'Turnaround'],[{role:'reference',slot:'cast_face'},'Face'],
+    [{role:'reference',slot:'cast_full'},'Full body'],[{role:'state',slot:'state_icon'},'Outfit'],[{role:'state',slot:'wardrobe'},'Outfit sheet'],
+    [{role:'state',slot:'cast_state_torso'},'Torso'],[{role:'icon',slot:'location_icon'},'Icon'],[{role:'reference',slot:'location_topdown'},'Top-down view'],
+    [{role:'frame',slot:'storyboard_frame'},'Frame'],[{role:'style_ref',slot:'style_reference'},'Style reference'],[{role:'reference',slot:'prop_grid_cell'},'Reference'],[{},'Picture']];
+  for(const [link,want] of cases)assert.equal(plainLabel(link),want,JSON.stringify(link));
 });
