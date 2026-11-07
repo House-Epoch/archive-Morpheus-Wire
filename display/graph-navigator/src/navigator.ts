@@ -898,7 +898,9 @@ export class GraphNavigator {
     const inView = (n: N) => { const sx = n.x! * k + this.world.x, sy = n.y! * k + this.world.y; return sx > -40 && sx < this.W + 40 && sy > -20 && sy < this.H + 20; };
     const pick: N[] = nodes.filter(n => named(n) && n.act > 0 && n.a > .1);
     if (focus && named(focus) && !pick.includes(focus)) pick.push(focus);
-    const ranked = pick.filter(n => n === focus || inView(n)).sort((a, b) => Number(b === focus) - Number(a === focus) || b.r - a.r).slice(0, 160);
+    // characters, extras included, rank before every other kind, so a character's name always shows (Nik 2026-11-06)
+    const ranked = pick.filter(n => n === focus || inView(n))
+      .sort((a, b) => Number(b === focus) - Number(a === focus) || Number(isCast(b.type)) - Number(isCast(a.type)) || b.r - a.r).slice(0, 160);
     const top = Math.max(1, ...ranked.filter(n => n !== focus).map(n => n.r));
     const titles: Map<string, Text> = ((this as any)._titleText ??= new Map());
     const spare: Text[] = ((this as any)._titleFree ??= []);
