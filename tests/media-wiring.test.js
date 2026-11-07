@@ -293,11 +293,12 @@ test('item 7: the three skills that paraphrased these prompts say the service bu
 });
 
 // Video clip inputs (Nik 2026-10-31): six slots in a fixed order; the grounding video is optional and omitted cleanly when absent.
-test('timed prompt windows: 8 s per time point, the last end clamped to the 30 s clip (4 frames end 24–30)', async () => {
+test('timed prompt windows: 7.5 s per time point, 4 frames end exactly at the 30 s clip (22.5–30)', async () => {
   const { beatWindow } = await import('../src/core/tools/execution.js');
   const { clipSeconds } = await import('../src/core/execution/routes.js');
-  assert.deepEqual([0, 1, 2, 3].map(i => beatWindow(i, clipSeconds(4))), [[0, 8], [8, 16], [16, 24], [24, 30]]);
-  assert.deepEqual([0, 1, 2].map(i => beatWindow(i, clipSeconds(3))), [[0, 8], [8, 16], [16, 24]], '3 frames are 24 s, no clamp');
+  assert.deepEqual([0, 1, 2, 3].map(i => beatWindow(i)), [[0, 7.5], [7.5, 15], [15, 22.5], [22.5, 30]]);
+  assert.equal(beatWindow(3)[1], clipSeconds(4), '4 frames end at the clip end');
+  assert.deepEqual([0, 1, 2].map(i => beatWindow(i)), [[0, 7.5], [7.5, 15], [15, 22.5]], '3 frames are 22.5 s');
 });
 
 test('clip inputs: director board, location, cast, prop, style reference, then the grounding video (video_references) when linked', async () => {

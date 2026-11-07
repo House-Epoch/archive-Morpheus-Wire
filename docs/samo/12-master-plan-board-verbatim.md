@@ -1,5 +1,7 @@
 # STORY ATOM + MORPHEUS MASTER PLAN — full board contents (verbatim)
 
+> TIMING SUPERSEDED (Nik, 2026-11-06): one time point = 25 tokens = 7.5 s; a 4-time-point board is exactly 30 s. The 8 s, 32 s and 6 s figures below are the historical verbatim record, not the current rule.
+
 Source: FigJam "Story House" (BKy3xQMQcZ7bjM9f197yai), page "Story Atom + Morpheus  Master Plan". Extracted 2026-10-19. Every text element on the page, in reading order (top→bottom, left→right) per item. Arrows are listed as FROM → TO. Approved in full by Nik.
 
 > READING RULE (orchestrator note, not board text): Everything on this board is approved by Nik as the plan (2026-10-19). Where two items on the board disagree, the newer Oct 19 decision wins: SHARED CONTRACT rules 5 and 12-18, the green 'CLAUDE - OCT 19' sticky, DEPLOYMENT v0.2, HOST CONTRACT v0.2, and boxes marked DECIDED / LOCKED / REMOVED (Oct 19) / superseded.

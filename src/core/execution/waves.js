@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PROCESS_VERSIONS } from './process-versions.js';
 export { PROCESS_VERSIONS };
-import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, providerClipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
 import { worldsOn } from './spatial-client.js';
@@ -46,7 +46,7 @@ export const buildOrder = items => [...items].sort((a, b) => (a.stage ?? 9) - (b
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
-// One priced item for one slot of one node. A clip is priced at 8 s per time point (at most 30 s); its one automatic
+// One priced item for one slot of one node. A clip is priced at its whole provider seconds (7.5 s per time point rounded up, at most 30 s); its one automatic
 // dialogue extension is added only when clip_extend is ready/enabled.
 // An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
 export const routeName = entry => entry.route || entry.slot;
@@ -57,7 +57,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const time_point = entry.time_point ?? null;
   const params = { model: route.model, ...route.args };
   const fallback_params = route.fallback ? { model: route.fallback, ...route.fallback_args } : null;
-  const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
+  const seconds = route.per_second ? providerClipSeconds(entry.time_points?.length) : null;
   // A code route made of several pictures (cast_cells) is priced per picture.
   const main = tablePrice(params, seconds) == null ? null : round2(tablePrice(params, seconds) * (route.cells ?? 1));
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
@@ -298,7 +298,7 @@ async function withVideoPrompts(ctx, project_id, workspace_id, items) {
     const manifestInfo = inspectBoardManifest(bi);
     try {
       const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
-      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
+      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, director_board: slot('director_board'), reuse });
       out.push({ ...item, ...manifestInfo, ...(video_prompt ? { video_prompt } : {}) });
     } catch (error) {
       ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });

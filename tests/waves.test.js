@@ -4,7 +4,7 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { media, readyMedia, users, PROJECT } from './helpers.js';
 import { priceSlot } from '../src/core/execution/waves.js';
-import { CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds } from '../src/core/execution/routes.js';
+import { BOARD_CELLS, CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds, providerClipSeconds } from '../src/core/execution/routes.js';
 
 const WS = 'workspace_trailer';
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r; };
@@ -20,9 +20,11 @@ async function wired(t, env = {}) {
 }
 const payload = r => r._meta['mw/payload'];
 
-test('one time point is 8 s; a clip is at most 4 time points capped at the Seedance 30 s limit; unknown length is the maximum (Nik 2026-10-31)', () => {
-  assert.deepEqual([SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, CLIP_MAX_SECONDS], [8, 30, 30]);
-  assert.deepEqual([clipSeconds(1), clipSeconds(2), clipSeconds(3), clipSeconds(4), clipSeconds(9), clipSeconds(0), clipSeconds(undefined)], [8, 16, 24, 30, 30, 30, 30]);
+test('one time point is 7.5 s; a full board of 4 time points is exactly the Seedance 30 s limit; unknown length is the maximum; Seedance is asked for whole seconds rounded up', () => {
+  assert.deepEqual([SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, CLIP_MAX_SECONDS], [7.5, 30, 30]);
+  assert.equal(BOARD_CELLS * SECONDS_PER_TIME_POINT, CLIP_MAX_SECONDS);
+  assert.deepEqual([clipSeconds(1), clipSeconds(2), clipSeconds(3), clipSeconds(4), clipSeconds(9), clipSeconds(0), clipSeconds(undefined)], [7.5, 15, 22.5, 30, 30, 30, 30]);
+  assert.deepEqual([providerClipSeconds(1), providerClipSeconds(2), providerClipSeconds(3), providerClipSeconds(4), providerClipSeconds(9), providerClipSeconds(undefined)], [8, 15, 23, 30, 30, 30]);
 });
 
 test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points (extension added only when clip_extend is enabled)', () => {
@@ -35,13 +37,13 @@ test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboard
   assert.deepEqual([price('storyboard').params.resolution, price('storyboard').params.thinking_level], ['2k', 'high']);
   assert.deepEqual([price('comic_page').model, price('comic_page').params.resolution, price('comic_page').params.aspect_ratio, price('comic_page').credits, price('comic_page').fallback], ['nano_banana_2_1', '1k', '2:3', 1.5, 'gpt_image_2_5']);
   const clip = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] });
-  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 24, undefined, 72]);
-  const clip16 = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002'] });
-  assert.deepEqual([clip16.seconds, clip16.extension_credits, clip16.credits], [16, undefined, 48]);
+  assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 23, undefined, 69]);
+  const clip15 = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002'] });
+  assert.deepEqual([clip15.seconds, clip15.extension_credits, clip15.credits], [15, undefined, 45]);
   const clipWithExtend = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] }, { extendEnabled: true });
-  assert.deepEqual([clipWithExtend.seconds, clipWithExtend.extension_credits, clipWithExtend.credits], [24, 9, 81]);
+  assert.deepEqual([clipWithExtend.seconds, clipWithExtend.extension_credits, clipWithExtend.credits], [23, 9, 78]);
   assert.equal(price('clip', { node: 'board_0001' }).seconds, 30, 'an unknown length prices the 30 s maximum');
-  assert.equal(price('clip', { node: 'board_0001', time_points: ['time_point_0001'] }).seconds, 8, 'one time point is 8 s');
+  assert.equal(price('clip', { node: 'board_0001', time_points: ['time_point_0001'] }).seconds, 8, 'one time point is 7.5 s, asked of Seedance as 8 whole seconds');
   assert.equal(price('clip', { node: 'board_0001', time_points: Array(9).fill('time_point_0001') }).seconds, 30);
   assert.equal(clip.max_jobs, 2, 'the clip and its one automatic dialogue extension');
   assert.equal(price('voiceover').credits, 0.15);

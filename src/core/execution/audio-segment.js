@@ -1,6 +1,6 @@
 // The board's piece of the workspace song (A1), the ChatWrite cut_audio_segment step (Nik D-20261028-023): a music video clip is made
 // with its own slice of the song as an audio reference and the "maintain original audio from sample audio" preset, so the picture
-// moves to the real track. The slice sits where the board sits in the running order: 8 s per time point.
+// moves to the real track. The slice sits where the board sits in the running order: 7.5 s per time point.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

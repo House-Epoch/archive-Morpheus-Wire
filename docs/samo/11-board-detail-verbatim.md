@@ -1,5 +1,7 @@
 # 11 · BOARD DETAIL — VERBATIM (everything else the agent needs; it cannot see the board)
 
+> TIMING SUPERSEDED (Nik, 2026-11-06): one time point = 25 tokens = 7.5 s; a 4-time-point board is exactly 30 s. The 8 s, 32 s and 6 s figures below are the historical verbatim record, not the current rule.
+
 ## SCHEMA TREE — every field we expect
 PROJECT
 TIME POINT: id (stable) · order · verbatim source text · dialogue · actions[ ] · location → · cast present → · time of day → L2 node (active at T) · board slot (4 × 8 s)

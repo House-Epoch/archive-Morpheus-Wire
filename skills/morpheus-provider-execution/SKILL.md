@@ -94,7 +94,7 @@ Notes that change what you tell the person:
 - With 3D worlds on, a storyboard is one `board_frame` per time point: 1K, 16:9, image 1 the scene snapshot, then the cast, the style reference, and the location last.
 - Without worlds, a storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 2k), dissected by code;
   comic pages are Nano Banana 2.1 at 2:3 (not ready by default), fewer panels allowed.
-- A clip is 8 seconds per time point (25 words), at most 30 seconds (a board is 4 time points, 32 s of story; the clip is capped at 30 s and the last time point gets 6 s, Nik 2026-10-31), with native audio. Its approval also covers its one
+- A clip is 7.5 seconds per time point (25 tokens), at most 30 seconds (a board is 4 time points, 30 s exactly; Seedance takes whole seconds, so a 1- or 3-point clip is asked for 8 s or 23 s), with native audio. Its approval also covers its one
   automatic dialogue extension (`clip_extend`, available when that route is ready): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
   a flag and nothing more runs until the person approves.

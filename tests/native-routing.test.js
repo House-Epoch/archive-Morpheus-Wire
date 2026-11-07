@@ -238,7 +238,7 @@ test('final_prompt of a native Seedance job is the exact prompt the Higgsfield r
   };
   const session = nativeHiggsfield({ HIGGSFIELD_API_KEY: 'id:secret-value' }, fetchImpl).session();
   const imported = JSON.parse((await session.call('media_import_url', { url: 'https://storage.test/in.png', type: 'image' })).content[0].text);
-  for (const prompt of ['[Image1] is the Director Board. 0-8s: a slow push-in.', 'long beat. '.repeat(300)]) {
+  for (const prompt of ['[Image1] is the Director Board. 0-7.5s: a slow push-in.', 'long beat. '.repeat(300)]) {
     const spec = { native: { engine: 'higgsfield' }, prompt_field: 'params.prompt', arguments: { params: { model: 'seedance_2_5', prompt, duration: 16, medias: [] } } };
     await session.call('generate_video', { params: { ...spec.arguments.params, medias: [{ role: 'image_references', value: imported.media_id }] } });
     assert.equal(finalPromptOf(spec), bodies.at(-1).prompt);
