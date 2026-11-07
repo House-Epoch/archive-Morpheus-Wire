@@ -60,7 +60,11 @@ export function makeRepo(db, { auth, storage } = {}) {
       from: () => ({
         createSignedUploadUrl: async path => ({ data: { token: 'upload-token', signedUrl: signed('upload/' + path) }, error: null }),
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),
-        createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: signed(path) })), error: null }),
+        // Like Supabase: a path with no stored object answers with a per-row error and no URL.
+        createSignedUrls: async paths => {
+          const stored = new Set((await db.query("select name from storage.objects where bucket_id='mwcp-media' and name=any($1)", [paths])).rows.map(r => r.name));
+          return { data: paths.map(path => stored.has(path) ? { path, signedUrl: signed(path), error: null } : { path, signedUrl: null, error: 'Object not found' }), error: null };
+        },
         // Supabase records size and mimetype in the object metadata, which finalize checks.
         upload: async (path, body, { contentType, upsert }) => {
           if (upsert) await db.query("delete from storage.objects where bucket_id='mwcp-media' and name=$1", [path]);
