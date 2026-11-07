@@ -24,6 +24,10 @@ export function verifyStreamTicket(secret,token,now=Date.now()) {
     return v.aud==='graph-view'&&typeof v.user==='string'&&typeof v.project==='string'&&Number.isFinite(v.exp)&&v.exp>now&&v.exp<=now+300000?v:null;
   }catch{return null;}
 }
+// A graph whose pictures are still being made (or could not be read) is read again this often, not every 30 s, until they are in.
+export const MEDIA_RETRY_MS=3000;
+const mediaWaiting=graph=>graph?.project?.media&&graph.project.media.status!=='ready';
+
 export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.now}) {
   const hubs=new Map();let timer,running=false;
   // A save is several store transactions (and its records reach the base tables after them): a read while one is in
@@ -67,7 +71,8 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         for(const c of [...h.clients])if(c.exp<=now()){emit(c,'renew',{});c.res.end();h.clients.delete(c);}
         if(!h.clients.size)return;
         const revision=revisions.get(h.project)||'0';
-        if(!saving(h.project)&&(h.revision!==revision||now()-h.refreshed>=30000))await update(h,revision);
+        const every=mediaWaiting(h.graph)?MEDIA_RETRY_MS:30000;
+        if(!saving(h.project)&&(h.revision!==revision||now()-h.refreshed>=every))await update(h,revision);
         if(now()-h.heartbeat>=10000){h.heartbeat=now();for(const c of h.clients)if(!c.res.writableEnded)c.res.write(': heartbeat\n\n');}
       }));
     }catch{for(const h of hubs.values())for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}}

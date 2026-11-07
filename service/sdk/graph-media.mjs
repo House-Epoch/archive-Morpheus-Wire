@@ -10,6 +10,8 @@ const isCurrent=l=>l.is_current!==false&&!l.stale&&!l.is_stale&&l.variant!=='tag
 const asIds=value=>Array.isArray(value)?value.filter(isId):typeof value==='string'&&isId(value)?[value]:[];
 const profileScore=m=>m.role==='icon'?0:m.slot?.includes('icon')?1:m.role==='reference'?2:m.role==='sheet'?3:4;
 const frameScore=m=>m.role==='frame'?0:4;
+// An outfit's pictures in its details panel: its icon crop first, then its sheet, then the other crops.
+const outfitScore=m=>m.slot==='state_icon'?0:['wardrobe','cast_state'].includes(m.slot)?1:2;
 const byPreference=(score)=>((a,b)=>score(a)-score(b)||(b.sequence||0)-(a.sequence||0));
 const pushUnique=(list,seen,item)=>{
  const key=[item.media_id,item.source_node||'',item.time_point||''].join(':');
@@ -74,7 +76,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      for(const [id,cast] of eachPointCast)if(cast.has(n.id))memberships.add(id);
      const chronological=[...memberships].sort((a,b)=>(knownPointOrder.get(a)??Infinity)-(knownPointOrder.get(b)??Infinity));
      for(const wardrobe of appearances.get(n.id)||[]){
-       for(const asset of mediaByNode.get(wardrobe.id)||[])
+       for(const asset of (mediaByNode.get(wardrobe.id)||[]).slice().sort(byPreference(outfitScore)))
          pushUnique(items,seen,{...asset,section:'appearance',source_node:wardrobe.id,
            label:wardrobe.name||asset.label});
      }
@@ -89,6 +91,12 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      items.sort((a,b)=>({profile:0,reference:1,appearance:2,storyboard:3}[a.section||'reference']??1)-({profile:0,reference:1,appearance:2,storyboard:3}[b.section||'reference']??1));
      n.media=items;n.thumbnail_url=profile?.thumbnail_url;n.thumbnail_ratio=profile?.width&&profile?.height?profile.width/profile.height:null;
    }else{
+     // A wardrobe or state node's panel opens on its outfit picture. Its frame stays plain (decorateCastIdentities: no state link
+     // is ever a frame picture), so the outfit shows in the panel only.
+     if(['wardrobe','state'].includes(canonical?.kind)){
+       items.sort(byPreference(outfitScore));
+       if(items[0])items[0]={...items[0],section:'profile'};
+     }
      n.media=items;
      const chosen=items.slice().sort(byPreference(profileScore))[0];
      n.thumbnail_url=chosen?.thumbnail_url;

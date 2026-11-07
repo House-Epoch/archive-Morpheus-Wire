@@ -16,6 +16,7 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, typ
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
+import { mediaStatusText } from './media-status';
 import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS, type ViewMode } from './modes';
 import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
@@ -109,7 +110,7 @@ export class GraphNavigator {
   // Nodes that have had a place in the layout, so a mode switch can bring them back where they were.
   private placed = new Set<string>();
 
-  private el: { modes: HTMLElement; stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private el: { modes: HTMLElement; stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement; mediaStatus: HTMLElement };
   private panelOpen = false;
   private ready: Promise<void>;
   private keepLayout = false;
@@ -136,6 +137,7 @@ export class GraphNavigator {
           <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[13px] font-medium shadow-lg shadow-black/40">
             ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" title="${MODE_HINTS[m]}" class="gn-mode h-8 rounded-full px-4 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
           </div>
+          <div data-media-status role="status" aria-live="polite" hidden class="gn-media-status pointer-events-none absolute bottom-3 left-4 z-10 flex items-center gap-2 rounded-full bg-ink-950/85 px-3 py-1.5 text-[12px] text-ink-200 shadow-lg shadow-black/40"><span class="gn-media-status-dot" aria-hidden="true"></span><span data-media-status-text></span></div>
         </div>
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
@@ -158,7 +160,7 @@ export class GraphNavigator {
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { modes: q('modes'), stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.el = { modes: q('modes'), stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud'), mediaStatus: q('media-status') };
     this.setPanelOpen(false); this.renderModes();
     this.ready = this.init();
   }
@@ -200,6 +202,7 @@ export class GraphNavigator {
   // ───────────────────────────────────────────── data
   async load(g: Graph, view?: NavigatorViewState) {
     await this.ready; g = withoutNotes(g);
+    this.showMediaStatus(g);
     this.clearDetailScrollRestore();
     this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
@@ -247,9 +250,17 @@ export class GraphNavigator {
     this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
     for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
+  // The pictures notice: shown while the graph's previews are still being made or could not be read (src/media-status.ts).
+  private showMediaStatus(g: Graph) {
+    const text = mediaStatusText(g.project?.media);
+    this.el.mediaStatus.hidden = !text;
+    this.el.mediaStatus.dataset.state = g.project?.media?.status ?? '';
+    this.el.mediaStatus.querySelector<HTMLElement>('[data-media-status-text]')!.textContent = text ?? '';
+  }
   // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
   async sync(g: Graph) {
     await this.ready; g = withoutNotes(g);
+    this.showMediaStatus(g);
     const [oldLo]=this.windowRange(),centerId=this.tps[this.center]?.id,centerOffset=this.center-oldLo;
     const anchor=this.selected?.type===TP&&this.inWindow(this.selected.timeIndex!)?this.selected.id:centerId??this.tps[oldLo]?.id;
     const anchorOffset=(anchor?this.nodes.get(anchor)?.timeIndex??oldLo:oldLo)-oldLo;

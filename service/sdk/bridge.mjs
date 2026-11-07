@@ -65,7 +65,10 @@ const jsonResult = out => {
 
 // Picture/link blocks from Morpheus Wire ride after the text block, unchanged.
 const withBlocks=(direct,blocks)=>blocks.length?{[DIRECT_RESULT]:{...direct[DIRECT_RESULT],content:[...direct[DIRECT_RESULT].content,...blocks]}}:direct;
-export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
+// How long one graph read waits for Morpheus's media (previews included). Past it the graph is drawn without pictures and says so.
+export const GRAPH_MEDIA_BUDGET_MS=8000;
+
+export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=>console.error(JSON.stringify(rec))}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
@@ -168,24 +171,28 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           .map(r=>({source:n.id,target:r.target,kind:r.relation,...(r.position?{position:r.position}:{})}))),
       ],
     };
-    let media_status='unavailable',media_count=0;
+    // media_status: 'ready' (every picture's preview is in), 'partial' (Morpheus is still making `pending` of them) or
+    // 'unavailable' (the media read failed). It also rides in graph.project.media, so a live view shows it and reads again.
+    let media_status='unavailable',media_count=0,media_pending=0;
     try {
       const key=user+'|'+project_id;
       let cached=mediaCache.get(key);
       if(!cached||cached.expires<Date.now()){
-        const media=await projectMedia(user,project_id,2000);
+        const media=await projectMedia(user,project_id,GRAPH_MEDIA_BUDGET_MS);
         if(mediaCache.size>=256)mediaCache.delete(mediaCache.keys().next().value);
         cached={media,expires:Date.now()+1000};mediaCache.set(key,cached);
       }
       const media=cached.media;
-      media_status='ready';media_count=media.media.length;
+      media_pending=Array.isArray(media.previews_pending)?media.previews_pending.length:0;
+      media_status=media_pending?'partial':'ready';media_count=media.media.length;
       decorateGraphMedia(graph,media,workspaces,nodes,tps,{localPreviews:devMode});
-    }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
+    }catch(e){log({event:'graph_media_unavailable',project_id,code:e?.code||'MEDIA_READ_FAILED'});}
+    graph.project.media={status:media_status,pending:media_pending};
     // the active workspace's shape applies even when media is unavailable (time points with no frame show it)
     // cast identities are graph facts, not media: they apply whether or not the media handoff answered
     decorateCastIdentities(graph,nodes);
     applyAspectRatio(graph,workspaces.find(w=>w.id===project.current_workspace_id));
-    return { project_id, identity_id:project.identity_id??project.id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
+    return { project_id, identity_id:project.identity_id??project.id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, media_pending, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {

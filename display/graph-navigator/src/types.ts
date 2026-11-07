@@ -11,7 +11,8 @@ export interface GNode { id: string; type: string; label: string; props?: Record
   thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[] }
 export interface GEdge { source: string; target: string; kind?: string }
 export interface Graph {
-  project?: { id: string; name: string; note?: string };
+  /** media: the pictures' state from Story Atom's bridge ('ready' | 'partial' | 'unavailable', pending previews). */
+  project?: { id: string; name: string; note?: string; media?: { status: 'ready' | 'partial' | 'unavailable'; pending: number } };
   source?: { name: string; text: string };
   timepoints: TimePoint[]; nodes: GNode[]; edges: GEdge[];
 }

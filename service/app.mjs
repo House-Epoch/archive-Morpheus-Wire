@@ -79,7 +79,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
   const internalToken = linkToken(env);
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
-  const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
+  const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret,log});
   const navigator = navigatorModule({ dir: deps.navigatorDir, headers: cors });
   if (store.commit) store.onCommit = () => sdkBridge.stream.notify();
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
