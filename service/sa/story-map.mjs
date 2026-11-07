@@ -24,7 +24,8 @@ const normSpeaker = s => String(s ?? '')
   .toLowerCase();
 const normLineKey = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-export const SECONDS_PER_TIME_POINT = 8;
+// Nik's law: one time point = 25 tokens = 7.5 s; a 4-point board is exactly 30 s.
+export const SECONDS_PER_TIME_POINT = 7.5;
 const PRONOUN_START_RE = /^(?:he|she|they|him|her|his|their|it)\b/i;
 
 /**
