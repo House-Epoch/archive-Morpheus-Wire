@@ -11,7 +11,7 @@ Each generation: READ schema fields → FILL template ([slots] by code) → ROUT
 | Prop state grid | Seedream 5 Flash | 1 credit |
 | Every EDIT / multi-ingredient image: person_age, wardrobe, condition, prop_mode, place_landmark, sublocation, tour, location draft→icon→final, states, identity variants, style transfer, storyboards, frame edits, cover_edit | **Nano Banana 2.1** (primary) | 1.5 credits. Nik chose it knowing it costs ~1 credit more than GPT medium. GPT Image 2.5 flare medium = fallback |
 | Comic page | GPT Image 2.5 flare high | fallback nano_banana_2_1, 2:3 |
-| Video clip | Seedance 2.5 omni_reference | 480p, native audio, ≤32 s |
+| Video clip | Seedance 2.5 omni_reference | 480p, native audio, ≤30 s |
 | Voiceover | Higgsfield text2speech_v2 elevenlabs | |
 Already applied on Morpheus `samo` (commit 48d9851, `src/core/execution/plates.js`, provider-execution SKILL). Still to sweep: director-boards, moodboard, reference-plates, workflow-orchestrator, state-reference-plates skills, `src/core/tools/production.js`.
 
@@ -40,7 +40,7 @@ Prompt = source only: `[STYLE LINE] Four film frames, one per cell of image 1, i
 4 frames 1088×612 (2×2) at x 56/1200, y 56/1108; 420 px text band (dialogue + verbatim + time point). Sidebar x 3544→5023: cast area 1479×1274 + location top-down 1419×798. Cast tiers: 1 = OPTION 2 layout (A B C across, D eyes full width, E profiles full width) · 2 = two stacked sheets 1132×637 · 3–5 = column cards · 6 = 2×3 sheets 738×415 · 7–9 = front+back 234×416 · 10–18 = front only. Billing order left→right, top→bottom. User sees only the 6 frames as WebP.
 
 ## Video prompt
-`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] 16–24 s: [T3] 24–32 s: [T4]` — no media style, dialogue rides inside the source. Inputs (4): director board → location sheet → cast sheet → prop sheet.
+`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→4. 0–7.5 s: [T1] 7.5–15 s: [T2] 15–22.5 s: [T3] 22.5–30 s: [T4]` — no media style, dialogue rides inside the source. Inputs (4): director board → location sheet → cast sheet → prop sheet.
 
 ## Comic page
 `GENRE … MEDIA STYLE … Make a comic book page with panels, one per cell of image 1, in reading order. Use comic jargon: onomatopoeia, speech bubbles and captions, text EXACTLY as written in the source. 1 [T1] … 6 [T6]` Inputs: panel layout sheet · cast · location · prop · style ref. Fewer panels OK. Not dissected.

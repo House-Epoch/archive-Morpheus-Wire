@@ -24,9 +24,12 @@ const SCENES: { label: string; at: string; board?: number; who: string[]; lines?
   { label: 'EXT. COAST ROAD - MORNING', at: 'loc_coast_road', who: ['cast_mara'], props: ['prop_car'] },
 ];
 
+// One time point = 25 tokens = 7.5 s.
+const SECONDS_PER_TIME_POINT = 7.5;
+
 export function mediaStory(): Graph {
   const timepoints: TimePoint[] = SCENES.map((s, i) => ({
-    id: `tp_${String(i + 1).padStart(2, '0')}`, index: i, label: s.label, start: i * 8, end: i * 8 + 8,
+    id: `tp_${String(i + 1).padStart(2, '0')}`, index: i, label: s.label, start: i * SECONDS_PER_TIME_POINT, end: (i + 1) * SECONDS_PER_TIME_POINT,
     ...(s.board ? { thumbnail_url: pic(`board-${s.board}`), thumbnail_ratio: 1024 / BOARD_H[s.board] } : {}),
   }));
   const nodes: GNode[] = [

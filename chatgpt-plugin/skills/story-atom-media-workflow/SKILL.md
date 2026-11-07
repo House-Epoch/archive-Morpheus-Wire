@@ -10,7 +10,7 @@ OPERATOR FLOW (read first; every project, in this order)
 1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (morpheus_generate_style_reference). Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
 2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with story_atom_projects action cover. There is no cover wave.
 3. CAST IMAGES: cast and place references on nano-banana-2.1 (cast 2K, others 1K) in a references wave, or morpheus_generate_all for everything missing at one price. Review every item (REVIEW ASSIST below): keep, or redo with a reason.
-4. STORYBOARDS: a storyboards wave of 4-cell boards (2K), one per time point (8 s each). Review every frame (REVIEW ASSIST below) and keep the good ones; then the storyboard is approved (morpheus_approve_storyboard).
+4. STORYBOARDS: a storyboards wave of 4-cell boards (2K), one per time point (7.5 s each). Review every frame (REVIEW ASSIST below) and keep the good ones; then the storyboard is approved (morpheus_approve_storyboard).
 5. DIRECTOR BOARD: composed from the kept frames; Luna formats the per-board video prompt from it and the time-point slices. Show the board and the final prompt.
 6. CLIPS: an output wave on Seedance (Morpheus Wire's own key by default). A clip waits for its kept frames and its approved storyboard. That wait is by design, not a fault.
 7. ASSEMBLY: assemble the kept clips into the final cut (morpheus_start_assembly, morpheus_read_assembly).
@@ -71,7 +71,7 @@ Read the flag bucket and follow the live Story Atom skill.
 Story first: with only an idea, interview the person (goal, audience, place, what
 changes; one question per reply), then write the treatment (Title / The story
 beat by beat / Cast / Places / Look and style / Key moments) and build only after
-clear approval. A beat is one time point (about 25 tokens) and one time point is 8 seconds including music, so beats = runtime / 8 (30 s is 4 time points; the last may be 6 s). If the workspace states another value, the workspace wins.
+clear approval. A beat is one time point (about 25 tokens) and one time point is 7.5 seconds including music, so beats = runtime / 7.5 (30 s is exactly 4 time points). If the workspace states another value, the workspace wins.
 
 Build the graph with one call: `story_atom_pregraph_start {project_id}` after
 `story_atom_start` (ingest only), then poll `story_atom_run {run}` about every

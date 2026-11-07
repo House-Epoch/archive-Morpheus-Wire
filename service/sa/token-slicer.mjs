@@ -1,5 +1,5 @@
 // DETERMINISTIC 25-TOKEN SLICER (PLAN-007 Stage 0 / D-20261026-010..018)
-// Splits source text into ordered 25-token time points (1 beat ~ 25 tokens ~ 8 s ~ 1 time point).
+// Splits source text into ordered 25-token time points (1 beat ~ 25 tokens = 7.5 s = 1 time point).
 // Preserves exact source text, token_count, sequence ordinal, and character/token spans.
 import crypto from 'node:crypto';
 import { timePointId } from './ids.mjs';

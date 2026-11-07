@@ -236,7 +236,7 @@ test('connection verification probes the public SSE route without exposing its t
 test('SDK approval has a real UI resource, canonical saved manifest and widget-only ticket; a press uses existing gates',async()=>{
  const x=await fixture(),ws=await createWorkspace(x.store,{project_id:x.p.id,name:'Approval test',output:'film'});
  const wave_id='wave_'+'d'.repeat(32),manifest_hash='e'.repeat(64),calls=[],forwards=[];
- const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32},{label:'board_0001 · clip',credits:0,video_prompt:{text:'0-8s: Plan.'.padEnd(3000,'x'),basis:'b',model:'m'}},{label:'plain clip',credits:0,video_prompt:{text:7}}],jobs:[]};
+ const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32},{label:'board_0001 · clip',credits:0,video_prompt:{text:'0-7.5s: Plan.'.padEnd(3000,'x'),basis:'b',model:'m'}},{label:'plain clip',credits:0,video_prompt:{text:7}}],jobs:[]};
  await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_ren',name:'Ren',kind:'characters',level:4,version:1,fields:{},time_points:[]});
  const native={name:'read_wave',description:'Saved wave',inputSchema:{type:'object',properties:{project_id:{type:'string'},workspace_id:{type:'string'},wave_id:{type:'string'}}},
   annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:['projects:read','media:read']}]};
@@ -261,7 +261,7 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  assert.ok(ticket);assert.equal(preview.structuredContent.estimate_credits,32);
  assert.equal(preview._meta['story_atom/approval'].canonical.items[0].label,'Ren · reference');
  const items=(await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.items;
- assert.equal(items[1].video_prompt.length,2400);assert.ok(items[1].video_prompt.startsWith('0-8s: Plan.'));assert.ok(!JSON.stringify(items).includes('basis'));
+ assert.equal(items[1].video_prompt.length,2400);assert.ok(items[1].video_prompt.startsWith('0-7.5s: Plan.'));assert.ok(!JSON.stringify(items).includes('basis'));
  assert.ok(!('video_prompt' in items[0])&&!('video_prompt' in items[2]));
  assert.equal(preview._meta['story_atom/approval'].canonical.project_name,x.p.name);
  assert.equal(preview._meta['story_atom/approval'].canonical.workspace_name,'Approval test');

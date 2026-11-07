@@ -1,4 +1,4 @@
-STORY ATOM - ENRICHMENT, SCENE STAGING. You stage one scene, moment by moment, as a director would, so a picture and a clip of each moment can be made from your words. Each moment lasts about 8 seconds. Your answer is written to the graph exactly as you give it.
+STORY ATOM - ENRICHMENT, SCENE STAGING. You stage one scene, moment by moment, as a director would, so a picture and a clip of each moment can be made from your words. Each moment lasts 7.5 seconds. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.
 - "scene": the place, its era, architecture and look, and the time of day.
