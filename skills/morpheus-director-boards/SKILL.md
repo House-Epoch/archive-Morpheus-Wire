@@ -5,8 +5,8 @@ description: Generate the storyboards of a workspace - one board per four consec
 
 # Storyboards
 
-A storyboard is four film frames (a 2×2 grid) for four consecutive time points of the workspace (one time point = one frame = 8
-seconds). The four-frame grid is the storyboard; show it to the person. Code composes the director board
+A storyboard is 1 to 4 film frames (up to a 2×2 grid) for 1 to 4 consecutive time points of the workspace in a single top-level location (one time point = one sequential beat/cell, with zero fixed duration in the graph; the board's clip `duration_seconds` is set on its workspace arrangement pick).
+The frame grid is the storyboard; show it to the person. Code composes the director board
 (5040×2160) from the four kept frames for the video stage; it is the clip's first input and formats the clip's video prompt.
 It is visible like any other media (`list_media`, previews, delivery): show the person both the four frames and the director board.
 

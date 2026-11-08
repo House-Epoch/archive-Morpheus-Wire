@@ -9,6 +9,20 @@ Each approved storyboard becomes one clip of at most 30 seconds (sized by the bo
 native audio. Dialogue rides inside the source text; it is neither pre-split nor pre-stretched. Comic workspaces make
 comic pages instead (`morpheus_output_routing`).
 
+## How to Size Variable Boards (Cells `1..4`) & Clip Duration (`duration_seconds` `4s..30s`)
+
+Because `time_points` in the graph represent **what happens in sequence** (zero fixed duration), a board's **cell count (`1..4` time points)** and **clip `duration_seconds` (`4s..30s`)** are chosen in `workspace.arrangement.picks` to match what the shot showcases:
+
+1. **Match Cell Count (`1..4` time points) to Visual State Transitions in One Location:**
+   - **1-Cell Board (`1/4` — Single Hero Moment / Stinger / Establishing Hold):** Use for one sustained image, title/button stinger, quick reaction, or hero product reveal (`4s–6s`).
+   - **2-Cell Board (`2/4` — Cause & Effect / Setup & Payoff):** Use for a 2-state transition (`Before -> After`, `Approach -> Stop`, `Question -> Reaction`, `Action -> Impact`) (`6s–10s`, ~3s–5s per cell).
+   - **3-Cell Board (`3/4` — Beginning, Turn, Resolution):** Use for a 3-beat exchange or physical turn (`9s–15s`, ~3s–5s per cell).
+   - **4-Cell Board (`4/4` — Full Multi-Beat Sequence / Choreographed Scene):** Use when a location beat has 4 distinct sequential poses/moments (`8s–30s` depending on speech and motion density).
+2. **Apply the 3 Duration Sizing Laws per Board (`pick.duration_seconds`):**
+   - **Dialogue Floor (Never Starve Speech):** Spoken dialogue requires ~**2.5–3 words/sec** plus **2s** of acting/reaction breathing room (`min_seconds = Math.ceil(spoken_words / 2.8) + 2`). Never set `duration_seconds` below `min_seconds`.
+   - **Kinetic vs. Dramatic Tempo (Prevent Slow-Motion Drift):** Fast physical action or montage boards with no dialogue should run **2s–3s per cell** (`8s–12s` for a 4-cell board) so Seedance renders crisp motion rather than drifting in slow motion. Deliberate dramatic blocking or atmospheric holds run **4s–7s per cell** (`15s–28s` for a 4-cell board).
+   - **Format Cut Rhythm:** Trailers/teasers (`30s–90s`) use `4–8` boards at `6s–15s` each (mixing fast `4s–6s` hooks/stingers with `8s–15s` dramatic 4-cell turns); narrative film scenes size each board bottom-up (`12s–30s`) from its dialogue and staging weight.
+
 ## When
 
 - A clip waits, by design, for its kept frames and an approved storyboard (`approve_storyboard`). That wait is not a fault; do not try another way.

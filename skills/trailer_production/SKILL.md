@@ -28,7 +28,10 @@ Activate this skill when the creator wants to cut a theatrical trailer, teaser, 
 
 ### 4. Contiguous Single-Location Board Units
 - Standard trailer boards group `4` consecutive `time_points` in a single top-level location (`4/4` cells), starting at a clean sentence/quote boundary and ending at a complete thought (`snap: true`). Time points have no fixed duration in the graph; each board pick carries its own `duration_seconds` (e.g., 4–8 boards in a 60s teaser at 8s–15s per board).
-- If the creator explicitly designs a short stinger or custom beat pick, record the explicit `time_points` and `duration_seconds` on that pick in the workspace `arrangement`.
+- If the creator explicitly designs a short stinger or custom beat pick, record the explicit `time_points` (`1..4` cells) and `duration_seconds` (`4s..30s`) on that pick in the workspace `arrangement`:
+  - **Fast Hook / Stinger (`1–2` cells):** `4s–6s` (one arresting image or quick cause-and-effect impact).
+  - **Kinetic Montage / Action Turn (`4` cells, minimal dialogue):** `8s–10s` (`2s–2.5s` per cell window so action stays punchy).
+  - **Dramatic Dialogue / Reveal Beat (`3–4` cells with spoken hook):** `10s–16s` (sized to `Math.ceil(spoken_words / 2.8) + 2` so on-camera lines land cleanly).
 
 ### 5. Non-Linear Arrangement & Separate Narration Script
 - Order the selected picks for maximum dramatic escalation—trailer order does not need to follow chronological scene order.
