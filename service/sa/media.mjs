@@ -205,7 +205,7 @@ export function topLocation(id, byId) {
  * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
-export function boardsOf(order, timePoints, locations, arrangement = null) {
+export function boardsOf(order, timePoints, locations, arrangement = null, nodes = []) {
   const tp = new Map(timePoints.map(t => [t.id, t])), loc = new Map(locations.map(n => [n.id, n]));
   const pickOfTp = new Map();
   if (Array.isArray(arrangement?.picks)) {
@@ -215,21 +215,26 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
     }
   }
   const boards = [];
-  let cur = [], curPlace = null, curPickId = null;
+  const splitOnWardrobe = Boolean(arrangement?.split_on_wardrobe);
+  const wardrobeNodes = splitOnWardrobe && Array.isArray(nodes) ? nodes.filter(n => n?.kind === 'wardrobe') : [];
+  const outfitSigAt = id => { if (!wardrobeNodes.length) return null; const a = wardrobeNodes.filter(w => (w.time_points || []).includes(id)).map(w => w.id).sort(); return a.length ? a.join('|') : null; };
+  let cur = [], curPlace = null, curPickId = null, curOutfitSig = null;
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
-    const pickId = pickOfTp.get(id) || null;
+    const pickId = pickOfTp.get(id) || null, outfitSig = outfitSigAt(id);
     // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
     const samePick = Boolean(pickId && pickId === curPickId);
-    if (cur.length && ((!samePick && cur.length === BOARD_SIZE) || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+    if (cur.length && ((!samePick && cur.length === BOARD_SIZE) || (!samePick && place && curPlace && place !== curPlace) || (splitOnWardrobe && !samePick && outfitSig && curOutfitSig && outfitSig !== curOutfitSig) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;
       curPickId = null;
+      curOutfitSig = null;
     }
     cur.push(id);
     curPlace = place || curPlace;
     curPickId = pickId || curPickId;
+    curOutfitSig = outfitSig || curOutfitSig;
   }
   if (cur.length) boards.push(cur);
   return boards;
@@ -336,9 +341,17 @@ export async function requiredMedia(store, project_id, workspace_id) {
   // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
   // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
   // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
-  const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+  const activeWardrobeOf = (s, base) => {
+    if (base?.kind !== 'characters') return null;
+    if (typeof s.fields?.wardrobe_node === 'string' && byId.get(s.fields.wardrobe_node)?.kind === 'wardrobe') return byId.get(s.fields.wardrobe_node);
+    const sTps = new Set(s.time_points || []);
+    if (!sTps.size) return null;
+    const ownerIds = new Set([base.id, ...(base.same_as_members || [])]);
+    return nodes.find(w => w.kind === 'wardrobe' && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : (typeof w.fields?.worn_by === 'string' ? [w.fields.worn_by] : [])).some(id => ownerIds.has(rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id)) || ownerIds.has(id)) && (w.time_points || []).some(t => sTps.has(t))) ?? null;
+  };
+  const stateFields = (s, base) => { const activeWardrobe = activeWardrobeOf(s, base); return ({ of_node: base.id, ...(activeWardrobe ? { parent: activeWardrobe.id, wardrobe_node: activeWardrobe.id } : {}), differences: s.fields?.differences ?? null, time_points: s.time_points || [],
     has_media: has(currentLinks(s.media), ['state', 'reference']), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
-      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference']) })) });
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference']) })) }); };
   // a location step is filled only by a link of that very slot (one draft never fills the final; Morpheus Wire links location_final under slot location_topdown)
   const needSlot = (n, slot) => {
     const matchSlot = l => l.slot === slot || (slot === 'location_final' && l.slot === 'location_topdown');
@@ -396,13 +409,13 @@ export async function requiredMedia(store, project_id, workspace_id) {
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));
   const locNodes = nodes.filter(n => n.kind === 'locations');
-  const boards = boardsOf(ws.time_points, tps, locNodes, ws.arrangement ?? null);
+  const boards = boardsOf(ws.time_points, tps, locNodes, ws.arrangement ?? null, nodes);
   const boardsByWs = new Map();
   const getWsBoards = wId => {
     if (!wId) return null;
     if (boardsByWs.has(wId)) return boardsByWs.get(wId);
     const other = wsById.get(wId);
-    const list = other ? boardsOf(other.time_points || [], tps, locNodes, other.arrangement ?? null) : [];
+    const list = other ? boardsOf(other.time_points || [], tps, locNodes, other.arrangement ?? null, nodes) : [];
     boardsByWs.set(wId, list);
     return list;
   };

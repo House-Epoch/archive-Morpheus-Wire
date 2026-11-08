@@ -93,7 +93,7 @@ export function stripPeople(text, names = []) {
  * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
  */
 /** An overridden moment no longer shows what the graph staged: it carries its own staging or none. */
-export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : lineOf(t));
+export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : [lineOf(t), clean(t.staging)].filter(Boolean).join('; ') || null);
 
 export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
   const ov = ws?.arrangement?.overrides || ws?.overrides;
@@ -418,7 +418,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
   const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
-  const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement).find(b => b.includes(time_point));
+  const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement, nodes).find(b => b.includes(time_point));
   if (!board) throw new Error('NO_SUCH_TIME_POINT');
   const inBoard = new Set(board);
   const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
@@ -522,7 +522,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const lineAt = t => momentStaging(t, t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
     id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null));
   const time_points = rows.map(t => ({
-    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}),
+    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}), ...(Number.isFinite(Number(t.duration_seconds)) && Number(t.duration_seconds) > 0 ? { duration_seconds: Number(t.duration_seconds) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
     action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],

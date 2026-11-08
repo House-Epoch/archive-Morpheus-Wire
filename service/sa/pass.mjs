@@ -420,9 +420,18 @@ export async function changeGraph(store, { project_id, forms, written_by = 'syst
   const sum = summarize(applied);
   const [projSources, projTps, projNodes, curProj] = await Promise.all([store.list('sa_sources', { project_id }), store.list('sa_time_points', { project_id }), store.list('sa_nodes', { project_id }), store.get('sa_projects', { id: project_id }).catch(() => null)]);
   const hasPassProgress = Boolean(curProj?.graph_pass && (curProj.graph_pass.extract_through || curProj.graph_pass.cleanup_through || curProj.graph_pass.l5_through || curProj.graph_pass.last_submit));
-  if (curProj && !curProj.living_stage_completed_at && !hasPassProgress && projSources.length === 0 && projTps.length > 0 && projNodes.length > 0) {
+  const hasDirectBeats = projTps.some(t => t.source_span?.direct === true);
+  if (curProj && !curProj.living_stage_completed_at && !hasPassProgress && (projSources.length === 0 || hasDirectBeats) && projTps.length > 0 && projNodes.length > 0) {
     const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
     await store.update('sa_projects', { id: project_id }, { living_stage_completed_at: new Date().toISOString(), graph_pass: { ...passOf(curProj), extract_through: lastOrder, cleanup_through: lastOrder, l5_through: lastOrder } }).catch(() => {});
+  } else if (curProj && curProj.living_stage_completed_at && projTps.length > 0) {
+    const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+    const gp = passOf(curProj);
+    if (lastOrder > (gp.extract_through || 0)) {
+      await store.update('sa_projects', { id: project_id }, {
+        graph_pass: { ...gp, extract_through: Math.max(gp.extract_through || 0, lastOrder), cleanup_through: Math.max(gp.cleanup_through || 0, lastOrder), l5_through: Math.max(gp.l5_through || 0, lastOrder) },
+      }).catch(() => {});
+    }
   }
 
   // Collect touched time points and written entries (including `notes_added` so any silent note fallback is visible)

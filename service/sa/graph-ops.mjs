@@ -4,7 +4,7 @@ import { find, readNode, readGraph } from './reads.mjs';
 import { changeGraph } from './pass.mjs';
 
 export const GRAPH_OPS = Object.freeze(['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias']);
-const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at'];
+const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at', 'worn_by', 'wears'];
 const REF_KINDS = ['characters', 'locations'];
 const LISTS = { characters: 'cast', props: 'props' };
 const MOMENT = /^time_point_\w+$/;
@@ -173,7 +173,28 @@ async function nest(store, project, a, written_by) {
   return holds(now) ? outcome([`${c.name} is now ${said} ${holder.name}.`], []) : outcome([], [`${c.name} is not ${said} ${holder.name} yet.`]);
 }
 
-async function placeIn(store, project, c, tp, on, written_by) {
+async function placeIn(store, project, c, tpOrTps, on, written_by) {
+  const tps = Array.isArray(tpOrTps) ? unique(tpOrTps.map(moment)) : [moment(tpOrTps)];
+  const tp = tps[0];
+  if (c.kind === 'wardrobe' || c.kind === 'state') {
+    for (const t of tps) {
+      const m = await getMoment(store, project, t);
+      if (!m) return outcome([], ["I can't find that part of the story."]);
+    }
+    const curTps = c.time_point_ids ?? [];
+    if (tps.length === 1 && curTps.includes(tp) === on) {
+      return on ? outcome([`${c.name} is already in that part of the story.`], []) : outcome([], [`${c.name} is not in that part of the story.`]);
+    }
+    const nextTps = on ? unique([...curTps, ...tps]) : curTps.filter(t => !tps.includes(t));
+    const no = await writeForms(store, project, { [c.kind]: [{ node: c.node, time_points: nextTps }] }, written_by);
+    if (no) return outcome([], [`That did not change: ${refusal(no)}`]);
+    const nowNode = await getNode(store, project, c.node);
+    const nowHas = tps.every(t => (nowNode?.time_point_ids ?? []).includes(t));
+    if ((on && !nowHas) || (!on && tps.some(t => (nowNode?.time_point_ids ?? []).includes(t)))) {
+      return outcome([], [`${c.name} did not change in that part of the story.`]);
+    }
+    return on ? outcome([`${c.name} is now in that part of the story.`], []) : outcome([`${c.name} is no longer in that part of the story.`], []);
+  }
   if (!(c.kind === 'locations' || LISTS[c.kind])) return outcome([], [`${c.name} can't be placed in a part of the story.`]);
   const m = await getMoment(store, project, tp);
   if (!m) return outcome([], ["I can't find that part of the story."]);
@@ -212,11 +233,28 @@ async function link(store, project, a, written_by) {
   const x = await pickIn(store, project, a, 'node');
   if (x.stop) return x.stop;
   const c = x.node;
-  if (rel === 'present_at') return placeIn(store, project, c, moment(a.time_point), true, written_by);
+  if (rel === 'present_at') return placeIn(store, project, c, a.time_points?.length ? a.time_points : a.time_point, true, written_by);
   const y = await pickIn(store, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
   if (rel === 'persona') return persona(store, project, c, t, written_by);
+  if (rel === 'worn_by' || rel === 'wears') {
+    const w = c.kind === 'wardrobe' ? c : t.kind === 'wardrobe' ? t : null;
+    const ch = c.kind === 'characters' ? c : t.kind === 'characters' ? t : null;
+    if (!w || !ch) return outcome([], [`${c.name} and ${t.name} can't be linked as wardrobe and character.`]);
+    const extraTps = a.time_points?.length ? unique(a.time_points.map(moment)) : a.time_point ? [moment(a.time_point)] : [];
+    const nextWornBy = unique([...ids(w.fields?.worn_by), ch.node]);
+    const nextTps = extraTps.length ? unique([...(w.time_point_ids ?? []), ...extraTps]) : undefined;
+    if (ids(w.fields?.worn_by).includes(ch.node) && (!nextTps || nextTps.length === (w.time_point_ids ?? []).length)) {
+      return outcome([`${ch.name} already wears ${w.name}.`], []);
+    }
+    const no = await writeForms(store, project, {
+      wardrobe: [{ node: w.node, worn_by: nextWornBy, ...(nextTps ? { time_points: nextTps } : {}) }],
+    }, written_by);
+    if (no) return outcome([], [`${ch.name} does not wear ${w.name}: ${refusal(no)}`]);
+    const now = await getNode(store, project, w.node);
+    return ids(now?.fields?.worn_by).includes(ch.node) ? outcome([`${ch.name} now wears ${w.name}.`], []) : outcome([], [`${ch.name} does not wear ${w.name} yet.`]);
+  }
   if (rel === 'owner') {
     if (c.kind !== 'props') return outcome([], [`${c.name} can't have an owner.`]);
     if (t.kind !== 'characters') return outcome([], [`Only a character can own ${c.name}.`]);
@@ -240,11 +278,21 @@ async function unlink(store, project, a, written_by) {
   const x = await pickIn(store, project, a, 'node');
   if (x.stop) return x.stop;
   const c = x.node;
-  if (rel === 'present_at') return placeIn(store, project, c, moment(a.time_point), false, written_by);
+  if (rel === 'present_at') return placeIn(store, project, c, a.time_points?.length ? a.time_points : a.time_point, false, written_by);
   const y = await pickIn(store, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
   if (rel === 'persona') return outcome([], [`Removing a persona note from ${c.name} is not supported yet.`]);
+  if (rel === 'worn_by' || rel === 'wears') {
+    const w = c.kind === 'wardrobe' ? c : t.kind === 'wardrobe' ? t : null;
+    const ch = c.kind === 'characters' ? c : t.kind === 'characters' ? t : null;
+    if (!w || !ch || !ids(w.fields?.worn_by).includes(ch.node)) return outcome([], [`${ch?.name ?? t.name} does not wear ${w?.name ?? c.name}.`]);
+    const nextWornBy = ids(w.fields?.worn_by).filter(id => id !== ch.node);
+    const no = await writeForms(store, project, { wardrobe: [{ node: w.node, worn_by: nextWornBy }] }, written_by);
+    if (no) return outcome([], [`${ch.name} still wears ${w.name}: ${refusal(no)}`]);
+    const now = await getNode(store, project, w.node);
+    return ids(now?.fields?.worn_by).includes(ch.node) ? outcome([], [`${ch.name} still wears ${w.name}.`]) : outcome([`${ch.name} no longer wears ${w.name}.`], []);
+  }
   if (rel === 'owner') {
     if (c.kind !== 'props' || c.fields?.owner !== t.node) return outcome([], [`${t.name} does not own ${c.name}.`]);
     const no = await writeForms(store, project, { props: [{ node: c.node, owner: '' }] }, written_by);
@@ -460,6 +508,14 @@ async function move(store, project, a, written_by) {
 
 async function place(store, project, a, written_by) {
   const tps = unique((a.time_points?.length ? a.time_points : [a.time_point]).map(moment));
+  if (!roleValue(a, 'target') && roleValue(a, 'node')) {
+    const x = await pickIn(store, project, a, 'node');
+    if (x.stop) return x.stop;
+    if (x.node.kind !== 'locations') {
+      return placeIn(store, project, x.node, tps, true, written_by);
+    }
+    a = { ...a, target: x.node.node };
+  }
   const p = await pickIn(store, project, a, 'target', ['locations']);
   if (p.stop) return p.stop;
   const L = p.node;
