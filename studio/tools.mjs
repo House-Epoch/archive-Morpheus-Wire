@@ -187,39 +187,37 @@ async function workspaceSong(ctx, args) {
     idempotency_key: 'song-' + workspace_id + '-' + args.media_id }));
 }
 
-// The media service's plan_trailer takes these time point fields only and refuses others; Story Atom's story_map carries many more.
-const trailerTimePoint = t => clean({
-  time_point: t.time_point ?? t.id,
-  location: t.location ?? t.place,
-  parent_location: t.parent_location,
-  verbatim: t.verbatim ?? t.source ?? t.text,
-  action: t.resolved_action ?? t.action,
-  dialogue: Array.isArray(t.dialogue) ? t.dialogue.map(d => clean({ speaker: d.speaker, line: d.line })) : undefined,
-  cast: t.cast,
-});
+// The media service's plan_trailer takes these time point fields only and refuses others; Morpheus Wire hydrates from Story Atom directly.
+const trailerTimePoint = t => {
+  const o = typeof t === 'string' ? { time_point: t } : (t || {});
+  return clean({
+    time_point: o.time_point ?? o.id,
+    location: o.location ?? o.place,
+    parent_location: o.parent_location,
+    verbatim: o.verbatim ?? o.source ?? o.text,
+    action: o.resolved_action ?? o.action,
+    dialogue: Array.isArray(o.dialogue) ? o.dialogue.map(d => clean({ speaker: d.speaker, line: d.line })) : undefined,
+    cast: o.cast,
+  });
+};
 
 async function planTrailerWorkspace(ctx, args) {
   const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
   const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
   if (!workspace_id) throw new Error('workspace_id_required: create or select the trailer workspace first.');
-  let time_points = Array.isArray(args.time_points) && args.time_points.length ? args.time_points : null;
-  let nodes = Array.isArray(args.nodes) ? args.nodes : [];
-  if (!time_points) {
-    const map = await sa(ctx, 'story_atom_projects', { action: 'story_map', project_id, include_details: true }).catch(() => null);
-    if (Array.isArray(map?.time_points) && map.time_points.length) {
-      time_points = map.time_points;
-    } else {
-      const g = await sa(ctx, 'story_atom_graph', { project_id }).catch(() => null);
-      time_points = g?.time_points ?? [];
-      if (!nodes.length && Array.isArray(g?.nodes)) nodes = g.nodes;
-    }
-  }
   const target_seconds = Number(args.runtime_seconds ?? 60) || 60;
+  const time_points = Array.isArray(args.time_points) && args.time_points.length ? args.time_points.map(trailerTimePoint) : undefined;
+  const nodes = Array.isArray(args.nodes) && args.nodes.length ? args.nodes : undefined;
   const plan = await mw(ctx, 'plan_trailer', clean({
     project_id,
     workspace_id,
     target_seconds,
-    time_points: time_points.map(trailerTimePoint),
+    board_budget: args.board_budget,
+    include_narration: args.include_narration,
+    spoiler_line: args.spoiler_line,
+    allow_late_story: args.allow_late_story,
+    run: args.run,
+    time_points,
     nodes,
   }));
   if (plan?.arrangement) {
@@ -232,7 +230,6 @@ async function planTrailerWorkspace(ctx, args) {
   }
   return plan;
 }
-
 /** Moment ids sent with select name a running order; select alone only picks the workspace and would drop them. */
 export const workspaceArgs = a => (a?.action === 'select' && Array.isArray(a.time_points) && a.time_points.length ? { ...a, action: 'reorder' } : a);
 
@@ -614,7 +611,7 @@ const BASE_TOOLS = [
       arrangement: { type: 'object' },
       overrides: { type: 'object' },
       runtime_seconds: { type: 'integer', minimum: 1 },
-      aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
+      board_budget: { type: 'integer', minimum: 1, maximum: 16 }, include_narration: { type: 'boolean' }, spoiler_line: { type: 'string', maxLength: 60 }, allow_late_story: { type: 'boolean' }, run: { type: 'string', maxLength: 120 }, aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: conversationWorkspace,
   },
   {
