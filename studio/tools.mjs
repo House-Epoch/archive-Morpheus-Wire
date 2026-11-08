@@ -519,7 +519,7 @@ async function linkMedia(ctx, a) {
 const BASE_TOOLS = [
   {
     name: 'projects',
-    description: 'List, open, scenes, readiness, state_at, story_map, create, rename, archive, unarchive, making, confirm_story, delete_preview, delete.',
+    description: 'Manage projects, story_map, scenes, readiness, state_at, making, confirm_story.',
     params: obj({ action: { type: 'string', enum: ['list', 'open', 'scenes', 'readiness', 'state_at', 'story_map', 'create', 'rename', 'archive', 'unarchive', 'making', 'confirm_story', 'delete_preview', 'delete'] }, project_id: PID_NOTE,
       confirm_project_id:{type:'string'},
       scene_id: { type: 'string', maxLength: 80 }, node: { type: 'string', maxLength: 160 }, time_point: { type: 'string', maxLength: 60 },
@@ -604,7 +604,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Create from output/aspect; read first. Scope: graph_window, reorder.',
+    description: 'Create, read, or manage workspace.',
     params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'export_comic', 'plan_edit', 'render_edit', 'assemble', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
@@ -619,9 +619,9 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List, delivery link, link (media_id or explore_id to node/name in role; never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
+    description: 'List, delivery, link (never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 }, frame: { type: 'integer', minimum: 1, description: 'edit_image: frame number.' },
-      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Place or time point slot.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
       node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
@@ -823,7 +823,7 @@ const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status',
 const BUILD_TOOLS = ['build_graph', 'build_graph_status'];
 const PHASE_ONLY = {
   // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
-  STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
+  STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields', 'workspace', 'graph_node', 'graph_window'],
   UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
   STOPPED: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
   GRAPH_WAIT: GRAPH_TOOLS,
@@ -858,6 +858,8 @@ export async function runTool(ctx, name, rawArgsJson, tools = TOOLS) {
   if (name === 'read_skill' && tools === TOOLS && CHAT_SKILL_NAMES.includes(args?.name)) return runTool(ctx, 'skill', JSON.stringify({ action: 'load', name: args.name }), tools);
   // And the other way: a guide name (story-atom, morpheus-...) loaded with the skill tool is read with read_skill.
   if (name === 'skill' && tools === TOOLS && args?.action === 'load' && !CHAT_SKILL_NAMES.includes(args?.name) && Object.hasOwn(SKILLS, args?.name ?? '')) return runTool(ctx, 'read_skill', JSON.stringify({ name: args.name }), tools);
+  if (name === 'skill' && tools === TOOLS && args?.action === 'load' && /^morpheus_/i.test(String(args?.name ?? ''))) return runTool(ctx, 'read_skill', JSON.stringify({ name: 'morpheus-skills', skill: args.name }), tools);
+  if (name === 'read_skill' && tools === TOOLS && /^morpheus_/i.test(String(args?.name ?? ''))) return runTool(ctx, 'read_skill', JSON.stringify({ name: 'morpheus-skills', skill: args.name }), tools);
   const v = validateArgs(tool.params, args);
   if (!v.ok) { logFailure(ctx, name, 'validate', 'invalid_arguments: ' + v.errors.slice(0, 3).join('; ')); return { ok: false, data: { error: 'invalid_arguments', errors: v.errors } }; }
   try { return { ok: true, data: await tool.handler(guardCtx(ctx), args) }; }

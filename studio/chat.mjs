@@ -495,7 +495,17 @@ export const LOOK_QUESTION = 'Shall I sketch a few looks from the world of the s
 export const PLACE_QUESTION = 'Shall I sketch the main place of the story first?';
 export const PLACE_QUESTION_2 = 'Shall I sketch the place the story keeps returning to?';
 // Once every gap is answered: the forward question for the stored making, then the opening-moment question (a build, or no making yet).
-export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard with the opening scene?', comic: 'Shall we start the first page with the opening scene?', video: 'Shall we start the first shot with the opening scene?' };
+export const FORWARD_QUESTION = {
+  storyboard: 'Shall we start the storyboard with the opening scene?',
+  comic: 'Shall we start the first page with the opening scene?',
+  video: 'Shall we start the first shot with the opening scene?',
+  film: 'Shall we start the first shot with the opening scene?',
+  trailer: 'Shall we start the first shot with the opening scene?',
+  social: 'Shall we start the first shot with the opening scene?',
+  music_video: 'Shall we start the first shot with the opening scene?',
+  product_showcase: 'Shall we start the first shot with the opening scene?',
+  custom: 'Shall we start the first shot with the opening scene?',
+};
 // The forward steps after the cover, in phase order: cast looks, then places (world), then the storyboard.
 export const CAST_FORWARD = 'Shall we pin down how each main character looks next?';
 export const WORLD_FORWARD = 'Shall we picture the main places next?';

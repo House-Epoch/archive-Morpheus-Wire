@@ -57,7 +57,7 @@ const log = (event, fields = {}) => console.log(JSON.stringify({ t: new Date().t
 // The server's own client: the secret key, never sent to a browser.
 const supabase = (!DEV_NO_AUTH && SUPABASE_URL && SUPABASE_SECRET_KEY) ? createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-});
+}) : null;
 
 /** Throws on a Supabase error, so a failed write never passes for a saved one. */
 function must({ data, error }, what) {
