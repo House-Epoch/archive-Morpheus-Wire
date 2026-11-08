@@ -25,6 +25,7 @@ import { ownedProject, findOrCreateUser } from './projects.mjs';
 import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listApiKeys } from './auth.mjs';
 import { requiredMedia, workspaceNodes, linkMedia, frameFlag } from './media.mjs';
 import { graphFields, boardInputs } from './media-inputs.mjs';
+import { readStoryMap } from './reads.mjs';
 import { mediaIntake } from './media-intake.mjs';
 import { markChangedMedia, staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
@@ -104,6 +105,7 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     b.project_id = project_id;
     if(path==='/internal/verify_approval_confirmation')return {status:200,body:await verifyApprovalConfirmation(store,user,b)};
     if (path === '/internal/workspace_nodes') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: await workspaceNodes(store, project_id, b.workspace_id) }; }
+    if (path === '/internal/story_map') return { status: 200, body: await readStoryMap(store, project_id, { include_details: true }) };
     if (path === '/internal/required_media') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await requiredMedia(store, project_id, b.workspace_id) } }; }
     // the inputs for a route: {media_style, style_ref (media id), style_line} + contents / location slice, or identity fields for a cast node
     if (path === '/internal/graph_fields') {
