@@ -1,6 +1,6 @@
 import { ownedProject } from '../sa/projects.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
-import { readStoryMap } from '../sa/reads.mjs';
+// Story Atom remains the graph authority.
 import { linkToken } from '../sa/dev-link.mjs';
 
 // The separate Morpheus service owns every schema, price, job and provider call.
@@ -87,7 +87,7 @@ const PASS_BLOCKS=new Set(['image','resource_link','resource']);
 const blocksOf=content=>Array.isArray(content)?content.filter(b=>b&&typeof b==='object'&&PASS_BLOCKS.has(b.type)&&(b.type!=='image'||(typeof b.data==='string'&&typeof b.mimeType==='string'))):[];
 const cleanUrl=url=>String(url||'').replace(/[<>\r\n()]/g,encodeURIComponent);
 const cleanLabel=label=>String(label||'Media').replace(/[\[\]\r\n]/g,' ').trim()||'Media';
-const toTrailerTp=(t,fb=null)=>{const id=t?.time_point??t?.id??fb?.id,loc=t?.location??t?.place??fb?.place??fb?.location??null,parentLoc=t?.parent_location??fb?.parent_location??null,verbatim=String(t?.verbatim??t?.source??t?.clean_text??t?.text??fb?.clean_text??fb?.text??'').slice(0,2000),action=String(t?.action??t?.resolved_action??fb?.resolved_action??fb?.action??verbatim).slice(0,2000),rawD=Array.isArray(t?.dialogue)&&t.dialogue.length?t.dialogue:(Array.isArray(fb?.dialogue)?fb.dialogue:[]),dialogue=rawD.map(d=>typeof d==='string'?{line:d}:d).filter(d=>d&&typeof d.line==='string'&&d.line.trim()).slice(0,20).map(d=>({...(typeof(d.speaker_name||d.speaker)==='string'&&(d.speaker_name||d.speaker).trim()?{speaker:String(d.speaker_name||d.speaker).trim().slice(0,160)}:{}),line:d.line.trim().slice(0,1000)})),rawC=Array.isArray(t?.cast)&&t.cast.length?t.cast:(Array.isArray(fb?.cast)?fb.cast:[]),cast=rawC.filter(c=>typeof c==='string'&&c).slice(0,30);return{...(id?{time_point:id}:{}),location:loc,...(parentLoc?{parent_location:parentLoc}:{}),...(verbatim?{verbatim}:{}),...(action?{action}:{}),...(dialogue.length?{dialogue}:{}),...(cast.length?{cast}:{})};};
+// Clean display label helper above.
 const DISPLAY_INSTRUCTION='Lead with a plain clickable link (display.link_markdown) on Claude and for all video clips; on ChatGPT include display.markdown for images. The MCP App view renders the contained image or video player inline. Never wrap URLs in <...>.';
 const MAX_RESPONSE_BYTES=16*1024*1024;   // inline image blocks are base64 in the same JSON body
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -184,23 +184,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     const native=name.slice(PREFIX.length);
     let out;
-    try{
-      let callArgs=args;
-      if(native==='plan_trailer'&&typeof args.project_id==='string'){
-        const map=await readStoryMap(store,args.project_id,{include_details:true}).catch(()=>null);
-        if(Array.isArray(map?.time_points)&&map.time_points.length){
-          const byId=new Map(map.time_points.map(t=>[t.id,t]));
-          const callerTps=Array.isArray(args.time_points)&&args.time_points.length?args.time_points:null;
-          const maxTps=Number(tool.inputSchema?.properties?.time_points?.maxItems)||5000;
-          const hydratedTps=(callerTps?callerTps.map(t=>typeof t==='string'?toTrailerTp(null,byId.get(t)||{id:t}):toTrailerTp(t,byId.get(t?.time_point??t?.id))):map.time_points.map(t=>toTrailerTp(t))).slice(0,maxTps);
-          const hasSpoilerProp=Boolean(tool.inputSchema?.properties?.spoiler_line);
-          const hasLateProp=Boolean(tool.inputSchema?.properties?.allow_late_story);
-          const autoNodes=!Array.isArray(args.nodes)||!args.nodes.length?[...(Array.isArray(map.location_roster)?map.location_roster.map(l=>({id:l.id,kind:'locations',name:l.name})):[]),...(Array.isArray(map.cast_roster)?map.cast_roster.map(c=>({id:c.id,kind:'characters',name:c.name})):[])].slice(0,5000):args.nodes;
-          callArgs={...args,time_points:hydratedTps,...(autoNodes?.length?{nodes:autoNodes}:{}),...(hasSpoilerProp&&args.spoiler_line===undefined&&map.spoiler_line?.before_time_point?{spoiler_line:map.spoiler_line.before_time_point}:{}),...(hasLateProp&&args.allow_late_story===undefined?{allow_late_story:Boolean(callerTps)}:{})};
-        }
-      }
-      out=await request(who,{action:'call',name:native,arguments:callArgs},{read:Boolean(tool.annotations?.readOnlyHint)});
-    }
+    try{out=await request(who,{action:'call',name:native,arguments:args},{read:Boolean(tool.annotations?.readOnlyHint)});}
     catch(e){
       // A lost response says nothing about whether an approved job was accepted.
       // Read its durable receipt; never suggest repeating a submission.
@@ -219,7 +203,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(!e.media_resume)e.media_resume=assemblyResume(native,args);
       throw e;
     }
-    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(native==='get_skill'?{sdk_tool_prefix_note:'On this Story Atom MCP connection, call Morpheus Wire tools with the morpheus_ prefix (for example morpheus_request_wave_approval, morpheus_generate_all, morpheus_custom_world, morpheus_custom_scene, morpheus_submit_review, morpheus_approve_storyboard).'}:{}),...(out.meta?{_meta:out.meta}:{})};
+    const result={...out.data,...(out.data.next_action?.tool&&allow.has(out.data.next_action.tool)?{next_action:{...out.data.next_action,tool:PREFIX+out.data.next_action.tool}}:{}),summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(native==='get_skill'?{sdk_tool_prefix_note:'On this Story Atom MCP connection, call Morpheus Wire tools with the morpheus_ prefix (for example morpheus_request_wave_approval, morpheus_generate_all, morpheus_custom_world, morpheus_custom_scene, morpheus_submit_review, morpheus_approve_storyboard).'}:{}),...(out.meta?{_meta:out.meta}:{})};
     const blocks=blocksOf(out.content),images=blocks.filter(b=>b.type==='image');
     const embeddedVideo=blocks.find(b=>b.type==='resource'&&/^video\//.test(b.resource?.mimeType||'')&&typeof b.resource?.blob==='string');
     const deliveries=Array.isArray(out.deliveries)?out.deliveries:[];
