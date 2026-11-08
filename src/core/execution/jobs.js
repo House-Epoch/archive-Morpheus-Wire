@@ -296,6 +296,16 @@ async function stateInputs(ctx, p, given, answer = {}) {
   if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
   const base = STATE_BASE_SLOT[p.route];
   if (!base) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const wardrobeParent = p.route === 'cast_state' && String(p.parent_node ?? '').startsWith('wardrobe_') ? p.parent_node : null;
+  if (wardrobeParent) {
+    const wSheet = (await slotLink(ctx, p.project_id, wardrobeParent, 'wardrobe')) || (await slotLink(ctx, p.project_id, wardrobeParent, 'cast_turnaround'));
+    if (given.length) {
+      if (!wSheet || given.some(i => i.media_id !== wSheet.media_id)) throw fail('state_input_not_identity', 409);
+      return { requested: orderPresetInputs(p.route, given), waiting: [] };
+    }
+    return wSheet ? { requested: [{ role: 'image_references', media_id: wSheet.media_id, node: wardrobeParent }], waiting: [] }
+      : { requested: [], waiting: [{ step: 'wardrobe', node: wardrobeParent, slot: 'wardrobe' }] };
+  }
   const own = await slotLink(ctx, p.project_id, state.of_node, base);
   if (given.length) {
     if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
@@ -382,6 +392,9 @@ export async function prepareProviderJob(ctx, p) {
     const style_image = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style');
     const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
     prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
+    if (typeof p.graph?.director_note === 'string' && p.graph.director_note.trim()) {
+      prompt = `${prompt.trim()} Director note: ${p.graph.director_note.trim()}`;
+    }
     // A world's perspective is 16:9, whatever an older wave froze.
     if (p.route === 'location_icon' && groundingLegend) {
       route = { ...base, args: { ...base.args, aspect_ratio: WORLD_ASPECT } };

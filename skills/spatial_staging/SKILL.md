@@ -21,8 +21,8 @@ Activate this skill whenever a project, location, multi-character dialogue scene
    - Place real architectural geometry (`<Room>`, `<Wall>`, `<Door>`, `<Window>`, `<Stairs>`, furniture, and named story props) first; ensure hanging or elevated items specify their height and that walkways remain clear.
    - Each turn renders a top-down orthographic view and an interior/exterior 16:9 perspective view, returning inline previews plus spatial lint feedback (room dimensions, object counts, and any plain-block warnings).
    - Use `reply: "CAMERA x y"` (or adjust `<Shot>` coordinates) to inspect different sightlines inside the space.
-3. **Commit the World (`DONE`)**:
-   - When the architecture and key furnishings read clearly, call `custom_world` with `{ project_id, workspace_id, session, reply: "DONE" }`.
+3. **Commit the World (`DONE` or Structured `commit: true`)**:
+   - You may either iterate with `session` + `reply` and finish with `reply: "DONE"`, or pass structured authoring parameters in a single call: `custom_world({ project_id, workspace_id, node: "location_<slug>", jsx: "<World>...</World>", camera: "4 1.7 6 | 0 1.4 0 | 55", commit: true })`.
    - Morpheus Wire stores the 3D world bundle and links its top-down and perspective renders onto the location node so `location_icon` and `location_final` reference jobs inherit exact room geometry.
 
 ## 3. Staging Beats & Camera Angles (`custom_scene`)
@@ -33,6 +33,7 @@ Activate this skill whenever a project, location, multi-character dialogue scene
    - Reply with a JSX `<Scene>` block containing `<Cast>`, `<Beat>`, and `<Shot>` definitions for each time point on the board.
    - Position characters and active props at their exact coordinates for each beat, and frame each `<Shot>` (wide establishing, medium two-shot, over-the-shoulder, close-up) so subjects are unobstructed.
    - Each turn renders one 16:9 camera snapshot per time point along with its visible tag legend (which characters and objects are in frame).
-3. **Commit the Scene (`DONE`)**:
-   - Reply `DONE` (`{ project_id, workspace_id, session, reply: "DONE" }`) once all beat snapshots frame the action cleanly.
-   - Morpheus Wire stores each rendered snapshot as `grounding_frame` media on its corresponding `time_point`. During the `storyboards` wave (route `board_frame` or `storyboard`), Nano Banana 2.1 paints the final storyboard frame directly over the 3D snapshot using the workspace `style_ref` and cast turnaround sheets.
+3. **Commit the Scene (`DONE` or Structured `commit: true` + `render_video: true`)**:
+   - Reply `DONE` (`{ project_id, workspace_id, session, reply: "DONE" }`) or pass structured parameters (`{ project_id, workspace_id, node: "board_0001", jsx: "<Scene>...</Scene>", commit: true, render_video: true }`) once all beat snapshots frame the action cleanly.
+   - Morpheus Wire stores each rendered snapshot as `grounding_frame` media on its corresponding `time_point`, and when `render_video: true` (or SpatialLang renders an MP4 driving video), links the MP4 driving video onto the board node (`slot: "grounding_media"`, `role: "board"`).
+   - During the `storyboards` wave (route `board_frame` or `storyboard`), Nano Banana 2.1 paints each storyboard frame directly over its 3D snapshot using the workspace `style_ref` and cast/wardrobe turnaround sheets. Once all `board_frame` items are reviewed (`keep`) and the board is approved (`approve_storyboard`), `compose_director_board` assembles the 2x2 Director Board with all active cast/wardrobe crops, and the `output` wave automatically feeds both the Director Board (Slot 1) and the 3D driving video (Slot 6 `video_references`) into Seedance 2.5.

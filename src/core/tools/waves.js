@@ -49,7 +49,7 @@ const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, 
 // graph fields (the check prepare makes); one that still cannot be prepared goes to `later` with its code, reason and missing fields, so the
 // one price covers only items that will run.
 const GENERATE_ALL_WAVES = ['references', 'storyboards', 'output'];
-const LATER = new Set(['CAST_SHEET_MISSING']);
+const LATER = new Set(['CAST_SHEET_MISSING', 'WARDROBE_SHEET_MISSING', 'LOCATION_SHEET_MISSING', 'STATE_SHEET_MISSING', 'STORYBOARD_MISSING']);
 async function generateAll(ctx, p) {
   const items = [], unrouted = [], later = [], counts = {};
   let identities = null;
@@ -66,7 +66,13 @@ async function generateAll(ctx, p) {
           const style_ref = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id, node: null }))?.style_ref;
           identities = await fillRest(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, items: found.items, style_ref });
         }
-      } else found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+      } else {
+        found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+        if (wave === 'output' && found.items.length && later.some(l => l.wave === 'storyboards')) {
+          later.push({ wave, reason: 'STORYBOARD_MISSING', details: { boards: found.items.map(i => i.node) } });
+          continue;
+        }
+      }
     } catch (error) {
       if (!LATER.has(error.message)) throw error;
       later.push({ wave, reason: error.message, details: error.details ?? null });

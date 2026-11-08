@@ -110,7 +110,7 @@ function attachSliceMeta(items, meta) {
 
 // What the model is told about each time point of the board, from Story Atom's board_inputs: its window, the verbatim words, the people
 // by name, their movement for that time point and state when known, plus surrounding 3-beat context and dialogue allowlists when present.
-export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length)) {
+export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length, bi?.duration_seconds ?? bi?.pick?.duration_seconds, bi?.time_points)) {
   const names = new Map();
   for (const x of [...(bi?.cast ?? []), ...(bi?.props ?? []), bi?.location]) if (x?.node && x?.name) names.set(x.node, x.name);
   const nameOf = x => (typeof x === 'object' && x?.name) || names.get(idOf(x)) || pretty(idOf(x));
@@ -119,7 +119,7 @@ export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length)) 
 
   const allowed_dialogue = [];
   const items = (bi?.time_points ?? []).map((tp, idx) => {
-    const [t0, t1] = beatWindow(idx, seconds);
+    const [t0, t1] = beatWindow(idx, seconds, bi?.time_points?.length, bi?.time_points);
     const window = `${t0}-${t1}s`;
     const movement = [], states = [];
     for (const c of bi.cast ?? []) {

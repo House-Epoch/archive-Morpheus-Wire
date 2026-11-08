@@ -42,7 +42,10 @@ export const stageOf = name => {
 // The order a wave's items are made in: by stage, and inside a stage an edit of another node's picture (a wardrobe state reference,
 // an age variant, a confirmed state: items naming a parent or of_node) after the identity pictures it edits, so the wearer's sheet is
 // prepared first and its outfits follow it (Nik 2026-11-06). Stable: equal items keep Story Atom's order.
-export const buildOrder = items => [...items].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || Number(Boolean(a.parent || a.of_node)) - Number(Boolean(b.parent || b.of_node)));
+export const buildOrder = items => {
+  const depRank = a => (a.route === 'cast_state' && (a.wardrobe_node || items.some(x => x.route === 'wardrobe' && (x.node === a.parent || x.parent === a.of_node))) ? 2 : Number(Boolean(a.parent || a.of_node)));
+  return [...items].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || depRank(a) - depRank(b));
+};
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
@@ -68,7 +71,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
   return {
     key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: name, stage: stageOf(name),
-    ...(entry.parent ? { parent: entry.parent } : {}),
+    ...(entry.parent ? { parent: entry.parent } : {}), ...(entry.wardrobe_node ? { wardrobe_node: entry.wardrobe_node } : {}),
     label: entry.node + ' · ' + name.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,

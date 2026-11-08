@@ -41,7 +41,7 @@ const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: med
 const graphFields = z.object({ name: z.string().trim().min(1).max(100).optional(), look: z.string().max(2000).optional(), mark: z.string().max(200).optional(),
   appearance: z.string().max(2000).optional(), age: z.string().max(100).optional(), wardrobe: z.string().max(2000).optional(),
   contents: z.array(z.string().max(200)).max(50).optional(), lighting: z.string().max(200).optional(), states: z.array(z.string().max(200)).max(35).optional(),
-  style_line: z.string().max(2000).optional(),
+  style_line: z.string().max(2000).optional(), director_note: z.string().max(1000).optional(), staging: z.string().max(1000).optional(),
   // The full Story Atom location slice (node, description, sub-locations, props, fixtures, layout notes, interior|exterior).
   // Built into CONTENTS tags by code with all people and cast and their actions stripped (presets.js locationContentsTags).
   location_slice: z.record(z.string(), z.unknown()).optional() }).strict();
@@ -141,6 +141,7 @@ export async function storyboardPlan(bi, slotsOf) {
     for (const o of c.outfits ?? []) {
       if (states.some(s => s.node === o.node)) continue;
       const imgs = await stateImages('cast', { node: o.node }, slotsOf, undefined);
+      if (!Object.keys(imgs).length) { omitted.push({ node: o.node, kind: 'wardrobe' }); continue; }
       if (Object.keys(imgs).length) {
         states.push({
           node: o.node,
@@ -182,6 +183,14 @@ export async function storyboardPlan(bi, slotsOf) {
       }
     }
     sidebar.push(sidebarEntry);
+    for (const o of c.outfits ?? []) {
+      if (!o?.node || o.node === dominantOutfit?.node || !(o.time_points ?? []).some(tp => boardTpSet.has(tp))) continue;
+      const { links: oLinks, slot: oSlot } = await slotsOf(o.node);
+      const oCur = oLinks.filter(l => !l.is_stale);
+      const oCrop = suffix => oCur.find(l => l.slot && l.slot !== 'state_icon' && l.slot.endsWith('_' + suffix))?.media_id;
+      const oPieces = Object.fromEntries([['front', oCrop('front')], ['back', oCrop('back')], ['icon', oSlot('state_icon')], ['eyes', oCrop('eyes')], ['strip', oCrop('strip')], ['sheet', oSlot('wardrobe') || oSlot('cast_state')]].filter(([, v]) => v));
+      if (Object.keys(oPieces).length) sidebar.push({ ...sidebarEntry, state_node: o.node, ...oPieces });
+    }
   }
   let location;
   if (bi.location) {

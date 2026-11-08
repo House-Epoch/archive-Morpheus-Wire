@@ -55,7 +55,8 @@ export async function sceneShots(client, jobId, count) {
   const legend = (await client.file(jobId, `video_${SCENE}/legend.txt`)).bytes.toString();
   const tags = await client.file(jobId, `video_${SCENE}/tags.json`).then((f) => JSON.parse(f.bytes.toString())).catch(() => null);
   const frameLegends = panels.map((_, i) => (tags?.frames?.[i]?.codes ? frameLegend(legend, tags.frames[i].codes) : legend));
-  return { panels, legend, frameLegends };
+  const drivingVideo = await client.file(jobId, `video_${SCENE}/${SCENE}_clean.mp4`).catch(() => client.file(jobId, `video_${SCENE}/${SCENE}.mp4`)).then(f => (f?.bytes?.length > 64 && f.bytes.subarray(4, 8).toString() === 'ftyp' ? f.bytes : null)).catch(() => null);
+  return { panels, legend, frameLegends, ...(drivingVideo ? { drivingVideo } : {}) };
 }
 
 export const newSceneState = () => ({ looks: 0, looked: false, jsx: null });
@@ -123,7 +124,10 @@ export async function worldLinkOf(ctx, project_id, place) {
 }
 
 export const boardPlace = (bi) => bi.location?.node ?? bi.time_points?.[0]?.sublocation ?? bi.time_points?.[0]?.location;
-export const castOf = (bi) => (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => ({ id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: c.outfits?.[0]?.name ?? c.wardrobe ?? null }));
+export const castOf = (bi) => (bi.cast ?? []).filter((c) => c.sheet !== 'skip').map((c) => {
+  const outfits = (c.outfits ?? []).map((o) => [o.name, o.appearance].filter(Boolean).join(': ') || o.name).filter(Boolean);
+  return { id: String(c.node).replace(/^character_/, ''), name: c.name ?? c.node, wearing: outfits.length ? outfits.join(' / ') : (c.wardrobe ?? null), ...(c.outfits?.length > 1 ? { outfits_by_time_point: c.outfits.map((o) => ({ outfit: o.name, time_points: o.time_points })) } : {}) };
+});
 
 // The stored world of a place, ready to stage in. Null when it has none.
 export async function storedWorldOf(ctx, project_id, place) {
@@ -141,6 +145,10 @@ export async function storeScene(ctx, { project_id, workspace_id, bi, made }) {
   }
   const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
   await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend, made_with: SCENE_PROCESS } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
+  if (made.drivingVideo) {
+    const vidId = await storeDerived(ctx, project_id, { bytes: made.drivingVideo, filename: 'scene_driving.mp4', mime_type: 'video/mp4', kind: 'morpheus.spatial_video/v1' });
+    await linkMedia(ctx, project_id, { node: bi.node, media_id: vidId, role: 'board', slot: 'grounding_media', workspace_id: workspace_id ?? null, association_meta: { legend } }, { idempotency_key: ('scene-vid-' + vidId).slice(0, 100) });
+  }
   ctx.log?.({ event: 'spatial_scene_made', board: bi.node, rounds: made.rounds, looks: made.looks, finished: made.finished });
   return legend;
 }

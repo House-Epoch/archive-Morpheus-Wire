@@ -168,7 +168,14 @@ export function tablePrice(params, seconds = null) {
   return e.per_second ? (seconds ? round2(e.per_second * seconds) : null) : e.credits;
 }
 // A clip lasts 8 s per time point (25 words = 1 time point = 8 s, hard rule), at most 30 s. Unknown length prices the maximum.
-export const clipSeconds = (timePoints, explicitSeconds = null) => (Number(explicitSeconds) > 0 ? Math.min(CLIP_MAX_SECONDS, Math.max(1, Number(explicitSeconds))) : Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS)));
+export const clipSeconds = (timePoints, explicitSeconds = null, tpRows = null) => {
+  if (Number(explicitSeconds) > 0) return Math.min(CLIP_MAX_SECONDS, Math.max(1, Number(explicitSeconds)));
+  if (Array.isArray(tpRows) && tpRows.some(t => Number(t?.duration_seconds) > 0)) {
+    const sum = tpRows.reduce((acc, t) => acc + (Number(t?.duration_seconds) > 0 ? Number(t.duration_seconds) : SECONDS_PER_TIME_POINT), 0);
+    return Math.min(CLIP_MAX_SECONDS, Math.max(1, Math.round(sum)));
+  }
+  return Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS));
+};
 
 // The provider arguments for a route: { params: { model, ...route args } }, the prompt at params.prompt.
 export function providerArguments(name, extra = {}, { fallback = false } = {}) {
@@ -179,4 +186,17 @@ export function providerArguments(name, extra = {}, { fallback = false } = {}) {
 }
 
 // A time point's window in the clip's timed prompt: 8 s each, the last one's end clamped to the clip (4 frames: 0–8, 8–16, 16–24, 24–30; Nik 2026-10-31).
-export const beatWindow = (idx, clipSeconds) => [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+export const beatWindow = (idx, clipSeconds, count = null, tpRows = null) => {
+  if (Array.isArray(tpRows) && tpRows.length > 0 && tpRows.some(t => Number(t?.duration_seconds) > 0)) {
+    const weights = tpRows.map(t => (Number(t?.duration_seconds) > 0 ? Number(t.duration_seconds) : SECONDS_PER_TIME_POINT));
+    const total = weights.reduce((a, b) => a + b, 0) || 1;
+    const scale = total > clipSeconds ? clipSeconds / total : 1;
+    const before = weights.slice(0, idx).reduce((a, b) => a + b, 0) * scale;
+    const after = weights.slice(0, idx + 1).reduce((a, b) => a + b, 0) * scale;
+    return [Math.round(before), idx === tpRows.length - 1 ? clipSeconds : Math.min(clipSeconds, Math.round(after))];
+  }
+  if (Number(count) > 1 && (count - 1) * SECONDS_PER_TIME_POINT >= clipSeconds) {
+    return [Math.round((idx * clipSeconds) / count), idx === count - 1 ? clipSeconds : Math.round(((idx + 1) * clipSeconds) / count)];
+  }
+  return [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
+};

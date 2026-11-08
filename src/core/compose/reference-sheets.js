@@ -58,6 +58,12 @@ export function resolveAt(entity, timePoints) {
   }
   return { node: entity.node, images: entity.images, state: false };
 }
+export function resolveAllAt(entity, timePoints) {
+  const at = [].concat(timePoints), seen = new Set(), out = [];
+  for (const t of at) { const r = resolveAt(entity, [t]); if (!seen.has(r.node)) { seen.add(r.node); out.push(r); } }
+  return out.length ? out : [resolveAt(entity, at)];
+
+}
 
 // Rows of one height for every image; the tallest rows that hold all of them. None fits at the floor height: cut the
 // lowest priority and try again. items: [{ width, height, priority }] in display order (priority: 0 = most important).

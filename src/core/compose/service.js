@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { nameOf } from '../ids.js';
 import { generationCopy, generationInput, linkMedia, tagLinkFor } from '../execution/links.js';
 import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-sheet.js';
-import { castSheet, locationSheet, missingReferences, propSheet, resolveAt } from './reference-sheets.js';
+import { castSheet, locationSheet, missingReferences, propSheet, resolveAllAt, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, checkedFrame, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
 // The cut each link was made with (the guide it was cut by): a sheet cut again by a changed guide links its new pieces.
@@ -90,7 +90,7 @@ export async function composeBoardSheets(ctx, p) {
   const castIn = [];
   for (const c of p.cast || []) {
     const at = appearsIn(c.node, tps, 'cast');
-    if (at.length) castIn.push({ node: c.node, billing: c.billing, r: resolveAt(c, at) });
+    if (at.length) { const resolved = resolveAllAt(c, at); resolved.forEach((r, idx) => castIn.push({ node: idx === 0 ? c.node : r.node, base_node: c.node, billing: idx === 0 ? c.billing : (c.billing ?? 1) + idx * 0.1, r })); }
   }
   // The top-down is the one the location links (step 3, or step 1 when the person chose to keep it): nothing is decided here.
   const locationIn = p.location ? resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, tps.map(t => t.time_point)) : null;
@@ -117,7 +117,7 @@ export async function composeBoardSheets(ctx, p) {
   const cut = {};
 
   const cast = [];
-  for (const c of castIn) cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, c.r.images, c.r.node, c.node) });
+  for (const c of castIn) cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, c.r.images, c.r.node, c.base_node ?? c.node) });
   if (cast.length) {
     const s = await castSheet(cast);
     sheets.cast = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'cast_sheet.png', kind: 'morpheus.cast_sheet/v1', internal: true, details: { ...details, cut: s.cut, dropped_cast: s.dropped_cast } });

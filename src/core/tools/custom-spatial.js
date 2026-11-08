@@ -107,8 +107,21 @@ const unchanged = async (ctx, session, what) => {
 };
 
 const needs = (what) => refuse('custom_input_missing', 400, `Send ${what}.`);
+function structuredTurns({ reply: r, jsx, camera, commit }) {
+  if (typeof r === 'string' && r.trim()) return [r];
+  const out = [];
+  if (typeof jsx === 'string' && jsx.trim()) out.push(jsx.includes('```') ? jsx : '```jsx\n' + jsx.trim() + '\n```');
+  if (camera) {
+    if (typeof camera === 'string') out.push(/^CAMERA\b/i.test(camera.trim()) ? camera.trim() : `CAMERA ${camera.trim()}`);
+    else if (Array.isArray(camera.position)) out.push(`CAMERA ${camera.position.join(' ')}${Array.isArray(camera.target) ? ' | ' + camera.target.join(' ') : ''}${camera.fov ? ' | ' + camera.fov : ''}`);
+  }
+  if (commit === true) out.push('DONE');
+  return out;
+}
 
-export async function customWorld(ctx, { project_id, workspace_id, node, edit, session: sealed, reply: text }) {
+export async function customWorld(ctx, { project_id, workspace_id, node, edit, session: sealed, reply: rawReply, jsx, camera, commit, render_video }) {
+  const turns = structuredTurns({ reply: rawReply, jsx, camera, commit });
+  const text = turns[0];
   if (!sealed && !node) throw needs('node to start, or session and reply to continue');
   if (sealed && !text) throw needs('reply with the session');
   assertOn(ctx, project_id);
@@ -128,12 +141,14 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
       const content = [...opened.content, { type: 'input_text', text: `THE PLACE AS IT STANDS\n${place}\n\nChange what is needed and send the whole place, move the camera, or answer DONE to leave it as it is.` }, ...worldLook(await worldShots(ctx.spatial, job, scope, null))];
       const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state, base: links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale)?.media_id, startLooks: 1 };
       const { data, blocks } = reply(ctx, session, { content, shots: true }, { instructions: opened.instructions });
+      if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); } return last; }
       return { summary: 'Custom world opened for editing.', data, blocks };
     }
     const job = await ctx.spatial.create();
     const opened = await openWorld(ctx.spatial, job, { location, scope, reference });
     const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state: newWorldState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
+    if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); } return last; }
     return { summary: 'Custom world started. Answer with a jsx block.', data, blocks };
   }
   const session = openSession(ctx, sealed, { kind: 'world', project_id, workspace_id });
@@ -142,7 +157,15 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
   const { state, job, scope } = session;
   const turn = await worldTurn({ client: ctx.spatial, jobId: job, scope, state, text });
   const spent = session.rounds >= session.limit;
-  if (!turn.finished && !spent) return reply(ctx, session, turn);
+  if (!turn.finished && !spent) {
+    const next = reply(ctx, session, turn);
+    if (turns.length > 1 && next.data?.session) {
+      let last = next;
+      for (const t of turns.slice(1)) { if (!last.data?.session) break; last = session.kind === 'scene' ? await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }) : await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); }
+      return last;
+    }
+    return next;
+  }
   if (!state.looked) {
     await ctx.spatial.remove(job).catch(() => {});
     throw refuse('world_not_made', 422, `No clean world after ${session.rounds} rounds. Start again.`);
@@ -166,7 +189,9 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
   return { summary: 'Custom world stored as this place\'s world.', data: { project_id, status: 'finished', finished: Boolean(turn.finished), node: session.node, stored } };
 }
 
-export async function customScene(ctx, { project_id, workspace_id, time_point, edit, session: sealed, reply: text }) {
+export async function customScene(ctx, { project_id, workspace_id, time_point, edit, session: sealed, reply: rawReply, jsx, commit, render_video }) {
+  const turns = structuredTurns({ reply: rawReply, jsx, commit });
+  const text = turns[0];
   if (!sealed && !time_point) throw needs('time_point to start, or session and reply to continue');
   if (sealed && !text) throw needs('reply with the session');
   assertOn(ctx, project_id);
@@ -193,10 +218,12 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
       const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state, base: stored.media_id, startLooks: state.looks };
       const content = [...opened.content, { type: 'input_text', text: `THE SCENE AS IT STANDS\n${jsx}\n\nChange what is needed and send the whole scene, or answer DONE to leave it as it is.` }, ...shown.content];
       const { data, blocks } = reply(ctx, session, { content, shots: shown.shots }, { instructions: opened.instructions });
+      if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }); } return last; }
       return { summary: 'Custom scene opened for editing.', data, blocks };
     }
     const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state: newSceneState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
+    if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }); } return last; }
     return { summary: 'Custom scene started. Answer with a jsx block.', data, blocks };
   }
   const session = openSession(ctx, sealed, { kind: 'scene', project_id, workspace_id });
@@ -205,7 +232,15 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
   const { state, job, count } = session;
   const turn = await sceneTurn({ client: ctx.spatial, jobId: job, count, state, text });
   const spent = session.rounds >= session.limit;
-  if (!turn.finished && !spent) return reply(ctx, session, turn);
+  if (!turn.finished && !spent) {
+    const next = reply(ctx, session, turn);
+    if (turns.length > 1 && next.data?.session) {
+      let last = next;
+      for (const t of turns.slice(1)) { if (!last.data?.session) break; last = session.kind === 'scene' ? await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }) : await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); }
+      return last;
+    }
+    return next;
+  }
   if (!state.looked) {
     await ctx.spatial.remove(job).catch(() => {});
     throw refuse('scene_not_made', 422, `No staged scene after ${session.rounds} rounds. Start again.`);
@@ -221,7 +256,10 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
     exists: session.base
       ? { code: 'scene_changed', message: 'This scene changed while you worked. Start again from the new version.', now: async () => (await sceneLinkOf(session.board))?.media_id !== session.base }
       : { code: 'scene_exists', message: 'Another writer finished this board first.', now: async () => { const now = await sceneLinkOf(session.board); return Boolean(now) && sceneIsCurrent(now, await worldLinkOf(ctx, project_id, boardPlace(bi))); } },
-    store: async () => storeScene(ctx, { project_id, workspace_id, bi, made: { ...await sceneShots(ctx.spatial, job, count), jsx: state.jsx, rounds: session.rounds, looks: state.looks, finished: Boolean(turn.finished) } }),
+    store: async () => {
+      if (render_video) await ctx.spatial.tool(job, 'spatial_scene_video', { scene: 'scene_1' }).catch(() => null);
+      return storeScene(ctx, { project_id, workspace_id, bi, made: { ...await sceneShots(ctx.spatial, job, count), jsx: state.jsx, rounds: session.rounds, looks: state.looks, finished: Boolean(turn.finished) } });
+    },
   });
   if (session.base) {
     const reason = `The staged scene of ${session.board} was edited.`;
@@ -233,7 +271,8 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
 }
 
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json', openWorld: true };
-const turn = { session: z.string().min(1).max(400000).optional(), reply: z.string().min(1).max(200000).optional() };
+const cameraInput = z.union([z.string().min(1).max(200), z.object({ position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]).optional(), fov: z.number().min(10).max(150).optional() }).strict()]).optional();
+const turn = { session: z.string().min(1).max(400000).optional(), reply: z.string().min(1).max(200000).optional(), jsx: z.string().min(1).max(200000).optional(), camera: cameraInput, commit: z.boolean().optional(), render_video: z.boolean().optional() };
 const where = { project_id: projectId, workspace_id: workspaceId };
 
 export const CUSTOM_TOOLS = [
