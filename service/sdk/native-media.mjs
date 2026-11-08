@@ -201,7 +201,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(!e.media_resume)e.media_resume=assemblyResume(native,args);
       throw e;
     }
-    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
+    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(native==='get_skill'?{sdk_tool_prefix_note:'On this Story Atom MCP connection, call Morpheus Wire tools with the morpheus_ prefix (for example morpheus_request_wave_approval, morpheus_generate_all, morpheus_custom_world, morpheus_custom_scene, morpheus_submit_review, morpheus_approve_storyboard).'}:{}),...(out.meta?{_meta:out.meta}:{})};
     const blocks=blocksOf(out.content),images=blocks.filter(b=>b.type==='image');
     const embeddedVideo=blocks.find(b=>b.type==='resource'&&/^video\//.test(b.resource?.mimeType||'')&&typeof b.resource?.blob==='string');
     const deliveries=Array.isArray(out.deliveries)?out.deliveries:[];
