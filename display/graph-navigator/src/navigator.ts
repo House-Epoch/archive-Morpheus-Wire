@@ -18,7 +18,7 @@ import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
 import { mediaStatusText } from './media-status';
 import { shownIn, asMode, DEFAULT_MODE, MODE_LABELS, MODE_HINTS, type ViewMode } from './modes';
-import { naturalRadius, sharedScale, fitScale, freeGaps, aspectBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
+import { naturalRadius, drawnRadius, rowScale, tierRank, isExtra, sharedScale, fitScale, areaScale, freeGaps, frameBox, mediaBand, tpMediaSize, ringTarget, isTimePointNote, type Extent } from './sizing';
 export type { PanelIdentity, PanelName } from './identities';
 
 const TP = 'TIME_POINT';
@@ -33,6 +33,8 @@ interface N extends SimulationNodeDatum {
   // d3 owns SimulationNodeDatum.index; timeline positions must never share that field.
   timeIndex?: number; thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; act: number; deg: number; linear: boolean;
   sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+  /** What sized this node when the layout last settled (its connections, and whether it was an extra), held through live updates. */
+  held?: { deg: number; extra: boolean };
 }
 interface FrameImage {
   url: string; image: HTMLImageElement; container: Container; sprite: Sprite; mask: Graphics; texture?: Texture;
@@ -180,10 +182,14 @@ export class GraphNavigator {
       .force('time', (alpha: number) => this.timeForce(alpha))
       .force('gimbal', () => this.gimbal());
     this.measure();
+    // A resize redraws at once (canvas, timeline); the layout re-runs once the size stops changing, so an animated panel (one
+    // resize per frame) does not restart the layout on every frame of its slide.
+    let relayout = 0;
     new ResizeObserver(() => {
       const before=[this.W,this.H];this.measure();
       if(before[0]===this.W&&before[1]===this.H)return;
-      this.userLayoutChange();this.placeLinear(true);this.renderBar(false);this.reheat(0.2);
+      this.placeLinear(true);this.renderBar(false);
+      clearTimeout(relayout);relayout=window.setTimeout(()=>{this.userLayoutChange();this.reheat(0.2);},150);
     }).observe(this.el.stage);
     this.sim.on('end',()=>{if(this.nodeDragActive||this.timelineDragActive)return;this.freezeLayout();this.opts.onViewChange?.();});
     this.app.ticker.add(() => this.frame());
@@ -204,7 +210,7 @@ export class GraphNavigator {
     await this.ready; g = withoutNotes(g);
     this.showMediaStatus(g);
     this.clearDetailScrollRestore();
-    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
+    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;this.releaseSizes();
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
@@ -344,6 +350,10 @@ export class GraphNavigator {
   }
   private commit(heat: number, passive = false, keepSpots = false) {
     this.computeActivity();
+    // extras (sizing.ts isExtra): characters in under 5% of the story's time points, counted across the whole story; while sizes
+    // are held (a settled layout taking live updates), a node keeps the extra status it settled with
+    const total = this.tps.filter(Boolean).length;
+    this.extras = new Set([...this.nodes.values()].filter(n => isCast(n.type) && (this.holdSizes && n.held ? n.held.extra : isExtra(this.timePointsOf(n), total))).map(n => n.id));
     // time scope: only time points in view, and nodes touching them, exist in the layout
     const vis = [...this.nodes.values()].filter(n => this.visible(n) && this.inScope(n)), visSet = new Set(vis);
     for (const n of vis) this.fading.delete(n);
@@ -469,18 +479,29 @@ export class GraphNavigator {
 
   // ───────────────────────────────────────────── sizing (sizing.ts; Nik 2026-10-28)
   // Each node's free gap (distance to the nearest other node's edge), refreshed four times a second. Together they set one shared
-  // scale for every in-view node; sizes ease toward natural radius x scale, so connections keep their order at every zoom.
+  // scale for every in-view node; sizes ease toward natural size x scale, so tiers and connections keep their order at every zoom.
   private gaps = new Map<string, number>(); private gapsAt = 0; private collideAt = new Map<string, number>(); private scale = 1;
   /** The height the time point media along the bottom take now (eased), so the graph above keeps clear of them. */
   private band = 0;
-  /** Nodes sized by their connections: in view, not on the timeline, not speech bubbles. */
-  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type); }
-  /** The radius a node eases toward: time points, beats and dialogue keep today's sizes; the rest are natural size x scale. */
+  /** Characters drawn as extras (sizing.ts isExtra). */
+  private extras = new Set<string>();
+  /** How many of the story's time points a node is in, across the whole story. */
+  private timePointsOf(n: N) { let c = 0; for (const id of this.adj.get(n.id) ?? []) if (this.nodes.get(id)?.type === TP) c++; return c; }
+  /**
+   * Nodes whose free space sets the shared scale: in view, not on the timeline, not speech bubbles, and not the small dots (props
+   * and everything else), which part by collision: a crowd of them must not shrink the characters and locations of a Detailed view.
+   */
+  private sized(n: N) { return n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type) && tierRank(n.type, this.extras.has(n.id)) >= 2; }
+  private natural(n: N) { return naturalRadius({ type: n.type, connections: this.connectionsOf(n), extra: this.extras.has(n.id) }); }
+  /**
+   * The radius a node eases toward: time points, beats and dialogue keep their sizes from before the tiers (a bubble's box comes
+   * from its line, bb); every other kind is its tier size x the shared scale (sizing.ts).
+   */
   private targetR(n: N) {
     if (n.type === TP) return n.act ? 7 : 4;
     if (n.linear || isDialogue(n.type)) return n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6;
     if (!n.act) return 2.6;
-    return naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 }) * this.scale;
+    return drawnRadius(this.natural(n), this.scale);
   }
   /** The largest radius the stage leaves room for: a node never outgrows the free area above the time point media. */
   private room() { return Math.max(8, Math.min(256, this.W * 0.45, (this.floorY - 44) * 0.5)); }
@@ -490,17 +511,36 @@ export class GraphNavigator {
     if (this.frameImages.get(n.id)?.texture) { const { w, h } = this.frameSize(n); return Math.max(w, h) / 2; }
     return n.r;
   }
+  /**
+   * Sizes of a settled layout hold through live updates (Nik: a graph that is building must not twitch). When the layout settles,
+   * every node keeps what sized it and the shared scale stays; sync() adds nodes around them without resizing them. Any explicit
+   * re-layout (a new window, a mode, a load, a resize, a drag) lets go and sizes everything again by the current graph.
+   */
+  private holdSizes = false;
+  private connectionsOf(n: N) { return this.holdSizes && n.held ? n.held.deg : n.deg; }
+  private holdLayoutSizes() {
+    for (const n of this.nodes.values()) n.held = { deg: n.deg, extra: this.extras.has(n.id) };
+    this.holdSizes = true;
+  }
+  private releaseSizes() { this.holdSizes = false; for (const n of this.nodes.values()) n.held = undefined; }
   private refreshGaps(force = false) {
     const now = performance.now(); if (!force && now - this.gapsAt < 250) return; this.gapsAt = now;
     const pts: Extent[] = [];
     for (const n of this.sim.nodes()) if (n.act > 0 && !n.linear && Number.isFinite(n.x) && Number.isFinite(n.y)) pts.push({ id: n.id, x: n.x!, y: n.y!, r: this.extent(n) });
     if (pts.length > 1500) return;
     this.gaps = freeGaps(pts);
-    const nat = (n: N) => naturalRadius({ type: n.type, level: n.level, sdeg: n.sdeg ?? 0 });
+    // a settled layout keeps its scale through live updates: new nodes take the held scale, old ones keep their sizes
+    if (this.holdSizes) return;
+    const nat = (n: N) => this.natural(n);
     const items = this.sim.nodes().filter(n => this.sized(n)).map(n => ({ natural: nat(n), gap: this.gaps.get(n.id) }));
     // Nodes never grow into each other; speech bubbles keep drawing over the graph as before, so one parked bubble cannot shrink it.
     const placed = this.sim.nodes().filter(n => this.sized(n) && Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => ({ x: n.x!, y: n.y!, natural: nat(n) }));
-    this.scale = sharedScale(items, this.room(), fitScale(placed));
+    // ...all of them together never cover more than their share of the stage above the timeline, and the main cast in view fits
+    // side by side across the stage, so the wider character band never piles leads over one another
+    const all = this.sim.nodes().filter(n => n.act > 0 && !n.linear && n.type !== TP && !isDialogue(n.type)).map(nat);
+    const cast = this.sim.nodes().filter(n => n.act > 0 && isCast(n.type) && !this.extras.has(n.id)).map(nat);
+    const budget = Math.min(areaScale(all, this.W * Math.max(0, this.floorY - 44)), this.anchored ? rowScale(cast, this.W) : Infinity);
+    this.scale = sharedScale(items, this.room(), Math.min(fitScale(placed), budget));
     // Collision follows the sizes once they have moved noticeably; a frozen layout never moves again.
     if (this.keepLayout) return;
     let moved = false;
@@ -522,11 +562,17 @@ export class GraphNavigator {
   private bandMax() { return Math.min(mediaBand(this.H, this.sim.nodes().filter(n => !n.linear).length), Math.max(0, this.H - 220)); }
   /** The lowest a free node may sit: above the time point media along the bottom. */
   private get floorY() { return Math.min(this.tpY - 40, this.tpY + 8 - this.band - 24); }
-  private freezeLayout(stableIds=new Set(this.sim.nodes().map(n=>n.id))) {
-    this.keepLayout=true;this.stableIds=stableIds;this.settleAt=0;
+  /**
+   * Stop the layout. A full settle (no ids given) takes the scale from the settled layout and holds every size; a live update
+   * (sync, a mode switch) gives the ids that were already settled and resizes nothing of theirs. Sizes keep easing toward their
+   * targets (frame): a jump of every size at once would redraw the whole graph in one frame.
+   */
+  private freezeLayout(stableIds?: Set<string>) {
+    this.keepLayout=true;this.stableIds=stableIds??new Set(this.sim.nodes().map(n=>n.id));this.settleAt=0;
     this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
+    if (!stableIds) { this.holdSizes = false; this.refreshGaps(true); this.holdLayoutSizes(); }
   }
-  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;}
+  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;this.releaseSizes();}
 
   // ───────────────────────────────────────────── layout
   private levelY(n: N) {
@@ -700,10 +746,10 @@ export class GraphNavigator {
     // The picture dictates the shape. Portrait profiles remain portraits; storyboard frames keep their wide aspect.
     // Time points with media grow along the bottom up to 1K, as wide as their slot allows (sizing.ts).
     if (n.type === TP) return n.act ? tpMediaSize(n.thumbnail_ratio, this.slot(), this.bandMax()) : { w: 22, h: 22 / (n.thumbnail_ratio || 16 / 9) };
-    // Every picture is exactly as large as its node (2 x radius), so connections keep their order: characters and props are
-    // circles; locations and the rest keep the picture's aspect ratio, the long side 2 x radius.
-    const d = Math.max(8, n.r * 2);
-    return isRoundFrame(n.type) ? { w: d, h: d } : aspectBox(n.thumbnail_ratio, d);
+    // Every picture has its node's size (sizing.ts), so tiers and connections keep their order: characters and props are circles
+    // of the node's radius; locations and the rest keep the picture's aspect ratio, with the area of that circle.
+    const r = Math.max(4, n.r);
+    return isRoundFrame(n.type) ? { w: r * 2, h: r * 2 } : frameBox(n.thumbnail_ratio, r);
   }
   /** Where a node's picture is centred: a time point's media stands on the timeline, its bottom edge just under the point. */
   private frameY(n: N, h: number) { return n.type === TP ? n.y! + 8 - h / 2 : n.y!; }
@@ -846,7 +892,7 @@ export class GraphNavigator {
   // in focus the others' titles fade but stay.
   private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
     const k = this.world.scale.x;
-    const boxes: { x: number; y: number; w: number; h: number }[] = [];
+    const boxes: { x: number; y: number; w: number; h: number; id?: string }[] = [];
     // time point numbers, pinned under their points
     const pins: { n: N; s: string }[] = [];
     if (this.anchored) for (const t of this.tps) if (t && t.act) pins.push({ n: t, s: String(t.timeIndex! + 1) });
@@ -866,7 +912,9 @@ export class GraphNavigator {
     const inView = (n: N) => { const sx = n.x! * k + this.world.x, sy = n.y! * k + this.world.y; return sx > -40 && sx < this.W + 40 && sy > -20 && sy < this.H + 20; };
     const pick: N[] = nodes.filter(n => named(n) && n.act > 0 && n.a > .1);
     if (focus && named(focus) && !pick.includes(focus)) pick.push(focus);
-    const ranked = pick.filter(n => n === focus || inView(n)).sort((a, b) => Number(b === focus) - Number(a === focus) || b.r - a.r).slice(0, 160);
+    // characters, extras included, rank before every other kind, so a character's name always shows (Nik 2026-11-06)
+    const ranked = pick.filter(n => n === focus || inView(n))
+      .sort((a, b) => Number(b === focus) - Number(a === focus) || Number(isCast(b.type)) - Number(isCast(a.type)) || b.r - a.r).slice(0, 160);
     const top = Math.max(1, ...ranked.filter(n => n !== focus).map(n => n.r));
     const titles: Map<string, Text> = ((this as any)._titleText ??= new Map());
     const spare: Text[] = ((this as any)._titleFree ??= []);
@@ -900,12 +948,20 @@ export class GraphNavigator {
       if (Math.abs((n.lw ?? 0) - lw) > 4 || Math.abs((n.lh ?? 0) - lh) > 4) { n.lw = lw; n.lh = lh; changed = true; }
     }
     if (changed && (this.selected || !this.hover)) { this.refreshCollide(); this.reheat(0.12); }
-    // place: every title shows; one that would overlap a title already placed moves under its node, then a line further up
+    // place: above the node, else under it, else a line further up. Characters, locations and the node in focus always show their
+    // title (Nik 2026-11-06); any other title that fits nowhere is left out, so the small dots under the large main cast do not
+    // pile their names on one another or over a character's circle.
     const lg = this.leaderG.clear(), pad = 3 / k;
     for (const d of nodes) if (isDialogue(d.type) && d.a > .15) { const b = this.bb(d); if (!b.dot) boxes.push({ x: d.x!, y: d.y!, w: b.w, h: b.h }); }
-    const clashes = (x: number, y: number, w: number, h: number) => boxes.some(o => Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
+    for (const d of nodes) if (isCast(d.type) && !this.extras.has(d.id) && d.act > 0 && d.a > .15) {
+      const f = this.frameImages.get(d.id)?.texture ? this.frameSize(d) : { w: d.r * 2, h: d.r * 2 };
+      boxes.push({ id: d.id, x: d.x!, y: d.y!, w: f.w, h: f.h });
+    }
+    const clashes = (id: string, x: number, y: number, w: number, h: number) => boxes.some(o => o.id !== id && Math.abs(o.x - x) < (o.w + w) / 2 + pad && Math.abs(o.y - y) < (o.h + h) / 2 + pad);
     for (const it of items) {
-      const y = [it.y, it.below, it.y - it.h - pad].find(c => !clashes(it.x, c, it.w, it.h)) ?? it.y;
+      const fits = [it.y, it.below, it.y - it.h - pad].find(c => !clashes(it.n.id, it.x, c, it.w, it.h));
+      if (fits === undefined && it.n !== focus && !isCast(it.n.type) && !/(^|\.)(location|place|setting)s?$/i.test(it.n.type)) { it.t.visible = false; continue; }
+      const y = fits ?? it.y;
       boxes.push({ x: it.x, y, w: it.w, h: it.h });
       it.t.visible = true; it.t.position.set(it.x, y);
       const faded = focus && it.n !== focus && !near!.has(it.n.id);
@@ -1154,7 +1210,7 @@ export class GraphNavigator {
     if (mode === this.mode) return;
     const kept = this.sim.nodes().filter(n => shownIn(mode, n.type));
     for (const n of this.sim.nodes()) if (!shownIn(mode, n.type)) this.fading.add(n);
-    this.mode = mode; this.renderModes();
+    this.mode = mode; this.renderModes(); this.releaseSizes();
     // Like a live update: every node already on screen holds still while the newcomers settle around it, then all freeze.
     this.sim.stop(); this.keepLayout = false; this.settleAt = 0;
     this.commit(0, true, true);
