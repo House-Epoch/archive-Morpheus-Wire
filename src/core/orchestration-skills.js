@@ -15,7 +15,12 @@ const SKILL_FILES = [
   ['morpheus_state_references', 'morpheus_state_references', 'Edit approved base identities into scoped wardrobe, condition and location states.'],
   ['morpheus_reference_identity_tagging', 'morpheus_reference_identity_tagging', 'Keep a tagged copy of every approved reference for generation and the clean copy for the person.'],
   ['morpheus_visual_review_and_refinement', 'morpheus_visual_review_and_refinement', 'Inspect image results, explain defects and target only necessary edits.'],
-  ['morpheus_output_routing', 'morpheus_output_routing', 'Route creator intent to video, comic, still image or other output format.'],
+  ['morpheus_output_routing', 'morpheus_output_routing', 'Route creator intent to video, comic, product showcase, music video, trailer, still image or custom output format.'],
+  ['morpheus_comic_production', 'comic_production', 'Produce sequential comic pages (1..6 panels per page at 2:3), letter dialogue and sound effects, and export PDF/ZIP comic bundles.'],
+  ['morpheus_product_showcase', 'product_showcase', 'Produce product showcases, commercials, and feature reels using variable-length beat picks (1..4 time points), prop/state grids, and timeline assembly.'],
+  ['morpheus_music_video', 'music_video', 'Produce music videos synchronized to a master audio track (A1), mapping sequential time points to musical bars and phrases.'],
+  ['morpheus_trailer_production', 'trailer_production', 'Plan, arrange, and produce a non-linear trailer from the Story Atom graph with spoiler protection and ducked V.O. narration.'],
+  ['morpheus_spatial_staging', 'spatial_staging', 'Build 3D location worlds and stage multi-character or product camera blocking in SpatialLang via custom_world and custom_scene.'],
   ['morpheus_workflow_orchestrator', 'morpheus-workflow-orchestrator', 'Start or resume media work on a workspace in the operator flow order (style reference, cover, cast images, storyboards, director board, clips, assembly) and route each stage to its skill, with gates, recovery and truthful reporting.'],
 ];
 

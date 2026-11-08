@@ -13,20 +13,20 @@ const WS = 'workspace_trailer';
 async function wired(t) {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' },
-    env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, ROUTES_NOT_READY: undefined, PROVIDER_DISPATCH_ENABLED: 'true' } }); t.after(s.close);
+    env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, ROUTES_NOT_READY: 'cast_state,person_age,condition,comic_page,clip_extend', PROVIDER_DISPATCH_ENABLED: 'true' } }); t.after(s.close);
   const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
   sa.state.tokens.set(s.token, { user_id: users[0] });
   return { sa, s };
 }
 
 test('the default list: the five not-ready routes (clip is ready once the native video key is set); the env can name others or none', () => {
-  assert.deepEqual([...ROUTES_NOT_READY].sort(), ['cast_state', 'clip_extend', 'comic_page', 'condition', 'person_age']);
+  assert.deepEqual([...ROUTES_NOT_READY].sort(), ['clip_extend']);
   const svc = { role: 'mcp', defaultOrigin: 'https://plugin.test' };
   assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test', HIGGSFIELD_API_KEY: 'id:secret' }, svc).routesNotReady, ROUTES_NOT_READY);
   assert.ok(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test' }, svc).routesNotReady.has('clip'), 'no native video key: clip is not ready (native-clip.test.js)');
   assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test', ROUTES_NOT_READY: '' }, svc).routesNotReady.size, 0);
   const contract = workflowContract({ routesNotReady: ROUTES_NOT_READY });
-  assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('storyboard') && contract.routes.includes('wardrobe') && contract.routes_not_ready.includes('cast_state'));
+  assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('storyboard') && contract.routes.includes('wardrobe') && contract.routes.includes('cast_state') && contract.routes.includes('comic_page'));
 });
 
 test('prepare_provider_job refuses a route not ready, in plain words; a clip still meets the storyboard gate first', async t => {
@@ -64,7 +64,7 @@ test('every not-ready route has its own plain reason in the one table, and a ref
 test('prepare_wave_item meets the same gate: a wave item on a not-ready route is refused route_not_ready', async () => {
   const { prepareWaveItem } = await import('../src/core/tools/execution.js');
   const wave = { state: 'approved', workspace_id: WS, project_id: PROJECT, wave_id: 'wave_nr', items: [{ key: 'i1', route: 'cast_state', node: 'state_x', slot: 'cast_state', kind: 'state' }] };
-  const ctx = { owner: users[0], config: { routesNotReady: ROUTES_NOT_READY }, repo: { wave: async () => wave }, storyAtom: {} };
+  const ctx = { owner: users[0], config: { routesNotReady: new Set(['cast_state', ...ROUTES_NOT_READY]) }, repo: { wave: async () => wave }, storyAtom: {} };
   await assert.rejects(prepareWaveItem(ctx, { project_id: PROJECT, wave_id: 'wave_nr', item: 'i1', idempotency_key: 'not-ready-item-1' }),
     e => e.message === 'route_not_ready' && e.details.route === 'cast_state' && e.details.reason === ROUTE_NOT_READY_REASONS.cast_state);
 });

@@ -68,7 +68,7 @@ its media style. Every estimate, approval, job and stale count is scoped to one 
 | Cast images | `morpheus_generate_references` (with `morpheus_base_references`, `morpheus_state_references`) | the style reference is linked and the cover is set (or the person skipped it), and the specific cast identities/states being made are confirmed |
 | Storyboards | `morpheus_director_boards` | the references the boards need are linked |
 | Director board | `morpheus_director_boards` (`compose_director_board`) | the storyboard is approved (`approve_storyboard`) |
-| Clips or comic pages | `morpheus_video`, or `morpheus_output_routing` for comics | every frame of a board is kept and the storyboard is approved; a clip waits for both, by design |
+| Clips, comic pages, or format cuts | `morpheus_video`, `morpheus_output_routing`, `morpheus_comic_production`, `morpheus_product_showcase`, `morpheus_music_video`, `morpheus_trailer_production`, or `morpheus_spatial_staging` | every frame of a board is kept and the storyboard is approved; a clip waits for both, by design |
 | Audio and assembly | `morpheus_audio_and_assembly` | the clips are kept |
 
 Paid media comes in waves of one workspace (`references`, `storyboards`, `output`, `rebuild`), or `generate_all` for every missing wave as one list and one price:

@@ -262,6 +262,7 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
       location,
       cast,
       on_screen_dialogue,
+      ...(Number(rp.duration_seconds) > 0 ? { duration_seconds: Number(rp.duration_seconds) } : {}),
       reason: typeof rp.reason === 'string' && rp.reason.trim()
         ? rp.reason.trim()
         : `Complete ${role} beat (${finalBeat.length}/${BOARD_CELLS} cells, ${finalBeat.length * SECONDS_PER_TIME_POINT}s).`,
@@ -279,7 +280,7 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
     const pickStartSec = new Map();
     for (const p of picks) {
       pickStartSec.set(p.pick_id, elapsed);
-      elapsed += p.time_points.length * SECONDS_PER_TIME_POINT;
+      elapsed += Number(p.duration_seconds) > 0 ? Number(p.duration_seconds) : p.time_points.length * SECONDS_PER_TIME_POINT;
     }
     const turnIdx = Math.max(0, picks.findIndex(p => p.role === 'turn'));
     const rawSpans = Array.isArray(rawNarration) && rawNarration.length ? rawNarration : picks.slice(0, Math.min(3, picks.length)).map((p, i) => ({

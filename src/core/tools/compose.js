@@ -7,6 +7,8 @@ import { generateStyleReferenceTool } from '../compose/style-generate.js';
 import { exploreImageTool } from '../compose/explore-generate.js';
 import { prepareProviderJob } from '../execution/jobs.js';
 import { currentSlots } from '../execution/links.js';
+import { exportComicBundle } from '../execution/comic.js';
+import { planTimelineEdit, renderTimelineEdit } from '../execution/editor.js';
 import { storyboardPlan } from './execution.js';
 import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
 
@@ -129,5 +131,44 @@ export const composeTools = [
         (data.voiceovers.length ? ' and ' + plural(data.voiceovers.length, 'voiceover line') : '') + '.' };
     },
   },
+  {
+    ...write, name: 'export_comic_bundle', title: 'Export comic book bundle',
+    description: 'Export a comic workspace as a multi-page PDF or numbered PNG ZIP archive in reading order, stored as a workspace deliverable and linked under role assembly (slot comic_pdf or comic_zip). Not paid.',
+    input: z.object({ ...scope, format: z.enum(['pdf', 'zip']).default('pdf'),
+      pages: z.array(z.object({ node: nodeId, title: name.optional(), media_id: mediaId }).strict()).min(1).max(200),
+      order: z.array(nodeId).max(200).default([]),
+      idempotency_key: z.string().min(8).max(100) }).strict(),
+    run: async (ctx, p) => {
+      const data = await exportComicBundle(ctx, p);
+      return { data, summary: 'Exported ' + plural(data.page_count, 'comic page') + ' as ' + data.format.toUpperCase() + '.' };
+    },
+  },
+  {
+    ...read, name: 'plan_timeline_edit', title: 'Plan timeline edit',
+    description: 'Build or validate a non-linear timeline edit plan (video clips with in/out trims, speed, crossfade/dip-to-black transitions, multi-lane audio with fade/gain, and drawtext title/subtitle/lower-third/caption overlays) and return the validated timeline and FFmpeg filtergraph. Writes nothing.',
+    input: z.object({ ...scope, title: name.optional(), aspect: z.enum(['16:9', '9:16', '1:1', '4:5']).default('16:9'),
+      sources: z.array(z.object({ id: z.string().max(100).optional(), source_id: z.string().max(100).optional(), media_id: mediaId.optional(), kind: z.enum(['video', 'audio']).default('video'),
+        label: name.optional(), node: nodeId.optional(), duration: z.number().min(0.1).max(7200).default(5), muted: z.boolean().optional(),
+        transition: z.enum(['cut', 'crossfade', 'dip_to_black']).optional(), transition_duration: z.number().min(0).max(2).optional(),
+        crop: z.enum(['fill', 'fit']).optional() }).strict()).max(200).default([]),
+      timeline: z.record(z.string(), z.unknown()).optional(),
+      text: z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(240),
+        style: z.enum(['title', 'subtitle', 'lower_third', 'caption']).default('caption'),
+        position: z.enum(['top', 'center', 'bottom', 'lower_left']).default('bottom'),
+        start: z.number().min(0).max(7200), duration: z.number().min(0.2).max(30).default(2.5),
+        color: z.string().max(20).optional() }).strict()).max(100).default([]) }).strict(),
+    run: async (ctx, p) => {
+      const data = await planTimelineEdit(ctx, p);
+      return { data, summary: 'Planned timeline (' + data.duration + 's, ' + plural(data.timeline.video.length, 'video clip') + ').' };
+    },
+  },
+  {
+    ...write, name: 'render_timeline_edit', title: 'Render timeline edit',
+    description: 'Render a non-linear timeline edit (video trims, transitions, audio lanes, and text overlays) via FFmpeg, store the resulting MP4 in the media pool, and link it to the workspace (role assembly, slot timeline_render). Not paid.',
+    input: z.object({ ...scope, timeline: z.record(z.string(), z.unknown()), idempotency_key: z.string().min(8).max(100) }).strict(),
+    run: async (ctx, p) => {
+      const data = await renderTimelineEdit(ctx, p);
+      return { data, summary: 'Rendered timeline cut (' + data.duration + 's, ' + plural(data.clips, 'clip') + ').' };
+    },
+  },
 ];
-

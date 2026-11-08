@@ -57,7 +57,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const time_point = entry.time_point ?? null;
   const params = { model: route.model, ...route.args };
   const fallback_params = route.fallback ? { model: route.fallback, ...route.fallback_args } : null;
-  const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
+  const seconds = route.per_second ? clipSeconds(entry.time_points?.length, entry.duration_seconds ?? entry.pick?.duration_seconds) : null;
   // A code route made of several pictures (cast_cells) is priced per picture.
   const main = tablePrice(params, seconds) == null ? null : round2(tablePrice(params, seconds) * (route.cells ?? 1));
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
@@ -99,7 +99,7 @@ export function assertCastSheets(bi) {
 export function inspectBoardManifest(bi) {
   if (!bi || typeof bi !== 'object') return {};
   const tps = Array.isArray(bi.time_points) ? bi.time_points : [];
-  const isTrailerOrPicked = bi.workspace_output === 'trailer' || Boolean(bi.pick);
+  const isTrailerOrPicked = bi.workspace_output === 'trailer' && !bi.pick;
   if (
     isTrailerOrPicked &&
     tps.length > 0 &&

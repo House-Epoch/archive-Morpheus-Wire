@@ -45,7 +45,7 @@ export function workflowContract(config = {}) {
     media_planning: ['request_wave_approval', 'read_wave'],
     approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES).filter(r => !(config.routesNotReady?.has(r))), routes_not_ready: [...(config.routesNotReady ?? [])],
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
-    operator_flow: OPERATOR_FLOW, time_point_seconds: SECONDS_PER_TIME_POINT,
+    operator_flow: OPERATOR_FLOW, time_point_duration: 'flexible_per_pick', default_clip_seconds_per_beat: SECONDS_PER_TIME_POINT,
     agent_approval: { tool: 'story_atom_approval', action: 'approve', delegated_in_chat: true, returns: 'the price and items' },
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [

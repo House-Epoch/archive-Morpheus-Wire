@@ -32,7 +32,7 @@ export const appOnlyAllowed = (name, profile) => !APP_ONLY.has(name) || profile.
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'get_media_delivery', 'list_media_providers', 'get_agent_policy', 'get_skill', 'get_workflow_contract', 'get_stage_doctrine',
   'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', 'import_exploration_image', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name), ...reviewTools.map(t => t.name),
-  ...flagTools.map(t => t.name), ...graphNoteTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name), ...assemblyJobTools.map(t => t.name), ...trailerTools.map(t => t.name)]);
+  ...flagTools.map(t => t.name), ...graphNoteTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name), ...assemblyJobTools.map(t => t.name), ...trailerTools.map(t => t.name), ...CUSTOM_TOOLS.map(t => t.name)]);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {

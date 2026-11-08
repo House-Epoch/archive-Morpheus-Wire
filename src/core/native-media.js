@@ -57,6 +57,11 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "generate_style_reference",
   "explore_image",
   "generate_all",
+  "request_image_edit",
+  "send_graph_note",
+  "export_comic_bundle",
+  "plan_timeline_edit",
+  "render_timeline_edit",
   "custom_world",
   "custom_scene"
 ]);

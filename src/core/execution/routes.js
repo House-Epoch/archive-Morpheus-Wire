@@ -113,7 +113,7 @@ export const ROUTES = Object.freeze({
 // them out (unrouted, route_not_ready), prepare_provider_job refuses them, and a frame redo is refused. Their prompts come later.
 // The list is the server's setting (config.js routesNotReady, env ROUTES_NOT_READY): this default unless the env names others; the
 // test stack sets it empty so the job machinery these routes share stays tested.
-export const ROUTES_NOT_READY = Object.freeze(new Set(['cast_state', 'person_age', 'condition', 'comic_page', 'clip_extend']));
+export const ROUTES_NOT_READY = Object.freeze(new Set(['clip_extend']));
 // The clip route (native Seedance on Morpheus Wire's own Higgsfield account) is ready exactly when the server key is set: config.js adds 'clip'
 // to the default list when HIGGSFIELD_API_KEY is absent (reason: higgsfield_key_not_configured). clip_extend stays not ready (no tested extension path).
 export const CLIP_NEEDS_NATIVE_KEY = 'clip';
@@ -168,7 +168,7 @@ export function tablePrice(params, seconds = null) {
   return e.per_second ? (seconds ? round2(e.per_second * seconds) : null) : e.credits;
 }
 // A clip lasts 8 s per time point (25 words = 1 time point = 8 s, hard rule), at most 30 s. Unknown length prices the maximum.
-export const clipSeconds = timePoints => Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS));
+export const clipSeconds = (timePoints, explicitSeconds = null) => (Number(explicitSeconds) > 0 ? Math.min(CLIP_MAX_SECONDS, Math.max(1, Number(explicitSeconds))) : Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS)));
 
 // The provider arguments for a route: { params: { model, ...route args } }, the prompt at params.prompt.
 export function providerArguments(name, extra = {}, { fallback = false } = {}) {

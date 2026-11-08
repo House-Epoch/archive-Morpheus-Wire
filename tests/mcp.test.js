@@ -63,7 +63,8 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.doesNotMatch(instructions, /vault|graph_node|morpheus_story_atom/);
     assert.ok(init.body.result.capabilities.prompts);
     const SKILL_ORDER = ['morpheus_media_style', 'morpheus_generate_references', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
-      'morpheus_provider_execution', 'morpheus_base_references', 'morpheus_state_references', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing', 'morpheus_workflow_orchestrator'];
+      'morpheus_provider_execution', 'morpheus_base_references', 'morpheus_state_references', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing',
+      'morpheus_comic_production', 'morpheus_product_showcase', 'morpheus_music_video', 'morpheus_trailer_production', 'morpheus_spatial_staging', 'morpheus_workflow_orchestrator'];
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [

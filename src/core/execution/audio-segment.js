@@ -9,9 +9,10 @@ import { SECONDS_PER_TIME_POINT } from './routes.js';
 export { SECONDS_PER_TIME_POINT };
 
 /** { start_sec, duration_sec } of a board on the song, or null when it falls outside it (or the offset is unknown). */
-export function audioWindow({ offset, seconds, song_seconds = null }) {
-  if (!Number.isInteger(offset) || offset < 0 || !(seconds > 0)) return null;
-  const start_sec = offset * SECONDS_PER_TIME_POINT;
+export function audioWindow({ offset, seconds, start_sec: explicitStartSec = null, song_seconds = null }) {
+  const hasExplicitStart = Number.isFinite(explicitStartSec) && explicitStartSec >= 0;
+  if ((!hasExplicitStart && (!Number.isInteger(offset) || offset < 0)) || !(seconds > 0)) return null;
+  const start_sec = hasExplicitStart ? Number(explicitStartSec) : offset * SECONDS_PER_TIME_POINT;
   if (Number.isFinite(song_seconds) && start_sec >= song_seconds) return null;
   const duration_sec = Number.isFinite(song_seconds) ? Math.min(seconds, +(song_seconds - start_sec).toFixed(3)) : seconds;
   return duration_sec > 0 ? { start_sec, duration_sec } : null;
