@@ -57,12 +57,12 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
   };
   const markDown = () => { if (downSince === null) { downSince = now(); log({ event: 'story_atom_unreachable' }); } };
 
-  async function call(path, body, user = null) {
+  async function call(path, body, user = null, callTimeoutMs = timeoutMs) {
     if (!enabled) throw fail('story_atom_not_configured', 503);
     let response;
     try {
       response = await fetchImpl(url + path, {
-        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+        method: 'POST', signal: AbortSignal.timeout(callTimeoutMs),
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, ...(user ? { [USER_HEADER]: user } : {}) },
         body: JSON.stringify(body ?? {}),
       });
@@ -179,6 +179,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
     mediaChanged: (user, payload) => call('/internal/media_changed', payload, user),
     workspaceNodes: (user, project_id, workspace_id) => call('/internal/workspace_nodes', { project_id, workspace_id }, user),
+    storyMap: (user, project_id) => call('/internal/story_map', { project_id }, user, Math.max(timeoutMs, 30_000)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),

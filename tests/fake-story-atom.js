@@ -17,7 +17,7 @@ export const hashPayload = ({ press_id, ...body }) => createHash('sha256').updat
 export const SERVICE_TOKEN = 'test-service-token-0123456789abcdef0123456789';
 export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   // graph: the graph fields Story Atom answers with (style_ref and the story confirmed by default; set style_ref null to refuse references, story_confirmed false to refuse the story gate).
-  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), workspaces: new Map(), notes: [], intake: false, intakes: [], graphNotes: true, links: [], flags: [], frames: [], calls: [],
+  const state = { down: false, now: () => Date.now(), presses: new Map(), tokens: new Map(), required: new Map(), stale: new Map(), workspaces: new Map(), storyMaps: new Map(), notes: [], intake: false, intakes: [], graphNotes: true, links: [], flags: [], frames: [], calls: [],
     graph: { style_ref: 'media_style_0001', story_confirmed: true } };
   const app = express();
   app.use(express.json());
@@ -50,6 +50,7 @@ export async function fakeStoryAtom({ token = SERVICE_TOKEN } = {}) {
   app.post('/internal/graph_note_write', (req, res) => { if (!state.graphNotes) return res.status(404).json({ error: 'not_found' }); state.notes.push({ path: 'direct', user: req.get('x-user-id'), ...req.body }); res.json({ path: 'direct', schema_version: 1, project_id: req.body.project_id, request_id: req.body.origin?.request_id ?? null, written: 1, rejected: 0, rejected_kinds: [], changed: true }); });
   app.post('/internal/graph_note_inbox', (req, res) => { if (!state.graphNotes) return res.status(404).json({ error: 'not_found' }); state.notes.push({ path: 'inbox', user: req.get('x-user-id'), ...req.body }); res.json({ path: 'inbox', schema_version: 1, project_id: req.body.project_id, inbox_id: 'inbox_0001', run: 'run_0001', status: 'queued', done: false, request_id: req.body.origin?.request_id ?? null, poll: 'story_atom_run' }); });
   app.post('/internal/workspace_nodes', (_req, res) => res.json({ nodes: [], time_points: [] }));
+  app.post('/internal/story_map', (req, res) => state.storyMaps.has(req.body.project_id) ? res.json(state.storyMaps.get(req.body.project_id)) : res.status(404).json({ error: 'not_found' }));
   app.post('/internal/stale_set', (req, res) => res.json({ items: state.stale.get(key(req)) || [] }));
   // nodes: node id -> the fields Story Atom answers for that node on top of the project-wide graph (a fresh, partly enriched story).
   app.post('/internal/graph_fields', (req, res) => res.json({ ...state.graph, ...(req.body?.node ? state.nodes?.get(req.body.node) : null) }));

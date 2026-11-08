@@ -44,8 +44,10 @@ export const trailerTools = [
       target_seconds: z.number().int().min(8).max(240).default(60),
       board_budget: z.number().int().min(1).max(16).optional(),
       include_narration: z.boolean().default(true),
-      time_points: z.array(tpInput).max(500).default([]),
-      nodes: z.array(nodeInput).max(500).default([]),
+      time_points: z.array(tpInput).max(5000).default([]),
+      spoiler_line: timePoint.nullable().optional(),
+      allow_late_story: z.boolean().optional(),
+      nodes: z.array(nodeInput).max(5000).default([]),
     }).strict(),
     run: async (ctx, p) => {
       const data = await pickTrailerArrangement(ctx, p);

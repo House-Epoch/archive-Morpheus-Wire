@@ -221,4 +221,46 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
   assert.equal(manifest.arrangement_preview?.cells_filled, '2/4');
   assert.ok(manifest.board_warnings?.broken_beat_warning?.some(w => w.includes('time_point_0075')));
   assert.ok(manifest.board_warnings?.unexplained_jump_warning?.some(w => w.includes('time_point_0074 -> time_point_0076')));
+  const { sa, call: call2 } = await wired(t);
+  const mkWindow = (start, loc, beatText, speaker, line) => Array.from({ length: 4 }, (_, i) => {
+    const id = `time_point_${String(start + i).padStart(4, '0')}`;
+    return { id, order: start + i, place: loc, clean_text: `${beatText} (cell ${i + 1}).`, resolved_action: `${beatText} (cell ${i + 1}).`, dialogue: i === 1 && line ? [{ speaker, line }] : [], cast: ['character_evan', 'character_june'] };
+  });
+  sa.state.storyMaps.set(PROJECT, {
+    project_id: PROJECT,
+    total_time_points: 1069,
+    spoiler_line: { cutoff_index: 801, before_time_point: 'time_point_0802' },
+    time_points: [
+      ...mkWindow(100, 'location_station', 'Evan arrives at the station.', 'Evan', 'First call of the shift.'),
+      ...mkWindow(398, 'location_evan_apt', 'Evan and June in the apartment.', 'Evan', 'Sour cherry. And black pepper?'),
+      ...mkWindow(470, 'location_bar', 'June taps the tin twice on the bar.', 'June', 'Sour cherry. Black pepper.'),
+      ...mkWindow(560, 'location_side_street', 'Traffic stop on the side street.', 'June', 'Keep your hands on the wheel.'),
+      ...mkWindow(1064, 'location_evidence_room', 'Stinger in the evidence locker.', 'Evan', 'The tin was never logged.'),
+    ],
+  });
+  const run1 = ok(await call2('plan_trailer', { project_id: PROJECT, workspace_id: WS_TRAILER, target_seconds: 60, include_narration: false }));
+  assert.equal(run1.brief.spoiler_line, 'time_point_0802');
+  assert.equal(run1.picks.length, 4);
+  assert.equal(run1.estimated_seconds, 60);
+  for (const p of run1.picks) {
+    assert.equal(p.time_points.length, 4);
+    assert.equal(p.duration_seconds, 15);
+    assert.ok(p.location);
+    assert.ok(p.beat && !p.beat.endsWith(' beat'));
+    const nums = p.time_points.map(id => Number(id.replace('time_point_', '')));
+    assert.deepEqual(nums, [nums[0], nums[0] + 1, nums[0] + 2, nums[0] + 3]);
+    assert.ok(nums.every(n => n < 802));
+  }
+  const curated16 = [398, 399, 400, 401, 470, 471, 472, 473, 560, 561, 562, 563, 1064, 1065, 1066, 1067].map(n => ({ time_point: `time_point_${String(n).padStart(4, '0')}` }));
+  const run2 = ok(await call2('plan_trailer', { project_id: PROJECT, workspace_id: WS_TRAILER, target_seconds: 60, include_narration: false, time_points: curated16 }));
+  assert.equal(run2.brief.spoiler_line, 'time_point_0802');
+  assert.equal(run2.picks.length, 4);
+  assert.deepEqual(run2.picks.map(p => p.time_points), [
+    ['time_point_0398', 'time_point_0399', 'time_point_0400', 'time_point_0401'],
+    ['time_point_0470', 'time_point_0471', 'time_point_0472', 'time_point_0473'],
+    ['time_point_0560', 'time_point_0561', 'time_point_0562', 'time_point_0563'],
+    ['time_point_1064', 'time_point_1065', 'time_point_1066', 'time_point_1067'],
+  ]);
+  assert.deepEqual(run2.picks.map(p => p.duration_seconds), [15, 15, 15, 15]);
+  assert.equal(run2.estimated_seconds, 60);
 });
