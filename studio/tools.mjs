@@ -611,7 +611,7 @@ const BASE_TOOLS = [
       arrangement: { type: 'object' },
       overrides: { type: 'object' },
       runtime_seconds: { type: 'integer', minimum: 1 },
-      board_budget: { type: 'integer', minimum: 1, maximum: 16 }, include_narration: { type: 'boolean' }, spoiler_line: { type: 'string', maxLength: 60 }, allow_late_story: { type: 'boolean' }, run: { type: 'string', maxLength: 120 }, aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
+      board_budget: { type: 'integer' }, include_narration: { type: 'boolean' }, spoiler_line: { type: 'string' }, allow_late_story: { type: 'boolean' }, run: { type: 'string' }, aspect_ratio: { type: 'string', enum: ASPECT_RATIOS } }, ['action']),
     handler: conversationWorkspace,
   },
   {
@@ -628,9 +628,9 @@ const BASE_TOOLS = [
       label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       from_workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'replaces the base look; older pictures go stale' },
-      edit: { type: 'boolean', description: 'custom_world / custom_scene: open existing stored world or scene for editing' },
-      session: { type: 'string', maxLength: 400000 }, reply: { type: 'string', maxLength: 200000 }, jsx: { type: 'string', maxLength: 200000 }, camera: { type: 'string', maxLength: 500 }, commit: { type: 'boolean' }, render_video: { type: 'boolean' }, spatial_tool: { type: 'object' },
+      rebase: { type: 'boolean', description: 'replaces base look' },
+      edit: { type: 'boolean' },
+      session: { type: 'string' }, reply: { type: 'string' }, jsx: { type: 'string' }, camera: { type: 'string' }, commit: { type: 'boolean' }, render_video: { type: 'boolean' }, spatial_tool: { type: 'object' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
