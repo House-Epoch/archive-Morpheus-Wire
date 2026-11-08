@@ -85,7 +85,7 @@ export function missingPresetFields(route, fields) {
 export function presetPrompt(route, f) {
   switch (route) {
     case 'cast_turnaround': return castTurnaroundPrompt({ ...f, photo: f.photo === true });
-    case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look });
+    case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look, photo: f.photo === true });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
     case 'location_draft': if (f.groundingLegend) return worldTopDownPrompt(worldFields(f));
@@ -145,6 +145,11 @@ export function orderPresetInputs(route, inputs) {
     return [...orderPresetInputs(route, inputs.filter(i => i.step !== 'grounding')), ...grounding];
   }
   const expected = PRESET_STEPS[route];
+  if (route === 'prop_base' && inputs.some(i => i.step === 'photo')) {
+    const photo = inputs.filter(i => i.step === 'photo');
+    if (photo.length > 1 || inputs.length !== photo.length) throw coded('prop_base_inputs', { expected: ['photo?'] });
+    return photo;
+  }
   if (!expected) {
     if (inputs.some(i => i.step !== undefined)) throw coded('input_step_not_allowed', { route });
     return inputs;

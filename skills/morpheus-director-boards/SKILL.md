@@ -81,8 +81,8 @@ are stitched from the TAGGED copies of the references.
    the graph.
 5. Review in chat. `review_results` lists the four frames inline as they arrive. Per frame the person chooses to keep it or to redo it
    with a reason; `submit_review` records the decision for each frame, and `frame_flag` (`time_point`, `value`: regenerate, edit or keep)
-   hands it to Story Atom. A redo is a new storyboard attempt for that board. The `frame_regenerate` and `frame_edit` routes are not ready
-   by default: their slots appear in `unrouted` with reason `route_not_ready` until the route is ready, so offer a single-frame regenerate or
+   hands it to Story Atom. A redo is a new storyboard attempt for that board, or a single-frame regenerate (`frame_regenerate`) or edit (`frame_edit`) when that route is active (not in `routes_not_ready`).
+   If a route is in `routes_not_ready`, its slots appear in `unrouted` with reason `route_not_ready`, so offer a single-frame regenerate or
    edit only when the route is ready. Spending is approved like any wave (`story_atom_approval`).
 6. When every frame is kept, call `approve_storyboard`: it records the approval only (it spends nothing), the director board is composed from the kept frames
    and formats the clip's video prompt, and the output generation (video or comic pages) can start. A clip waits, by design, for kept frames and an approved storyboard.

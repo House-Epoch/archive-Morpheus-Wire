@@ -152,7 +152,7 @@ async function slotLink(ctx, project_id, node, slot) {
 // cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
 // image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
 // exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
-const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS, location_icon: ['draft', 'style', 'grounding'] });
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], prop_base: ['photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS, location_icon: ['draft', 'style', 'grounding'] });
 const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding']);
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
@@ -250,6 +250,14 @@ async function chainedImage(ctx, p, step, answer) {
   // eighteen (or whose age cannot be read) takes it only when the Studio's safety look passed it at link time (association_meta.safety
   // 'clean'); otherwise the sheet is drawn from the words alone, never from an unchecked picture.
   if (step === 'photo') {
+    if (p.route === 'prop_base') {
+      if (!p.node) return { skip: true };
+      const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+      const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+      const own = links.filter(l => ['reference', 'icon'].includes(l.role) && l.rebase === true && !l.is_stale && !String(l.slot ?? '').startsWith('prop_'))
+        .sort((a, b) => Number(here(b)) - Number(here(a)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
+      return own[0]?.media_id ? { image: { role: 'image_references', media_id: own[0].media_id, node: p.node, step } } : { skip: true };
+    }
     const media_id = await approvedPortrait(ctx, p, answer.identity);
     return media_id ? { image: { role: 'image_references', media_id, node: p.node, step } } : { skip: true };
   }

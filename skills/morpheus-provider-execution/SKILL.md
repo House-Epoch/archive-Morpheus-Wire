@@ -72,10 +72,9 @@ MCP catalog ids.
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
-- Not ready by default (no prompt): `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`,
-  `comic_page` and `clip_extend`. `clip` is ready when the server has its Higgsfield key. A wave lists their slots in `unrouted` with reason `route_not_ready`, and preparing
-  one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. A storyboard frame
-  can be kept, not redone, until `frame_regenerate` is ready. `get_workflow_contract` lists them in `routes_not_ready`.
+- Not ready by default: only `clip_extend` (`clip` is ready when the server has its Higgsfield key). `cast_state`, `person_age`, `wardrobe`, `condition`, `frame_edit`, `frame_regenerate`, and `comic_page` are active and ready by default unless overridden in `ROUTES_NOT_READY`.
+  If a route is in `routes_not_ready`, a wave lists its slots in `unrouted` with reason `route_not_ready`, and preparing
+  one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. `get_workflow_contract` lists any disabled routes in `routes_not_ready`.
 
 - Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration), at
   `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) and storyboards at `resolution=2k`
@@ -93,7 +92,7 @@ Notes that change what you tell the person:
 - `studio_image` and `cast_edit` are Studio-only routes; a host does not prepare them.
 - With 3D worlds on, a storyboard is one `board_frame` per time point: 1K, 16:9, image 1 the scene snapshot, then the cast, the style reference, and the location last.
 - Without worlds, a storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 2k), dissected by code;
-  comic pages are Nano Banana 2.1 at 2:3 (not ready by default), fewer panels allowed.
+  comic pages (`comic_page`) are Nano Banana 2.1 at 2:3, fewer panels allowed.
 - A clip's duration is set per board/pick in the workspace arrangement (`duration_seconds`, at most 30 seconds; time points in the graph are sequential and laned with zero duration), with native audio. Its approval also covers its one
   automatic dialogue extension (`clip_extend`, available when that route is ready): if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises

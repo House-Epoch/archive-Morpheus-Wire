@@ -14,6 +14,8 @@ import { SEEDANCE_MAX_SECONDS } from './routes.js';
 
 export const SEEDANCE_ENDPOINT = 'bytedance/seedance-2.5/reference-to-video';
 export const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+export const SEEDANCE_RESOLUTIONS = Object.freeze(['480p', '720p', '1080p', '4k']);
+export const SEEDANCE_BITRATES = Object.freeze(['standard', 'high']);
 export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'audio/wav']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEDIA = /^hfp_[0-9a-f]{32}$/;
@@ -123,7 +125,11 @@ export function nativeHiggsfield(env, fetchImpl = globalThis.fetch, log = () => 
     if (!image_urls.length && !video_urls.length && !audio_urls.length) return refusal('references_required');
     const duration = Math.min(SEEDANCE_MAX_SECONDS, Math.max(4, Math.round(Number(p.duration) || 16)));
     const aspect_ratio = SEEDANCE_ASPECTS.includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
-    const body = { prompt: seedancePrompt(p.prompt), duration, resolution: '480p', aspect_ratio, bitrate_mode: 'standard', generate_audio: true,
+    const res = String(p.resolution || '').toLowerCase();
+    const resolution = SEEDANCE_RESOLUTIONS.includes(res) ? res : '480p';
+    const br = String(p.bitrate_mode || '').toLowerCase();
+    const bitrate_mode = SEEDANCE_BITRATES.includes(br) ? br : 'standard';
+    const body = { prompt: seedancePrompt(p.prompt), duration, resolution, aspect_ratio, bitrate_mode, generate_audio: true,
       ...(image_urls.length ? { image_urls: image_urls.slice(0, 30) } : {}), ...(video_urls.length ? { video_urls: video_urls.slice(0, 10) } : {}), ...(audio_urls.length ? { audio_urls: audio_urls.slice(0, 10) } : {}) };
     log({ event: 'native_higgsfield_video_submit', endpoint: SEEDANCE_ENDPOINT, duration, aspect_ratio, image_urls: body.image_urls?.length ?? 0, video_urls: body.video_urls?.length ?? 0, audio_urls: body.audio_urls?.length ?? 0 });
     // THE PAID CALL. A thrown network error or a 5xx is an unknown outcome: the caller records it uncertain and never resubmits.

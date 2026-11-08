@@ -45,6 +45,9 @@ test('a prop slice fills the prop base and the state grid fields, so they need n
   const filled = { ...fields, ...propSliceFill(fields) };
   assert.deepEqual(missingPresetFields('prop_base', filled), []);
   assert.deepEqual(missingPresetFields('prop_grid', { ...filled, states: ['chrome'] }), []);
+  const photo = { ...media('prod'), step: 'photo' };
+  assert.deepEqual(orderPresetInputs('prop_base', [photo]), [photo]);
+  assert.match(presetPrompt('prop_base', { ...filled, photo: true }), /^Edit image 1\. Keep the exact product geometry, proportions, brand marks, label typography/);
 });
 
 test('the prop state grid is still the only route for prop states; the per-state route is refused', () => {

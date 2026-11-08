@@ -66,6 +66,10 @@ test('payload shape: the images, the per-board prompt, duration and aspect go to
     image_urls: ['https://cdn.test/in2.png'] });
   assert.deepEqual(JSON.parse(sent.content[0].text), { job_id: REQ, status: 'queued' });
   assert.ok(!JSON.stringify(sent).includes(KEY));
+  await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'HD master clip.', duration: 8, aspect_ratio: '16:9', resolution: '1080p', bitrate_mode: 'high', medias: [{ role: 'image_references', value: first.media_id }] } });
+  const hdPost = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);
+  assert.equal(hdPost.body.resolution, '1080p');
+  assert.equal(hdPost.body.bitrate_mode, 'high');
   // Errors map: 4xx is a coded refusal (nothing was charged), 5xx is an unknown outcome that throws.
   const refuse = nativeHiggsfield({ HIGGSFIELD_API_KEY: KEY }, async (url, init) => (String(url).includes('/files/') ? p.fetchImpl(url, init) : String(url).startsWith('https://api') ? json(402, { detail: 'no credits' }) : p.fetchImpl(url, init))).session();
   const imp = JSON.parse((await refuse.call('media_import_url', { url: 'https://storage.test/b.png' })).content[0].text);

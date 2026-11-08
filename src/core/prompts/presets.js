@@ -157,7 +157,8 @@ export function locationContentsTags(slice = {}) {
 // Prop base (round 2): TEXT ONLY, Seedream 5 Flash. The preset prop prompt, the prop slice (look) and the STYLE LINE; no
 // template, no style image. INFERRED: the spec file gives the prop section as a summary; the wording is composed from the
 // same fragments as the earlier grid prompt, and is not yet checked against the Story House prop text (node 168:2311).
-export function propBasePrompt({ style_line, name, look }) {
+export function propBasePrompt({ style_line, name, look, photo = false }) {
+  if (photo) return join('Edit image 1. Keep the exact product geometry, proportions, brand marks, label typography, and industrial design from image 1.', style_line, `${clean(name)}: ${clean(look)}.`, 'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround. No people.');
   return join(style_line,
     `${clean(name)}: ${clean(look)}.`,
     'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround.',
