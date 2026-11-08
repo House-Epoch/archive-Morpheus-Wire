@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renameNode, renameOf } from './node-rename.mjs';
-import { graphEdit } from './skills/graph-edit/index.mjs';
+import { graphEdit } from './graph-edit-mcp.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_orchid_rebuild';

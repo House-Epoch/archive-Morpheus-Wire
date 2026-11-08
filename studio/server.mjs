@@ -21,10 +21,10 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
-import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
-import { statusOf } from './skills/pre-graph/index.mjs';
+import { CONFIG, callModel, providerReady, stage1Windows, statusOf, shouldAutostartEnrichment, graphEdit } from './graph-edit-mcp.mjs';
+
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
-import { shouldAutostartEnrichment } from './skills/graph-enrichment/index.mjs';
+
 import { castLine, placeLine } from './story-look.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
@@ -38,7 +38,7 @@ import { fillRest } from './fill-rest.mjs';
 import { pictureOnNode } from './node-picture.mjs';
 import { renameNode } from './node-rename.mjs';
 import { mergeNodes, unmergeNodes } from './node-merge.mjs';
-import { graphEdit } from './skills/graph-edit/index.mjs';
+
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, studioToolResult, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';

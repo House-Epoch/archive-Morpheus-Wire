@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callModel } from './pregraph.mjs';
+import { callModel } from './graph-edit-mcp.mjs';
 
 // C1 (correction.wadd.5): calls that carry tools go to /v1/responses; calls without tools stay on /v1/chat/completions.
 // The fake fetch answers from a script and records every request body.

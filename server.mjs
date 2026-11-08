@@ -46,7 +46,8 @@ const PRODUCTION = env.NODE_ENV === 'production' || Boolean(env.RAILWAY_ENVIRONM
 const SUPABASE_URL = (env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_PUBLISHABLE_KEY = env.SUPABASE_PUBLISHABLE_KEY || '';
 const SUPABASE_SECRET_KEY = env.SUPABASE_SECRET_KEY || '';
-if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY) {
+const DEV_NO_AUTH = !PRODUCTION && env.STUDIO_DEV_NO_AUTH === '1';
+if (!DEV_NO_AUTH && (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY)) {
   throw new Error('Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY.');
 }
 
@@ -54,7 +55,7 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY) {
 const log = (event, fields = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), event, ...fields }));
 
 // The server's own client: the secret key, never sent to a browser.
-const supabase = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
+const supabase = (!DEV_NO_AUTH && SUPABASE_URL && SUPABASE_SECRET_KEY) ? createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAKING_QUESTION, NOTICE_STEPS, PLACE_QUESTION, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
 import { personTurns as coverTurns } from './chat-tools/create-cover.mjs';
-import { personTurns as graphEditTurns } from './skills/graph-edit/index.mjs';
+import { personTurns as graphEditTurns } from './graph-edit-mcp.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
