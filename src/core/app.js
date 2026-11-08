@@ -26,6 +26,7 @@ import { replicateImages } from './execution/replicate-images.js';
 import { spatialClient } from './execution/spatial-client.js';
 import { lunaWriter, spatialProjects } from './execution/spatial-world.js';
 import { openaiVideoPrompter } from './execution/video-prompt.js';
+import { openaiTrailerPlanner } from './execution/trailer.js';
 import { nativeHiggsfield } from './execution/native-higgsfield.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
@@ -43,7 +44,7 @@ const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_m
   'provider_medias_conflict', 'provider_medias_field_invalid', 'provider_receipt_unrecognized', 'provider_poll_failed', 'output_origin_not_allowed',
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
-  'input_node_required', 'input_node_not_linked', 'same_workspace_import_invalid', 'trailer_time_points_required',
+  'input_node_required', 'input_node_not_linked', 'same_workspace_import_invalid', 'trailer_time_points_required', 'trailer_planner_failed', 'trailer_run_not_found',
   'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'route_not_card_job', 'replicate_not_configured', 'higgsfield_key_not_configured', 'native_route_unavailable', 'style_generation_failed', 'exploration_failed', 'graph_notes_not_available', 'safety_studio_only']);
 
 export function safeError(error) {
@@ -94,7 +95,7 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, higgsfield } = {}) {
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, trailerPlanner, higgsfield } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) logLine(entry); };
@@ -110,6 +111,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   const worldProjects = spatialProjects(env);
   // The clip's video prompt, one OpenAI vision call per director board (execution/video-prompt.js, Nik 2026-10-31); null when OPENAI_API_KEY is not set.
   videoPrompter ??= openaiVideoPrompter(env);
+  trailerPlanner ??= openaiTrailerPlanner(env);
   // Morpheus Wire's own Higgsfield account for native video (execution/native-higgsfield.js); null when HIGGSFIELD_API_KEY is not set.
   higgsfield ??= nativeHiggsfield(env, globalThis.fetch, log);
   trimTail ??= ffmpegTail(env);
@@ -164,7 +166,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { spatial, worldWriter, worldProjects, repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, higgsfield, log };
+  const deps = { env, spatial, worldWriter, worldProjects, repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, trailerPlanner, higgsfield, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

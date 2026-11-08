@@ -38,19 +38,27 @@ export const trailerTools = [
     scope: ['projects:read', 'media:read'],
     render: 'json',
     readOnly: true,
-    description: 'Select complete trailer beats (hook, setup, turn, escalation, button) sized to target_seconds and board_budget without cutting mid-sentence or splitting dialogue lines, assign per-board duration_seconds in the arrangement, generate an optional edit-time narration_script that never repeats on-screen dialogue, and list ready frames or clips from other workspaces as reuse_candidates.',
+    description: 'Select complete trailer beats (hook, setup, turn, escalation, button) sized to target_seconds and board_budget without cutting mid-sentence or splitting dialogue lines, assign per-board duration_seconds in the arrangement, generate an optional edit-time narration_script that never repeats on-screen dialogue, and list ready frames or clips from other workspaces as reuse_candidates. Runs as a background job when the planner model is still reasoning: if status is "running" (done: false), poll plan_trailer with the returned run id until done is true.',
     input: z.object({
       ...scope,
       target_seconds: z.number().int().min(8).max(240).default(60),
       board_budget: z.number().int().min(1).max(16).optional(),
       include_narration: z.boolean().default(true),
-      time_points: z.array(tpInput).max(5000).default([]),
+      time_points: z.array(tpInput).max(500).default([]),
       spoiler_line: timePoint.nullable().optional(),
       allow_late_story: z.boolean().optional(),
-      nodes: z.array(nodeInput).max(5000).default([]),
+      nodes: z.array(nodeInput).max(500).default([]),
+      run: z.string().max(120).optional(),
+      wait_ms: z.number().int().min(0).max(20000).optional(),
     }).strict(),
     run: async (ctx, p) => {
       const data = await pickTrailerArrangement(ctx, p);
+      if (data.status === 'running') {
+        return {
+          data,
+          summary: `Trailer planner run ${data.run} is running in the background; poll plan_trailer with { project_id: "${p.project_id}", workspace_id: "${p.workspace_id}", run: "${data.run}" } until done is true.`,
+        };
+      }
       return {
         data,
         summary: `Planned ${data.picks.length} trailer pick(s) (${data.time_points.length} time points, ${data.estimated_seconds}s) with ${data.reuse_candidates.length} reusable media item(s).`,

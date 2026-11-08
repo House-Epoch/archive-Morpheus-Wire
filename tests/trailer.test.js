@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import sharp from 'sharp';
 import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
-import { pickTrailerArrangement, importWorkspaceMedia, expandCompleteBeat } from '../src/core/execution/trailer.js';
+import { pickTrailerArrangement, importWorkspaceMedia, expandCompleteBeat, TRAILER_MODEL, TRAILER_EFFORT } from '../src/core/execution/trailer.js';
 import { inspectBoardManifest } from '../src/core/execution/waves.js';
 
 const WS_FILM = 'workspace_film';
@@ -12,9 +13,9 @@ const WS_TRAILER = 'workspace_trailer';
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r._meta['mw/payload']; };
 
-async function wired(t) {
+async function wired(t, extraEnv = {}) {
   const sa = await fakeStoryAtom(); t.after(sa.close);
-  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.token ? sa.url : '', SERVICE_TOKEN: sa.token } });
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.token ? sa.url : '', SERVICE_TOKEN: sa.token, ...extraEnv } });
   t.after(s.close);
   sa.state.tokens.set(s.token, { user_id: users[0] });
   const ctx = { repo: s.repo, owner: users[0], storyAtom: { raiseFlag: async () => ({ delivered: true }), linkMedia: async () => ({ delivered: true, held: false }) } };
@@ -30,7 +31,7 @@ async function wired(t) {
 }
 
 test('plan_trailer: selects complete beats without mid-sentence or split-dialogue cuts, strips on-screen dialogue words from narration_script, and discovers reuse_candidates', async t => {
-  const { s, ctx, put, call } = await wired(t);
+  const { s, put, call } = await wired(t);
   const frame1 = await put(await solid(1008, 567, '#123'), 'image/png', 'frame1.png');
   const clip1 = await put(Buffer.from('fake-mp4-bytes'), 'video/mp4', 'clip1.mp4');
 
@@ -221,6 +222,7 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
   assert.equal(manifest.arrangement_preview?.cells_filled, '2/4');
   assert.ok(manifest.board_warnings?.broken_beat_warning?.some(w => w.includes('time_point_0075')));
   assert.ok(manifest.board_warnings?.unexplained_jump_warning?.some(w => w.includes('time_point_0074 -> time_point_0076')));
+
   const { sa, call: call2 } = await wired(t);
   const mkWindow = (start, loc, beatText, speaker, line) => Array.from({ length: 4 }, (_, i) => {
     const id = `time_point_${String(start + i).padStart(4, '0')}`;
@@ -251,16 +253,164 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
     assert.deepEqual(nums, [nums[0], nums[0] + 1, nums[0] + 2, nums[0] + 3]);
     assert.ok(nums.every(n => n < 802));
   }
+
+  // Without allow_late_story, passing 16 time points (including 1064..1067 past 0802) keeps canonical spoiler_line 0802 and stops before 0802 (3 boards at 20s each = 60s)
   const curated16 = [398, 399, 400, 401, 470, 471, 472, 473, 560, 561, 562, 563, 1064, 1065, 1066, 1067].map(n => ({ time_point: `time_point_${String(n).padStart(4, '0')}` }));
-  const run2 = ok(await call2('plan_trailer', { project_id: PROJECT, workspace_id: WS_TRAILER, target_seconds: 60, include_narration: false, time_points: curated16 }));
-  assert.equal(run2.brief.spoiler_line, 'time_point_0802');
-  assert.equal(run2.picks.length, 4);
-  assert.deepEqual(run2.picks.map(p => p.time_points), [
+  const run2PreSpoiler = ok(await call2('plan_trailer', { project_id: PROJECT, workspace_id: WS_TRAILER, target_seconds: 60, include_narration: false, time_points: curated16 }));
+  assert.equal(run2PreSpoiler.brief.spoiler_line, 'time_point_0802');
+  assert.equal(run2PreSpoiler.picks.length, 3);
+  assert.deepEqual(run2PreSpoiler.picks.map(p => p.time_points), [
+    ['time_point_0398', 'time_point_0399', 'time_point_0400', 'time_point_0401'],
+    ['time_point_0470', 'time_point_0471', 'time_point_0472', 'time_point_0473'],
+    ['time_point_0560', 'time_point_0561', 'time_point_0562', 'time_point_0563'],
+  ]);
+  assert.deepEqual(run2PreSpoiler.picks.map(p => p.duration_seconds), [20, 20, 20]);
+  assert.equal(run2PreSpoiler.estimated_seconds, 60);
+
+  // With explicit allow_late_story: true, all 4 scenes (including 1064..1067) are eligible while canonical spoiler_line stays 0802
+  const run2LateStory = ok(await call2('plan_trailer', { project_id: PROJECT, workspace_id: WS_TRAILER, target_seconds: 60, include_narration: false, allow_late_story: true, time_points: curated16 }));
+  assert.equal(run2LateStory.brief.spoiler_line, 'time_point_0802');
+  assert.equal(run2LateStory.picks.length, 4);
+  assert.deepEqual(run2LateStory.picks.map(p => p.time_points), [
     ['time_point_0398', 'time_point_0399', 'time_point_0400', 'time_point_0401'],
     ['time_point_0470', 'time_point_0471', 'time_point_0472', 'time_point_0473'],
     ['time_point_0560', 'time_point_0561', 'time_point_0562', 'time_point_0563'],
     ['time_point_1064', 'time_point_1065', 'time_point_1066', 'time_point_1067'],
   ]);
-  assert.deepEqual(run2.picks.map(p => p.duration_seconds), [15, 15, 15, 15]);
-  assert.equal(run2.estimated_seconds, 60);
+  assert.deepEqual(run2LateStory.picks.map(p => p.duration_seconds), [15, 15, 15, 15]);
+  assert.equal(run2LateStory.estimated_seconds, 60);
+});
+
+test('openaiTrailerPlanner model path: high reasoning, 8000 max_output_tokens, Story Atom hydration, background job polling, and no silent fallback on failure', async t => {
+  assert.equal(TRAILER_MODEL, 'gpt-6-luna');
+  assert.equal(TRAILER_EFFORT, 'high');
+
+  const requests = [];
+  let mode = 'slow_ok';
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    requests.push({ url: req.url, headers: req.headers, body });
+    if (mode === 'fail_502') {
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'upstream_error' } }));
+      return;
+    }
+    if (mode === 'slow_ok') {
+      await new Promise(resolve => setTimeout(resolve, 90));
+    }
+    const planJson = {
+      picks: [
+        {
+          pick_id: 'pick_1_hook',
+          role: 'hook',
+          beat: 'Kiss: "Sour cherry. And… black pepper?" / "Lip balm."',
+          time_points: ['time_point_0398', 'time_point_0399', 'time_point_0400', 'time_point_0401'],
+          duration_seconds: 20,
+          reason: 'Opening hook in Evan apartment.',
+        },
+        {
+          pick_id: 'pick_2_setup',
+          role: 'setup',
+          beat: 'June: two taps on the tin, "Sour cherry. Black pepper."',
+          time_points: ['time_point_0470', 'time_point_0471', 'time_point_0472', 'time_point_0473'],
+          duration_seconds: 20,
+          reason: 'Echoes the lip balm motif at the bar.',
+        },
+        {
+          pick_id: 'pick_3_turn',
+          role: 'turn',
+          beat: 'Traffic stop: the squeeze, two taps, the smell',
+          time_points: ['time_point_0560', 'time_point_0561', 'time_point_0562', 'time_point_0563'],
+          duration_seconds: 20,
+          reason: 'High-tension turn on the side street.',
+        },
+      ],
+      narration_script: [],
+    };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'resp_luna_01',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(planJson) }] }],
+      usage: { input_tokens: 1200, output_tokens: 450 },
+    }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const openaiBaseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+
+  const { sa, call } = await wired(t, {
+    OPENAI_API_KEY: 'sk-test-luna-key',
+    OPENAI_BASE_URL: openaiBaseUrl,
+  });
+
+  const mkWindow = (start, loc, beatText, speaker, line) => Array.from({ length: 4 }, (_, i) => {
+    const id = `time_point_${String(start + i).padStart(4, '0')}`;
+    return { id, order: start + i, place: loc, clean_text: `${beatText} (cell ${i + 1}).`, resolved_action: `${beatText} (cell ${i + 1}).`, dialogue: i === 1 && line ? [{ speaker, line }] : [], cast: ['character_evan', 'character_june'] };
+  });
+  sa.state.storyMaps.set(PROJECT, {
+    project_id: PROJECT,
+    total_time_points: 1069,
+    spoiler_line: { cutoff_index: 801, before_time_point: 'time_point_0802' },
+    time_points: [
+      ...mkWindow(398, 'location_evan_apt', 'Evan and June in the apartment.', 'Evan', 'Sour cherry. And black pepper?'),
+      ...mkWindow(470, 'location_bar', 'June taps the tin twice on the bar.', 'June', 'Sour cherry. Black pepper.'),
+      ...mkWindow(560, 'location_side_street', 'Traffic stop on the side street.', 'June', 'Keep your hands on the wheel.'),
+      ...mkWindow(1064, 'location_evidence_room', 'Stinger in the evidence locker.', 'Evan', 'The tin was never logged.'),
+    ],
+  });
+
+  // 1. Start the planner with wait_ms: 20 so it returns a running job receipt before the 90ms model call finishes
+  const startRes = ok(await call('plan_trailer', {
+    project_id: PROJECT,
+    workspace_id: WS_TRAILER,
+    target_seconds: 60,
+    include_narration: false,
+    wait_ms: 20,
+  }));
+  assert.equal(startRes.status, 'running');
+  assert.equal(startRes.done, false);
+  assert.match(startRes.run, /^trailer_run_[0-9a-f]{16}$/);
+  assert.equal(startRes.next_action.kind, 'poll');
+  assert.equal(startRes.next_action.tool, 'plan_trailer');
+  assert.equal(startRes.next_action.arguments.run, startRes.run);
+
+  // 2. Poll with the returned run id and wait for completion
+  const finalRes = ok(await call('plan_trailer', {
+    project_id: PROJECT,
+    workspace_id: WS_TRAILER,
+    run: startRes.run,
+    wait_ms: 2000,
+  }));
+  assert.equal(finalRes.status, 'done');
+  assert.equal(finalRes.done, true);
+  assert.equal(finalRes.model, 'gpt-6-luna');
+  assert.equal(finalRes.brief.spoiler_line, 'time_point_0802');
+  assert.equal(finalRes.picks.length, 3);
+  assert.deepEqual(finalRes.picks.map(p => p.duration_seconds), [20, 20, 20]);
+  assert.equal(finalRes.estimated_seconds, 60);
+
+  // Verify the exact OpenAI request parameters and Story Atom hydration sent to the model
+  assert.equal(requests.length, 1);
+  const sentBody = requests[0].body;
+  assert.equal(sentBody.model, 'gpt-6-luna');
+  assert.deepEqual(sentBody.reasoning, { effort: 'high' });
+  assert.equal(sentBody.max_output_tokens, 8000);
+  const modelPayload = JSON.parse(sentBody.input[0].content[0].text);
+  assert.equal(modelPayload.spoiler_line, 'time_point_0802');
+  assert.equal(modelPayload.allow_late_story, false);
+  assert.equal(modelPayload.time_points.length, 12, 'all 12 pre-spoiler time points sent to model, excluding 1064..1067');
+  assert.ok(modelPayload.time_points.every(tp => tp.action && tp.location && Array.isArray(tp.cast)), 'every time point sent to the model is hydrated from Story Atom');
+
+  // 3. When the model fails, plan_trailer fails with trailer_planner_failed and NEVER silently falls back to the code picker
+  mode = 'fail_502';
+  const failRes = await call('plan_trailer', {
+    project_id: PROJECT,
+    workspace_id: WS_TRAILER,
+    target_seconds: 90,
+    include_narration: false,
+  });
+  assert.equal(failRes.isError, true);
+  assert.match(JSON.stringify(failRes), /trailer_planner_failed/);
 });

@@ -2,10 +2,23 @@ import { createHash } from 'node:crypto';
 import { BOARD_CELLS, SECONDS_PER_TIME_POINT } from './routes.js';
 import { linkMedia } from './links.js';
 
-export const TRAILER_MODEL = 'gpt-6-luna', TRAILER_EFFORT = 'low';
+export const TRAILER_MODEL = 'gpt-6-luna', TRAILER_EFFORT = 'high';
 export const TRAILER_ROLES = Object.freeze(['hook', 'world', 'inciting', 'setup', 'escalation', 'turn', 'button', 'premise']);
 export const DEFAULT_TRAILER_ARC = Object.freeze(['hook', 'setup', 'turn', 'escalation', 'button']);
 const fail = (message, status = 409, details) => Object.assign(Error(message), { status, ...(details ? { details } : {}) });
+
+const runsByRepo = new WeakMap();
+const fallbackRuns = new Map();
+function runsFor(ctx) {
+  const key = ctx?.repo;
+  if (!key || typeof key !== 'object') return fallbackRuns;
+  let map = runsByRepo.get(key);
+  if (!map) {
+    map = new Map();
+    runsByRepo.set(key, map);
+  }
+  return map;
+}
 
 const textOf = data => (data?.output ?? []).filter(o => o?.type === 'message').flatMap(o => o.content ?? []).filter(c => c?.type === 'output_text').map(c => c.text).join('\n');
 const parseJson = text => {
@@ -20,22 +33,33 @@ export function openaiTrailerPlanner(env, fetchImpl = globalThis.fetch) {
   if (!env?.OPENAI_API_KEY) return null;
   const model = env.OPENAI_TRAILER_MODEL || TRAILER_MODEL;
   return async ({ instructions, payload }) => {
-    const r = await fetchImpl((env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses', {
-      method: 'POST',
-      headers: { authorization: 'Bearer ' + env.OPENAI_API_KEY, 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(Number(env.OPENAI_TRAILER_TIMEOUT_MS) || 12000),
-      body: JSON.stringify({
-        model,
-        reasoning: { effort: TRAILER_EFFORT },
-        instructions,
-        prompt_cache_key: 'morpheus-trailer-planner:' + createHash('sha256').update(String(instructions ?? '')).digest('hex').slice(0, 16),
-        input: [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify(payload) }] }],
-        max_output_tokens: 3000,
-      }),
-    });
+    let r;
+    try {
+      r = await fetchImpl((env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + env.OPENAI_API_KEY, 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(Number(env.OPENAI_TRAILER_TIMEOUT_MS) || 120000),
+        body: JSON.stringify({
+          model,
+          reasoning: { effort: TRAILER_EFFORT },
+          instructions,
+          prompt_cache_key: 'morpheus-trailer-planner:' + createHash('sha256').update(String(instructions ?? '')).digest('hex').slice(0, 16),
+          input: [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify(payload) }] }],
+          max_output_tokens: 8000,
+        }),
+      });
+    } catch (error) {
+      throw fail('trailer_planner_failed', 502, { reason: error?.message || 'request_failed' });
+    }
     const data = await r.json().catch(() => null);
     if (!r.ok) throw fail('trailer_planner_failed', 502, { status: r.status, code: data?.error?.code ?? null });
-    return { parsed: parseJson(textOf(data)), model, usage: data?.usage ?? null, response_id: data?.id ?? null };
+    let parsed;
+    try {
+      parsed = parseJson(textOf(data));
+    } catch (error) {
+      throw fail('trailer_planner_failed', 502, { reason: 'invalid_planner_json' });
+    }
+    return { parsed, model, usage: data?.usage ?? null, response_id: data?.id ?? null };
   };
 }
 
@@ -43,11 +67,11 @@ export const TRAILER_PLANNER_INSTRUCTIONS = [
   'You are a trailer editor selecting complete 4-cell board beats for a trailer workspace.',
   'A board is 4 cells (4 consecutive time points in the same top-level location), and 1 clip comes from 1 full board. Time points are sequential narrative beats with no fixed duration in the graph; clip duration_seconds belongs to each board pick so the board_budget picks sum to target_seconds.',
   'Always pick in 4-time-point board units whenever the scene has at least 4 time points.',
-  'Structure picks in trailer arc order: hook -> setup/world/inciting -> turn -> escalation -> button, stopping before the spoiler_line unless caller_curated_boards is true (in which case preserve every supplied 4-cell board window in order, including any late-story stinger/button board).',
+  'Structure picks in trailer arc order: hook -> setup/world/inciting -> turn -> escalation -> button, stopping before the spoiler_line unless allow_late_story is true.',
   'Never cut a beat mid-sentence or split a spoken dialogue line across a pick boundary.',
   'Never repeat any time point across picks.',
   'When include_narration is true, write a narration_script ([{ span_index, after_pick_id, at_seconds, line, voice_direction }]) that bridges cuts in trailer tone, avoids spoilers past the turn, and never repeats words from on_screen_dialogue.',
-  'Return strict JSON: { "picks": [{ "pick_id", "role", "beat", "time_points", "reason", "narration_span"? }], "narration_script": [...] }.',
+  'Return strict JSON: { "picks": [{ "pick_id", "role", "beat", "time_points", "duration_seconds", "reason", "narration_span"? }], "narration_script": [...] }.',
 ].join(' ');
 
 function topLocOf(locId, locParents) {
@@ -102,38 +126,35 @@ function splitsSentenceOrDialogue(tpA, tpB) {
   return false;
 }
 
+const tpNum = id => Number(/^time_point_(\d+)$/.exec(String(id || ''))?.[1] || 0);
+const areConsecutiveTps = (tpA, tpB) => { const a = tpNum(tpA?.id ?? tpA), b = tpNum(tpB?.id ?? tpB); return !a || !b || (b - a === 1); };
+
 /**
  * Expands a seed index (or range) into a complete beat of up to maxLen (default 4) consecutive time points in the same location.
  * First heals any split sentence/dialogue boundary; then, if fillFullBoard is true, expands within the same scene up to maxLen
  * so a pick in a >= 4 time-point scene always fills all 4 cells of its board.
  */
-const tpNum = id => Number(/^time_point_(\d+)$/.exec(String(id || ''))?.[1] || 0);
-const areConsecutiveTps = (tpA, tpB) => { const a = tpNum(tpA?.id ?? tpA), b = tpNum(tpB?.id ?? tpB); return !a || !b || (b - a === 1); };
 export function expandCompleteBeat(tps, startIdx, endIdx = startIdx, maxLen = BOARD_CELLS, used = new Set(), fillFullBoard = true) {
   let lo = startIdx, hi = Math.min(tps.length - 1, Math.max(startIdx, endIdx));
   if (lo < 0 || lo >= tps.length) return [];
-  if ( (hi - lo + 1) > maxLen) hi = lo + maxLen - 1;
+  if ((hi - lo + 1) > maxLen) hi = lo + maxLen - 1;
   const loc = tps[lo]?.location || null;
   const sameLoc = idx => {
     const l = tps[idx]?.location || null;
     return !loc || !l || l === loc;
   };
-  // Ensure initial range stays in the same location
   for (let i = lo + 1; i <= hi; i++) {
     if (!sameLoc(i) || !areConsecutiveTps(tps[i - 1], tps[i]) || used.has(tps[i].id)) {
       hi = i - 1;
       break;
     }
   }
-  // 1. Expand backward if lo starts mid-sentence from lo - 1
   while (lo > 0 && (hi - lo + 1) < maxLen && !used.has(tps[lo - 1].id) && sameLoc(lo - 1) && areConsecutiveTps(tps[lo - 1], tps[lo]) && splitsSentenceOrDialogue(tps[lo - 1], tps[lo])) {
     lo--;
   }
-  // 2. Expand forward if hi ends mid-sentence into hi + 1
   while (hi + 1 < tps.length && (hi - lo + 1) < maxLen && !used.has(tps[hi + 1].id) && sameLoc(hi + 1) && areConsecutiveTps(tps[hi], tps[hi + 1]) && splitsSentenceOrDialogue(tps[hi], tps[hi + 1])) {
     hi++;
   }
-  // 3. Fill to a 4-cell board when the same scene has contiguous unused time points available
   if (fillFullBoard && (hi - lo + 1) < maxLen) {
     while (hi + 1 < tps.length && (hi - lo + 1) < maxLen && !used.has(tps[hi + 1].id) && sameLoc(hi + 1) && areConsecutiveTps(tps[hi], tps[hi + 1])) {
       hi++;
@@ -200,7 +221,7 @@ function selectCandidateWindows(eligibleTps, maxWindows = 12) {
       const win = seg.slice(s, s + BOARD_CELLS);
       const openStart = s > 0 && splitsSentenceOrDialogue(seg[s - 1], win[0]);
       const openEnd = (s + BOARD_CELLS < seg.length) && splitsSentenceOrDialogue(win[BOARD_CELLS - 1], seg[s + BOARD_CELLS]);
-      let score = 10 + (win[0].location ? 20 : 0) + (win.some(t => t.dialogue?.length > 0) ? 25 : 0) + (win.every(t => (t.action || t.verbatim).length >= 10) ? 20 : 0) + (!openStart && !openEnd ? 25 : 0) + (win.some(t => t.cast?.length > 0) ? 10 : 0);
+      const score = 10 + (win[0].location ? 20 : 0) + (win.some(t => t.dialogue?.length > 0) ? 25 : 0) + (win.every(t => (t.action || t.verbatim).length >= 10) ? 20 : 0) + (!openStart && !openEnd ? 25 : 0) + (win.some(t => t.cast?.length > 0) ? 10 : 0);
       if (!bestInSeg || score > bestInSeg.score) bestInSeg = { win, score };
     }
     if (bestInSeg) windows.push(bestInSeg.win);
@@ -218,10 +239,10 @@ function hydrateTpFromMap(t, mapTp) {
   const base = typeof t === 'string' ? { time_point: t } : (t || {});
   if (!mapTp) return base;
   const id = base.time_point ?? base.id ?? mapTp.id;
-  const location = base.location ?? mapTp.place ?? mapTp.location ?? null;
-  const parent_location = base.parent_location ?? mapTp.parent_location ?? null;
-  const verbatim = base.verbatim ?? base.source ?? mapTp.clean_text ?? mapTp.text ?? '';
-  const action = base.action ?? mapTp.resolved_action ?? mapTp.action ?? verbatim;
+  const location = base.location || mapTp.place || mapTp.location || null;
+  const parent_location = base.parent_location || mapTp.parent_location || null;
+  const verbatim = (base.verbatim || base.source || mapTp.clean_text || mapTp.text || '').trim();
+  const action = (base.action || mapTp.resolved_action || mapTp.action || verbatim).trim();
   const dialogue = Array.isArray(base.dialogue) && base.dialogue.length
     ? base.dialogue
     : (Array.isArray(mapTp.dialogue)
@@ -231,48 +252,29 @@ function hydrateTpFromMap(t, mapTp) {
   return { ...base, time_point: id, location, ...(parent_location ? { parent_location } : {}), verbatim, action, dialogue, cast };
 }
 
-function deterministicTrailerPlan(eligible, targetCount, includeNarration, targetSeconds = 60, explicitBoardBudget = null, { isCuratedSelection = false, hasNonContiguousJumps = false } = {}) {
+function deterministicTrailerPlan(eligible, targetCount, includeNarration, targetSeconds = 60, explicitBoardBudget = null) {
   const used = new Set();
   const picks = [];
-  // eligible is already spoiler-filtered when needed
-  const segments = groupContiguousSegments(eligible);
   const n = eligible.length;
   const boardBudget = Number(explicitBoardBudget) > 0 ? Number(explicitBoardBudget) : Math.max(1, Math.ceil(targetCount / BOARD_CELLS));
   const perPickSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, boardBudget))));
-  if (isCuratedSelection && hasNonContiguousJumps && segments.length >= 2) {
-    let totalTps = 0;
-    for (let i = 0; i < Math.min(boardBudget, segments.length) && totalTps < targetCount; i++) {
-      const beat = segments[i].slice(0, Math.min(BOARD_CELLS, Math.max(1, targetCount - totalTps)));
-      if (!beat.length) continue;
-      for (const b of beat) used.add(b.id);
-      totalTps += beat.length;
-      const role = DEFAULT_TRAILER_ARC[Math.min(i, DEFAULT_TRAILER_ARC.length - 1)];
-      picks.push({
-        pick_id: `pick_${i + 1}_${role}`,
-        role,
-        beat: beat[0].action || beat[0].verbatim || `${role} beat`,
-        time_points: beat.map(b => b.id),
-        duration_seconds: perPickSeconds,
-        reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${perPickSeconds}s).`,
-      });
-    }
-    return { picks, narration_script: includeNarration ? [] : [] };
-  }
-  const candWindows = eligible.length >= 16 ? selectCandidateWindows(eligible, Math.max(boardBudget, DEFAULT_TRAILER_ARC.length)) : [];
-  if (candWindows.length >= boardBudget) {
-    for (let i = 0; i < boardBudget; i++) {
-      const idx = boardBudget === 1 ? 0 : Math.round((i / (boardBudget - 1)) * (candWindows.length - 1));
+  const candWindows = selectCandidateWindows(eligible, Math.max(boardBudget, DEFAULT_TRAILER_ARC.length));
+  if (candWindows.length >= 1) {
+    const count = Math.min(boardBudget, candWindows.length);
+    const windowSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, count))));
+    for (let i = 0; i < count; i++) {
+      const idx = count === 1 ? 0 : Math.round((i / (count - 1)) * (candWindows.length - 1));
       const beat = candWindows[idx].filter(b => !used.has(b.id)).slice(0, BOARD_CELLS);
       if (!beat.length) continue;
       for (const b of beat) used.add(b.id);
-      const role = DEFAULT_TRAILER_ARC[Math.min(i, DEFAULT_TRAILER_ARC.length - 1)];
+      const role = DEFAULT_TRAILER_ARC[Math.min(picks.length, DEFAULT_TRAILER_ARC.length - 1)];
       picks.push({
         pick_id: `pick_${picks.length + 1}_${role}`,
         role,
         beat: beat[0].action || beat[0].verbatim || `${role} beat`,
         time_points: beat.map(b => b.id),
-        duration_seconds: perPickSeconds,
-        reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${perPickSeconds}s).`,
+        duration_seconds: windowSeconds,
+        reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${windowSeconds}s).`,
       });
     }
     if (picks.length) return { picks, narration_script: includeNarration ? [] : [] };
@@ -433,18 +435,18 @@ async function findReuseCandidates(ctx, project_id, workspace_id, picks) {
   return reuse_candidates;
 }
 
-export async function pickTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, board_budget = null, include_narration = true, time_points = [], nodes = [], spoiler_line = null, allow_late_story = false }) {
+async function computeTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, board_budget = null, include_narration = true, time_points = [], nodes = [], spoiler_line = null, allow_late_story = false }, runId) {
   const requestedBoards = Number(board_budget) > 0 ? Math.max(1, Math.min(16, Math.round(Number(board_budget)))) : Math.max(1, Math.min(8, Math.round(Number(target_seconds || 60) / 15)));
   const targetCount = Math.max(BOARD_CELLS, requestedBoards * BOARD_CELLS);
   let rawTps = Array.isArray(time_points) ? time_points : [];
   let rawNodes = Array.isArray(nodes) ? nodes : [];
   const callerPassedTps = rawTps.length > 0;
-  let canonicalSpoilerLine = spoiler_line || null, storyMapTotalTps = 0;
-  if (ctx?.storyAtom?.storyMap && (!callerPassedTps || !canonicalSpoilerLine || rawTps.some(t => !t?.location && !t?.verbatim && !t?.source && !t?.action))) {
+  let canonicalSpoilerLine = spoiler_line || null;
+
+  if (ctx?.storyAtom?.storyMap) {
     const map = await ctx.storyAtom.storyMap(ctx.owner, project_id).catch(() => null);
     if (map) {
       canonicalSpoilerLine = canonicalSpoilerLine ?? map.spoiler_line?.before_time_point ?? null;
-      storyMapTotalTps = Number(map.total_time_points) || (Array.isArray(map.time_points) ? map.time_points.length : 0);
       if (!rawNodes.length) {
         const locNodes = (Array.isArray(map.location_roster) ? map.location_roster : []).map(l => ({ id: l.id, kind: 'locations', name: l.name }));
         const castNodes = (Array.isArray(map.cast_roster) ? map.cast_roster : []).map(c => ({ id: c.id, kind: 'characters', name: c.name }));
@@ -477,49 +479,42 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
   const tps = normTimePoints(rawTps, rawNodes);
   if (!tps.length) throw fail('trailer_time_points_required', 400);
 
-  const hasNonContiguousJumps = tps.some((t, i) => i > 0 && tpNum(t.id) > 0 && tpNum(tps[i - 1].id) > 0 && (tpNum(t.id) - tpNum(tps[i - 1].id) > 1));
-  const isCuratedSelection = Boolean(allow_late_story || (callerPassedTps && tps.length <= Math.max(64, requestedBoards * BOARD_CELLS * 2) && (hasNonContiguousJumps || (storyMapTotalTps > 0 && tps.length < storyMapTotalTps * 0.5))));
   const rawCutoff = computeSpoilerCutoff(tps);
-  const maxTp = Math.max(0, ...tps.map(t => tpNum(t.id)));
-  const inferredSpoilerLine = hasNonContiguousJumps && maxTp > tps.length * 2 ? `time_point_${String(Math.floor(maxTp * 0.75) + 1).padStart(4, '0')}` : rawCutoff.beforeTimePoint;
-  const beforeTimePoint = canonicalSpoilerLine ?? inferredSpoilerLine;
-  const spoilerCut = canonicalSpoilerLine && tpNum(canonicalSpoilerLine) > 0 ? tps.filter(t => tpNum(t.id) < tpNum(canonicalSpoilerLine)) : [];
-  const eligibleTps = isCuratedSelection ? tps : (spoilerCut.length ? spoilerCut : tps.slice(0, rawCutoff.cutoffIndex));
-  const plannerTps = (!isCuratedSelection && eligibleTps.length > 48) ? selectCandidateWindows(eligibleTps, Math.max(12, requestedBoards * 3)).flat() : eligibleTps;
-  const curatedSegs = isCuratedSelection && hasNonContiguousJumps ? groupContiguousSegments(eligibleTps) : [];
+  const beforeTimePoint = canonicalSpoilerLine ?? rawCutoff.beforeTimePoint;
+  const allowLate = Boolean(allow_late_story);
+  const spoilerCut = beforeTimePoint && tpNum(beforeTimePoint) > 0
+    ? tps.filter(t => tpNum(t.id) < tpNum(beforeTimePoint))
+    : tps.slice(0, rawCutoff.cutoffIndex);
+  const eligibleTps = allowLate ? tps : (spoilerCut.length ? spoilerCut : tps);
 
-  const planner = ctx?.trailerPlanner || openaiTrailerPlanner(ctx?.config?.env || process.env);
+  const planner = ctx?.trailerPlanner || openaiTrailerPlanner(ctx?.env || ctx?.config?.env || process.env);
   let rawPlan = null, model = 'deterministic-arc-v1';
   if (planner) {
+    let res;
     try {
-      const res = await planner({
+      res = await planner({
         instructions: TRAILER_PLANNER_INSTRUCTIONS,
         payload: {
           target_seconds,
           target_time_points: targetCount,
-          board_budget: Math.max(1, Math.ceil(targetCount / BOARD_CELLS)),
+          board_budget: requestedBoards,
           spoiler_line: beforeTimePoint,
+          allow_late_story: allowLate,
           include_narration,
-          caller_curated_boards: isCuratedSelection,
-          time_points: plannerTps.length ? plannerTps : eligibleTps,
+          time_points: eligibleTps,
         },
       });
-      rawPlan = res.parsed;
-      model = res.model || TRAILER_MODEL;
     } catch (error) {
-      ctx?.log?.({ level: 'warn', event: 'trailer_planner_fallback', error: error.message });
+      if (error?.message === 'trailer_planner_failed') throw error;
+      throw fail('trailer_planner_failed', 502, { reason: error?.message || 'planner_error' });
     }
-  }
-  if (!rawPlan || !Array.isArray(rawPlan.picks) || !rawPlan.picks.length) {
-    rawPlan = deterministicTrailerPlan(eligibleTps, targetCount, include_narration, target_seconds, board_budget, { isCuratedSelection, hasNonContiguousJumps });
-  } else if (curatedSegs.length >= 2 && curatedSegs.length <= requestedBoards) {
-    const pickedTpSet = new Set(rawPlan.picks.flatMap(p => Array.isArray(p?.time_points) ? p.time_points : []));
-    for (const seg of curatedSegs) {
-      if (!seg.some(t => pickedTpSet.has(t.id))) {
-        const role = DEFAULT_TRAILER_ARC[Math.min(rawPlan.picks.length, DEFAULT_TRAILER_ARC.length - 1)];
-        rawPlan.picks.push({ pick_id: `pick_${rawPlan.picks.length + 1}_${role}`, role, beat: seg[0].action || seg[0].verbatim || `${role} beat`, time_points: seg.slice(0, BOARD_CELLS).map(t => t.id) });
-      }
+    if (!res?.parsed || !Array.isArray(res.parsed.picks) || !res.parsed.picks.length) {
+      throw fail('trailer_planner_failed', 502, { reason: 'empty_picks' });
     }
+    rawPlan = res.parsed;
+    model = res.model || TRAILER_MODEL;
+  } else {
+    rawPlan = deterministicTrailerPlan(eligibleTps, targetCount, include_narration, target_seconds, requestedBoards);
   }
 
   const { picks, narration_script } = finalizePicks(rawPlan.picks, eligibleTps.length ? eligibleTps : tps, targetCount, include_narration, rawPlan.narration_script, target_seconds);
@@ -563,6 +558,11 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
   return {
     project_id,
     workspace_id,
+    run: runId,
+    run_id: runId,
+    status: 'done',
+    state: 'ready',
+    done: true,
     model,
     target_seconds: arrangement.target_seconds,
     estimated_seconds: picks.reduce((sum, p) => sum + (Number(p.duration_seconds) > 0 ? Number(p.duration_seconds) : 0), 0) || Number(target_seconds || 60),
@@ -582,6 +582,100 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
         action: 'arrangement',
         arrangement,
       },
+    },
+  };
+}
+
+export async function pickTrailerArrangement(ctx, p) {
+  const runs = runsFor(ctx);
+  let entry = null;
+
+  if (p.run) {
+    entry = runs.get(p.run);
+    if (!entry || entry.owner !== ctx?.owner || entry.project_id !== p.project_id || entry.workspace_id !== p.workspace_id) {
+      throw fail('trailer_run_not_found', 404);
+    }
+  } else {
+    const reqHash = createHash('sha256').update(JSON.stringify({
+      owner: ctx?.owner || '',
+      project_id: p.project_id,
+      workspace_id: p.workspace_id,
+      target_seconds: p.target_seconds ?? 60,
+      board_budget: p.board_budget ?? null,
+      include_narration: p.include_narration ?? true,
+      allow_late_story: Boolean(p.allow_late_story),
+      spoiler_line: p.spoiler_line ?? null,
+      time_points: p.time_points ?? [],
+      nodes: p.nodes ?? [],
+    })).digest('hex').slice(0, 16);
+    const runId = 'trailer_run_' + reqHash;
+    const existing = runs.get(runId);
+    if (existing && (existing.status === 'running' || existing.status === 'done')) {
+      entry = existing;
+    } else {
+      if (runs.size >= 256) runs.delete(runs.keys().next().value);
+      entry = {
+        run: runId,
+        owner: ctx?.owner,
+        project_id: p.project_id,
+        workspace_id: p.workspace_id,
+        status: 'running',
+        result: null,
+        error: null,
+      };
+      entry.promise = computeTrailerArrangement(ctx, p, runId).then(
+        res => { entry.status = 'done'; entry.result = res; },
+        err => { entry.status = 'failed'; entry.error = err; },
+      );
+      runs.set(runId, entry);
+    }
+  }
+
+  const envWait = ctx?.env?.TRAILER_WAIT_MS ?? ctx?.config?.env?.TRAILER_WAIT_MS ?? process.env.TRAILER_WAIT_MS;
+  const waitMs = p.wait_ms !== undefined ? Number(p.wait_ms) : (envWait !== undefined ? Number(envWait) : 2000);
+  if (entry.status === 'running') {
+    if (waitMs > 0) {
+      let timer;
+      await Promise.race([
+        entry.promise,
+        new Promise(resolve => { timer = setTimeout(resolve, waitMs); }),
+      ]).finally(() => clearTimeout(timer));
+    } else {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
+
+  if (entry.status === 'failed') {
+    runs.delete(entry.run);
+    throw entry.error;
+  }
+  if (entry.status === 'done') {
+    return entry.result;
+  }
+
+  return {
+    project_id: p.project_id,
+    workspace_id: p.workspace_id,
+    run: entry.run,
+    run_id: entry.run,
+    status: 'running',
+    state: 'running',
+    done: false,
+    model: TRAILER_MODEL,
+    target_seconds: Number(p.target_seconds || 60),
+    estimated_seconds: Number(p.target_seconds || 60),
+    picks: [],
+    time_points: [],
+    reuse_candidates: [],
+    next_action: {
+      kind: 'poll',
+      tool: 'plan_trailer',
+      arguments: {
+        project_id: p.project_id,
+        workspace_id: p.workspace_id,
+        run: entry.run,
+      },
+      after_ms: 2000,
     },
   };
 }
