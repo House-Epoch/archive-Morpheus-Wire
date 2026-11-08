@@ -98,7 +98,7 @@ export const TOOLS = [
     }, []),
     async handler(ctx, a) {
       // A note sent with its words and no action is a note (loop 8: the person's details were refused for a missing action).
-      if (a.action === undefined && typeof a.text === 'string' && a.text.trim()) a = { ...a, action: 'note' };
+      if (a.action === undefined && ((typeof a.text === 'string' && a.text.trim()) || (a.forms && typeof a.forms === 'object'))) a = { ...a, action: 'note' };
       if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');
       const project = needProject(ctx, a);
       if (a.action === 'status') return progress(await ctx.graphNote.status(project));
@@ -121,6 +121,12 @@ export const TOOLS = [
       const kind = a.kind ?? 'note';
       if (!KINDS.includes(kind)) throw new Error('invalid_kind');
       const text = typeof a.text === 'string' ? a.text : '';
+      if (a.forms && typeof a.forms === 'object' && !text.trim()) {
+        const out = await sa(ctx, 'story_atom_change', { project_id: project, forms: a.forms });
+        const changed = Boolean((out?.written ?? 0) > 0 || (Array.isArray(out?.written_entries) && out.written_entries.length > 0));
+        return { path: 'direct', accepted: true, changed, written: out?.written ?? null, rejected: out?.rejected ?? null,
+          tell: changed ? 'Added.' : 'That note did not change the story.' };
+      }
       if (!text.trim()) throw new Error('text_required');
       if (text.length > NOTE_MAX) throw new Error('text_too_long');
       if (a.path !== undefined || (a.forms && typeof a.forms === 'object')) {

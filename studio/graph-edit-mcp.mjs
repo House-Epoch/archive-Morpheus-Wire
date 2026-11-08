@@ -904,7 +904,7 @@ export async function graphEdit(input = {}) {
     a = answer ? { ...answer.input, ctx } : { ...a, choice: undefined };
   }
   let out;
-  try { out = await RUN[a.op](ctx, project, a); }
+  try { out = ctx?.saSupportsGraphOp ? await sa(ctx, 'story_atom_change', { project_id: project, ...keepInput(a), confirm: a.confirm }) : await RUN[a.op](ctx, project, a); }
   catch (e) {
     if (a.confirm === true && String(e?.message).startsWith('confirm_first')) out = await RUN[a.op](ctx, project, { ...a, confirm: false });
     else throw e;

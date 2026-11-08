@@ -240,6 +240,15 @@ export async function conversationWorkspace(ctx, argsRaw) {
   let args = workspaceArgs(argsRaw);
   if (args.action === 'song') return workspaceSong(ctx, args);
   if (args.action === 'plan_trailer') return planTrailerWorkspace(ctx, args);
+  if (['export_comic', 'plan_edit', 'render_edit', 'assemble'].includes(args.action)) {
+    const project_id = ctx.conversationId ? ctx.project : needProject(ctx, args);
+    const workspace_id = ctx.workspaceId ?? args.workspace_id ?? (await sa(ctx, 'story_atom_projects', { action: 'open', project_id }).catch(() => null))?.current_workspace_id;
+    if (!workspace_id) throw new Error('workspace_id_required');
+    if (args.action === 'export_comic') return mw(ctx, 'export_comic_bundle', clean({ project_id, workspace_id, title: args.name, format: 'both' }));
+    if (args.action === 'plan_edit') return mw(ctx, 'plan_timeline_edit', clean({ project_id, workspace_id, prompt: args.query, timeline: args.arrangement }));
+    if (args.action === 'render_edit') return mw(ctx, 'render_timeline_edit', clean({ project_id, workspace_id, timeline: args.arrangement, idempotency_key: ctx.idempotencyKey?.() }));
+    if (args.action === 'assemble') return mw(ctx, 'start_assembly', clean({ project_id, workspace_id, idempotency_key: ctx.idempotencyKey?.() }));
+  }
   if (Array.isArray(args.time_points)) {
     args = {
       ...args,
@@ -595,8 +604,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Create from output/aspect; read first. Scope: graph_window, then reorder.',
-    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
+    description: 'Create from output/aspect; read first. Scope: graph_window, reorder.',
+    params: obj({ action: { type: 'string', enum: ['list', 'read', 'create', 'select', 'aspect', 'reorder', 'arrangement', 'plan_trailer', 'export_comic', 'plan_edit', 'render_edit', 'assemble', 'style', 'override', 'delete', 'song'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       media_id: { type: 'string' }, duration_sec: { type: 'number' },
       media_style: { type: 'string', maxLength: 160 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video', 'product_showcase', 'custom'] },
