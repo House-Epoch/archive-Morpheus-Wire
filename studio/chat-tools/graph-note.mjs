@@ -141,6 +141,12 @@ export const TOOLS = [
         };
         const out = await noteInStoryAtom(ctx, project, chosenPath, notePayload);
         if (out) return out;
+        if (a.forms && typeof a.forms === 'object') {
+          const directOut = await sa(ctx, 'story_atom_change', { project_id: project, forms: a.forms });
+          const changed = Boolean((directOut?.written ?? 0) > 0 || (Array.isArray(directOut?.written_entries) && directOut.written_entries.length > 0));
+          return { path: 'direct', accepted: true, changed, written: directOut?.written ?? null, rejected: directOut?.rejected ?? null,
+            tell: changed ? 'Added.' : 'That note did not change the story.' };
+        }
       }
       // A note waits for a running loop; if none is running, start it first (start is idempotent).
       const before = await ctx.graphNote.status(project);

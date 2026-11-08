@@ -59,7 +59,7 @@ export function parentPlaces(nodes, fullOf) {
 export const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 export const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 // No id pattern for the model: Story Atom checks its own ids, and the schema stays within the chat cap.
-export const PID_NOTE = { type: 'string', description: 'Default: open.' };
+export const PID_NOTE = { type: 'string' };
 export const ATTACHED = { type: 'boolean', description: 'The script the person attached. Alone: no text, no attachment_id.' };
 export const ATTACHMENT = { type: 'string', pattern: '^att_[0-9a-f]{16}$', description: 'Only an id shown in a note (att_...). Never make one up.' };
 /** The person's attached script for the open project (a pasted script, else the newest readable document file); the model never copies it. */

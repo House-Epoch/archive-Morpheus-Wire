@@ -113,7 +113,18 @@ const PLAN_MS = 30 * 60 * 1000;
 const FILLER = new Set(['the', 'one', 'in', 'of', 'a', 'an']);
 const norm = s => String(s ?? '').trim().toLowerCase();
 const choose = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
-const keepInput = ({ op, node, target, name, relation, time_point, time_points, reason, pins }) => ({ op, node, target, name, relation, time_point, time_points, reason, pins });
+const keepInput = ({ op, node, target, name, relation, time_point, time_points, reason, pins, forms }) => ({
+  ...(op ? { op } : {}),
+  ...(node !== undefined ? { node } : {}),
+  ...(target !== undefined ? { target } : {}),
+  ...(name !== undefined ? { name } : {}),
+  ...(relation !== undefined ? { relation } : {}),
+  ...(time_point !== undefined ? { time_point } : {}),
+  ...(time_points !== undefined ? { time_points } : {}),
+  ...(reason !== undefined ? { reason } : {}),
+  ...(pins !== undefined ? { pins } : {}),
+  ...(forms && typeof forms === 'object' && !Array.isArray(forms) ? { forms } : {}),
+});
 
 export const personTurns = async (ctx, project) => (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user' && !e.notice).length;
 
@@ -158,7 +169,9 @@ async function askChoice(ctx, project, a, out) {
 export async function graphEdit(input = {}) {
   const { ctx } = input;
   const resolvedOp = ctx?.external === true && input.op === 'merge' ? 'fold' : input.op;
-  if (!OPS.includes(resolvedOp)) throw new Error('unknown_op');
+  const hasForms = Boolean(input.forms && typeof input.forms === 'object' && !Array.isArray(input.forms));
+  if (!resolvedOp && !hasForms) throw new Error('unknown_op');
+  if (resolvedOp && !OPS.includes(resolvedOp)) throw new Error('unknown_op');
   const project = ctx?.project;
   if (!project) throw new Error('no_project');
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };

@@ -620,7 +620,7 @@ const BASE_TOOLS = [
   {
     name: 'media',
     description: 'List, delivery, link (never say ids), import_workspace, ground, or edit_image (fix or change a picture or frame). Grounding media, e.g. from SpatialLang, if applicable.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image'] }, change: { type: 'string', maxLength: 2000 }, frame: { type: 'integer', minimum: 1, description: 'edit_image: frame number.' },
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image', 'custom_world', 'custom_scene'] }, change: { type: 'string', maxLength: 2000 }, frame: { type: 'integer', minimum: 1, description: 'edit_image: frame number.' },
       slot: { type: 'string', enum: GROUNDING_SLOTS, description: 'Grounding media, e.g. from SpatialLang, if applicable.' }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
       explore_id: { type: 'string', maxLength: 20 },
       name: { type: 'string', maxLength: 120, description: 'Instead of node.' },
@@ -632,9 +632,14 @@ const BASE_TOOLS = [
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       from_workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       rebase: { type: 'boolean', description: 'replaces the base look; older pictures go stale' },
+      session: { type: 'string', maxLength: 200 }, reply: { type: 'string', maxLength: 8000 }, jsx: { type: 'string', maxLength: 16000 }, camera: { type: 'string', maxLength: 500 }, commit: { type: 'boolean' }, render_video: { type: 'boolean' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
+      if (a.action === 'custom_world' || a.action === 'custom_scene') {
+        const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
+        return mw(ctx, a.action, clean({ project_id, workspace_id, node: a.node, session: a.session, reply: a.reply, jsx: a.jsx, camera: a.camera, commit: a.commit, render_video: a.render_video }));
+      }
       if (a.action === 'edit_image') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
         const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);

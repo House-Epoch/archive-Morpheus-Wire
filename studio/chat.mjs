@@ -55,19 +55,19 @@ export const SAVE_ROOM_MS = 10000;
  */
 export function isQuickSave(name, args) {
   const a = argsObj(args);
-  if (name === 'media') return a.action === 'link';
+  if (name === 'media') return ['link', 'ground', 'custom_world', 'custom_scene'].includes(a.action);
   if (name === 'workspace') return ['create', 'aspect', 'style', 'select', 'song', 'reorder', 'arrangement', 'plan_trailer', 'override'].includes(a.action);
   if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
   if (name === 'fill_fields') return a.action === 'write';
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
   // fold the person spelled out was "not run" after two slow model rounds).
-  if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && typeof a.input?.op === 'string';
+  if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && (typeof a.input?.op === 'string' || Boolean(a.input?.forms));
   // The card the person will approve, and their confirmation of the story (loop 8: a wave request was "not run" twice after the
   // turn's tool budget went on reading).
   if (name === 'wave') return a.action === 'request_approval';
   if (name === 'review') return a.action === 'submit';
   if (name === 'projects') return a.action === 'confirm_story';
-  return name === 'graph_note' && a.action === 'note';
+  return name === 'graph_note' && (a.action === 'note' || Boolean(a.forms));
 }
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';

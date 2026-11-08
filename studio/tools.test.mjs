@@ -676,3 +676,61 @@ test('plan_trailer sends the media service only the time point fields its contra
   const sent = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
   assert.deepEqual(sent.time_points, [{ time_point: 'time_point_0018', location: 'location_canal', verbatim: 'He looks up.', action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?' }], cast: ['character_lin'] }]);
 });
+
+test('media custom_world and custom_scene forward structured 3D authoring args, and graph-edit skill accepts direct forms', async () => {
+  const ctx = stubCtx({ workspaceId: 'ws_1', conversationId: 'conv_1' });
+  const w = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_world',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }));
+  assert.equal(w.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_world', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }]);
+
+  const s = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_scene',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }));
+  assert.equal(s.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_scene', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }]);
+
+  const g = await runTool(ctx, 'skill', JSON.stringify({
+    action: 'run',
+    name: 'graph-edit',
+    input: {
+      forms: {
+        time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', duration_seconds: 5 }],
+      },
+    },
+  }));
+  assert.equal(g.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_change', {
+    project_id: P,
+    forms: {
+      time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', duration_seconds: 5 }],
+    },
+    confirm: undefined,
+  }]);
+});
+// end of tools.test.mjs
+(() => {
+});
