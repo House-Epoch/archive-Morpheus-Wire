@@ -435,8 +435,17 @@ export async function requiredMedia(store, project_id, workspace_id) {
     const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], id));
     if (!framed) items.push({ node: first, slot: 'storyboard', kind: 'board', time_point: first, time_points: board });
     const slot = OUTPUT_SLOT[ws.output];
-    if (!hasBoardOutput(currentLinks(tpRow.get(first)?.media), slot, board))
-      items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board });
+    if (!hasBoardOutput(currentLinks(tpRow.get(first)?.media), slot, board)) {
+      const pick = Array.isArray(ws.arrangement?.picks)
+        ? ws.arrangement.picks.find(p => Array.isArray(p?.time_points) && p.time_points.some(id => board.includes(id))) ?? null
+        : null;
+      const duration_seconds = Number(pick?.duration_seconds) > 0
+        ? Number(pick.duration_seconds)
+        : (Number(ws.arrangement?.target_seconds) > 0 && boards.length > 0
+          ? Math.max(4, Math.min(30, Math.round(Number(ws.arrangement.target_seconds) / boards.length)))
+          : null);
+      items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board, ...(duration_seconds && ws.output !== 'comic' ? { duration_seconds } : {}), ...(pick ? { pick } : {}) });
+    }
   }
   return items;
 }

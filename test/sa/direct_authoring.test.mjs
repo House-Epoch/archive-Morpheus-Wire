@@ -108,14 +108,14 @@ test('Direct Agent Graph Lane: LLM authors beats, nodes, states, and semantic re
   const kaelRead = await callTool(ctx, user.id, 'story_atom_node', { project_id, node: 'character_kael' });
   assert.equal(kaelRead.node.fields.age, '29');
 
-  // 6. Direct staging & duration_seconds on time_point + wardrobe/state graph ops + wardrobe->cast_state chaining
+  // 6. Direct staging & lane on time_point + wardrobe/state graph ops + wardrobe->cast_state chaining
   await callTool(ctx, user.id, 'story_atom_change', {
     project_id,
     forms: {
       wardrobe: [{ name: 'Tactical Armor', appearance: 'Matte black carbon-fiber armor', time_points: ['time_point_0001'] }],
       time_point: [
-        { time_point: 'time_point_0001', staging: 'Low-angle tracking shot through neon mist', duration_seconds: 4 },
-        { time_point: 'time_point_0002', staging: 'Extreme close-up on Kael eyes', duration_seconds: 6 },
+        { time_point: 'time_point_0001', staging: 'Low-angle tracking shot through neon mist', lane: 'parallel_heist' },
+        { time_point: 'time_point_0002', staging: 'Extreme close-up on Kael eyes', lane: 'main' },
       ],
     },
   });
@@ -157,6 +157,7 @@ test('Direct Agent Graph Lane: LLM authors beats, nodes, states, and semantic re
 
   const bi = await boardInputs(store, { project_id, workspace_id: ws.id, time_point: 'time_point_0001' });
   assert.equal(bi.time_points[0].staging, 'Low-angle tracking shot through neon mist');
-  assert.equal(bi.time_points[0].duration_seconds, 4);
-  assert.equal(bi.time_points[1].duration_seconds, 6);
+  assert.equal(bi.time_points[0].lane, 'parallel_heist');
+  assert.equal(bi.time_points[1].lane, 'main');
+  assert.equal(bi.time_points[0].duration_seconds, undefined);
 });

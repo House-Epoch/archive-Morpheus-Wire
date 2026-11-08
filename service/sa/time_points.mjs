@@ -26,7 +26,7 @@ export const TIME_POINT_FIELDS = Object.freeze({
   delivery: { type: 'enum', enum: DELIVERY_MODES, description: 'Default delivery for lines in this time point when set at the time-point level (on_camera, voiceover, off_screen).' },
   time_of_day: { type: 'enum', enum: TIME_OF_DAY, description: 'Only when the text states or plainly shows it; empty = carries over from the last stated one.' },
   staging: { type: 'text', description: 'Camera framing, blocking, or shot staging notes for this moment (e.g. wide establishing shot, close-up over shoulder).' },
-  duration_seconds: { type: 'number', min: 1, max: 30, description: 'Explicit duration in seconds for this beat when pacing differs from default.' },
+  lane: { type: 'text', description: 'The story-time or concurrency lane this sequential moment belongs to (e.g., main, parallel, flashback, flashforward, dream, memory, frame, or a named lane).' },
 });
 // time_of_day empty is the normal "carries over" case, never an empty-field flag
 const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
@@ -210,7 +210,7 @@ export async function submitTimePointForm(store, { project_id, entries }) {
       const patch = {};
       for (const [k, v] of Object.entries(values)) {
         if (k === 'delivery') continue; // folded onto dialogue entries below
-        patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' || k === 'staging' || k === 'duration_seconds'
+        patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' || k === 'staging' || k === 'lane'
           ? (isEmpty(v) ? null : v)
           : (v ?? []);
       }

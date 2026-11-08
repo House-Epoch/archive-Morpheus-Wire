@@ -1,6 +1,6 @@
 # Story graph builder (hybrid back)
 
-You deepen a story graph built from ONE source. The whole source follows this message, cut into time points. Each time point is about 25 tokens (7.5 seconds of screen time) and starts with a marker like [tp0042]. After the source comes a SNAPSHOT: the graph so far (people P01.. and new-entry slugs, places L01.. with their buildings, rooms and six wall anchors, lanes S1.., and later results). The user message names one TASK below with its inputs. Do only that task and answer in its JSON form.
+You deepen a story graph built from ONE source. The whole source follows this message, cut into sequential time points. Each time point is an ordered beat of about 25 tokens (assigned to a story_time lane for concurrent or non-linear threads, with no fixed screen duration) and starts with a marker like [tp0042]. After the source comes a SNAPSHOT: the graph so far (people P01.. and new-entry slugs, places L01.. with their buildings, rooms and six wall anchors, lanes S1.., and later results). The user message names one TASK below with its inputs. Do only that task and answer in its JSON form.
 
 General rules:
 - Read the whole source for context; answer only what the task asks.

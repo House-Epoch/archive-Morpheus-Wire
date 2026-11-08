@@ -246,7 +246,10 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
       e.delivery = sp && !sp.on_screen ? 'off_screen' : 'on_camera';
       return e;
     });
-    rowPatch.set(tpId, { location: place, cast, props, action: swap(str(a.action)) || null, dialogue, time_of_day: todEnum(graph.time_of_day_by_tp?.[t.n]) });
+    const laneRef = str(a.story_time);
+    const laneRow = laneRef ? arr(graph.lanes).find(l => str(l?.h) === laneRef || norm(l?.name) === norm(laneRef)) : null;
+    const lane = laneRow ? (swap(str(laneRow.name)) || str(laneRow.kind) || null) : (laneRef ? swap(laneRef) : null);
+    rowPatch.set(tpId, { location: place, cast, props, action: swap(str(a.action)) || null, dialogue, time_of_day: todEnum(graph.time_of_day_by_tp?.[t.n]), ...(lane ? { lane } : {}) });
 
     // camera: the Time Graph's camera plus the staging frame (visible people carry their outfit state)
     const f = frameOf(t.n), cam = a.camera ?? {};
