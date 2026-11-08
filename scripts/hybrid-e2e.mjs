@@ -9,7 +9,7 @@
 // --max-tps truncates the text to about that many time points (a smoke run); the budget stops the process when metrics.json passes it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG } from '../pregraph/pregraph.mjs';
+import { CONFIG } from '../service/sa/hybrid/model-governor.mjs';
 import { callTool } from '../service/sa/tools.mjs';
 import { createMemoryStore } from '../service/sa/store/memory.mjs';
 import { createUser } from '../service/sa/projects.mjs';

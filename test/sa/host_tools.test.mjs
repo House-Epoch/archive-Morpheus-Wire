@@ -99,7 +99,7 @@ test('SDK bridge: next/submit are not listed and invoke refuses them with WINDOW
 
 test('host-facing docs teach the one-call graph build and never tell a host to call next/submit', () => {
   const read = rel => readFileSync(new URL('../../' + rel, import.meta.url), 'utf8');
-  for (const rel of ['skill/SKILL.md', 'AGENTS.md', 'skill/ADD-SOURCE.md', 'chatgpt-plugin/skills/story-atom-media-workflow/SKILL.md', 'README.package.md']) {
+  for (const rel of ['skill/SKILL.md', 'AGENTS.md', 'skill/ADD-SOURCE.md', 'README.package.md']) {
     const text = read(rel);
     assert.match(text, /story_atom_pregraph_start/, rel);
     // next/submit may be named only to forbid them (or, in the README, to say they are not listed)

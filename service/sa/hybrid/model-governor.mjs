@@ -305,3 +305,19 @@ export async function callModel(args) {
   const key = createHash('sha256').update(identity).digest('hex');
   return config.providerTaskLedger.runTask(key, key, invoke, { callType: args.callType });
 }
+
+/** The answer object in a model's reply: reasoning and code fences removed, the outermost JSON object parsed. */
+export function answerOf(text) {
+  const body = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
+  const start = body.indexOf('{');
+  if (start < 0) throw new Error('no JSON object in the reply');
+  let depth = 0, quoted = false, escaped = false;
+  for (let i = start; i < body.length; i++) {
+    const c = body[i];
+    if (quoted) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') quoted = false; continue; }
+    if (c === '"') quoted = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return JSON.parse(body.slice(start, i + 1));
+  }
+  throw new Error('the JSON object in the reply is not closed');
+}

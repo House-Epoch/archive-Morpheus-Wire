@@ -309,14 +309,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
         ...(nextArgs !== undefined ? { arguments: nextArgs } : {}),
       };
     }
-    if(name.startsWith('studio_')){
     if(name.startsWith('studio_')) throw error('RETIRED_OR_UNKNOWN_TOOL');
-      if(out&&typeof out==='object'&&Array.isArray(out._blocks)&&out._blocks.length){
-        const {_blocks,...rest}=out;
-        return withBlocks({[DIRECT_RESULT]:jsonResult(rest)},_blocks);
-      }
-      return out;
-    }
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData,blocks}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}

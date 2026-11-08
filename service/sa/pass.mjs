@@ -419,7 +419,8 @@ export async function changeGraph(store, { project_id, forms, written_by = 'syst
   const applied = await applyForms(store, { project_id, stage: 'change', forms, written_by });
   const sum = summarize(applied);
   const [projSources, projTps, projNodes, curProj] = await Promise.all([store.list('sa_sources', { project_id }), store.list('sa_time_points', { project_id }), store.list('sa_nodes', { project_id }), store.get('sa_projects', { id: project_id }).catch(() => null)]);
-  if (curProj && !curProj.living_stage_completed_at && projSources.length === 0 && projTps.length > 0 && projNodes.length > 0) {
+  const hasPassProgress = Boolean(curProj?.graph_pass && (curProj.graph_pass.extract_through || curProj.graph_pass.cleanup_through || curProj.graph_pass.l5_through || curProj.graph_pass.last_submit));
+  if (curProj && !curProj.living_stage_completed_at && !hasPassProgress && projSources.length === 0 && projTps.length > 0 && projNodes.length > 0) {
     const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
     await store.update('sa_projects', { id: project_id }, { living_stage_completed_at: new Date().toISOString(), graph_pass: { ...passOf(curProj), extract_through: lastOrder, cleanup_through: lastOrder, l5_through: lastOrder } }).catch(() => {});
   }

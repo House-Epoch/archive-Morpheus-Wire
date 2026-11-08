@@ -4,13 +4,13 @@
 // indexes and measures; it never checks, gates or repairs a model answer.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as SC from '../../../hybrid/src/schemas.mjs';
-import * as SB from '../../../hybrid/src-back/schemas-back.mjs';
+import * as SC from './schemas.mjs';
+import * as SB from './schemas-back.mjs';
 
-const read = rel => fs.readFileSync(fileURLToPath(new URL('../../../hybrid/' + rel, import.meta.url)), 'utf8');
+const read = rel => fs.readFileSync(fileURLToPath(new URL('./' + rel, import.meta.url)), 'utf8');
 const SOURCE_HEAD = '\n\nSOURCE (the whole source, cut into time points)\n\n';
 /** The two fixed system fronts (W0-W2 and W3-W5): their instructions + the whole marked source. */
-export const hybridFronts = input => ({ front: read('src/instructions.md') + SOURCE_HEAD + input.marked, back: read('src-back/instructions-back.md') + SOURCE_HEAD + input.marked });
+export const hybridFronts = input => ({ front: read('instructions.md') + SOURCE_HEAD + input.marked, back: read('instructions-back.md') + SOURCE_HEAD + input.marked });
 
 export const WAVES = ['w0', 'w1', 'w2', 'w3', 'w4', 'w4b', 'w5', 'compile'];
 export const KINDS = ['time', 'space', 'genre', 'theme', 'setting', 'era', 'principles', 'tone', 'story_time', 'time_of_day', 'world', 'culture', 'existence', 'advancements', 'events', 'characters', 'locations', 'props', 'factions', 'narratives', 'information', 'goals', 'conflicts', 'arcs', 'plot', 'perspective', 'narrator', 'relationships', 'motifs', 'character_interior', 'color', 'media_style', 'sound', 'ambience', 'wardrobe', 'camera', 'action', 'dialogue', 'narrative_voice', 'progression'];
