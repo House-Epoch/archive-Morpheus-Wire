@@ -18,6 +18,7 @@
   "scripts": {
     "serve": "node service/server.mjs",
     "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
+    "build": "npm --prefix display/graph-navigator run build:sdk && npm --prefix display/graph-navigator run build:module",
     "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
     "test": "node --test --test-concurrency=4 \"test/**/*.test.mjs\" \"pregraph/**/*.test.mjs\"",
     "test:pregraph": "node --test --test-concurrency=4 \"pregraph/**/*.test.mjs\""

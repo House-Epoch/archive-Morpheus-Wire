@@ -10,7 +10,7 @@
 //
 // The generation lives on sa_projects.graph_pass.hybrid = { front_generation, generation } (an existing jsonb column that pass.mjs
 // preserves key by key). markHybridBuilt() is what the hybrid build calls once it has written its graph.
-import { CONFIG, providerReady } from '../../../pregraph/pregraph.mjs';
+import { CONFIG, providerReady } from './model-governor.mjs';
 import { startBackgroundRun, isLive } from '../runs.mjs';
 import { createProviderTaskLedger } from '../provider_task_ledger.mjs';
 import { readGraph } from '../reads.mjs';

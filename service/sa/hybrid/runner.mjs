@@ -4,7 +4,7 @@
 // config.callModel for tests. Code only chooses inputs and measures: an answer is parsed, never checked, gated or re-asked.
 import fs from 'node:fs';
 import path from 'node:path';
-import { callModel } from '../../../pregraph/pregraph.mjs';
+import { callModel } from './model-governor.mjs';
 
 // gpt-6-luna Standard list price per million tokens (same numbers as hybrid/src/lib.mjs PRICE, which is frozen).
 export const PRICE = { in: 0.10, cached: 0.01, write: 0.125, out: 0.50 };

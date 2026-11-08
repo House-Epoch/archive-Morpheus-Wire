@@ -23,7 +23,7 @@ async function fixture() {
 const tool = name => TOOLS.find(t => t.name === name);
 
 test('native media names: the four new tools are served, the retired estimate_wave is not', () => {
-  for (const n of ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result']) assert.ok(NATIVE_MEDIA_NAMES.includes(n), n);
+  for (const n of ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result', 'request_image_edit', 'send_graph_note', 'assemble_workspace', 'export_comic_bundle', 'plan_timeline_edit', 'render_timeline_edit']) assert.ok(NATIVE_MEDIA_NAMES.includes(n), n);
   assert.ok(!NATIVE_MEDIA_NAMES.includes('estimate_wave'));
   assert.equal(new Set(NATIVE_MEDIA_NAMES).size, NATIVE_MEDIA_NAMES.length);
 });

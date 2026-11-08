@@ -61,7 +61,7 @@ test('workspace lifecycle: create (default = all time points in story order), se
 
 test('WORKSPACE FORM: create + change by form; code builds the id; empty optional fields are flagged', async () => {
   const { store, project_id } = await julie(2);
-  assert.deepEqual(buildWorkspaceForm().fields.output.enum, ['film', 'trailer', 'social', 'comic', 'music_video']);
+  assert.deepEqual(buildWorkspaceForm().fields.output.enum, ['film', 'trailer', 'social', 'comic', 'music_video', 'product_showcase', 'custom']);
   const r = await submitWorkspaceForm(store, { project_id, entries: [
     { name: 'Trailer', output: 'trailer', time_points: [tp(2)] },
     { id: 'workspace_x', name: 'X', output: 'film' },

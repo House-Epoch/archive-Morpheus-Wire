@@ -4,7 +4,7 @@ COPY display/graph-navigator ./display/graph-navigator
 RUN npm ci --prefix display/graph-navigator --workspaces=false
 RUN cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs && npx vite build --config vite.module.config.ts
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --workspaces=false

@@ -14,7 +14,7 @@ import { buildForm, submitForm, submitLoose, asList, GENERIC_KIND } from './form
 import {buildSemanticForm} from './semantics.mjs';
 import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
 import { loadGraph, validateProject } from './validator.mjs';
-import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
+import { buildTimePointForm, submitTimePointForm, precreateTimePoints } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
@@ -297,6 +297,7 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
   if (forms === undefined || forms === null) forms = {};
   if (typeof forms !== 'object' || Array.isArray(forms)) forms = { [GENERIC_KIND]: Array.isArray(forms) ? forms : [forms] };
   const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage] || [];
+  if (stage === 'change' && forms.time_point) await precreateTimePoints(store, { project_id, entries: forms.time_point });
   const results = {}, rejected_kinds = [];
   for (const kind of Object.keys(forms).sort((a, b) => (rank(a) ?? 99) - (rank(b) ?? 99))) {
     const entries = asList(forms[kind]);
@@ -417,6 +418,11 @@ async function submitBatch(store, { project_id, cur, job, forms, written_by, bat
 export async function changeGraph(store, { project_id, forms, written_by = 'system' }) {
   const applied = await applyForms(store, { project_id, stage: 'change', forms, written_by });
   const sum = summarize(applied);
+  const [projSources, projTps, projNodes, curProj] = await Promise.all([store.list('sa_sources', { project_id }), store.list('sa_time_points', { project_id }), store.list('sa_nodes', { project_id }), store.get('sa_projects', { id: project_id }).catch(() => null)]);
+  if (curProj && !curProj.living_stage_completed_at && projSources.length === 0 && projTps.length > 0 && projNodes.length > 0) {
+    const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+    await store.update('sa_projects', { id: project_id }, { living_stage_completed_at: new Date().toISOString(), graph_pass: { ...passOf(curProj), extract_through: lastOrder, cleanup_through: lastOrder, l5_through: lastOrder } }).catch(() => {});
+  }
 
   // Collect touched time points and written entries (including `notes_added` so any silent note fallback is visible)
   const touchedTpSet = new Set();

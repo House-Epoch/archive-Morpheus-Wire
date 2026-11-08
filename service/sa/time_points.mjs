@@ -1,13 +1,15 @@
 // TIME POINT FORM (file 12): id time_point_0001 · order · location · cast[] · props[] · action · dialogue[] ·
-// time_of_day(enum) · source_span. Segmentation creates the time point (id, order, verbatim text, source_span: code);
-// the agent fills the rest through this form. Time of day is set only when stated and holds until the next stated
-// change (02, 10): an empty time_of_day carries over from the last time point that states one.
+// time_of_day(enum) · source_span. Segmentation creates the time point (id, order, verbatim text, source_span: code),
+// or the agent creates/inserts/reorders/deletes beats directly through story_atom_change (time_point form).
+// Time of day is set only when stated and holds until the next stated change (02, 10): an empty time_of_day carries
+// over from the last time point that states one.
 // CAST billing is counted by code from the time points, never filled by the agent.
 import { splitEntry, asEntry, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
 import { loadGraph } from './validator.mjs';
 import { raiseFlag } from './flags.mjs';
 import { createNode, updateNodeMerged } from './nodes.mjs';
-import { nodeId } from './ids.mjs';
+import { nodeId, isTimePoint, timePointId } from './ids.mjs';
+import { insertPlan } from './sources.mjs';
 import { noteLine, mergeNotes } from './notes.mjs';
 
 export const TIME_OF_DAY = Object.freeze(['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night']);
@@ -26,6 +28,7 @@ export const TIME_POINT_FIELDS = Object.freeze({
 });
 // time_of_day empty is the normal "carries over" case, never an empty-field flag
 const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
+const CONTROL_KEYS = ['time_point', 'text', 'after_time_point', 'create', 'delete', 'retire', '_created_tp'];
 
 export function buildTimePointForm(graph = null) {
   const byKind = kinds => graph ? [...graph.nodes.values()].filter(n => kinds.includes(n.kind)).map(n => n.id).sort() : undefined;
@@ -34,7 +37,7 @@ export function buildTimePointForm(graph = null) {
   return {
     form: 'time_point_form', fields,
     time_points: graph ? [...graph.timePoints].sort() : undefined,
-    how: 'One entry per time point: give time_point (its id) and the fields you can fill from its text. id, order and source_span are set by code. ' +
+    how: 'One entry per time point: give time_point (its id) and the fields you can fill from its text, or create/insert/reorder/delete beats directly (pass text, create: true, after_time_point, or delete: true). ' +
       'location, cast and props take ids from the options, or the exact names of nodes written in this same submit (they are written before time points). ' +
       'An empty list or empty text means "none here"; a field left out is flagged as not yet captured. The fields guide: anything that does not fit (unknown field, value that is not an option, unknown time point) is kept as text in a notes node, never refused.',
   };
@@ -71,22 +74,133 @@ function normalizeTimePointDialogueInput(rawDialogue, rawDelivery) {
   return { hasDialogue: true, items, bad };
 }
 
+function computeOrderAfter(existing, afterTp) {
+  if (afterTp === null || afterTp === '' || afterTp === 'start') {
+    return existing.length ? existing[0].order / 2 : 1;
+  }
+  const anchor = existing.find(t => t.id === String(afterTp).trim());
+  if (!anchor) {
+    return Math.floor(existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0)) + 1;
+  }
+  const [planned] = insertPlan(existing, anchor, 1);
+  return planned.order;
+}
+
 /**
- * Submit TIME POINT FORM entries: [{time_point, location?, cast?, props?, action?, dialogue?, delivery?, time_of_day?}].
+ * Pre-creates new sa_time_points rows requested by direct agent authoring (create: true, text, after_time_point, or
+ * entries on an empty project) BEFORE node forms run in applyForms, so nodes written in the same story_atom_change
+ * call can reference the newly created time_point ids immediately.
+ */
+export async function precreateTimePoints(store, { project_id, entries }) {
+  const list = asList(entries);
+  if (!list.length) return [];
+  const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
+  const emptyProject = existing.length === 0;
+  const createdIds = [];
+
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const tp = raw.time_point;
+    const known = typeof tp === 'string' && existing.some(t => t.id === tp);
+    if (known) continue;
+    const wantsCreate = raw.create === true
+      || typeof raw.text === 'string'
+      || raw.after_time_point !== undefined
+      || emptyProject;
+    if (!wantsCreate) continue;
+
+    let id, order;
+    const afterTp = raw.after_time_point;
+    if (typeof afterTp === 'string' && afterTp.trim() && afterTp.trim() !== 'start') {
+      const anchor = existing.find(t => t.id === afterTp.trim());
+      if (anchor) {
+        const [planned] = insertPlan(existing, anchor, 1);
+        order = planned.order;
+        id = isTimePoint(tp) && !existing.some(t => t.id === tp) ? tp : planned.id;
+      } else {
+        const nextInt = Math.floor(existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0)) + 1;
+        order = nextInt;
+        id = isTimePoint(tp) && !existing.some(t => t.id === tp) ? tp : timePointId(nextInt);
+      }
+    } else if (afterTp === null || afterTp === '' || afterTp === 'start') {
+      order = existing.length ? existing[0].order / 2 : 1;
+      let nextInt = Math.floor(existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0)) + 1;
+      while (existing.some(t => t.id === timePointId(nextInt))) nextInt++;
+      id = isTimePoint(tp) && !existing.some(t => t.id === tp) ? tp : timePointId(nextInt);
+    } else {
+      let nextInt = Math.floor(existing.reduce((m, t) => Math.max(m, t.order ?? 0), 0)) + 1;
+      order = nextInt;
+      while (existing.some(t => t.id === timePointId(nextInt))) nextInt++;
+      id = isTimePoint(tp) && !existing.some(t => t.id === tp) ? tp : timePointId(nextInt);
+    }
+
+    const text = typeof raw.text === 'string' && raw.text.trim()
+      ? raw.text.trim()
+      : typeof raw.action === 'string' && raw.action.trim()
+        ? raw.action.trim()
+        : id;
+    const row = await store.insert('sa_time_points', {
+      project_id,
+      id,
+      order,
+      text,
+      source_span: { source_id: 'agent_direct', direct: true },
+      location: null,
+      cast: [],
+      props: [],
+      action: null,
+      dialogue: [],
+      time_of_day: null,
+      media: [],
+    });
+    existing.push(row);
+    existing.sort((a, b) => a.order - b.order);
+    raw.time_point = id;
+    raw._created_tp = true;
+    createdIds.push(id);
+  }
+  return createdIds;
+}
+
+/**
+ * Submit TIME POINT FORM entries: [{time_point?, text?, after_time_point?, create?, delete?, location?, cast?, props?, action?, dialogue?, delivery?, time_of_day?}].
  * Only the fields given are written. Nothing is refused: what fits a field is written to the time point; what does not
  * (unknown field, enum miss, unresolved reference, unknown time point) is kept as text on a notes node for that time
  * point. Fields left out raise a notice. Returns {written, rejected, flags}.
  */
 export async function submitTimePointForm(store, { project_id, entries }) {
+  const list = asList(entries);
+  await precreateTimePoints(store, { project_id, entries: list });
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
   const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
-  for (const [index, raw] of asList(entries).entries()) {
+
+  for (const [index, raw] of list.entries()) {
     const { entry: e0 } = asEntry(raw);
     const tp = e0.time_point;
     const known = typeof tp === 'string' && graph.timePoints.has(tp);
+
+    if (known && (e0.delete === true || e0.retire === true)) {
+      await store.remove('sa_time_points', { project_id, id: tp });
+      graph.timePoints.delete(tp);
+      for (const n of graph.nodes.values()) {
+        if ((n.time_points || []).includes(tp)) {
+          const r = await updateNodeMerged(store, {
+            project_id, id: n.id, reason: 'time point deleted',
+            build: cur => ({ time_points: (cur.time_points || []).filter(x => x !== tp) }),
+          });
+          if (!r.missing) graph.nodes.set(n.id, r.node);
+        }
+      }
+      written.push({ index, time_point: tp, deleted: true, notes_added: [] });
+      continue;
+    }
+
     const dNorm = normalizeTimePointDialogueInput(e0.dialogue, e0.delivery);
-    const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip: ['time_point', ...(dNorm.hasDialogue ? ['dialogue'] : [])] });
+    const skip = known
+      ? [...CONTROL_KEYS, ...(dNorm.hasDialogue ? ['dialogue'] : [])]
+      : ['time_point', ...(dNorm.hasDialogue ? ['dialogue'] : [])];
+    const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip });
     if (dNorm.bad.length) lines.push(noteLine('dialogue', dNorm.bad));
     if (dNorm.hasDialogue) values.dialogue = dNorm.items;
     if (e0.time_point !== undefined && !known) lines.push(noteLine('time_point', tp));
@@ -95,6 +209,15 @@ export async function submitTimePointForm(store, { project_id, entries }) {
       for (const [k, v] of Object.entries(values)) {
         if (k === 'delivery') continue; // folded onto dialogue entries below
         patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
+      }
+      if (typeof e0.text === 'string' && e0.text.trim()) {
+        patch.text = e0.text.trim();
+      } else if (e0._created_tp && typeof values.action === 'string' && values.action.trim()) {
+        patch.text = values.action.trim();
+      }
+      if (e0.after_time_point !== undefined && !e0._created_tp) {
+        const others = (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).filter(t => t.id !== tp);
+        patch.order = computeOrderAfter(others, e0.after_time_point);
       }
       // If delivery was provided without dialogue, apply delivery to existing dialogue entries on this time point
       if (values.delivery && !dNorm.hasDialogue) {
@@ -121,7 +244,13 @@ export async function submitTimePointForm(store, { project_id, entries }) {
     const kept = known ? lines : [...lines, ...Object.entries(values).map(([k, v]) => noteLine(k, v))];   // an unknown time point keeps every field as text
     let note = null;
     if (kept.length) note = await attachTimePointNotes(store, graph, project_id, typeof tp === 'string' && tp.trim() ? tp.trim() : null, known, kept);
-    written.push({ index, time_point: known ? tp : null, notes_added: kept, ...(note ? { notes_node: note } : {}) });
+    written.push({
+      index,
+      time_point: known ? tp : null,
+      ...(e0._created_tp ? { created: true } : {}),
+      notes_added: kept,
+      ...(note ? { notes_node: note } : {}),
+    });
   }
   return { written, rejected, flags };
 }

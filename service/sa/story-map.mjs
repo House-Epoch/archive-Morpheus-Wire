@@ -24,7 +24,7 @@ const normSpeaker = s => String(s ?? '')
   .toLowerCase();
 const normLineKey = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-export const SECONDS_PER_TIME_POINT = 8;
+// Time points are pure sequential narrative beats (zero fixed duration_seconds).
 const PRONOUN_START_RE = /^(?:he|she|they|him|her|his|their|it)\b/i;
 
 /**
@@ -942,7 +942,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       time_of_day: timeOfDay,
       time_points: boardIds,
       cell_count: boardIds.length,
-      duration_seconds: boardIds.length * SECONDS_PER_TIME_POINT,
+      time_point_count: boardIds.length,
       full_board: boardIds.length === BOARD_SIZE,
       ...extra,
       complete_beat,
@@ -974,7 +974,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     sc.end_time_point = rows.at(-1)?.id ?? null;
     sc.scene_key = `scene_${sc.start_time_point || sc.scene_id}`;
     sc.count = rows.length;
-    sc.duration_seconds = rows.length * SECONDS_PER_TIME_POINT;
+    sc.time_point_count = rows.length;
     sc.cast = [...new Set(rows.flatMap(r => r.cast))];
     sc.cast_names = sc.cast.map(id => clean(byId.get(id)?.name) ?? id);
     sc.props = [...new Set(rows.flatMap(r => r.props))];
@@ -1406,7 +1406,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     film: {
       selection_unit: 'all_scenes_in_story_order',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       total_scenes: scenes.length,
       total_boards: board_candidates.filter(b => b.film_cover).length,
       audio_model: 'on_screen_dialogue_plus_scene_vo',
@@ -1414,7 +1414,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     trailer: {
       selection_unit: '4_cell_board_picks',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       default_target_seconds: 60,
       default_board_budget: 4,
       spoiler_line: spoiler_line?.before_time_point ?? null,
@@ -1424,7 +1424,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     social: {
       selection_unit: '1_to_2_contiguous_4_cell_boards',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       default_aspect_ratio: '9:16',
       eligible_full_boards: trailerPool.slice(0, 4).map(b => b.board_id),
       audio_model: 'hook_in_cell_1_tight_on_screen_audio',
@@ -1432,13 +1432,23 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     music_video: {
       selection_unit: '4_cell_boards_on_song_grid',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       audio_model: 'master_song_replaces_clip_dialogue',
     },
     comic: {
-      selection_unit: '4_panel_page_beats',
+      selection_unit: '1_to_N_panel_page_beats',
       board_size: BOARD_SIZE,
       audio_model: 'lettered_speech_balloons_and_narration_captions',
+    },
+    product_showcase: {
+      selection_unit: '1_to_N_feature_callout_shots',
+      board_size: BOARD_SIZE,
+      audio_model: 'optional_voiceover_and_music_bed',
+    },
+    custom: {
+      selection_unit: '1_to_N_composable_beats',
+      board_size: BOARD_SIZE,
+      audio_model: 'flexible_per_pick',
     },
   };
 
@@ -1462,7 +1472,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     project_id,
     format: scriptStructure.format,
     total_time_points: totalTps,
-    seconds_per_time_point: SECONDS_PER_TIME_POINT,
+    total_time_points: totalTps,
     board_size: BOARD_SIZE,
     spoiler_line,
     scenes,

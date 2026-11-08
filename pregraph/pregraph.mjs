@@ -16,6 +16,7 @@ import { writePresence, writeOwners } from './time-graph-owners.mjs';
 import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S, castMention } from './skill/schema.mjs';
 import { headingOnly } from './skill/places.mjs';
 import { createGovernor, GovernorGaveUp, GOVERNOR_DEFAULTS } from './governor.mjs';
+import { CONFIG as SHARED_CONFIG } from '../service/sa/hybrid/model-governor.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -24,7 +25,7 @@ export const PREGRAPH_STEPS = Object.freeze(['time_graph', 'inverted_collision_b
 // The build's call budget grows to this many calls per time point (a 6,334-word script used ~600 calls, ~1.8 per time point):
 // the budget is the runaway guard, never a limit on a real script (Nik 2026-11-02).
 export const CALLS_PER_TIME_POINT = 10;
-export const CONFIG = {
+export const CONFIG = Object.assign(SHARED_CONFIG, {
   provider: (env.PREGRAPH_PROVIDER || 'openai') === 'openai' ? 'openai' : 'replicate',
   // Stage 1 (Time Graph) model and Graph Binding model. repairModel / repairEffort keep their old names (the server and the
   // Railway variables use them) and mean the Graph Binding calls.
@@ -66,7 +67,7 @@ export const CONFIG = {
   repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 0),
   replicateToken: env.REPLICATE_API_TOKEN || '',
   openaiKey: env.OPENAI_API_KEY || '',
-  openaiBase: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+  openaiBase: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''), }); const _UNUSED_CFG = {
 };
 const REPLICATE = 'https://api.replicate.com/v1';
 

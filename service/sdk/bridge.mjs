@@ -20,7 +20,7 @@ import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
 import { createHostInstructions } from './host-instructions.mjs';
 import { completeAnnotations } from '../sa/annotations.mjs';
-import { createStudioOperations } from './studio-operations.mjs';
+// studio-operations reverse proxy removed: Story Atom and Morpheus Wire are the sole MCP authorities.
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
@@ -50,7 +50,7 @@ const aliases = [
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
-const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','studio_fill_fields','studio_cover','studio_media','studio_review']);
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','morpheus_export_comic_bundle','morpheus_render_timeline_edit']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
@@ -72,7 +72,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
-  const studioOperations=createStudioOperations({instructionsUrl:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
+  const studioOperations={configured:false,catalog:async()=>({contract:'removed',tools:[],api_operations:[]}),toolCatalog:async()=>[]};
   async function instructionState(who) {
     let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'not_configured'};
     try{media=await nativeMedia.catalog(who);}catch{/* Media discovery failure stays explicit. */}
@@ -310,7 +310,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
       };
     }
     if(name.startsWith('studio_')){
-      const out=await studioOperations.invoke(who,name,a,token);
+    if(name.startsWith('studio_')) throw error('RETIRED_OR_UNKNOWN_TOOL');
       if(out&&typeof out==='object'&&Array.isArray(out._blocks)&&out._blocks.length){
         const {_blocks,...rest}=out;
         return withBlocks({[DIRECT_RESULT]:jsonResult(rest)},_blocks);

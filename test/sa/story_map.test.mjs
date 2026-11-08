@@ -186,7 +186,7 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
 });
 
 
-import { snapTimePointsToWholeUnits, queryStateAt, SECONDS_PER_TIME_POINT } from '../../service/sa/story-map.mjs';
+import { snapTimePointsToWholeUnits, queryStateAt } from '../../service/sa/story-map.mjs';
 import { readScenes, readStateAt, readReadiness, readGraph, overview } from '../../service/sa/reads.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
 import { putReservedSource } from '../../service/sa/sources.mjs';
@@ -230,12 +230,12 @@ test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, query
 
   const map = await callTool(ctx, user_id, 'story_atom_projects', { action: 'story_map', project_id: 'project_julie_idx', include_details: true });
 
-  // 1. 8 seconds per time point everywhere
-  assert.equal(SECONDS_PER_TIME_POINT, 8);
-  assert.equal(map.seconds_per_time_point, 8);
-  assert.equal(map.output_guides.music_video.seconds_per_time_point, 8);
-  assert.equal(map.scenes[0].duration_seconds, 4 * 8);
-  assert.equal(map.board_candidates[0].duration_seconds, 4 * 8);
+  // 1. Duration-free sequential beats everywhere
+  assert.equal(map.seconds_per_time_point, undefined);
+  assert.equal(map.scenes[0].duration_seconds, undefined);
+  assert.equal(map.output_guides.music_video.seconds_per_time_point, undefined);
+  assert.equal(map.scenes[0].time_point_count, 4);
+  assert.equal(map.board_candidates[0].time_point_count, 4);
 
   // 2. Time-point cards and snapping
   assert.equal(map.time_point_cards.length, 6);
@@ -358,7 +358,7 @@ test('20-Question Julie Benchmark: deterministic graph index answers 20/20 story
     ['Q15: Which characters share the most scenes together?', map.indexes.who_with_whom[0].pair.includes('character_julie_miller') && map.indexes.who_with_whom[0].pair.includes('character_evan_mercer') && map.indexes.who_with_whom[0].shared_scenes.length === 2],
     ['Q16: Which prop appears in Scene 2 and at which time point?', map.indexes.where_is['prop_brass_keys'].scenes[0] === 'scene_02' && map.indexes.where_is['prop_brass_keys'].time_points[0] === 'time_point_0010'],
     ['Q17: Where is the spoiler cutoff line for trailers?', map.spoiler_line.before_time_point === 'time_point_0008'],
-    ['Q18: How many seconds is each time point and Scene 1?', map.seconds_per_time_point === 8 && openOverview.scenes[0].duration_seconds === 64],
+    ['Q18: How many time points is Scene 1 and is seconds_per_time_point removed?', map.seconds_per_time_point === undefined && openOverview.scenes[0].count === 8],
     ['Q19: What is the snapped whole-unit window if an agent selects time_point_0001?', snapTimePointsToWholeUnits(map, ['time_point_0001']).snapped_time_points.join(',') === 'time_point_0001,time_point_0002'],
     ['Q20: Are all cast members ready with look descriptions before reference generation?', map.indexes.readiness_report.summary.ready_for_references === true],
   ];

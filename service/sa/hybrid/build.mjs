@@ -1,7 +1,7 @@
 // The hybrid graph build as a durable engine run: kind 'pregraph_build' (so story_atom_run, the one-run-per-project guard,
 // the provider task ledger, retry-failed and resume all work as they do for the legacy build), steps HYBRID_STEPS.
 // work = stored source + time points -> hybrid waves (one runner, every call through callModel) -> writer into the store.
-import { CONFIG } from '../../../pregraph/pregraph.mjs';
+import { CONFIG } from './model-governor.mjs';
 import { startEngineRun } from '../pregraph_runs.mjs';
 import { setRunSteps, settled, listRuns, isLive } from '../runs.mjs';
 import { HYBRID_STEPS } from './mode.mjs';

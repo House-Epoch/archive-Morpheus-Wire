@@ -118,10 +118,10 @@ Retry in the existing project with `story_atom_add_source {project_id, file}` or
 
 ## Forms
 
-Used only through `story_atom_change` for corrections. The graph build fills these forms itself.
+Used through `story_atom_change` both for **Direct Agent Graph Authoring (Lane A)** — creating, inserting, reordering, and editing sequential beats, entities, states, and relations directly from conversation — and for targeted edits/corrections on an ingested graph (**Lane B**).
 
 - LEVEL FORM for each of the 40 LEVEL DAG kinds: name, description, born_from[] (only parents the source evidence states; otherwise empty, and a node without a parent stays as it is), time_points[], confidence, plus the kind fields (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP).
-- TIME POINT FORM (`time_point`): give `time_point` and fill location, cast[], props[], action, dialogue[], time_of_day. An empty list or text means "none here".
+- TIME POINT FORM (`time_point`): create a new sequential beat (omit `time_point` to append, or pass `after_time_point` to insert mid-sequence and shift subsequent beats), reorder (`order`), delete (`delete: true`), or update an existing `time_point` with `text` / `action`, `location`, `cast[]`, `props[]`, `dialogue[]`, `time_of_day`. Sequential `time_points` carry no fixed duration in the graph; timing or page/panel grouping lives in the workspace arrangement (`film`, `trailer`, `social`, `comic`, `music_video`, `product_showcase`, `custom`).
 - SEMANTIC RELATION FORM (`semantic_relation`, from CLEANUP onward): source-supported done_by, spoken_by, involves, held_by, positioned_at and same_as facts cite existing source/target ids and time points (same_as: same kind, this node is the same identity as the canonical target, nothing retired; position may be off_screen on spoken_by). EXTRACT creates nodes first; defer these facts until CLEANUP supplies their code-assigned ids. A source node and its semantic facts may be written in the same call. A fact that does not fit (relation word, target that does not resolve, unknown time point) is kept as text in the source node's notes; any relation word between any two nodes is stored.
 - STATE FORM (`state`, through `story_atom_change` only, after the person confirms states): of_node, differences, time_points[].
 - FLAG FORM (`flag`): raise {kind, node, message} or answer {flag, status: resolved|dismissed}.

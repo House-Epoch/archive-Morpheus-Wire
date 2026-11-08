@@ -7,7 +7,7 @@ import { createStore } from './sa/store/index.mjs';
 import { sweepInterruptedRuns } from './sa/runs.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { createApp, withDevDefaults } from './app.mjs';
-import { callModel } from '../pregraph/pregraph.mjs';
+import { callModel } from './sa/hybrid/model-client.mjs';
 import { decideCaller } from './sa/decide-model.mjs';
 import { devInternalToken, withDevInternalToken } from './sa/dev-link.mjs';
 import { DEV_HOSTS, devOpen } from './sa/dev-local.mjs';

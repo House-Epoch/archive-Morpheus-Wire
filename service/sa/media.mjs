@@ -221,7 +221,7 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
     const pickId = pickOfTp.get(id) || null;
     // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
     const samePick = Boolean(pickId && pickId === curPickId);
-    if (cur.length && (cur.length === BOARD_SIZE || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+    if (cur.length && ((!samePick && cur.length === BOARD_SIZE) || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;
@@ -237,7 +237,7 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
 
 // A whole sheet's slot (never one of its crops, cast_turnaround_<piece>) or its label: "turnaround", "character sheet".
 const TURNAROUND = /(?:^|\s)(?:cast_turnaround|turnaround_sheet)(?:\s|$)|\bturnaround\b(?!_)|\bcharacter sheet\b/i;
-const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page' };
+const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page', product_showcase: 'clip', custom: 'clip' };
 const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes(l.role) && (!l.workspace_id || l.workspace_id === ws) && (tp === undefined || !l.time_point || l.time_point === tp));
 
 /** The canonical nodes on a workspace's time points, and those time points: where a rebuild looks for work an older process made. */

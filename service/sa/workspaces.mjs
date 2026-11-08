@@ -9,7 +9,7 @@ import { getProject } from './projects.mjs';
 import { raiseFlag } from './flags.mjs';
 import { currentLinks } from './stale.mjs';
 
-export const WORKSPACE_OUTPUTS = Object.freeze(['film', 'trailer', 'social', 'comic', 'music_video']);
+export const WORKSPACE_OUTPUTS = Object.freeze(['film', 'trailer', 'social', 'comic', 'music_video', 'product_showcase', 'custom']);
 export const MEDIA_ID_RE = /^media_[0-9a-f]{32}$/;   // Morpheus Wire mints media ids: media_<32 hex>
 // Shape the person picks in conversation. Time points show it until they hold a frame (then the frame's real size wins).
 export const ASPECT_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
@@ -24,7 +24,7 @@ export const WORKSPACE_FIELDS = Object.freeze({
   overrides: { type: 'object', description: 'Optional per-workspace overrides ({nodes: {[id]: {...}}, time_points: {[id]: {...}}}) layered over the core graph for this workspace only.' },
 });
 
-export const ARRANGEMENT_ROLES = Object.freeze(['hook', 'world', 'inciting', 'setup', 'turn', 'escalation', 'button', 'premise']);
+export const ARRANGEMENT_ROLES = Object.freeze(['hook', 'world', 'inciting', 'setup', 'turn', 'escalation', 'button', 'premise', 'feature', 'callout', 'hero', 'panel', 'page', 'chorus', 'verse', 'bridge', 'outro', 'custom']);
 
 export function buildWorkspaceForm({ timePoints = null, mediaStyles = null, storyMap = null } = {}) {
   const fields = {};
@@ -45,7 +45,7 @@ export function buildWorkspaceForm({ timePoints = null, mediaStyles = null, stor
         output_guides: storyMap.output_guides,
       },
     } : {}),
-    how: 'One entry per workspace. Select time points in 4-cell board units (see story_map.board_candidates). To change one, give workspace (its id) and the fields to change. Code builds every id.',
+    how: 'One entry per workspace. Select time points in 1..N beat picks or 4-cell board units (see story_map.board_candidates). To change one, give workspace (its id) and the fields to change. Code builds every id.',
   };
 }
 
