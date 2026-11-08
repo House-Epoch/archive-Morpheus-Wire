@@ -105,7 +105,7 @@ export function buildExplorePromptsFromContext({
 
 /**
  * Parse runtime duration in seconds from natural phrasing ("2:30", "two and a half minutes", "60 seconds", "90s").
- * Time math law: 1 beat ≈ 25 words ≈ 8 seconds ≈ 1 time point.
+ * Time points in the graph are sequential and laned with zero duration; runtime is mapped to arrangement boards/picks.
  */
 export function parseRuntimeSeconds(text) {
   const src = String(text ?? '');

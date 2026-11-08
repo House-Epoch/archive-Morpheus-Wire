@@ -718,7 +718,7 @@ test('media custom_world and custom_scene forward structured 3D authoring args, 
     name: 'graph-edit',
     input: {
       forms: {
-        time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', duration_seconds: 5 }],
+        time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
       },
     },
   }));
@@ -726,7 +726,7 @@ test('media custom_world and custom_scene forward structured 3D authoring args, 
   assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_change', {
     project_id: P,
     forms: {
-      time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', duration_seconds: 5 }],
+      time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
     },
     confirm: undefined,
   }]);
