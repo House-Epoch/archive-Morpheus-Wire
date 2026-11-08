@@ -20,6 +20,7 @@ import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_
 import { placementAnchor, reserveSourceUpload, getReservedSource } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
+import { GRAPH_OPS, runGraphOp } from './graph-ops.mjs';
 import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
 import { compileStoryMap } from './story-map.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
@@ -95,7 +96,21 @@ export const TOOLS = [
       all_windows: { type: 'boolean', description: 'Extract only: these forms answer EVERY pending extract time point. One bulk write; the pass moves on to cleanup.' },
       batch_time_points: { type: 'array', items: { type: 'string' }, description: 'Extract only: the time point ids these forms answer (any set, any order). Written now as one batch; the pass moves on once every time point is in. A replayed batch writes nothing.' } }, ['project_id', 'job', 'forms']) },
   { name: 'story_atom_change', annotations: WRITE, description: 'Living stage & Direct Graph Authoring (Lane A): write or edit the graph directly through forms outside the job loop (any LEVEL kind, time_point, state, flag). You can author a graph from scratch on an empty project or grow an existing one without running story_atom_start. To change a known node give node; the change is applied to its current version, and anything that does not fit a field is kept as text in notes. Notes are appended by default; to replace a known node\'s notes text give node, replace_notes: true and notes (the full new text; "" removes the notes). Earlier versions stay readable. GRAPH EDITS (same forms the web Studio uses; ids come from story_atom_find / story_atom_node, never invented): RENAME {forms:{<kind>:[{node:"character_ren",name:"Ren Okada"}]}}. MERGE two characters into one person (alias; born_from is the node full parent list: give its current parents plus the target): {forms:{characters:[{node:"character_ren",born_from:["character_ren_okada"]}]}}. UNMERGE (unalias): write the same node with its born_from without that character, [] when none is left. RETIRE an erroneous node nothing references: {forms:{node_retire:[{node,expected_version,reason,time_points:["time_point_0001"]}]}}; a refusal lists the blockers. SEMANTIC RELATION (done_by, spoken_by, held_by, involves, positioned_at, same_as): {forms:{semantic_relation:[{node,relation:"held_by",target,time_points:[...]}]}} (operation:"remove" takes one away). TIME POINT (create, insert, reorder, update, or delete sequential beats): {forms:{time_point:[{time_point:"time_point_0001",text,after_time_point,order,operation,location,cast,props,action,dialogue}]}}. Read the answer: rejected lists what was refused and why.',
-    inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
+    inputSchema: obj({
+      project_id: project,
+      forms: formsSchema,
+      op: { type: 'string', enum: GRAPH_OPS, description: 'Optional high-level graph operation (rename, fold, nest, link, unlink, retire, move, place, alias, unalias).' },
+      node: s('Node id or name (for op).'),
+      target: s('Target node id or name (for fold, nest, link, unlink, place, alias, unalias).'),
+      name: s('New name (for rename).'),
+      relation: s('Semantic relation name (for link/unlink).'),
+      time_point: s('Time point id (for move/place/link/unlink).'),
+      time_points: { type: 'array', items: { type: 'string' }, description: 'Time point ids (for link/unlink/retire).' },
+      reason: s('Reason (for retire).'),
+      confirm: { type: 'boolean', description: 'For fold/merge: true to apply immediately.' },
+      keep: { type: ['string', 'integer'], description: 'For fold/merge: which side keeps canonical name (node/target or 1/2).' },
+      pins: { type: 'object', description: 'For fold/merge: pinned field choices.' },
+    }, ['project_id']) },
   { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: whole-word ranked search over id / name / folded aliases / description / notes; filter by kind, level (1-6), co-occurring with_nodes, or a time point range (from/to). Returns matching canonical nodes with summary cards and scenes, plus up to 8 verbatim source slices (pass with_source: true for up to 24).',
     inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.'), with_nodes: { type: 'array', items: { type: 'string' }, description: 'Optional list of node ids that must co-occur on the same time points.' }, with_source: { type: 'boolean', description: 'Include up to 24 source slices instead of the default 8.' } }, ['project_id']) },
   { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, inbound relation counts + 5 most recent (pass include_inbound: true for the full list), current media links, and exact verbatim source slices.',
@@ -334,7 +349,11 @@ async function callToolCore(ctx, user, name, a = {}) {
       }
       return result;
     }
-    case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
+    case 'story_atom_change': {
+      await owned();
+      if (a.op) return { project_id: a.project_id, ...(await runGraphOp(store, { ...a, written_by: user })) };
+      return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms ?? {}, written_by: user })) });
+    }
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true });
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });

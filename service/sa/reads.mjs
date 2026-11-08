@@ -382,6 +382,17 @@ export async function readNode(store, project_id, id, { include_inbound = false 
       ...(scenes.length ? { scenes } : {}),
       ...(folded?.same_as_members?.length > 1 ? { folded_aliases: folded.same_as_members.filter(m => m !== n.id), folded_names: folded.folded_names || [] } : {}),
       ...(identities ? { identities } : {}),
+      ...(currentLinks(n.media).some(l => !l.stale && l.role !== 'state') ? {
+        thumbnail_media_id: (
+          currentLinks(n.media).find(l => !l.stale && l.role === 'icon') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'reference') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'sheet') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'style_ref') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'frame') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'comic_page') ??
+          currentLinks(n.media).find(l => !l.stale && l.role !== 'state')
+        )?.media_id ?? null,
+      } : {}),
     },
     born_from: up.map(e => ({ node: e.parent_id, kind: e.parent_kind, status: e.status })),
     children,

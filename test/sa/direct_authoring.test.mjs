@@ -73,4 +73,38 @@ test('Direct Agent Graph Lane: LLM authors beats, nodes, states, and semantic re
   const confirmed = await callTool(ctx, user.id, 'story_atom_projects', { action: 'confirm_story', project_id });
   assert.equal(confirmed.story_confirmed, true);
   assert.equal(storyConfirmed(await store.get('sa_projects', { id: project_id })), true);
+
+  // 5. High-level graph ops (rename, fold, link, unlink, move, place) work directly via story_atom_change op
+  const ren = await callTool(ctx, user.id, 'story_atom_change', {
+    project_id,
+    op: 'rename',
+    node: 'character_kael',
+    name: 'Kael Vance',
+  });
+  assert.deepEqual(ren.done, ['It is now called Kael Vance.']);
+  assert.deepEqual(ren.not_done, []);
+
+  // Create a duplicate character and fold it into Kael Vance
+  await callTool(ctx, user.id, 'story_atom_change', {
+    project_id,
+    forms: { characters: [{ name: 'The Courier', age: '29', time_points: ['time_point_0002'] }] },
+  });
+  const previewFold = await callTool(ctx, user.id, 'story_atom_change', {
+    project_id,
+    op: 'fold',
+    node: 'character_the_courier',
+    target: 'character_kael',
+    confirm: false,
+  });
+  assert.match(previewFold.plan, /will be folded into Kael Vance/);
+  const appliedFold = await callTool(ctx, user.id, 'story_atom_change', {
+    project_id,
+    op: 'fold',
+    node: 'character_the_courier',
+    target: 'character_kael',
+    confirm: true,
+  });
+  assert.deepEqual(appliedFold.not_done, []);
+  const kaelRead = await callTool(ctx, user.id, 'story_atom_node', { project_id, node: 'character_kael' });
+  assert.equal(kaelRead.node.fields.age, '29');
 });
