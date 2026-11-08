@@ -632,13 +632,14 @@ const BASE_TOOLS = [
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       from_workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       rebase: { type: 'boolean', description: 'replaces the base look; older pictures go stale' },
-      session: { type: 'string', maxLength: 200 }, reply: { type: 'string', maxLength: 8000 }, jsx: { type: 'string', maxLength: 16000 }, camera: { type: 'string', maxLength: 500 }, commit: { type: 'boolean' }, render_video: { type: 'boolean' },
+      edit: { type: 'boolean', description: 'custom_world / custom_scene: open existing stored world or scene for editing' },
+      session: { type: 'string', maxLength: 400000 }, reply: { type: 'string', maxLength: 200000 }, jsx: { type: 'string', maxLength: 200000 }, camera: { type: 'string', maxLength: 500 }, commit: { type: 'boolean' }, render_video: { type: 'boolean' }, spatial_tool: { type: 'object' },
       limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
       if (a.action === 'custom_world' || a.action === 'custom_scene') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? (await activeWorkspaceId(ctx, project_id));
-        return mw(ctx, a.action, clean({ project_id, workspace_id, node: a.node, session: a.session, reply: a.reply, jsx: a.jsx, camera: a.camera, commit: a.commit, render_video: a.render_video }));
+        return mw(ctx, a.action, clean({ project_id, workspace_id, node: a.node, time_point: a.time_point, edit: a.edit, session: a.session, reply: a.reply, jsx: a.jsx, camera: a.camera, commit: a.commit, render_video: a.render_video, spatial_tool: a.spatial_tool }));
       }
       if (a.action === 'edit_image') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
@@ -750,6 +751,7 @@ const BASE_TOOLS = [
     description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. REVIEW ASSIST: judge each item vs verbatim text, sheets, style reference, continuity, final_prompt; advise keep or redo; the person decides, never auto-keep.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
+      keep_all_clean: { type: 'boolean' },
       decisions: { type: 'array', maxItems: 500,
         items: obj({ item: { type: 'string', maxLength: 200 }, decision: { type: 'string', enum: ['keep', 'redo'] }, note: { type: 'string', maxLength: 500 } }, ['item', 'decision']) } }, ['action']),
     async handler(ctx, a) {
@@ -759,13 +761,13 @@ const BASE_TOOLS = [
         if (a.decisions !== undefined) throw new Error('decisions_only_for_submit');
         return mw(ctx, 'review_results', { project_id, wave_id: a.wave_id });
       }
-      if (!a.decisions?.length) throw new Error('decisions_required');
-      if (new Set(a.decisions.map(d => d.item)).size !== a.decisions.length) throw new Error('duplicate_item');
-      const out = await mw(ctx, 'submit_review', { project_id, wave_id: a.wave_id, decisions: a.decisions });
+      if (!a.decisions?.length && !a.keep_all_clean) throw new Error('decisions_required');
+      if (a.decisions?.length && new Set(a.decisions.map(d => d.item)).size !== a.decisions.length) throw new Error('duplicate_item');
+      const out = await mw(ctx, 'submit_review', clean({ project_id, wave_id: a.wave_id, decisions: a.decisions, keep_all_clean: a.keep_all_clean }));
       // When all reviewed storyboard frames of a board are kept (0 rejected), record the board's storyboard approval on the server so video clips can run next.
-      if (out && typeof out === 'object' && !out.approve && a.decisions.every(d => d.decision === 'keep') && typeof ctx.approveStoryboard === 'function') {
+      if (out && typeof out === 'object' && !out.approve && (!a.decisions?.length || a.decisions.every(d => d.decision === 'keep')) && typeof ctx.approveStoryboard === 'function') {
         const wsId = out.workspace_id ?? (await activeWorkspaceId(ctx, project_id).catch(() => null));
-        const boards = [...new Set(a.decisions.map(d => String(d?.item ?? '').split(':')[0]).filter(b => /^board_[a-z0-9_]+$/i.test(b)))];
+        const boards = [...new Set((a.decisions ?? []).map(d => String(d?.item ?? '').split(':')[0]).filter(b => /^board_[a-z0-9_]+$/i.test(b)))];
         const approvedBoards = [];
         for (const board of boards) {
           const app = await ctx.approveStoryboard({ project_id, workspace_id: wsId, board }).catch(() => null);
