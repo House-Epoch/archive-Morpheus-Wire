@@ -308,7 +308,7 @@ async function withVideoPrompts(ctx, project_id, workspace_id, items) {
     const manifestInfo = inspectBoardManifest(bi);
     try {
       const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
-      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length), director_board: slot('director_board'), reuse });
+      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length, bi.duration_seconds ?? bi.pick?.duration_seconds), director_board: slot('director_board'), reuse });
       out.push({ ...item, ...manifestInfo, ...(video_prompt ? { video_prompt } : {}) });
     } catch (error) {
       ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });

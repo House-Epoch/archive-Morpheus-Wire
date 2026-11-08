@@ -417,7 +417,7 @@ async function prepareClipItem(ctx, p, request) {
   }
   const { orderedInputs, inputs } = clipInputOrder({ dirBoard, sheets: sheets.sheets, bi, styleRef, styleNode, grounding: slot('grounding_media') });
   const images = orderedInputs.filter(i => i.role === 'image_references'), hasGrounding = orderedInputs.some(i => i.role === 'video_references');
-  const seconds = clipSeconds(bi.time_points?.length);
+  const seconds = clipSeconds(bi.time_points?.length, bi.duration_seconds ?? bi.pick?.duration_seconds);
   // Music video (ChatWrite parity, Nik D-20261028-023): the board's slice of the workspace song goes in as the audio reference, after the
   // five images and the grounding video, with the "maintain original audio from sample audio" preset. No song, no offset or no FFmpeg: the clip is made as before.
   let song = null;
@@ -437,7 +437,7 @@ async function prepareClipItem(ctx, p, request) {
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   // The frozen video prompt (one model call per board, execution/video-prompt.js) replaces the hand-composed beats; the [ImageN] header and the inputs stay.
   const beats = frozen ? frozen.text : (bi.time_points ?? []).map((tp, idx) => {
-    const [t0, t1] = beatWindow(idx, seconds);
+    const [t0, t1] = beatWindow(idx, seconds, bi.time_points?.length);
     const act = subtractDialogue(tp.action, tp.dialogue) || subtractDialogue(tp.source, tp.dialogue) || tp.action || tp.source || '';
     const lines = (tp.dialogue ?? []).map(d => {
       const spk = d.speaker ? String(d.speaker).trim() : 'Character';

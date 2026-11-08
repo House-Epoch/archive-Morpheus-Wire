@@ -41,7 +41,7 @@ export function openaiTrailerPlanner(env, fetchImpl = globalThis.fetch) {
 
 export const TRAILER_PLANNER_INSTRUCTIONS = [
   'You are a trailer editor selecting complete 4-cell board beats for a trailer workspace.',
-  'A board is 4 cells (4 consecutive time points in the same top-level location), and 1 clip comes from 1 full board.',
+  'A board is 4 cells (4 consecutive time points in the same top-level location), and 1 clip comes from 1 full board. Time points are sequential narrative beats with no fixed duration in the graph; clip duration_seconds belongs to each board pick so the board_budget picks sum to target_seconds.',
   'Always pick in 4-time-point board units whenever the scene has at least 4 time points.',
   'Structure picks in trailer arc order: hook -> setup/world/inciting -> turn -> escalation -> button, stopping before the spoiler_line.',
   'Never cut a beat mid-sentence or split a spoken dialogue line across a pick boundary.',
@@ -177,14 +177,15 @@ function computeSpoilerCutoff(tps) {
   return { cutoffIndex: idx, beforeTimePoint: tps[idx]?.id ?? null };
 }
 
-function deterministicTrailerPlan(tps, targetCount, includeNarration) {
+function deterministicTrailerPlan(tps, targetCount, includeNarration, targetSeconds = 60, explicitBoardBudget = null) {
   const used = new Set();
   const picks = [];
   const { cutoffIndex } = computeSpoilerCutoff(tps);
   const eligible = tps.slice(0, cutoffIndex);
   const n = eligible.length;
-  const boardBudget = Math.max(1, Math.ceil(targetCount / BOARD_CELLS));
-  const desiredPicks = Math.min(DEFAULT_TRAILER_ARC.length, Math.max(2, boardBudget), n);
+  const boardBudget = Number(explicitBoardBudget) > 0 ? Number(explicitBoardBudget) : Math.max(1, Math.ceil(targetCount / BOARD_CELLS));
+  const perPickSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, boardBudget))));
+  const desiredPicks = Math.min(Math.max(DEFAULT_TRAILER_ARC.length, boardBudget), Math.max(2, boardBudget), n);
   const anchors = [];
   for (let i = 0; i < desiredPicks; i++) {
     const frac = desiredPicks === 1 ? 0 : i / (desiredPicks - 1);
@@ -212,14 +213,16 @@ function deterministicTrailerPlan(tps, targetCount, includeNarration) {
       role,
       beat: beat[0].action || beat[0].verbatim || `${role} beat`,
       time_points: beat.map(b => b.id),
-      reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${beat.length * SECONDS_PER_TIME_POINT}s).`,
+      duration_seconds: perPickSeconds,
+      reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${perPickSeconds}s).`,
     });
   }
 
   return { picks, narration_script: includeNarration ? [] : [] };
 }
 
-function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarration = []) {
+function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarration = [], targetSeconds = 60) {
+  const defaultPickSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, (rawPicks || []).length || 1))));
   const byId = new Map(tps.map(t => [t.id, t]));
   const used = new Set();
   const picks = [];
@@ -262,10 +265,10 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
       location,
       cast,
       on_screen_dialogue,
-      ...(Number(rp.duration_seconds) > 0 ? { duration_seconds: Number(rp.duration_seconds) } : {}),
+      duration_seconds: Number(rp.duration_seconds) > 0 ? Number(rp.duration_seconds) : defaultPickSeconds,
       reason: typeof rp.reason === 'string' && rp.reason.trim()
         ? rp.reason.trim()
-        : `Complete ${role} beat (${finalBeat.length}/${BOARD_CELLS} cells, ${finalBeat.length * SECONDS_PER_TIME_POINT}s).`,
+        : `Complete ${role} beat (${finalBeat.length}/${BOARD_CELLS} cells, ${Number(rp.duration_seconds) > 0 ? Number(rp.duration_seconds) : defaultPickSeconds}s).`,
     });
     if (used.size >= targetCount) break;
   }
@@ -338,8 +341,9 @@ async function findReuseCandidates(ctx, project_id, workspace_id, picks) {
   return reuse_candidates;
 }
 
-export async function pickTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, include_narration = true, time_points = [], nodes = [] }) {
-  const targetCount = Math.max(1, Math.min(28, Math.round(Number(target_seconds || 60) / SECONDS_PER_TIME_POINT)));
+export async function pickTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, board_budget = null, include_narration = true, time_points = [], nodes = [] }) {
+  const requestedBoards = Number(board_budget) > 0 ? Math.max(1, Math.min(16, Math.round(Number(board_budget)))) : Math.max(1, Math.min(8, Math.round(Number(target_seconds || 60) / 15)));
+  const targetCount = Math.max(BOARD_CELLS, requestedBoards * BOARD_CELLS);
   let rawTps = Array.isArray(time_points) ? time_points : [];
   let rawNodes = Array.isArray(nodes) ? nodes : [];
   if (!rawTps.length && ctx?.storyAtom?.requiredMedia) {
@@ -382,10 +386,16 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
     }
   }
   if (!rawPlan || !Array.isArray(rawPlan.picks) || !rawPlan.picks.length) {
-    rawPlan = deterministicTrailerPlan(tps, targetCount, include_narration);
+    rawPlan = deterministicTrailerPlan(tps, targetCount, include_narration, target_seconds, board_budget);
   }
 
-  const { picks, narration_script } = finalizePicks(rawPlan.picks, eligibleTps.length ? eligibleTps : tps, targetCount, include_narration, rawPlan.narration_script);
+  const { picks, narration_script } = finalizePicks(rawPlan.picks, eligibleTps.length ? eligibleTps : tps, targetCount, include_narration, rawPlan.narration_script, target_seconds);
+  const actualPerPickSeconds = Math.max(4, Math.min(30, Math.round(Number(target_seconds || 60) / Math.max(1, picks.length))));
+  for (const p of picks) {
+    if (!rawPlan.picks?.some(rp => rp.pick_id === p.pick_id && Number(rp.duration_seconds) > 0)) {
+      p.duration_seconds = actualPerPickSeconds;
+    }
+  }
   const orderedTimePoints = picks.flatMap(p => p.time_points);
   const main_cast = [...new Set(picks.flatMap(p => p.cast))];
   const locations = [...new Set(picks.map(p => p.location).filter(Boolean))];
@@ -403,6 +413,7 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
     role: p.role,
     time_points: p.time_points,
     cells_filled: `${p.time_points.length}/${BOARD_CELLS}`,
+    duration_seconds: p.duration_seconds,
     beat: p.beat,
     reason: p.reason,
     on_screen_dialogue: p.on_screen_dialogue.map(d => (d.speaker ? `${d.speaker}: "${d.line}"` : `"${d.line}"`)),
@@ -421,7 +432,7 @@ export async function pickTrailerArrangement(ctx, { project_id, workspace_id, ta
     workspace_id,
     model,
     target_seconds: arrangement.target_seconds,
-    estimated_seconds: orderedTimePoints.length * SECONDS_PER_TIME_POINT,
+    estimated_seconds: picks.reduce((sum, p) => sum + (Number(p.duration_seconds) > 0 ? Number(p.duration_seconds) : 0), 0) || Number(target_seconds || 60),
     brief,
     approval_table,
     time_points: orderedTimePoints,

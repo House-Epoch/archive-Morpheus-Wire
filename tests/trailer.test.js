@@ -185,6 +185,8 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
   assert.ok(planned.picks.length >= 1);
   assert.equal(planned.picks[0].time_points.length, 4, 'a pick in a >=4-TP scene expands to a full 4-cell board');
   assert.equal(planned.picks[0].cells_filled, '4/4');
+  assert.ok(!planned.picks[0].reason.includes('32s'), 'pick reason never forces 32s per board');
+  assert.ok(Number(planned.picks[0].duration_seconds) > 0 && planned.picks[0].duration_seconds < 32, 'board duration_seconds is sized to target_seconds, not locked to 32s');
   assert.ok(planned.brief && typeof planned.brief.spoiler_line === 'string');
   assert.ok(Array.isArray(planned.approval_table) && planned.approval_table.length === planned.picks.length);
 

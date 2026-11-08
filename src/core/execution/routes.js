@@ -195,7 +195,7 @@ export const beatWindow = (idx, clipSeconds, count = null, tpRows = null) => {
     const after = weights.slice(0, idx + 1).reduce((a, b) => a + b, 0) * scale;
     return [Math.round(before), idx === tpRows.length - 1 ? clipSeconds : Math.min(clipSeconds, Math.round(after))];
   }
-  if (Number(count) > 1 && (count - 1) * SECONDS_PER_TIME_POINT >= clipSeconds) {
+  if (Number(count) > 1 && ((count - 1) * SECONDS_PER_TIME_POINT >= clipSeconds || (clipSeconds !== CLIP_MAX_SECONDS && clipSeconds !== count * SECONDS_PER_TIME_POINT))) {
     return [Math.round((idx * clipSeconds) / count), idx === count - 1 ? clipSeconds : Math.round(((idx + 1) * clipSeconds) / count)];
   }
   return [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];

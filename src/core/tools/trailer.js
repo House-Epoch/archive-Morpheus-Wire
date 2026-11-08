@@ -38,10 +38,11 @@ export const trailerTools = [
     scope: ['projects:read', 'media:read'],
     render: 'json',
     readOnly: true,
-    description: 'Select complete trailer beats (hook, setup, turn, escalation, button) sized to target_seconds without cutting mid-sentence or splitting dialogue lines, generate an optional edit-time narration_script that never repeats on-screen dialogue, and list ready frames or clips from other workspaces as reuse_candidates.',
+    description: 'Select complete trailer beats (hook, setup, turn, escalation, button) sized to target_seconds and board_budget without cutting mid-sentence or splitting dialogue lines, assign per-board duration_seconds in the arrangement, generate an optional edit-time narration_script that never repeats on-screen dialogue, and list ready frames or clips from other workspaces as reuse_candidates.',
     input: z.object({
       ...scope,
       target_seconds: z.number().int().min(8).max(240).default(60),
+      board_budget: z.number().int().min(1).max(16).optional(),
       include_narration: z.boolean().default(true),
       time_points: z.array(tpInput).max(500).default([]),
       nodes: z.array(nodeInput).max(500).default([]),

@@ -27,7 +27,7 @@ Activate this skill when the creator wants to cut a theatrical trailer, teaser, 
 - Check `list_media` / `list_node_media` for existing approved frames and clips in the project's shared media pool. When a chosen board already has approved media in another workspace with matching boundaries, import it via `import_workspace_media` rather than paying to regenerate it.
 
 ### 4. Contiguous Single-Location Board Units
-- Standard trailer boards group `4` consecutive `time_points` in a single top-level location (`4/4` cells), starting at a clean sentence/quote boundary and ending at a complete thought (`snap: true`).
+- Standard trailer boards group `4` consecutive `time_points` in a single top-level location (`4/4` cells), starting at a clean sentence/quote boundary and ending at a complete thought (`snap: true`). Time points have no fixed duration in the graph; each board pick carries its own `duration_seconds` (e.g., 4–8 boards in a 60s teaser at 8s–15s per board).
 - If the creator explicitly designs a short stinger or custom beat pick, record the explicit `time_points` and `duration_seconds` on that pick in the workspace `arrangement`.
 
 ### 5. Non-Linear Arrangement & Separate Narration Script
