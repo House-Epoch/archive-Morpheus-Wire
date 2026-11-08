@@ -188,7 +188,7 @@ export const reviewTools = [
     name: 'submit_review', title: 'Submit review of a wave', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
     description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, each item priced from the route table and waiting for approval (story_atom_approval). ' +
       'Nothing runs before approval. A keep is only for a row whose checks passed. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
-    input: z.object({ ...reviewScope, decisions: z.array(decision).min(1).max(500) }).strict(),
+    input: z.object({ ...reviewScope, decisions: z.array(decision).min(1).max(500).optional(), keep_all_clean: z.boolean().optional() }).strict(),
     run: async (ctx, p) => {
       const data = await submitReview(ctx, p);
       return { data: { ...data, ...(data.redo ? { approve: approve(data.redo) } : {}) },

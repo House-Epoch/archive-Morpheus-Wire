@@ -8,7 +8,7 @@ import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
-import { subtractDialogue, videoClipPrompt, imageEditPrompt } from '../prompts/presets.js';
+import { subtractDialogue, videoClipPrompt, imageEditPrompt, GROUNDING_VIDEO_DECOUPLE_PREPROMPT } from '../prompts/presets.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
@@ -433,7 +433,7 @@ async function prepareClipItem(ctx, p, request) {
     }
   }
   const refHeader = [...images.map((inp, idx) => `[Image${idx + 1}] is the ${inp.label}.`),
-    ...(hasGrounding ? ['[Video1] is the Grounding Video.'] : []),
+    ...(hasGrounding ? [`[Video1] is the Grounding Video. ${GROUNDING_VIDEO_DECOUPLE_PREPROMPT}`] : []),
     ...(song ? [`[Audio1] is the song from ${song.start_sec} s to ${+(song.start_sec + song.duration_sec).toFixed(3)} s.`] : [])].join(' ');
   // The frozen video prompt (one model call per board, execution/video-prompt.js) replaces the hand-composed beats; the [ImageN] header and the inputs stay.
   const beats = frozen ? frozen.text : (bi.time_points ?? []).map((tp, idx) => {
@@ -453,6 +453,7 @@ async function prepareClipItem(ctx, p, request) {
     action: [refHeader, beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
     lipsync,
     maintain_sample_audio: Boolean(song),
+    grounding_video: hasGrounding,
     style_line: bi.style_line ?? '',
   });
   const dialogue = (bi.time_points ?? []).map(tp => ({

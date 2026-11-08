@@ -217,10 +217,17 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       }
       // A location's top-down is stored under location_topdown and made by location_final.
       if (link?.slot === 'location_draft' && worldsOn(ctx, project_id)) continue;
-      // A stale crop of a cast sheet (a cast edit stales every crop) is remade by its whole sheet, one item per person (Nik 2026-11-05).
-      const sheetCrop = /^cast_turnaround_/.test(String(link?.slot ?? ''));
-      if (sheetCrop && items.some(i => i.node === s.node && i.route === 'cast_turnaround')) continue;
-      const slot = link?.slot === 'location_topdown' ? 'location_final' : sheetCrop ? 'cast_turnaround' : link?.slot;
+      // A stale crop of a cast, wardrobe, or cast_state sheet (an edit stales every crop) is remade by its whole sheet, one item per node (Nik 2026-11-05).
+      const rawSlot = String(link?.slot ?? '');
+      const sheetRoute = /^cast_turnaround_/.test(rawSlot)
+        ? 'cast_turnaround'
+        : /^wardrobe_/.test(rawSlot) || (rawSlot === 'state_icon' && /^wardrobe_/.test(String(s.node ?? '')))
+          ? 'wardrobe'
+          : /^cast_state_/.test(rawSlot) || rawSlot === 'state_icon'
+            ? 'cast_state'
+            : null;
+      if (sheetRoute && items.some(i => i.node === s.node && i.route === sheetRoute)) continue;
+      const slot = link?.slot === 'location_topdown' ? 'location_final' : sheetRoute ?? link?.slot;
       const priced = slot ? priceSlot(workspace_id, { node: s.node, slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
       const item = priced?.route === 'location_icon' && worldsOn(ctx, project_id) ? worldIcon(priced) : priced;
       if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });

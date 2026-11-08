@@ -269,7 +269,16 @@ test('the review tools are registered: results and storyboard approval reads and
   assert.deepEqual([submit.mutation, approve.mutation], [true, true]);
   const input = submit.input.safeParse({ project_id: PROJECT, wave_id: 'wave_' + '1'.repeat(32), decisions: [{ item: 'job_cast', decision: 'keep' }] });
   assert.equal(input.success, true);
+  assert.equal(submit.input.safeParse({ project_id: PROJECT, wave_id: 'wave_' + '1'.repeat(32), keep_all_clean: true }).success, true);
   assert.equal(submit.input.safeParse({ project_id: PROJECT, wave_id: 'wave_' + '1'.repeat(32), decisions: [{ item: 'job_cast', decision: 'maybe' }] }).success, false);
+});
+
+test('submitReview with keep_all_clean: true auto-keeps all passed rows not explicitly listed in decisions', async () => {
+  const f = fakeCtx({ items: [BOARD], jobs: [BOARD_JOB] });
+  const r = await submitReview(f.ctx, { project_id: PROJECT, wave_id: f.wave_id, keep_all_clean: true });
+  assert.equal(r.decided, 2);
+  assert.equal(r.rejected, 0);
+  assert.equal(r.redo, null);
 });
 
 // Through the service: a references estimate and request without a style reference are refused before anything is priced.

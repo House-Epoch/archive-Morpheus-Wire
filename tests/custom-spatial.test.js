@@ -347,3 +347,16 @@ test('pictures cross the connector door as image blocks, once', async () => {
   assert.equal(looked.blocks, undefined);
   assert.equal(looked.data.status, 'look');
 });
+
+test('custom_scene accepts node alias for time_point, and custom_world / custom_scene execute spatial_tool helpers', async () => {
+  const ctx = await storedWorld();
+  const scaffolded = await customWorld(context(), { ...ids, node, spatial_tool: { name: 'spatial_scaffold', args: { target: scope, width: 10, depth: 8 } } });
+  assert.equal(scaffolded.data.status, 'look');
+  assert.equal(scaffolded.data.tool_result, 'ok');
+  assert.equal(scaffolded.blocks.length, 2);
+
+  const startedByNode = await customScene(ctx, { ...ids, node: board.node, spatial_tool: { name: 'spatial_animation', args: { action: 'list' } } });
+  assert.equal(startedByNode.data.status, 'writing');
+  assert.equal(startedByNode.data.tool_result, 'ok');
+  assert.ok(ctx.spatial.calls.some((c) => c.name === 'spatial_animation'));
+});

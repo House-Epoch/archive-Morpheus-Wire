@@ -459,8 +459,9 @@ export const LIPSYNC_SINGING_PREPROMPT = 'Singing lip-sync performance: synchron
 export const LIPSYNC_ACTING_PREPROMPT = 'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.';
 export const LIPSYNC_VOICEOVER_PREPROMPT = 'Voiceover narration only: characters in frame keep lips closed and natural facial expressions while narration plays.';
 export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain original audio from sample audio';
+export const GROUNDING_VIDEO_DECOUPLE_PREPROMPT = 'Use [Video1] only as a representative guide for spatial positioning, room layout, and camera blocking; do not copy its rigid stand-in figures, mannequin poses, or untextured 3D blockout geometry. Decouple the acting from the reference video blocking and replace every stand-in proxy with real, natural, expressive human performance, fluid body movement, and authentic physical acting as described in each beat window, taking all character appearance, wardrobe, set materials, and film look from the image references.';
 
-export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, style_line = '' } = {}) {
+export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, grounding_video = false, style_line = '' } = {}) {
   const pre = lipsync === true
     ? LIPSYNC_SINGING_PREPROMPT
     : lipsync === false
@@ -469,10 +470,13 @@ export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, ma
         ? LIPSYNC_VOICEOVER_PREPROMPT
         : '';
   const audioSkill = (maintain_sample_audio || lipsync === true) ? `${MAINTAIN_SAMPLE_AUDIO_SKILL}.` : '';
+  const actionClean = clean(action);
+  const groundingDecouple = grounding_video && !actionClean.includes(GROUNDING_VIDEO_DECOUPLE_PREPROMPT) ? GROUNDING_VIDEO_DECOUPLE_PREPROMPT : '';
   return join(
     pre,
     audioSkill,
-    clean(action),
+    groundingDecouple,
+    actionClean,
     clean(dialogue),
     clean(style_line),
   );

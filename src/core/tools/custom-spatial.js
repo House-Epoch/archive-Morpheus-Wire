@@ -119,11 +119,11 @@ function structuredTurns({ reply: r, jsx, camera, commit }) {
   return out;
 }
 
-export async function customWorld(ctx, { project_id, workspace_id, node, edit, session: sealed, reply: rawReply, jsx, camera, commit, render_video }) {
+export async function customWorld(ctx, { project_id, workspace_id, node, edit, session: sealed, reply: rawReply, jsx, camera, commit, render_video, spatial_tool }) {
   const turns = structuredTurns({ reply: rawReply, jsx, camera, commit });
   const text = turns[0];
   if (!sealed && !node) throw needs('node to start, or session and reply to continue');
-  if (sealed && !text) throw needs('reply with the session');
+  if (sealed && !text && !spatial_tool) throw needs('reply with the session');
   assertOn(ctx, project_id);
   secret(ctx);
   const linksOf = async (of) => (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: of })).links ?? [];
@@ -141,24 +141,41 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
       const content = [...opened.content, { type: 'input_text', text: `THE PLACE AS IT STANDS\n${place}\n\nChange what is needed and send the whole place, move the camera, or answer DONE to leave it as it is.` }, ...worldLook(await worldShots(ctx.spatial, job, scope, null))];
       const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state, base: links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale)?.media_id, startLooks: 1 };
       const { data, blocks } = reply(ctx, session, { content, shots: true }, { instructions: opened.instructions });
-      if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); } return last; }
+      if (spatial_tool && !turns.length) return customWorld(ctx, { project_id, workspace_id, session: data.session, spatial_tool });
+      if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
       return { summary: 'Custom world opened for editing.', data, blocks };
     }
     const job = await ctx.spatial.create();
     const opened = await openWorld(ctx.spatial, job, { location, scope, reference });
     const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state: newWorldState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
-    if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); } return last; }
+    if (spatial_tool && !turns.length) return customWorld(ctx, { project_id, workspace_id, session: data.session, spatial_tool });
+    if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
     return { summary: 'Custom world started. Answer with a jsx block.', data, blocks };
   }
   const session = openSession(ctx, sealed, { kind: 'world', project_id, workspace_id });
   await assertLive(ctx, session);
-  session.rounds++;
   const { state, job, scope } = session;
+  let tool_result;
+  if (spatial_tool) {
+    const toolOut = await ctx.spatial.tool(job, spatial_tool.name, spatial_tool.args ?? {});
+    tool_result = toolOut?.error ? `Error: ${toolOut.error}` : String(toolOut?.text ?? '');
+    if (!text) {
+      if (MUTATING_SPATIAL_TOOLS.has(spatial_tool.name) && !toolOut?.error) {
+        session.rounds++;
+        state.looked = true;
+        state.lookRounds = (state.lookRounds ?? 0) + 1;
+        const shots = await worldShots(ctx.spatial, job, scope, state.camera);
+        return reply(ctx, session, { content: [{ type: 'input_text', text: tool_result }, ...worldLook(shots)], shots: true }, { tool_result });
+      }
+      return reply(ctx, session, { content: [{ type: 'input_text', text: tool_result }] }, { tool_result });
+    }
+  }
+  session.rounds++;
   const turn = await worldTurn({ client: ctx.spatial, jobId: job, scope, state, text });
   const spent = session.rounds >= session.limit;
   if (!turn.finished && !spent) {
-    const next = reply(ctx, session, turn);
+    const next = reply(ctx, session, turn, tool_result !== undefined ? { tool_result } : {});
     if (turns.length > 1 && next.data?.session) {
       let last = next;
       for (const t of turns.slice(1)) { if (!last.data?.session) break; last = session.kind === 'scene' ? await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }) : await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); }
@@ -189,11 +206,12 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
   return { summary: 'Custom world stored as this place\'s world.', data: { project_id, status: 'finished', finished: Boolean(turn.finished), node: session.node, stored } };
 }
 
-export async function customScene(ctx, { project_id, workspace_id, time_point, edit, session: sealed, reply: rawReply, jsx, commit, render_video }) {
+export async function customScene(ctx, { project_id, workspace_id, time_point: rawTimePoint, node: rawNode, edit, session: sealed, reply: rawReply, jsx, commit, render_video, spatial_tool }) {
+  const time_point = rawTimePoint ?? rawNode;
   const turns = structuredTurns({ reply: rawReply, jsx, commit });
   const text = turns[0];
   if (!sealed && !time_point) throw needs('time_point to start, or session and reply to continue');
-  if (sealed && !text) throw needs('reply with the session');
+  if (sealed && !text && !spatial_tool) throw needs('reply with the session');
   assertOn(ctx, project_id);
   secret(ctx);
   const boardOf = async (at) => composePreStoryboardInputs(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: at }), ctx.videoSliceAuditor ?? null);
@@ -218,22 +236,30 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
       const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state, base: stored.media_id, startLooks: state.looks };
       const content = [...opened.content, { type: 'input_text', text: `THE SCENE AS IT STANDS\n${jsx}\n\nChange what is needed and send the whole scene, or answer DONE to leave it as it is.` }, ...shown.content];
       const { data, blocks } = reply(ctx, session, { content, shots: shown.shots }, { instructions: opened.instructions });
-      if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }); } return last; }
+      if (spatial_tool && !turns.length) return customScene(ctx, { project_id, workspace_id, session: data.session, spatial_tool, render_video });
+      if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
       return { summary: 'Custom scene opened for editing.', data, blocks };
     }
     const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state: newSceneState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
-    if (turns.length) { let last = { data }; for (const t of turns) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }); } return last; }
+    if (spatial_tool && !turns.length) return customScene(ctx, { project_id, workspace_id, session: data.session, spatial_tool, render_video });
+    if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
     return { summary: 'Custom scene started. Answer with a jsx block.', data, blocks };
   }
   const session = openSession(ctx, sealed, { kind: 'scene', project_id, workspace_id });
   await assertLive(ctx, session);
-  session.rounds++;
   const { state, job, count } = session;
+  let tool_result;
+  if (spatial_tool) {
+    const toolOut = await ctx.spatial.tool(job, spatial_tool.name, spatial_tool.args ?? {});
+    tool_result = toolOut?.error ? `Error: ${toolOut.error}` : String(toolOut?.text ?? '');
+    if (!text) return reply(ctx, session, { content: [{ type: 'input_text', text: tool_result }] }, { tool_result });
+  }
+  session.rounds++;
   const turn = await sceneTurn({ client: ctx.spatial, jobId: job, count, state, text });
   const spent = session.rounds >= session.limit;
   if (!turn.finished && !spent) {
-    const next = reply(ctx, session, turn);
+    const next = reply(ctx, session, turn, tool_result !== undefined ? { tool_result } : {});
     if (turns.length > 1 && next.data?.session) {
       let last = next;
       for (const t of turns.slice(1)) { if (!last.data?.session) break; last = session.kind === 'scene' ? await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video }) : await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t }); }
@@ -271,8 +297,24 @@ export async function customScene(ctx, { project_id, workspace_id, time_point, e
 }
 
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json', openWorld: true };
+export const SPATIAL_HELPER_TOOLS = Object.freeze([
+  'spatial_scaffold',
+  'spatial_prefab',
+  'spatial_stamp',
+  'spatial_pathing',
+  'spatial_animation',
+  'spatial_camera_rig',
+  'spatial_guide',
+  'spatial_open',
+  'spatial_batch',
+]);
+const MUTATING_SPATIAL_TOOLS = new Set(['spatial_scaffold', 'spatial_prefab', 'spatial_stamp', 'spatial_camera_rig', 'spatial_batch']);
+const spatialToolInput = z.object({
+  name: z.enum(SPATIAL_HELPER_TOOLS),
+  args: z.record(z.string(), z.unknown()).default({}),
+}).strict().optional();
 const cameraInput = z.union([z.string().min(1).max(200), z.object({ position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]).optional(), fov: z.number().min(10).max(150).optional() }).strict()]).optional();
-const turn = { session: z.string().min(1).max(400000).optional(), reply: z.string().min(1).max(200000).optional(), jsx: z.string().min(1).max(200000).optional(), camera: cameraInput, commit: z.boolean().optional(), render_video: z.boolean().optional() };
+const turn = { session: z.string().min(1).max(400000).optional(), reply: z.string().min(1).max(200000).optional(), jsx: z.string().min(1).max(200000).optional(), camera: cameraInput, commit: z.boolean().optional(), render_video: z.boolean().optional(), spatial_tool: spatialToolInput };
 const where = { project_id: projectId, workspace_id: workspaceId };
 
 export const CUSTOM_TOOLS = [
@@ -285,5 +327,5 @@ export const CUSTOM_TOOLS = [
     description: 'An outside agent stages a storyboard\'s scene in its place\'s stored world, in the same loop the service\'s own writer runs. Called with a time point of the board, it starts and returns instructions, the built place, the cast and the moments. ' +
       'Called with session and reply, it takes the agent\'s answer (a jsx block or DONE) and returns one tagged snapshot per moment with what is in each, and a new session for the next turn. ' +
       'DONE stores the snapshots as the board\'s guide frames, and regular runs then use them. Free to make. A session lapses an hour after its last turn. Refused when its place has no world. A board with a fresh scene needs edit: true, which opens the stored scene and shows it; DONE after a change replaces it and marks the frames on its time points stale for a rebuild wave, and DONE with no change stores nothing.',
-    input: z.object({ ...where, time_point: timePoint.optional(), edit: z.boolean().optional(), ...turn }).strict(), run: customScene },
+    input: z.object({ ...where, time_point: timePoint.optional(), node: nodeId.optional(), edit: z.boolean().optional(), ...turn }).strict(), run: customScene },
 ];

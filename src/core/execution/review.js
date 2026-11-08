@@ -131,9 +131,14 @@ export async function reviewResults(ctx, { project_id, wave_id }) {
 
 // ONE APPROVAL of the edit batch. Every row needs a decision; a keep is only for a row whose checks passed. The rejected
 // rows become ONE redo wave (request, not approved): priced from the route table, each item alone.
-export async function submitReview(ctx, { project_id, wave_id, decisions }) {
+export async function submitReview(ctx, { project_id, wave_id, decisions: rawDecisions, keep_all_clean = false }) {
   const wave = await finishedWave(ctx, project_id, wave_id);
   const rows = await reviewRows(ctx, project_id, wave);
+  const explicit = Array.isArray(rawDecisions) ? rawDecisions : [];
+  const explicitItems = new Set(explicit.map(d => d.item));
+  const decisions = keep_all_clean
+    ? [...explicit, ...rows.filter(r => !explicitItems.has(r.item) && r.checks === 'passed').map(r => ({ item: r.item, decision: 'keep' }))]
+    : explicit;
   const rowOf = new Map(rows.map(r => [r.item, r]));
   const given = new Set();
   for (const d of decisions) {

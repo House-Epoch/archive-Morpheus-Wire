@@ -310,6 +310,25 @@ test('the tool list still exposes prepare_wave_item and beatWindow stays exporte
   assert.equal(executionModule.beatWindow, beatWindow);
 });
 
+test('prepare: when grounding footage ([Video1]) is included, the prompt deterministically inserts the performance-decoupling instruction', async () => {
+  const { GROUNDING_VIDEO_DECOUPLE_PREPROMPT } = await import('../src/core/prompts/presets.js');
+  const DRIVE_VID = media(99);
+  const linksWithVideo = {
+    [BOARD]: [
+      { slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false },
+      { slot: 'grounding_media', role: 'board', media_id: DRIVE_VID, is_stale: false },
+    ],
+  };
+  const h = await prepareHarness({ links: linksWithVideo });
+  const prepared = await prepare(h);
+  const spec = h.prepared.at(-1).spec, prompt = spec.arguments.params.prompt;
+  assert.equal(prepared.data.final_prompt, prompt);
+  assert.ok(prompt.includes(`[Video1] is the Grounding Video. ${GROUNDING_VIDEO_DECOUPLE_PREPROMPT}`), prompt);
+  assert.ok(prompt.includes('Use [Video1] only as a representative guide for spatial positioning'), prompt);
+  assert.ok(prompt.includes('Decouple the acting from the reference video blocking and replace every stand-in proxy with real, natural, expressive human performance'), prompt);
+  assert.deepEqual(spec.inputs.map(i => [i.media_id, i.role]), [[DIR_BOARD, 'image_references'], [STYLE, 'image_references'], [DRIVE_VID, 'video_references']]);
+});
+
 // ---------------------------------------------------------------- the stored wave
 test('the real wave store keeps video_prompt on the item (request, read, list) and a second freeze finds it by basis', async t => {
   const s = await stack(); t.after(s.close);
