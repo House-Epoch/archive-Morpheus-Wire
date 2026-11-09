@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
 import { notReadyOf, routeNotReady, routeOf } from './routes.js';
 import { isBoardLink, isBoardMedia } from '../board-policy.js';
-import { unitOf, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
+import { unitOf, WAVES, assertStyleConfirmed, coded, priceSlot, freezeBoardContext, boardContextMatchesProvided } from './waves.js';
 
 // Review of a finished wave (MEDIA_LOCKED §2 WALK ALL RESULTS and ONE APPROVAL; §7 storyboard review and approval).
 //   1. The person sees one list of everything the wave made, and one total (count, credits spent, credits of the redo).
@@ -64,6 +64,7 @@ export async function reviewRows(ctx, project_id, wave) {
     if (route === 'board_frame') {
       const time_point = job.spec.dissect.time_point;
       const redo = { node, route, time_point, time_points: [time_point] };
+      Object.defineProperty(redo, '_board_context_source', { value: job.spec?.dissect?.board?.time_points, enumerable: false });
       if (job.state !== 'ingested') { rows.push({ ...base, item: job_id, role: 'storyboard', preview: null, redo }); continue; }
       const frame = await frameOf(ctx, project_id, time_point, node);
       const problems = frame?.association_meta?.problems ?? [];
@@ -90,7 +91,13 @@ export async function reviewRows(ctx, project_id, wave) {
   return rows;
 }
 const publicRow = ({ redo, ...row }) => row;
-const entryOf = row => ({ ...row.redo, slot: row.redo.route, route: row.redo.route });
+const entryOf = (row, decision) => {
+  const source = row.redo?._board_context_source;
+  const { _board_context_source, ...entry } = row.redo;
+  const priced = { ...entry, slot: entry.route, route: entry.route };
+  if (entry.route !== 'board_frame') return priced;
+  return { ...priced, ...freezeBoardContext(source, entry.time_point, { origin: 'redo_original', redo_note: decision?.note }) };
+};
 
 // A finished wave: approved (or its approval expired) with every job at a final state. Anything else has nothing to review yet.
 async function finishedWave(ctx, project_id, wave_id) {
@@ -156,7 +163,30 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
     // A frame redo runs on frame_regenerate, which is not ready yet (routes.js): refused plainly, nothing is recorded.
     const notReady = rejected.find(r => notReadyOf(ctx).has(r.redo.route));
     if (notReady) throw routeNotReady(notReady.redo.route);
-    const priced = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
+    const decisionOf = new Map(decisions.map(d => [d.item, d]));
+    const priced = [];
+    for (const row of rejected) {
+      const entry = entryOf(row, decisionOf.get(row.item));
+      if (entry.route === 'board_frame') {
+        if (typeof ctx.storyAtom?.boardInputs !== 'function') throw coded('board_context_unavailable', 409, { reason: 'current_source_unavailable' });
+        let current;
+        try {
+          current = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id: wave.workspace_id, time_point: entry.time_point });
+        } catch (error) {
+          if (error.message === 'story_atom_unavailable') throw error;
+          throw coded('board_context_unavailable', 409, { reason: 'current_source_unavailable' });
+        }
+        const source = freezeBoardContext(current?.time_points, entry.time_point);
+        if (!boardContextMatchesProvided(entry.board_context, source.board_context)) {
+          throw coded('board_context_changed', 409, { board: entry.node, time_point: entry.time_point });
+        }
+        // Preserve the exact original prompt snapshot, but bind preparation to the complete current canonical basis.
+        entry.board_context_version = source.board_context_version;
+        entry.board_source_sha256 = source.board_source_sha256;
+        entry.board_basis_sha256 = source.board_basis_sha256;
+      }
+      priced.push(priceSlot(wave.workspace_id, entry));
+    }
     if (priced.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => priced[i] === null).map(r => r.item) });
     // A job retried in the same wave (one cancelled, one ingested) is two rows of ONE item: redone once (a wave's item keys are unique).
     const items = [...new Map(priced.map(i => [i.key, i])).values()];

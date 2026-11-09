@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { users, PROJECT } from './helpers.js';
-import { assertStyleConfirmed, priceSlot, waveItemRequest } from '../src/core/execution/waves.js';
+import { assertStyleConfirmed, freezeBoardContext, priceSlot, waveItemRequest, validateBoardFrameContext } from '../src/core/execution/waves.js';
 import { approveStoryboard, assertStoryboardApproved, redoWaveOf, reviewResults, reviewRows, submitReview } from '../src/core/execution/review.js';
 import { toolByName } from '../src/core/tools/index.js';
 
@@ -27,7 +27,7 @@ const FRAMES = Object.fromEntries(TP.map((tp, i) => [tp, [{ media_id: 'media_fra
 
 // A fake of the repository calls the review uses: the wave gateway (the wave, its requests and the review store), the
 // execution reads and the node links. The review store's SQL is a proposal (_media/runs/g5-review.md); this fake stands in for it.
-function fakeCtx({ state = 'approved', items = [], jobs = [], links = FRAMES, graph = { style_ref: 'media_style_0001', story_confirmed: true }, error = null } = {}) {
+function fakeCtx({ state = 'approved', items = [], jobs = [], links = FRAMES, graph = { style_ref: 'media_style_0001', story_confirmed: true }, error = null, boardInputs = null } = {}) {
   const calls = [];
   const waves = new Map();
   const reviews = new Map();
@@ -64,7 +64,7 @@ function fakeCtx({ state = 'approved', items = [], jobs = [], links = FRAMES, gr
       return { links: links[p.node] ?? [] };
     },
   };
-  const storyAtom = { async graphFields(owner, body) { calls.push({ graph: body }); if (error) throw error; return graph; } };
+  const storyAtom = { async graphFields(owner, body) { calls.push({ graph: body }); if (error) throw error; return graph; }, ...(boardInputs ? { boardInputs } : {}) };
   return { ctx: { owner: users[0], repo, storyAtom }, calls, waves, reviews, boards, wave_id };
 }
 const reject = (promise, code) => assert.rejects(promise, err => err.message === code, code);
@@ -183,6 +183,90 @@ test('a redo of the live row of a retried item still prices the item once', asyn
   const request = calls.find(c => c.action === 'request').p;
   assert.deepEqual(request.items.map(i => i.key), [CAST.key]);
   assert.equal(r.rejected, 1);
+});
+
+test('a board-frame redo carries the complete stored source and only that frame’s exact review note through the pending quote', async () => {
+  const source = [
+    { time_point: 'tp121', verbatim: 'The scene begins.', action: 'A woman waits.', dialogue: [] },
+    { time_point: 'tp122', verbatim: 'She examines the bowl.', action: 'She looks into the bowl.', dialogue: [] },
+    { time_point: 'tp123', verbatim: 'Julie has cheddar at her chin.', action: 'Julie holds cheddar under her chin.', shot: 'Close-up.', dialogue: [{ speaker: 'Julie', line: 'Not yet.' }] },
+    { time_point: 'tp124', verbatim: 'Julie fixes it with a napkin.', action: 'Julie wipes the cheddar at her chin.', time_of_day: 'night', dialogue: [] },
+  ];
+  const original = freezeBoardContext(source, 'tp124', { origin: 'redo_original' });
+  const item = priceSlot(WS, { node: 'board_0001', slot: 'board_frame', route: 'board_frame', time_point: 'tp124' });
+  const job = {
+    job_id: 'job_frame_124', item_key: item.key, state: 'ingested', outputs: [{ media_id: 'media_frame', status: 'ready' }], error_code: null,
+    spec: { route: 'board_frame', association: { node: 'board_0001' }, dissect: { kind: 'board_frame', time_point: 'tp124', cell: 4,
+      board: { node: 'board_0001', time_points: original.board_context } } },
+  };
+  const links = { tp124: [{ media_id: 'media_frame', role: 'frame', is_stale: false, association_meta: { board_node: 'board_0001', problems: [] } }] };
+  const rawCurrent = [
+    { time_point: 'tp121', source: 'The scene begins.', action: 'A woman waits.', dialogue: [] },
+    { time_point: 'tp122', source: 'She examines the bowl.', action: 'She looks into the bowl.', dialogue: [] },
+    { time_point: 'tp123', source: 'Julie has cheddar at her chin.', action: 'Julie holds cheddar under her chin.', dialogue: [{ speaker: 'Julie', line: 'Not yet.', delivery: 'off_screen', start_time_point: 'tp121' }] },
+    { time_point: 'tp124', source: 'Julie fixes it with a napkin.', action: 'Julie wipes the cheddar at her chin.', time_of_day: 'night', dialogue: [] },
+  ];
+  const make = async note => {
+    const { ctx, calls, wave_id } = fakeCtx({ items: [item], jobs: [job], links,
+      boardInputs: async () => ({ node: 'board_0001', time_points: rawCurrent }) });
+    const decision = { item: 'board_0001:tp124', decision: 'redo', note };
+    const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [decision] });
+    const quoted = calls.find(c => c.action === 'request').p;
+    const request = await waveItemRequest(ctx, { project_id: PROJECT, wave_id: r.redo.wave_id, item_key: item.key });
+    return { quoted, request, r };
+  };
+  const first = await make('Keep the napkin with the cheddar at Julie’s chin.');
+  const same = await make('Keep the napkin with the cheddar at Julie’s chin.');
+  const changed = await make('The napkin is for the bowl.');
+  const frozen = first.quoted.items[0];
+  assert.deepEqual([frozen.board_context.map(c => c.time_point), frozen.current_time_point, frozen.board_context_origin],
+    [['tp121', 'tp122', 'tp123', 'tp124'], 'tp124', 'redo_original']);
+  assert.equal(frozen.board_context[2].verbatim, 'Julie has cheddar at her chin.');
+  assert.deepEqual(frozen.board_context[2].dialogue, [{ speaker: 'Julie', line: 'Not yet.' }]);
+  assert.equal(frozen.board_context[2].shot, 'Close-up.');
+  assert.equal(frozen.redo_note, 'Keep the napkin with the cheddar at Julie’s chin.');
+  assert.equal(first.request.redo_note, frozen.redo_note);
+  assert.equal(first.request.board_basis_sha256, freezeBoardContext(rawCurrent, 'tp124').board_basis_sha256);
+  assert.notDeepEqual(first.request.board_context[2].dialogue, rawCurrent[2].dialogue,
+    'the legacy prompt snapshot does not invent newer delivery metadata');
+  const changedDelivery = rawCurrent.map(t => t.time_point === 'tp123'
+    ? { ...t, dialogue: [{ ...t.dialogue[0], delivery: 'voiceover' }] }
+    : t);
+  assert.throws(() => validateBoardFrameContext(first.request, changedDelivery), err => err.message === 'board_context_changed',
+    'the new quote binds current dialogue delivery even though the old prompt did not store it');
+  assert.equal(first.quoted.idempotency_key, same.quoted.idempotency_key);
+  assert.notEqual(first.quoted.idempotency_key, changed.quoted.idempotency_key);
+  assert.deepEqual([frozen.credits, frozen.model, frozen.params], [item.credits, item.model, item.params]);
+  assert.equal(first.r.redo.state, 'pending_approval');
+});
+
+test('a frame redo refuses when original context is missing or current source changed before the quote', async () => {
+  const rowItem = priceSlot(WS, { node: 'board_0001', slot: 'board_frame', route: 'board_frame', time_point: 'tp124' });
+  const job = { job_id: 'job_frame_124', item_key: rowItem.key, state: 'ingested', spec: { route: 'board_frame', association: { node: 'board_0001' }, dissect: { time_point: 'tp124', board: { node: 'board_0001', time_points: [] } } } };
+  const links = { tp124: [{ media_id: 'media_frame', role: 'frame', is_stale: false, association_meta: { board_node: 'board_0001', problems: [] } }] };
+  const { ctx, calls, wave_id } = fakeCtx({ items: [rowItem], jobs: [job], links, boardInputs: async () => ({ time_points: [] }) });
+  await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'board_0001:tp124', decision: 'redo', note: 'Please correct it.' }] }),
+    err => err.message === 'board_context_unavailable');
+  assert.equal(calls.some(c => c.action === 'request' || c.action === 'review_record'), false);
+
+  const original = freezeBoardContext([
+    { time_point: 'tp121', verbatim: 'A.', action: 'Wait.', dialogue: [] },
+    { time_point: 'tp122', verbatim: 'B.', action: 'Look.', dialogue: [] },
+    { time_point: 'tp123', verbatim: 'Julie has cheddar at her chin.', action: 'Julie holds cheddar.', dialogue: [{ speaker: 'Julie', line: 'Not yet.' }] },
+    { time_point: 'tp124', verbatim: 'Julie fixes it with a napkin.', action: 'Julie wipes her chin.', dialogue: [] },
+  ], 'tp124', { origin: 'redo_original' });
+  const changedJob = { ...job, spec: { ...job.spec, dissect: { ...job.spec.dissect, board: { time_points: original.board_context } } } };
+  const changedCurrent = [
+    { time_point: 'tp121', source: 'A.', action: 'Wait.', dialogue: [] },
+    { time_point: 'tp122', source: 'B.', action: 'Look.', dialogue: [] },
+    { time_point: 'tp123', source: 'Julie has cheddar at her chin.', action: 'Julie holds cheddar differently.', dialogue: [{ speaker: 'Julie', line: 'Not yet.' }] },
+    { time_point: 'tp124', source: 'Julie fixes it with a napkin.', action: 'Julie wipes her chin.', dialogue: [] },
+  ];
+  const next = fakeCtx({ items: [rowItem], jobs: [changedJob], links, boardInputs: async () => ({ time_points: changedCurrent }) });
+  await assert.rejects(submitReview(next.ctx, { project_id: PROJECT, wave_id: next.wave_id,
+    decisions: [{ item: 'board_0001:tp124', decision: 'redo', note: 'Please correct it.' }] }), err => err.message === 'board_context_changed');
+  assert.equal(next.calls.some(c => c.action === 'request' || c.action === 'review_record'), false,
+    'a changed provided source is refused before creating a quote');
 });
 
 test('a rejected frame is redone alone in a storyboard redo; a mix of waves is one rebuild; the board needs approval again', async () => {

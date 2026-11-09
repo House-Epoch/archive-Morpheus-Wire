@@ -9,7 +9,7 @@ import { insideView, runWorldLoop } from '../src/core/execution/spatial-world.js
 import { presetPrompt, PRESET_ROUTES } from '../src/core/prompts/route-prompts.js';
 import { frameLegend, runSceneLoop } from '../src/core/execution/spatial-scene.js';
 import { worldsOn } from '../src/core/execution/spatial-client.js';
-import { boardFrameEntries, priceSlot, waveItems } from '../src/core/execution/waves.js';
+import { boardFrameEntries, priceSlot, waveItems, freezeBoardContext, validateBoardFrameContext, boardContextMatchesProvided } from '../src/core/execution/waves.js';
 import { boardFrameJob } from '../src/core/tools/execution.js';
 import { reviewRows } from '../src/core/execution/review.js';
 import { dissectAfterIngest } from '../src/core/compose/service.js';
@@ -17,6 +17,11 @@ import { dissectAfterIngest } from '../src/core/compose/service.js';
 const WS = 'workspace_trailer';
 const LEGEND = ['A001–A002 = Stone bed — A long bed.', 'A003 = Table', 'A004 = Name One (person) — Blue coat.', 'A005 = Name Two (person)'].join('\n');
 const CAST = { cast: true, location: true };
+const BOARD_SOURCE = [1, 2, 3, 4].map(n => ({
+  time_point: 't' + n, source: 'Source beat ' + n + '.', action: 'Action ' + n + '.', staging: 'Shot ' + n + '.',
+  story_staging: 'Staging ' + n + '.', time_of_day: 'night', sublocation_name: 'Room',
+  dialogue: n === 3 ? [{ speaker: 'Julie', line: 'Keep it.', delivery: 'off_screen', full_line: 'She said: Keep it.', merged_into: 't4' }] : [],
+}));
 
 test('the prompt opens by keeping the geometry and shot, and adds no clothes or descriptions', () => {
   const p = boardFramePrompt({ where: 'Room', time_of_day: 'night', legend: LEGEND, cast: true, style: true, location: true });
@@ -65,6 +70,27 @@ test('the route builds its prompt from its fields', () => {
   assert.match(presetPrompt('board_frame', { where: 'Room', frame_legend: LEGEND, cast: true, location: true }), /Each grey figure is the actor named on its tag/);
 });
 
+test('new frame prompts carry ordered source and correction separately from the spatial legend', () => {
+  const context = [
+    { time_point: 'tp123', verbatim: 'Julie has cheddar at her chin.', dialogue: [{ speaker: 'Julie', line: 'Not yet.', delivery: 'off_screen', full_line: 'Julie says: Not yet.' }] },
+    { time_point: 'tp124', verbatim: 'Julie fixes it with a napkin.', dialogue: [] },
+    { time_point: 'tp125', verbatim: 'The room falls quiet.', dialogue: [] },
+    { time_point: 'tp126', verbatim: 'Evan looks up.', dialogue: [] },
+  ];
+  const p = presetPrompt('board_frame', {
+    frame_legend: 'A028 = Warm pendant lamp (light)', action: 'Julie fixes it with a napkin.',
+    board_context: context, current_time_point: 'tp124',
+    redo_note: 'The napkin is for the cheddar at Julie’s chin.',
+  });
+  assert.ok(p.indexOf('TP 1 — tp123: Julie has cheddar at her chin.') < p.indexOf('TP 2 — tp124: Julie fixes it with a napkin.'));
+  assert.match(p, /CURRENT FRAME: tp124/);
+  assert.ok(p.indexOf('PERSON\'S REVIEW CORRECTION') < p.indexOf('SPATIAL SCENE LEGEND'));
+  assert.match(p, /The napkin is for the cheddar at Julie’s chin\./);
+  assert.ok(p.indexOf('SPATIAL SCENE LEGEND') > p.indexOf('PERSON\'S REVIEW CORRECTION'));
+  assert.match(p, /A028 = Warm pendant lamp \(light\)/);
+  assert.match(p, /"delivery":"off_screen"/, 'valid source dialogue metadata remains in the prompt');
+});
+
 test('a frame keeps only the legend lines it shows, a collapsed range when any of it is in view', () => {
   assert.equal(frameLegend(LEGEND, ['A002', 'A004']), 'A001–A002 = Stone bed — A long bed.\nA004 = Name One (person) — Blue coat.');
   assert.equal(frameLegend('A001–A009 = Tree', ['A005']), 'A001–A009 = Tree');
@@ -102,13 +128,48 @@ test('a board becomes one priced item per time point', () => {
 });
 
 const required = [{ node: 'board_0001', slot: 'storyboard', kind: 'board', time_point: 'board_0001', time_points: ['t1', 't2', 't3', 't4'] }];
-const waveCtx = extra => ({ owner: 'o', config: {}, storyAtom: { requiredMedia: async () => required, boardInputs: async () => ({ node: 'board_0001', cast: [], time_points: [] }) }, ...extra });
+const waveCtx = extra => ({ owner: 'o', config: {}, storyAtom: { requiredMedia: async () => required, boardInputs: async () => ({ node: 'board_0001', cast: [], time_points: BOARD_SOURCE }) }, ...extra });
 
 test('a storyboards wave has one item per time point with a world, and the grid without one', async () => {
   const on = await waveItems(waveCtx({ spatial: {}, worldWriter: {}, worldProjects: new Set(['p']) }), 'p', WS, 'storyboards');
   assert.deepEqual(on.items.map(i => i.route), ['board_frame', 'board_frame', 'board_frame', 'board_frame']);
+  assert.deepEqual(on.items.map(i => [i.current_time_point, i.board_context.map(c => c.time_point), i.board_context_sha256.length, i.board_source_sha256.length]),
+    [['t1', ['t1', 't2', 't3', 't4'], 64, 64], ['t2', ['t1', 't2', 't3', 't4'], 64, 64], ['t3', ['t1', 't2', 't3', 't4'], 64, 64], ['t4', ['t1', 't2', 't3', 't4'], 64, 64]]);
+  assert.deepEqual(on.items[0].board_context[2].dialogue, [{ speaker: 'Julie', line: 'Keep it.', delivery: 'off_screen', full_line: 'She said: Keep it.', merged_into: 't4' }]);
+  assert.equal(on.items[0].board_context[1].shot, 'Shot 2.');
+  assert.equal(on.items[0].board_context[1].staging, 'Staging 2.');
+  assert.deepEqual([on.items[0].credits, on.items[0].model], [1.5, 'nano_banana_2_1']);
   const off = await waveItems(waveCtx({}), 'p', WS, 'storyboards');
   assert.deepEqual(off.items.map(i => i.route), ['storyboard']);
+});
+
+test('frame context refuses changed source, retains redo source, and leaves legacy items on their old path', () => {
+  const normal = freezeBoardContext(BOARD_SOURCE, 't4');
+  const request = { route: 'board_frame', node: 'board_0001', time_point: 't4', ...normal };
+  assert.equal(validateBoardFrameContext(request, BOARD_SOURCE).board_context_sha256, normal.board_context_sha256);
+  const changed = BOARD_SOURCE.map(t => t.time_point === 't3' ? { ...t, source: 'Changed source.' } : t);
+  assert.throws(() => validateBoardFrameContext(request, changed), err => err.message === 'board_context_changed');
+  const metadataOnly = BOARD_SOURCE.map(t => t.time_point === 't3'
+    ? { ...t, dialogue: [{ speaker: 'Julie', line: 'Keep it.', delivery: 'voiceover' }] }
+    : t);
+  assert.throws(() => validateBoardFrameContext(request, metadataOnly), err => err.message === 'board_context_changed',
+    'delivery is part of the full basis even when line and speaker stay the same');
+  const legacy = BOARD_SOURCE.map(t => ({
+    time_point: t.time_point, verbatim: t.source, action: t.action, time_of_day: t.time_of_day,
+    ...(t.staging ? { shot: t.staging } : {}),
+    dialogue: t.dialogue.map(({ speaker, line }) => ({ speaker, line })),
+  }));
+  const current = freezeBoardContext(BOARD_SOURCE, 't4');
+  assert.equal(boardContextMatchesProvided(legacy, current.board_context), true,
+    'legacy prompt fields compare while derived shot stays in the frozen original snapshot');
+  const changedProvided = BOARD_SOURCE.map(t => t.time_point === 't3' ? { ...t, action: 'Different action.' } : t);
+  assert.equal(boardContextMatchesProvided(legacy, freezeBoardContext(changedProvided, 't4').board_context), false);
+  const redo = freezeBoardContext(BOARD_SOURCE, 't3', { origin: 'redo_original', redo_note: 'Keep it at the chin.' });
+  assert.equal(validateBoardFrameContext({ ...redo, node: 'board_0001', time_point: 't3' }, BOARD_SOURCE).redo_note, 'Keep it at the chin.');
+  assert.notEqual(redo.board_context_sha256, freezeBoardContext(BOARD_SOURCE, 't3').board_context_sha256);
+  assert.equal(validateBoardFrameContext({ time_point: 't3' }, changed), null, 'old approved items remain context-free');
+  assert.throws(() => freezeBoardContext(BOARD_SOURCE.slice(0, 3), 't3'), err => err.details.reason === 'four_time_points_required');
+  assert.throws(() => freezeBoardContext(BOARD_SOURCE.map(t => ({ ...t, source: 'x'.repeat(9000) })), 't3'), err => err.details.reason === 'context_too_large');
 });
 
 test('a frame job sends the render, cast, style, then location, and freezes its board', () => {

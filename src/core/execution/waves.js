@@ -53,6 +53,131 @@ const KEY_PART = /^[a-z0-9_]+$/;
 // dialogue extension is added only when clip_extend is ready/enabled.
 // An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
 export const routeName = entry => entry.route || entry.slot;
+
+const BOARD_CONTEXT_MAX_BYTES = 32 * 1024;
+const BOARD_CONTEXT_VERSION = 1;
+const jsonSafe = (value, seen = new Set()) => {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || seen.has(value)) return false;
+  if (!Array.isArray(value) && ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return false;
+  seen.add(value);
+  const valid = Array.isArray(value)
+    ? value.every(v => jsonSafe(v, seen))
+    : Object.keys(value).every(k => value[k] !== undefined && jsonSafe(value[k], seen));
+  seen.delete(value);
+  return valid;
+};
+
+// Freeze the full prompt context, while hashing source fields that the persisted board contract can compare across old jobs.
+// Nothing is truncated: incomplete or oversized context is refused.
+export function freezeBoardContext(time_points, current_time_point, { origin = 'quoted_board', redo_note } = {}) {
+  const unavailable = reason => { throw coded('board_context_unavailable', 409, { reason }); };
+  if (!Array.isArray(time_points) || time_points.length !== 4) unavailable('four_time_points_required');
+  const seen = new Set();
+  const board_context = time_points.map(t => {
+    if (!t || typeof t !== 'object' || typeof t.time_point !== 'string' || !t.time_point) unavailable('time_point_missing');
+    if (seen.has(t.time_point)) unavailable('duplicate_time_point');
+    seen.add(t.time_point);
+    const verbatim = typeof t.verbatim === 'string' ? t.verbatim : t.source;
+    if (typeof verbatim !== 'string') unavailable('source_missing');
+    const canonical = typeof t.verbatim === 'string';
+    const cell = { time_point: t.time_point, verbatim };
+    const fields = [
+      ['action', t.action],
+      ['shot', canonical ? t.shot : t.staging],
+      ['staging', canonical ? t.staging : t.story_staging],
+      ['time_of_day', t.time_of_day],
+      ['where', t.where ?? t.sublocation_name],
+    ];
+    for (const [key, value] of fields) {
+      if (value === undefined || value === null || value === '') continue;
+      if (typeof value !== 'string') unavailable('invalid_' + key);
+      cell[key] = value;
+    }
+    const dialogue = t.dialogue ?? [];
+    if (!Array.isArray(dialogue)) unavailable('dialogue_missing');
+    if (!dialogue.every(line => line && typeof line === 'object' && !Array.isArray(line) &&
+        typeof line.line === 'string' && (line.speaker === undefined || typeof line.speaker === 'string') && jsonSafe(line))) {
+      unavailable('dialogue_record_invalid');
+    }
+    // Prompt context keeps all JSON dialogue metadata; source comparison follows the persisted speaker/line contract.
+    cell.dialogue = JSON.parse(JSON.stringify(dialogue));
+    return cell;
+  });
+  if (!seen.has(current_time_point)) unavailable('current_time_point_missing');
+  if (redo_note !== undefined && (typeof redo_note !== 'string' || redo_note.length > 500)) unavailable('redo_note_invalid');
+  const note = typeof redo_note === 'string' && redo_note.length ? redo_note : undefined;
+  // Canonical source identity excludes shot: composePreStoryboardInputs derives that annotation from audit/staging,
+  // and the raw boardInputs source cannot prove it has stayed the same. Keep it in the frozen prompt snapshot.
+  const source_context = board_context.map(cell => {
+    const { shot, ...sourceCell } = cell;
+    return {
+      ...sourceCell,
+      dialogue: cell.dialogue.map(line => ({ ...(line.speaker !== undefined ? { speaker: line.speaker } : {}), line: line.line })),
+    };
+  });
+  const sourceBasis = { version: BOARD_CONTEXT_VERSION, board_context: source_context, current_time_point };
+  const basis = { version: BOARD_CONTEXT_VERSION, board_context, current_time_point };
+  let sourceSerialized, basisSerialized, serialized;
+  try {
+    sourceSerialized = JSON.stringify(sourceBasis);
+    basisSerialized = JSON.stringify(basis);
+    serialized = JSON.stringify({ version: BOARD_CONTEXT_VERSION, board_context, current_time_point, ...(note ? { redo_note: note } : {}) });
+  } catch { unavailable('context_not_serializable'); }
+  if (Buffer.byteLength(serialized, 'utf8') > BOARD_CONTEXT_MAX_BYTES || Buffer.byteLength(basisSerialized, 'utf8') > BOARD_CONTEXT_MAX_BYTES) unavailable('context_too_large');
+  return {
+    board_context, current_time_point,
+    board_context_version: BOARD_CONTEXT_VERSION,
+    board_source_sha256: createHash('sha256').update(sourceSerialized).digest('hex'),
+    board_basis_sha256: createHash('sha256').update(basisSerialized).digest('hex'),
+    board_context_sha256: createHash('sha256').update(serialized).digest('hex'),
+    board_context_origin: origin,
+    ...(note ? { redo_note: note } : {}),
+  };
+}
+
+// Compare the original persisted story fields against current canonical inputs at redo quote time.
+// Legacy shot is a precomposition annotation, so it stays in the frozen prompt but cannot be compared with raw boardInputs.
+export function boardContextMatchesProvided(original, current) {
+  if (!Array.isArray(original) || !Array.isArray(current) || original.length !== current.length) return false;
+  return original.every((cell, index) => {
+    const now = current[index];
+    if (!cell || !now || cell.time_point !== now.time_point) return false;
+    for (const key of Object.keys(cell)) {
+      if (key === 'time_point' || key === 'dialogue' || key === 'shot') continue;
+      if (!Object.hasOwn(now, key) || JSON.stringify(cell[key]) !== JSON.stringify(now[key])) return false;
+    }
+    const beforeDialogue = cell.dialogue ?? [];
+    const nowDialogue = now.dialogue ?? [];
+    if (!Array.isArray(beforeDialogue) || !Array.isArray(nowDialogue) || beforeDialogue.length !== nowDialogue.length) return false;
+    return beforeDialogue.every((line, lineIndex) => {
+      const nowLine = nowDialogue[lineIndex];
+      if (!line || !nowLine || typeof line !== 'object' || typeof nowLine !== 'object') return false;
+      return Object.keys(line).every(key => Object.hasOwn(nowLine, key) && JSON.stringify(line[key]) === JSON.stringify(nowLine[key]));
+    });
+  });
+}
+
+export function validateBoardFrameContext(request, current_time_points) {
+  if (!request?.board_context) return null; // A previously approved legacy item keeps its original prompt path.
+  if (request.current_time_point !== request.time_point || request.board_context_version !== BOARD_CONTEXT_VERSION ||
+      !['quoted_board', 'redo_original'].includes(request.board_context_origin)) {
+    throw coded('board_context_unavailable', 409, { reason: 'frozen_context_invalid' });
+  }
+  const frozen = freezeBoardContext(request.board_context, request.time_point, {
+    origin: request.board_context_origin, redo_note: request.redo_note,
+  });
+  if (frozen.board_context_sha256 !== request.board_context_sha256) {
+    throw coded('board_context_unavailable', 409, { reason: 'frozen_context_hash_mismatch' });
+  }
+  const current = freezeBoardContext(current_time_points, request.time_point);
+  if (current.board_basis_sha256 !== request.board_basis_sha256) {
+    throw coded('board_context_changed', 409, { board: request.node, time_point: request.time_point });
+  }
+  return frozen;
+}
+
 export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const name = routeName(entry);
   const route = routeOf(name);
@@ -79,6 +204,12 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
     ...(frames ? { frames, credits_per_frame: round2(main / frames), time_points: [...entry.time_points] } : {}),
     max_jobs: route.max_jobs, output_key: [workspace_id, key.replace(/:/g, '_')].join(':'),
     ...(entry.media_id ? { stale_media_id: entry.media_id, reason: entry.reason ?? null } : {}),
+    ...(name === 'board_frame' && entry.board_context ? {
+      board_context: entry.board_context, current_time_point: entry.current_time_point,
+      board_context_version: entry.board_context_version, board_context_sha256: entry.board_context_sha256,
+      board_source_sha256: entry.board_source_sha256, board_basis_sha256: entry.board_basis_sha256,
+      board_context_origin: entry.board_context_origin, ...(entry.redo_note ? { redo_note: entry.redo_note } : {}),
+    } : {}),
   };
 }
 
@@ -278,6 +409,9 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: unique[i].time_point ?? unique[i].node });
       assertCastSheets(bi);
       unique[i] = { ...unique[i], ...inspectBoardManifest(bi) };
+      if (unique[i].route === 'board_frame') {
+        unique[i] = { ...unique[i], ...freezeBoardContext(bi.time_points, unique[i].time_point) };
+      }
     }
   }
   return { items: await withVideoPrompts(ctx, project_id, workspace_id, buildOrder(unique)), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
@@ -384,6 +518,12 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
     ...(item.video_prompt ? { video_prompt: item.video_prompt } : {}),
+    ...(item.board_context ? {
+      board_context: item.board_context, current_time_point: item.current_time_point,
+      board_context_version: item.board_context_version, board_context_sha256: item.board_context_sha256,
+      board_source_sha256: item.board_source_sha256, board_basis_sha256: item.board_basis_sha256,
+      board_context_origin: item.board_context_origin, ...(item.redo_note ? { redo_note: item.redo_note } : {}),
+    } : {}),
     ...(item.edit ? { edit: item.edit } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };

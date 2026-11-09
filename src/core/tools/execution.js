@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
-import { assertCastSheets, coded, waveItemRequest } from '../execution/waves.js';
+import { assertCastSheets, coded, waveItemRequest, validateBoardFrameContext } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
@@ -316,13 +316,14 @@ async function prepareStoryboardItem(ctx, p, request) {
 // One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
 // Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only.
-export function boardFrameJob({ time_point, render, legend, sheets, style = null, set = null, dissect, workspace_id, groups = [] }) {
+export function boardFrameJob({ time_point, render, legend, sheets, style = null, set = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   return {
     inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(groups.length ? { groups } : {}) },
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(groups.length ? { groups } : {}),
+      ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
@@ -357,6 +358,7 @@ export async function boardSetPicture(ctx, { project_id, workspace_id, wave_id =
 async function prepareBoardFrameItem(ctx, p, request) {
   const { project_id } = p, { workspace_id, time_point } = request;
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
+  const frozenContext = validateBoardFrameContext(request, rawBi?.time_points);
   const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
   if (bi.node !== request.node || !(bi.time_points ?? []).some(t => t.time_point === time_point)) throw coded('board_changed', 409, { board: request.node, time_point });
   await ensureBoardScene(ctx, { project_id, workspace_id, bi });
@@ -370,7 +372,13 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
   const first = dissect.board.time_points[0]?.time_point;
   const { set, waiting } = first && first !== time_point ? await boardSetPicture(ctx, { project_id, workspace_id, wave_id: request.wave_id ?? null, first }) : { set: null, waiting: null };
-  const job = boardFrameJob({ time_point, render: tp.grounding_media, legend, sheets, style, set, dissect, workspace_id, groups: frameGroups(legend, compose.cast) });
+  const promptDissect = frozenContext
+    ? { ...dissect, board: { ...dissect.board, time_points: frozenContext.board_context } }
+    : dissect;
+  const job = boardFrameJob({
+    time_point, render: tp.grounding_media, legend, sheets, style, set, dissect: promptDissect, workspace_id,
+    groups: frameGroups(legend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
+  });
   return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
 }
 

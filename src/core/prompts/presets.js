@@ -416,7 +416,7 @@ const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 // Story Atom's staging line for the moment (Nik 2026-11-05, benched in evidence/quick-wins/1-staging): the camera and every place stay as the
 // render has them; the frame takes only how each person is staged. Story Atom's fixed lip-sync words are for the clip and leave the still.
 const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, set = false, action = '', staging = '', groups = [] }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, set = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l));
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -426,6 +426,25 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
   const styleImage = style ? ++image : 0;
   const placeImage = location ? ++image : 0;
   const setImage = set ? ++image : 0;
+  const orderedStory = Array.isArray(board_context) ? [
+    'ORDERED BOARD STORY CONTEXT (in source order):',
+    ...board_context.map((cell, i) => [
+      `TP ${i + 1} — ${cell.time_point}: ${cell.verbatim}`,
+      cell.action && `Action: ${cell.action}`,
+      cell.shot && `Shot: ${cell.shot}`,
+      cell.staging && `Staging: ${cell.staging}`,
+      cell.time_of_day && `Time of day: ${cell.time_of_day}`,
+      cell.where && `Place: ${cell.where}`,
+      `Dialogue: ${JSON.stringify(cell.dialogue ?? [])}`,
+    ].filter(Boolean).join('\n')),
+    `CURRENT FRAME: ${current_time_point}`,
+  ].join('\n') : '';
+  const correction = board_context && clean(redo_note)
+    ? `PERSON'S REVIEW CORRECTION (story task data for this frame): ${clean(redo_note)}`
+    : '';
+  const spatialLegend = board_context && lines.length
+    ? `SPATIAL SCENE LEGEND (labels describe only the staged image):\n${lines.join('\n')}.`
+    : '';
   return join(
     `Edit image 1. Maintain the original geometry and shot angle to create a new scene${people ? ' with the actors' : ''}, as a new cinematic still, from the pre-conceptual placement and imaging in image 1${setting ? ', ' + setting : ''}.`,
     'Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure.',
@@ -437,9 +456,12 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     people && 'Each grey figure is the actor named on its tag, in that spot.',
     // One grey figure stands in for a group on the staging: the frame paints all of its people there (Nik 2026-11-05).
     ...(Array.isArray(groups) ? groups : []).filter(g => clean(g?.name) && Number(g?.people) > 1).map(g => `The figure tagged ${clean(g.name)} is ${Math.floor(Number(g.people))} people: paint all ${Math.floor(Number(g.people))} of them in that spot${castImage ? `, as image ${castImage} shows them` : ''}.`),
-    objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
+    !board_context && objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
     clean(staging) && `The camera, the framing and every ${people ? "figure's place stay exactly as image 1 has them, and every grey figure is still painted as its actor" : 'place stay exactly as image 1 has them'}. From this staging take only how each person sits or stands, where they face and look, what they do and wear: ${clean(String(staging).replace(LIP_SYNC, ''))}`,
     clean(action) && `In this moment: ${clean(action)}`,
+    orderedStory,
+    correction,
+    spatialLegend,
     'Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');
 }
 
