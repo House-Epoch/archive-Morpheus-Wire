@@ -1,7 +1,7 @@
 Poured copy of the Morpheus Wire Web Studio operator and UI.
 
 Source repo:   House-Epoch/morpheuswire-homepage (main)
-Commit:        46b948610f244b6e1913c25c231f820d979c0a18
+Commit:        4337d81f4185540032c9b7f4812d584926448c6f
 Subject:       fix: surface trailer save failures and repair build check
 Poured on:     2026-11-02
 

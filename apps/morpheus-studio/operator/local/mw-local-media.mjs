@@ -5,7 +5,7 @@
 //   db: the sqlite db adapter (sqlite-db.mjs). Bytes go through db.storage: a file in the D9 folder (%USERPROFILE%\Morpheus Studio\
 //   <project>\<kind>\, or MORPHEUS_STUDIO_MEDIA) and a studio_objects row with rel_path, under the key local/<project>/<media_id>
 //   (the key media-mirror.mjs uses). Metadata and node links are rows in studio_rows (tables local_media, node_media_links).
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -56,6 +56,190 @@ async function fallbackSvgPng(promptText, width = 1280, height = 720) {
   </svg>`;
   return new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer());
 }
+
+// DIRECTOR BOARD (04, 12 D3 · DIRECTOR BOARD TEMPLATE 5040×2160, exact px, 21:9).
+export const BOARD = Object.freeze({
+  width: 5040, height: 2160,
+  frame: { w: 1568, h: 882 }, frame_x: [188, 1788], frame_y: [32, 1096], band: 150, band_pad: 12, band_text_max: 28,
+  sidebar: { x: 3544, w: 1479 },
+  cast: { x: 3544, y: 56, w: 1479, h: 1274 },
+  location: { x: 3574, y: 1346, w: 1419, h: 798 },
+  max_cast: 18,
+});
+const frameRect = i => ({ x: BOARD.frame_x[i % 2], y: BOARD.frame_y[Math.floor(i / 2)], width: BOARD.frame.w, height: BOARD.frame.h });
+const bandRect = i => { const f = frameRect(i); return { x: f.x, y: f.y + f.height, width: f.width, height: BOARD.band }; };
+const rectOf = (x, y, width, height) => ({ x, y, width, height });
+const BOARD_GAP = 3;
+const BOARD_FONT = "'DejaVu Sans Mono', Consolas, 'Courier New', monospace";
+const CHAR_WIDTH = 0.6, LINE_HEIGHT = 1.25, TEXT_FLOOR = 6;
+const cleanLine = s => String(s ?? '').replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+function wrapText(textStr, columns) {
+  const lines = [];
+  let line = '';
+  for (let word of cleanLine(textStr).split(' ').filter(Boolean)) {
+    while (word.length > columns) {
+      if (line) { lines.push(line); line = ''; }
+      lines.push(word.slice(0, columns)); word = word.slice(columns);
+    }
+    if (!word) continue;
+    if (!line) line = word;
+    else if (line.length + 1 + word.length <= columns) line += ' ' + word;
+    else { lines.push(line); line = word; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+const layoutAt = (paragraphs, size, width) => {
+  const columns = Math.max(1, Math.floor(width / (size * CHAR_WIDTH)));
+  return paragraphs.flatMap(p => wrapText(p, columns));
+};
+
+function fitText(paragraphs, { width, height, max = 96, floor = TEXT_FLOOR }) {
+  const paras = paragraphs.map(cleanLine).filter(Boolean);
+  if (!paras.length) return { font_size: max, lines: [], overflow: false };
+  for (let size = Math.max(floor, Math.floor(max)); size >= floor; size--) {
+    const lines = layoutAt(paras, size, width);
+    if (lines.length * size * LINE_HEIGHT <= height) return { font_size: size, lines, overflow: false };
+  }
+  const lines = layoutAt(paras, floor, width);
+  const keep = Math.max(1, Math.floor(height / (floor * LINE_HEIGHT)));
+  const cut = lines.slice(0, keep);
+  const columns = Math.max(1, Math.floor(width / (floor * CHAR_WIDTH)));
+  cut[cut.length - 1] = cut[cut.length - 1].slice(0, Math.max(0, columns - 1)) + '…';
+  return { font_size: floor, lines: cut, overflow: true };
+}
+
+function svgText(fit, { x, y, width, height, align = 'center', color = '#000', weight = 'normal' }) {
+  if (!fit.lines.length) return '';
+  const lh = fit.font_size * LINE_HEIGHT;
+  const top = align === 'center' ? y + (height - fit.lines.length * lh) / 2 : y;
+  const anchor = align === 'center' ? 'middle' : 'start';
+  const tx = align === 'center' ? x + width / 2 : x;
+  return fit.lines.map((line, i) => '<text x="' + tx.toFixed(1) + '" y="' + (top + i * lh + fit.font_size).toFixed(1) + '" font-family="' + xmlEsc(BOARD_FONT) +
+    '" font-size="' + fit.font_size + '" font-weight="' + weight + '" fill="' + color + '" text-anchor="' + anchor + '" xml:space="preserve">' + xmlEsc(line) + '</text>').join('');
+}
+
+function subtractDialogue(excerpt = '', dialogue = []) {
+  let out = String(excerpt ?? '');
+  const list = Array.isArray(dialogue) ? dialogue : (dialogue ? [dialogue] : []);
+  for (const d of list) {
+    const line = typeof d === 'string' ? d : String(d?.line ?? d?.text ?? d?.verbatim ?? '');
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pat = new RegExp(`["\\u201C'*]?\\s*${escaped}\\s*["\\u201D'*]?`, 'gi');
+    out = out.replace(pat, ' ');
+  }
+  return cleanLine(
+    out
+      .replace(/[“"][^”"]*[”"]/g, ' ')
+      .replace(/\*[^*]{1,300}\*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[,;:\-\u2014\s]+|[,;:\-\u2014\s]+$/g, '')
+  );
+}
+
+function bandParagraphs(tp) {
+  const act = tp.action ? String(tp.action).trim() : '';
+  const dlg = (tp.dialogue || []).map(d => (d.speaker ? String(d.speaker).toUpperCase() + ': ' : '') + '"' + d.line + '"');
+  const fullSrc = tp.verbatim ? String(tp.verbatim).trim() : (tp.source ? String(tp.source).trim() : '');
+  const rawSrc = (tp.dialogue || []).length ? subtractDialogue(fullSrc, tp.dialogue) : fullSrc;
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const said = new Set(norm(act).split(' '));
+  const srcWords = norm(rawSrc).split(' ').filter(Boolean);
+  const src = rawSrc && act && srcWords.filter(w => said.has(w)).length >= srcWords.length * 0.8 ? '' : rawSrc;
+  return [act, ...dlg, src].filter(Boolean);
+}
+
+function castSidebarLayout(n) {
+  const out = [];
+  const put = (cast, piece, rect) => out.push({ cast, piece, ...rect });
+  if (n <= 0) return out;
+  if (n === 1) {
+    put(0, 'sheet', rectOf(0, 0, BOARD.cast.w, BOARD.cast.h));
+  } else if (n === 2) {
+    for (let c = 0; c < 2; c++) put(c, 'sheet', rectOf(Math.floor((BOARD.cast.w - 1132) / 2), c * 637, 1132, 637));
+  } else if (n <= 6) {
+    const rows = Math.ceil(n / 2);
+    const cellW = 738;
+    const cellH = Math.min(415, Math.floor((BOARD.cast.h - (rows - 1) * BOARD_GAP) / rows));
+    const y0 = Math.floor((BOARD.cast.h - (rows * cellH + (rows - 1) * BOARD_GAP)) / 2);
+    for (let c = 0; c < n; c++) {
+      put(c, 'sheet', rectOf((c % 2) * (cellW + BOARD_GAP), y0 + Math.floor(c / 2) * (cellH + BOARD_GAP), cellW, cellH));
+    }
+  } else {
+    const x0 = Math.floor((BOARD.cast.w - (6 * 234 + 5 * BOARD_GAP)) / 2), y0 = Math.floor((BOARD.cast.h - (3 * 416 + 2 * BOARD_GAP)) / 2);
+    const slot = s => rectOf(x0 + (s % 6) * (234 + BOARD_GAP), y0 + Math.floor(s / 6) * (416 + BOARD_GAP), 234, 416);
+    const shown = Math.min(n, BOARD.max_cast);
+    for (let c = 0; c < shown; c++) put(c, 'sheet', slot(c));
+  }
+  return out;
+}
+
+const fitInto = (bytes, w, h) => sharp(Buffer.from(bytes)).resize(w, h, { fit: 'contain', background: '#fff' }).png().toBuffer();
+
+async function composeDirectorBoardCanvas({ frames, cast = [], location = null }) {
+  const layers = [];
+  let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + BOARD.width + '" height="' + BOARD.height + '">';
+  for (const [i, f] of frames.slice(0, 4).entries()) {
+    const fr = frameRect(i), band = bandRect(i);
+    if (f.image) {
+      layers.push({ input: await sharp(Buffer.from(f.image)).resize(fr.width, fr.height, { fit: 'fill' }).png().toBuffer(), left: fr.x, top: fr.y });
+    }
+    svg += '<rect x="' + fr.x + '" y="' + fr.y + '" width="64" height="64" fill="#000"/>' +
+      svgText({ font_size: 44, lines: [String(i + 1)] }, { x: fr.x, y: fr.y, width: 64, height: 64, color: '#fff', weight: 'bold' });
+    const pad = BOARD.band_pad, inner = { x: band.x + pad, y: band.y + pad, width: band.width - 2 * pad, height: band.height - 2 * pad };
+    svg += svgText(fitText(bandParagraphs(f), { width: inner.width, height: inner.height, max: BOARD.band_text_max }), { ...inner, align: 'left' });
+  }
+  const shown = cast.slice(0, BOARD.max_cast);
+  const castParts = castSidebarLayout(shown.length);
+  let usedCastBottom = BOARD.cast.y;
+  for (const p of castParts) {
+    const cEntry = shown[p.cast];
+    const bytes = cEntry?.images?.sheet || cEntry?.images?.front || cEntry?.images?.icon || cEntry?.bytes || null;
+    if (bytes) {
+      const left = BOARD.cast.x + p.x;
+      const top = BOARD.cast.y + p.y;
+      layers.push({ input: await fitInto(bytes, p.width, p.height), left, top });
+      if (cEntry.name) {
+        const tagW = Math.min(p.width, 420);
+        svg += '<rect x="' + left + '" y="' + top + '" width="' + tagW + '" height="38" fill="#000" fill-opacity="0.82"/>' +
+          svgText(fitText([String(cEntry.name).toUpperCase()], { width: tagW - 16, height: 30, max: 22 }), { x: left + 8, y: top + 4, width: tagW - 16, height: 30, align: 'left', color: '#fff', weight: 'bold' });
+      }
+      usedCastBottom = Math.max(usedCastBottom, top + p.height);
+    }
+  }
+  if (location?.bytes || location instanceof Uint8Array || Buffer.isBuffer(location)) {
+    const locBytes = location.bytes || location;
+    const locName = location.name || null;
+    const locTop = castParts.length ? Math.min(BOARD.location.y, usedCastBottom + 16) : BOARD.cast.y;
+    const availH = BOARD.height - 16 - locTop;
+    const locW = availH > BOARD.location.h ? BOARD.sidebar.w : BOARD.location.w;
+    const locX = availH > BOARD.location.h ? BOARD.sidebar.x : BOARD.location.x;
+    const locH = Math.max(BOARD.location.h, availH);
+    layers.push({ input: await fitInto(locBytes, locW, locH), left: locX, top: locTop });
+    if (locName) {
+      const tagW = Math.min(locW, 620);
+      svg += '<rect x="' + locX + '" y="' + locTop + '" width="' + tagW + '" height="40" fill="#000" fill-opacity="0.82"/>' +
+        svgText(fitText([String(locName).toUpperCase()], { width: tagW - 16, height: 32, max: 22 }), { x: locX + 8, y: locTop + 4, width: tagW - 16, height: 32, align: 'left', color: '#fff', weight: 'bold' });
+    }
+  }
+  svg += '</svg>';
+  layers.push({ input: Buffer.from(svg), left: 0, top: 0 });
+  const bytes = await sharp({ create: { width: BOARD.width, height: BOARD.height, channels: 3, background: '#fff' } }).composite(layers).png().toBuffer();
+  return new Uint8Array(bytes);
+}
+
+const VIDEO_PROMPT_V2_INSTRUCTIONS = [
+  'You write the video prompt for ONE clip of a story, made from ONE director board. The clip is rendered by a reference-to-video model (Seedance) that receives the director board and the reference sheets as images; you only write the words.',
+  'WHAT TO WRITE:',
+  '- One paragraph per active `board` window, in order, each starting with its exact window label (for example `0-4s:`). Use the windows given; never change or merge them.',
+  '- Name every person by their exact character name as given, never "the woman" or "the character". Name `location_name` in the opening window.',
+  '- Focus on physical motion, staging, camera direction (framing: wide, medium, close-up; movement: static, slow push-in, pan, tilt, handheld, crane), and brief concrete physical Foley/ambient sound cues grounded in the scene action alongside any allowed speech in double quotes.',
+  '- Plain text only: no headings, no markdown, no lists, no preamble. Do not mention images, sheets, the director board, frames, or panels. At most 1,600 characters in total.',
+].join('\n');
 
 export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, saStore = null, providerFetch = null, port = 3106, log = defaultLog } = {}) {
   if (!db || !storage) throw fail('local_media_db_missing', 500);
@@ -402,21 +586,278 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     return fallbackSvgPng(cleanPrompt, width, height);
   }
 
-  async function composeBoardGrid(frameBytesList) {
-    const cellW = 960;
-    const cellH = 540;
-    const composites = [];
+  async function composeBoardGrid(frameBytesList, meta = {}) {
+    const frames = [];
     for (let i = 0; i < 4; i++) {
-      const src = frameBytesList[i] || frameBytesList[frameBytesList.length - 1] || (await fallbackSvgPng(`Frame ${i + 1}`, cellW, cellH));
-      const buf = await sharp(Buffer.from(src)).resize(cellW - 8, cellH - 8, { fit: 'cover' }).png().toBuffer();
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      composites.push({ input: buf, left: col * cellW + 4, top: row * cellH + 4 });
+      const item = frameBytesList[i] || frameBytesList[frameBytesList.length - 1];
+      const isObj = item && typeof item === 'object' && !(item instanceof Uint8Array) && !Buffer.isBuffer(item);
+      const img = isObj ? item.image : (item || (await fallbackSvgPng(`Frame ${i + 1}`, 1568, 882)));
+      frames.push({
+        image: img,
+        time_point: isObj ? item.time_point : `tp_${i + 1}`,
+        action: isObj ? item.action : `Scene Frame ${i + 1}`,
+        verbatim: isObj ? item.verbatim : '',
+        dialogue: isObj && Array.isArray(item.dialogue) ? item.dialogue : [],
+      });
     }
-    const grid = await sharp({
-      create: { width: cellW * 2, height: cellH * 2, channels: 4, background: { r: 10, g: 14, b: 23, alpha: 1 } },
-    }).composite(composites).png().toBuffer();
-    return new Uint8Array(grid);
+    return composeDirectorBoardCanvas({
+      frames,
+      cast: Array.isArray(meta.cast) ? meta.cast : [],
+      location: meta.location || null,
+    });
+  }
+
+  async function buildBoardDirectorAssets(project, board, frameBuffers, { tpById, byId, allLinks }) {
+    const frames = [];
+    const castIds = [];
+    let topLocId = null;
+    for (const [idx, tpId] of (board.time_points || []).slice(0, 4).entries()) {
+      const tp = tpById.get(tpId) || {};
+      const img = frameBuffers[idx] || frameBuffers[frameBuffers.length - 1] || (await fallbackSvgPng(`Frame ${idx + 1}`, 1568, 882));
+      for (const cid of tp.cast || []) {
+        if (cid && !castIds.includes(cid)) castIds.push(cid);
+      }
+      if (!topLocId && tp.location) {
+        let cur = byId.get(tp.location);
+        const seen = new Set();
+        while (cur?.fields?.parent && byId.has(cur.fields.parent) && !seen.has(cur.fields.parent)) {
+          seen.add(cur.id);
+          cur = byId.get(cur.fields.parent);
+        }
+        topLocId = cur?.id || tp.location;
+      }
+      const dialogue = (tp.dialogue || []).map(d => {
+        const spkNode = d.speaker && byId.has(d.speaker) ? byId.get(d.speaker) : null;
+        return {
+          ...d,
+          speaker: spkNode?.name || d.speaker || 'CHARACTER',
+        };
+      });
+      frames.push({
+        image: img,
+        time_point: tpId,
+        action: tp.action || tp.text || board.beat || '',
+        verbatim: tp.text || tp.action || '',
+        dialogue,
+      });
+    }
+    const castEntries = [];
+    for (const cid of castIds) {
+      const cNode = byId.get(cid);
+      const link = allLinks.filter(l => l.node === cid && (l.role === 'sheet' || l.role === 'reference' || l.role === 'icon')).at(-1);
+      const bytes = link ? await storage.download(keyOf(project, link.media_id)).catch(() => null) : null;
+      if (bytes?.length) {
+        castEntries.push({ node: cid, name: cNode?.name || cid, media_id: link.media_id, bytes, images: { sheet: bytes, front: bytes, icon: bytes } });
+      }
+    }
+    let locationEntry = null;
+    if (topLocId) {
+      const lNode = byId.get(topLocId);
+      const link = allLinks.filter(l => l.node === topLocId && (l.role === 'sheet' || l.role === 'reference' || l.role === 'icon')).at(-1);
+      const bytes = link ? await storage.download(keyOf(project, link.media_id)).catch(() => null) : null;
+      if (bytes?.length) {
+        locationEntry = { node: topLocId, name: lNode?.name || board.location || topLocId, media_id: link.media_id, bytes };
+      }
+    }
+    const directorBoardBytes = await composeDirectorBoardCanvas({ frames, cast: castEntries, location: locationEntry });
+    return { directorBoardBytes, frames, castEntries, locationEntry };
+  }
+
+  async function uploadHiggsfieldImage(bytes) {
+    if (typeof providerFetch !== 'function') return null;
+    let imgBuf = Buffer.from(bytes);
+    try {
+      const meta = await sharp(imgBuf).metadata();
+      if ((meta.width && meta.width > 2048) || (meta.height && meta.height > 2048) || imgBuf.length > 8 * 1024 * 1024) {
+        imgBuf = await sharp(imgBuf).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      }
+    } catch { /* keep as-is */ }
+    const upRes = await providerFetch('https://api.higgsfield.ai/files/generate-upload-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ content_type: 'image/png' }),
+    });
+    if (!upRes.ok) return null;
+    const upData = await upRes.json().catch(() => null);
+    if (!upData?.upload_url || !upData?.public_url) return null;
+    const headers = Object.fromEntries(
+      Object.entries(upData.upload_headers || {}).filter(([k, v]) => typeof v === 'string' && !/^authorization$/i.test(k))
+    );
+    const putRes = await fetch(upData.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png', ...headers },
+      body: imgBuf,
+      signal: AbortSignal.timeout(60_000),
+    });
+    await putRes.body?.cancel?.().catch(() => {});
+    if (!putRes.ok) return null;
+    return upData.public_url;
+  }
+
+  async function generateBoardVideoPrompt({ board, directorBoardBytes, frames, castEntries, locationEntry, durationSec = 15 }) {
+    const count = Math.max(1, frames.length);
+    const allowed_dialogue = [];
+    const boardWindows = frames.map((f, idx) => {
+      const t0 = Math.round((idx * durationSec) / count);
+      const t1 = idx === count - 1 ? durationSec : Math.round(((idx + 1) * durationSec) / count);
+      const window = `${t0}-${t1}s`;
+      for (const d of f.dialogue || []) {
+        if (d.line) allowed_dialogue.push({ window, speaker: d.speaker, delivery: d.delivery || 'on_camera', line: d.line });
+      }
+      return {
+        window,
+        verbatim: f.verbatim,
+        action: f.action,
+        dialogue: f.dialogue || [],
+        location: locationEntry?.name || board.location || 'Scene',
+      };
+    });
+    const fallbackBeats = boardWindows.map(w => {
+      const act = subtractDialogue(w.action, w.dialogue) || subtractDialogue(w.verbatim, w.dialogue) || w.action || w.verbatim || '';
+      const dlg = (w.dialogue || []).map(d => `${d.speaker || 'Character'} speaks aloud: "${d.line}"`).join(' ');
+      return `${w.window}: ${act}${dlg ? ' ' + dlg : ''}`.trim();
+    }).join(' ');
+
+    if (typeof providerFetch !== 'function') return fallbackBeats;
+    try {
+      const smallBoard = await sharp(Buffer.from(directorBoardBytes)).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+      const slicesPayload = {
+        location_name: locationEntry?.name || board.location || 'Scene',
+        board: boardWindows,
+        allowed_dialogue,
+        cast: castEntries.map(c => c.name),
+      };
+      const r = await providerFetch('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-6-luna',
+          reasoning: { effort: 'medium' },
+          instructions: VIDEO_PROMPT_V2_INSTRUCTIONS,
+          input: [{
+            role: 'user',
+            content: [
+              { type: 'input_text', text: JSON.stringify(slicesPayload) },
+              { type: 'input_image', image_url: 'data:image/png;base64,' + smallBoard.toString('base64'), detail: 'high' },
+            ],
+          }],
+          max_output_tokens: 2500,
+        }),
+      });
+      if (r.ok) {
+        const data = await r.json().catch(() => null);
+        const rawText = (data?.output ?? [])
+          .filter(o => o?.type === 'message')
+          .flatMap(o => o.content ?? [])
+          .filter(c => c?.type === 'output_text')
+          .map(c => c.text)
+          .join('\n')
+          .replace(/```/g, ' ')
+          .replace(/\*\*|__|^#+\s*/gm, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 1600);
+        if (rawText) return rawText;
+      }
+    } catch { /* fall back to deterministic beats */ }
+    return fallbackBeats;
+  }
+
+  async function generateSeedanceVideoClip({
+    directorBoardBytes,
+    locationEntry,
+    castEntries = [],
+    videoPromptText,
+    styleLine,
+    durationSec = 15,
+  }) {
+    if (typeof providerFetch !== 'function') return null;
+    try {
+      const image_urls = [];
+      const labels = [];
+      const boardUrl = await uploadHiggsfieldImage(directorBoardBytes);
+      if (boardUrl) {
+        image_urls.push(boardUrl);
+        labels.push('Director Board');
+      }
+      if (locationEntry?.bytes) {
+        const locUrl = await uploadHiggsfieldImage(locationEntry.bytes);
+        if (locUrl) {
+          image_urls.push(locUrl);
+          labels.push(`Location Reference Sheet (${locationEntry.name})`);
+        }
+      }
+      for (const c of castEntries.slice(0, 4)) {
+        if (!c?.bytes) continue;
+        const cUrl = await uploadHiggsfieldImage(c.bytes);
+        if (cUrl) {
+          image_urls.push(cUrl);
+          labels.push(`Cast Reference Sheet (${c.name})`);
+        }
+      }
+      if (!image_urls.length) return null;
+      const refHeader = labels.map((lbl, idx) => `[Image${idx + 1}] is the ${lbl}.`).join(' ');
+      const fullPrompt = [
+        'Spoken acting lip-sync performance: synchronize natural conversational mouth articulation, consonants, and facial micro-expressions to the spoken dialogue.',
+        refHeader,
+        videoPromptText,
+        styleLine,
+      ].filter(Boolean).join(' ').slice(0, 2000);
+
+      const duration = Math.min(30, Math.max(4, Math.round(Number(durationSec) || 15)));
+      const subRes = await providerFetch('https://api.higgsfield.ai/bytedance/seedance-2.5/reference-to-video', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'Idempotency-Key': randomUUID(),
+        },
+        body: JSON.stringify({
+          prompt: fullPrompt,
+          duration,
+          resolution: '480p',
+          aspect_ratio: '16:9',
+          bitrate_mode: 'standard',
+          generate_audio: true,
+          image_urls,
+        }),
+      });
+      if (!subRes.ok) return null;
+      const subData = await subRes.json().catch(() => null);
+      const requestId = subData?.request_id;
+      if (typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/i.test(requestId)) return null;
+      emit(`seedance_submitted_${requestId}`);
+
+      const deadline = Date.now() + 8 * 60 * 1000;
+      const terminal = new Set(['completed', 'failed', 'nsfw', 'canceled', 'cancelled']);
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 4000));
+        const stRes = await providerFetch(`https://api.higgsfield.ai/requests/${requestId}/status`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        }).catch(() => null);
+        if (!stRes || !stRes.ok) continue;
+        const stData = await stRes.json().catch(() => null);
+        const status = String(stData?.status || '').toLowerCase();
+        if (status === 'completed') {
+          const videoUrl = stData?.video?.url || stData?.results?.[0]?.url;
+          if (typeof videoUrl === 'string' && /^https?:\/\//i.test(videoUrl)) {
+            const vidRes = await fetch(videoUrl, { signal: AbortSignal.timeout(90_000) });
+            if (vidRes.ok) {
+              return {
+                bytes: new Uint8Array(await vidRes.arrayBuffer()),
+                request_id: requestId,
+                prompt: fullPrompt,
+                model: 'seedance_2_5',
+              };
+            }
+          }
+          return null;
+        }
+        if (terminal.has(status)) return null;
+      }
+    } catch { /* fall back to local clip renderer */ }
+    return null;
   }
 
   async function renderOverlayFrame(frameBytes, { boardTitle = '', caption = '', momentIdx = 0 } = {}) {
@@ -567,6 +1008,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       }
     } else if (waveKind === 'storyboards' || waveKind === 'rebuild') {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      const allLinks = await db.select('node_media_links', { project_id: project });
       for (const b of boards) {
         const frameBuffers = [];
         for (const [idx, tpId] of (b.time_points || []).slice(0, 4).entries()) {
@@ -577,7 +1019,12 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           const castDesc = (tp.cast || []).map(cid => byId.get(cid)).filter(Boolean).map(c => `${c.name} (${c.fields?.appearance || c.fields?.description || 'lead character'})`).join('; ');
           const actionDesc = tp.action || tp.text || b.beat || `Scene moment ${idx + 1}`;
           const prompt = `16:9 cinematic movie trailer frame (${styleLine}). Setting: ${locDesc || b.location}. Characters in shot: ${castDesc || 'cinematic staging'}. Action: ${actionDesc}. Photorealistic 35mm anamorphic film still, dramatic lighting, zero text overlay.`;
-          const png = await generateLocalImage({ prompt, aspect_ratio: '16:9', width: 1280, height: 720 });
+          const frameIdem = `frame_${project}_${workspace_id}_${b.id}_${tpId}`;
+          const [existingFrame] = await db.select('local_media', { project_id: project, idempotency_key: frameIdem }).catch(() => []);
+          let png = existingFrame ? await storage.download(keyOf(project, existingFrame.media_id)).catch(() => null) : null;
+          if (!png?.length) {
+            png = await generateLocalImage({ prompt, aspect_ratio: '16:9', width: 1280, height: 720 });
+          }
           frameBuffers.push(png);
           const savedFrame = await store({
             project_id: project,
@@ -585,32 +1032,51 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
             filename: `${b.id}_${tpId}.png`,
             mime_type: 'image/png',
             bytes: png,
-            idempotency_key: `frame_${project}_${workspace_id}_${b.id}_${tpId}`,
+            idempotency_key: frameIdem,
           });
-          await recordLink({ project, node: tpId, media_id: savedFrame.media_id, role: 'frame', time_point: tpId, workspace_id, label: `${b.id}:${tpId}` });
+          await recordLink({ project, node: tpId, media_id: savedFrame.media_id, role: 'frame', slot: 'storyboard_frame', time_point: tpId, workspace_id, label: `${b.id}:${tpId}` });
           items.push({ key: `${b.id}:${tpId}`, item: `${b.id}:${tpId}`, board: b.id, time_point: tpId, label: `${b.id} · ${tpId}`, role: 'frame', media_id: savedFrame.media_id, status: 'complete', credits: 0 });
         }
         if (frameBuffers.length) {
-          const gridPng = await composeBoardGrid(frameBuffers);
+          const { directorBoardBytes, locationEntry } = await buildBoardDirectorAssets(project, b, frameBuffers, { tpById, byId, allLinks });
           const savedGrid = await store({
             project_id: project,
             kind: 'storyboard',
-            filename: `${b.id}_board.png`,
+            filename: `${b.id}_director_board.png`,
             mime_type: 'image/png',
-            bytes: gridPng,
-            idempotency_key: `board_${project}_${workspace_id}_${b.id}`,
+            width: BOARD.width,
+            height: BOARD.height,
+            bytes: directorBoardBytes,
+            idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}`,
           });
           const anchorTp = b.time_points?.[0] || null;
-          if (anchorTp) {
-            await recordLink({ project, node: anchorTp, media_id: savedGrid.media_id, role: 'board', time_point: anchorTp, workspace_id, label: b.id });
+          for (const tpId of (b.time_points || []).slice(0, 4)) {
+            await recordLink({ project, node: tpId, media_id: savedGrid.media_id, role: 'board', slot: 'director_board', time_point: tpId, workspace_id, label: `${b.id} Director Board (5040x2160)` });
           }
-          items.push({ key: `${b.id}:board`, item: `${b.id}:board`, board: b.id, time_point: anchorTp, label: `${b.id} (2x2 Director Grid)`, role: 'board', media_id: savedGrid.media_id, status: 'complete', credits: 0 });
+          if (locationEntry?.node) {
+            await recordLink({ project, node: locationEntry.node, media_id: savedGrid.media_id, role: 'board', slot: 'director_board', time_point: anchorTp, workspace_id, label: `${b.id} Director Board (5040x2160)` });
+          }
+          items.push({
+            key: `${b.id}:board`,
+            item: `${b.id}:board`,
+            board: b.id,
+            time_point: anchorTp,
+            label: `${b.id} (5040×2160 Director Board)`,
+            role: 'board',
+            slot: 'director_board',
+            media_id: savedGrid.media_id,
+            width: BOARD.width,
+            height: BOARD.height,
+            url: `http://127.0.0.1:${port}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(savedGrid.media_id)}`,
+            status: 'complete',
+            credits: 0,
+          });
         }
       }
     } else if (waveKind === 'output') {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
       const allLinks = await db.select('node_media_links', { project_id: project });
-      for (const b of boards) {
+      const boardResults = await Promise.all(boards.map(async b => {
         const frameBuffers = [];
         const captions = [];
         const spokenParts = [];
@@ -629,17 +1095,52 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           if (dlg) spokenParts.push(tp.dialogue.map(d => d.line).filter(Boolean).join('. '));
           captions.push(dlg || tp.action || tp.text || b.beat || '');
         }
-        const locNode = b.location && byId.has(b.location) ? byId.get(b.location) : null;
-        const boardTitle = `${b.id.replace('_', ' ')} · ${locNode?.name || b.location || 'Scene'}`;
-        const spokenLine = spokenParts.join(' ') || b.beat || '';
-        const mp4Bytes = await renderBoardVideoClip({
-          frameBuffers,
-          captions,
-          spokenLine,
-          boardTitle,
-          durationSec: Number(b.duration_sec) || 15,
-          boardOrder: Number(b.order) || 1,
+        const { directorBoardBytes, frames, castEntries, locationEntry } = await buildBoardDirectorAssets(project, b, frameBuffers, { tpById, byId, allLinks });
+        const savedDirectorBoard = await store({
+          project_id: project,
+          kind: 'storyboard',
+          filename: `${b.id}_director_board.png`,
+          mime_type: 'image/png',
+          width: BOARD.width,
+          height: BOARD.height,
+          bytes: directorBoardBytes,
+          idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}`,
         });
+        const anchorTp = b.time_points?.[0] || null;
+        for (const tpId of (b.time_points || []).slice(0, 4)) {
+          await recordLink({ project, node: tpId, media_id: savedDirectorBoard.media_id, role: 'board', slot: 'director_board', time_point: tpId, workspace_id, label: `${b.id} Director Board (5040x2160)` });
+        }
+        const durationSec = Number(b.duration_sec) || 15;
+        const videoPromptText = await generateBoardVideoPrompt({
+          board: b,
+          directorBoardBytes,
+          frames,
+          castEntries,
+          locationEntry,
+          durationSec,
+        });
+        let seedanceClip = await generateSeedanceVideoClip({
+          directorBoardBytes,
+          locationEntry,
+          castEntries,
+          videoPromptText,
+          styleLine,
+          durationSec,
+        });
+        let mp4Bytes = seedanceClip?.bytes ?? null;
+        if (!mp4Bytes?.length) {
+          const locNode = b.location && byId.has(b.location) ? byId.get(b.location) : null;
+          const boardTitle = `${b.id.replace('_', ' ')} · ${locNode?.name || b.location || 'Scene'}`;
+          const spokenLine = spokenParts.join(' ') || b.beat || '';
+          mp4Bytes = await renderBoardVideoClip({
+            frameBuffers,
+            captions,
+            spokenLine,
+            boardTitle,
+            durationSec,
+            boardOrder: Number(b.order) || 1,
+          });
+        }
         const savedClip = await store({
           project_id: project,
           kind: 'video',
@@ -647,27 +1148,31 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           mime_type: 'video/mp4',
           width: 1280,
           height: 720,
-          duration_ms: (Number(b.duration_sec) || 15) * 1000,
+          duration_ms: durationSec * 1000,
           bytes: mp4Bytes,
           idempotency_key: `clip_${project}_${workspace_id}_${b.id}_${wave_id}`,
         });
-        const anchorTp = b.time_points?.[0] || null;
         if (anchorTp) {
-          await recordLink({ project, node: anchorTp, media_id: savedClip.media_id, role: 'clip', time_point: anchorTp, workspace_id, label: b.id });
+          await recordLink({ project, node: anchorTp, media_id: savedClip.media_id, role: 'clip', slot: 'clip', time_point: anchorTp, workspace_id, label: b.id });
         }
-        items.push({
+        return {
           key: `${b.id}:clip`,
           item: `${b.id}:clip`,
           board: b.id,
           time_point: anchorTp,
-          label: `${b.id} (${b.duration_sec || 15}s trailer clip)`,
+          label: `${b.id} (${durationSec}s ${seedanceClip ? 'Seedance 2.5 AI' : 'trailer'} clip)`,
           role: 'clip',
           media_id: savedClip.media_id,
+          director_board_media_id: savedDirectorBoard.media_id,
+          video_prompt: videoPromptText,
+          model: seedanceClip?.model || 'ffmpeg_fallback',
+          request_id: seedanceClip?.request_id || null,
           url: `http://127.0.0.1:${port}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(savedClip.media_id)}`,
           status: 'complete',
           credits: 0,
-        });
-      }
+        };
+      }));
+      items.push(...boardResults);
     }
 
     const manifest_hash = createHash('sha256').update(JSON.stringify({ project, workspace_id, waveKind, items: items.map(i => i.media_id) })).digest('hex');
@@ -766,6 +1271,8 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     const boards = await resolveBoardsForWorkspace(project, workspace_id);
     const board = boards.find(b => b.id === boardId) || boards[0];
     if (!board) throw fail('board_not_found', 404);
+    const { timePoints, byId } = await hydrateStoryContext(project);
+    const tpById = new Map(timePoints.map(t => [t.id, t]));
     const allLinks = await db.select('node_media_links', { project_id: project });
     const frameBuffers = [];
     for (const tpId of (board.time_points || []).slice(0, 4)) {
@@ -773,19 +1280,34 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       const bytes = link ? await storage.download(keyOf(project, link.media_id)).catch(() => null) : null;
       if (bytes?.length) frameBuffers.push(bytes);
     }
-    const gridPng = await composeBoardGrid(frameBuffers);
+    const { directorBoardBytes, locationEntry } = await buildBoardDirectorAssets(project, board, frameBuffers, { tpById, byId, allLinks });
     const saved = await store({
       project_id: project,
       kind: 'storyboard',
-      filename: `${board.id}_board.png`,
+      filename: `${board.id}_director_board.png`,
       mime_type: 'image/png',
-      bytes: gridPng,
+      width: BOARD.width,
+      height: BOARD.height,
+      bytes: directorBoardBytes,
+      idempotency_key: `director_board_5040_${project}_${workspace_id}_${board.id}`,
     });
     const anchorTp = board.time_points?.[0] || null;
-    if (anchorTp) {
-      await recordLink({ project, node: anchorTp, media_id: saved.media_id, role: 'board', time_point: anchorTp, workspace_id, label: board.id });
+    for (const tpId of (board.time_points || []).slice(0, 4)) {
+      await recordLink({ project, node: tpId, media_id: saved.media_id, role: 'board', slot: 'director_board', time_point: tpId, workspace_id, label: `${board.id} Director Board (5040x2160)` });
     }
-    return { project_id: project, workspace_id, board: board.id, media_id: saved.media_id, status: 'ready' };
+    if (locationEntry?.node) {
+      await recordLink({ project, node: locationEntry.node, media_id: saved.media_id, role: 'board', slot: 'director_board', time_point: anchorTp, workspace_id, label: `${board.id} Director Board (5040x2160)` });
+    }
+    return {
+      project_id: project,
+      workspace_id,
+      board: board.id,
+      media_id: saved.media_id,
+      width: BOARD.width,
+      height: BOARD.height,
+      url: `http://127.0.0.1:${port}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(saved.media_id)}`,
+      status: 'ready',
+    };
   }
 
   async function setMasterAudio(args = {}) {
