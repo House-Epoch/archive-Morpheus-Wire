@@ -215,3 +215,30 @@ test('board inputs: workspace aspect capability and documented default are expli
     assert.deepEqual(withoutAspect(actual), withoutAspect(defaulted), 'aspect does not change other board input fields');
   }
 });
+
+test('board inputs report arrangement presence without changing other inputs', async () => {
+  const { projectWithTimePoints } = await import('../helpers/project.mjs');
+  const { store, project_id } = await projectWithTimePoints(2);
+  const workspace = {
+    project_id, id: 'workspace_arrangement_presence', name: 'Arrangement presence', output: 'film',
+    time_points: ['time_point_0001', 'time_point_0002'], media: {},
+  };
+  await store.insert('sa_workspaces', workspace);
+  const request = { project_id, workspace_id: workspace.id, time_point: 'time_point_0001' };
+  const withoutPresence = ({ workspace_arrangement_present, pick, ...rest }) => rest;
+  const baseline = withoutPresence(await boardInputs(store, request));
+  const cases = [
+    { label: 'absent', arrangement: undefined, expected: false },
+    { label: 'null', arrangement: null, expected: false },
+    { label: 'empty object', arrangement: {}, expected: true },
+    { label: 'scalar', arrangement: 42, expected: true },
+    { label: 'valid pick', arrangement: { picks: [{ pick_id: 'pick_1', time_points: ['time_point_0001', 'time_point_0002'] }] }, expected: true },
+  ];
+
+  for (const c of cases) {
+    await store.update('sa_workspaces', { project_id, id: workspace.id }, { arrangement: c.arrangement });
+    const result = await boardInputs(store, request);
+    assert.equal(result.workspace_arrangement_present, c.expected, c.label);
+    assert.deepEqual(withoutPresence(result), baseline, c.label + ' preserves other board inputs');
+  }
+});
