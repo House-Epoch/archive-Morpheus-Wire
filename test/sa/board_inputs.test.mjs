@@ -184,3 +184,34 @@ test('board inputs: dangling scoped actor relations stay unresolved rather than 
   assert.equal(b.time_points[0].dialogue[0].speaker, undefined);
   assert.equal(b.time_points[0].action, 'He leaves.');
 });
+
+test('board inputs: workspace aspect capability and documented default are explicit and preserve other fields', async () => {
+  const { createWorkspace, setWorkspaceAspect } = await import('../../service/sa/workspaces.mjs');
+  const { projectWithTimePoints } = await import('../helpers/project.mjs');
+  const { store, project_id } = await projectWithTimePoints(2);
+  const ws = await createWorkspace(store, { project_id, name: 'Aspect check', output: 'film' });
+  const time_point = 'time_point_0001';
+  const withoutAspect = ({ workspace_aspect_ratio, workspace_aspect_ratio_supported, ...rest }) => rest;
+
+  const defaulted = await boardInputs(store, { project_id, workspace_id: ws.id, time_point });
+  assert.equal(defaulted.workspace_aspect_ratio_supported, true, 'this API version supports workspace aspect');
+  assert.equal(defaulted.workspace_aspect_ratio, '16:9', 'an omitted workspace setting uses the documented default');
+
+  await setWorkspaceAspect(store, { project_id, workspace_id: ws.id, aspect_ratio: null });
+  assert.equal((await store.get('sa_workspaces', { project_id, id: ws.id })).aspect_ratio, null, 'fixture holds a real stored null');
+  const storedNull = await boardInputs(store, { project_id, workspace_id: ws.id, time_point });
+  assert.equal(storedNull.workspace_aspect_ratio, '16:9', 'stored null uses the documented default');
+  assert.deepEqual(withoutAspect(storedNull), withoutAspect(defaulted));
+
+  await setWorkspaceAspect(store, { project_id, workspace_id: ws.id, aspect_ratio: '' });
+  assert.equal((await store.get('sa_workspaces', { project_id, id: ws.id })).aspect_ratio, null, 'the canonical setter normalizes empty to null');
+  assert.equal((await boardInputs(store, { project_id, workspace_id: ws.id, time_point })).workspace_aspect_ratio, '16:9');
+
+  for (const ratio of ['9:16', '16:9']) {
+    await setWorkspaceAspect(store, { project_id, workspace_id: ws.id, aspect_ratio: ratio });
+    const actual = await boardInputs(store, { project_id, workspace_id: ws.id, time_point });
+    assert.equal(actual.workspace_aspect_ratio_supported, true);
+    assert.equal(actual.workspace_aspect_ratio, ratio);
+    assert.deepEqual(withoutAspect(actual), withoutAspect(defaulted), 'aspect does not change other board input fields');
+  }
+});

@@ -678,6 +678,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   // workspace_offset: the board's first time point's index in the running order (x 5 s = where it sits on the workspace song, A1).
   return {
     project_id, workspace_id, workspace_output: ws.output ?? null,
+    workspace_aspect_ratio_supported: true,
+    workspace_aspect_ratio: ws.aspect_ratio || '16:9',
     node: board[0], workspace_offset: ws.time_points.indexOf(board[0]),
     story_time_points_count: orderedTps.length, scene_time_points_count,
     ...(pick ? { pick } : {}),
