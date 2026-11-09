@@ -89,7 +89,7 @@ function buildRoutes(env) {
   // LOCAL_SERVE_OPENAI_MODELS replaces the chat and image set only; transcription stays whisper-1.
   const chatModels = list('LOCAL_SERVE_OPENAI_MODELS') ?? new Set(['gpt-6-luna', 'gpt-image-2']);
   const transcribeModels = new Set(['whisper-1']);
-  const replicateModels = list('LOCAL_SERVE_REPLICATE_MODELS') ?? new Set(['prunaai/p-image']);
+  const replicateModels = list('LOCAL_SERVE_REPLICATE_MODELS') ?? new Set(['prunaai/p-image', 'google/nano-banana-2.1', 'prunaai/z-image-turbo']);
   return {
     openai: [
       { method: 'POST', re: /^v1\/responses$/, read: 'json', models: chatModels },
@@ -104,6 +104,8 @@ function buildRoutes(env) {
     ],
     higgsfield: [
       { method: 'POST', re: /^marketing-studio\/image\/flare$/, read: 'raw', models: null, image: true },
+      { method: 'POST', re: /^files\/generate-upload-url$/, read: 'raw', models: null },
+      { method: 'POST', re: /^bytedance\/seedance-2\.5\/reference-to-video$/, read: 'raw', models: null, image: true },
       { method: 'GET', re: /^requests\/[0-9a-f-]{36}\/status$/i, read: 'none', models: null },
     ],
   };
