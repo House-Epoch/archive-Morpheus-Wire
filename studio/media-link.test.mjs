@@ -179,7 +179,7 @@ test('link: rebase is sent only when true', async () => {
   assert.equal('rebase' in calls[2][1], false);
   const media = TOOLS.find(t => t.name === 'media');
   assert.equal(media.params.properties.rebase.type, 'boolean');
-  assert.match(media.params.properties.rebase.description, /older pictures go stale/);
+  assert.match(media.params.properties.rebase.description, /replaces base look/);
 });
 
 test('link: project comes from the open project, or fails with project_id_required', async () => {

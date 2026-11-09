@@ -737,3 +737,17 @@ test('media custom_world and custom_scene forward structured 3D authoring args, 
 // end of tools.test.mjs
 (() => {
 });
+
+
+test('plan_trailer surfaces Story Atom arrangement save failure after planner returns',async()=>{
+  const ctx=stubCtx({workspaceId:'ws_1'});
+  ctx.morpheus=async(name,args)=>{ctx.calls.push(['morpheus',name,args]);return ok({arrangement:{time_points:['time_point_0001']}});};
+  const originalSa=ctx.sa;
+  ctx.sa=async(name,args)=>{
+    if(name==='story_atom_workspace'&&args.action==='arrangement')throw new Error('arrangement_save_failed');
+    return originalSa(name,args);
+  };
+  const result=await runTool(ctx,'workspace',JSON.stringify({action:'plan_trailer'}));
+  assert.deepEqual(result,{ok:false,data:{error:'arrangement_save_failed'}});
+  assert.equal(ctx.calls.filter(c=>c[0]==='morpheus'&&c[1]==='plan_trailer').length,1);
+});

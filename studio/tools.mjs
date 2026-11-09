@@ -226,7 +226,7 @@ async function planTrailerWorkspace(ctx, args) {
       project_id,
       workspace_id,
       arrangement: plan.arrangement,
-    }).catch(() => null);
+    });
   }
   return plan;
 }
