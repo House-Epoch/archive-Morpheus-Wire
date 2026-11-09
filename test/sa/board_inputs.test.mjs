@@ -95,3 +95,92 @@ test('board inputs: a board whose time points store no location takes the place 
   const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: tp(2) });
   assert.equal(b.location?.node, 'location_house');
 });
+
+test('board inputs: scoped semantic actors resolve once, alias targets canonicalize, and source-free fallback remains', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_semantic_actor_inputs', W = 'workspace_semantic_actor_inputs';
+  const ids = [1, 2, 3, 4].map(n => 'time_point_actor_' + n);
+  await store.insert('sa_projects', { id: P, name: 'semantic actors' });
+  for (const n of [
+    { id: 'character_julie_hart', kind: 'characters', name: 'Julie Hart', fields: {} },
+    { id: 'character_julie_alias', kind: 'characters', name: 'Julie', fields: {} },
+    { id: 'character_evan_mercer', kind: 'characters', name: 'Evan Mercer', fields: {} },
+    { id: 'dialogue_morning', kind: 'dialogue', name: 'Morning.', fields: { line: 'Morning.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie_alias', time_points: [ids[0]] }] }, time_points: [ids[0]] },
+    { id: 'dialogue_agree', kind: 'dialogue', name: 'I agree.', fields: { line: 'I agree.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie_hart', time_points: [ids[1]] }] }, time_points: [ids[1]] },
+    { id: 'action_fan', kind: 'action', name: 'He tightens the fan.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_evan_mercer', time_points: [ids[2]] }] }, time_points: [ids[2]] },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], ...n });
+  await store.insert('sa_edges', { project_id: P, child_id: 'character_julie_alias', parent_id: 'character_julie_hart', edge_type: 'born_from', relation: 'same_as' });
+  const rows = [
+    { id: ids[0], order: 1, text: 'Morning.', cast: ['character_julie_hart', 'character_evan_mercer'], action: null, dialogue: [{ line: 'Morning.' }] },
+    { id: ids[1], order: 2, text: 'I agree.', cast: ['character_julie_hart', 'character_evan_mercer'], action: null, dialogue: [{ line: 'I agree.' }] },
+    { id: ids[2], order: 3, text: 'He tightens the fan.', cast: ['character_julie_hart', 'character_evan_mercer'], action: 'He tightens the fan.', dialogue: [] },
+    { id: ids[3], order: 4, text: 'She sits down.', cast: ['character_julie_hart'], action: 'She sits down.', dialogue: [] },
+  ];
+  for (const row of rows) await store.insert('sa_time_points', { project_id: P, media: [], props: [], ...row });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Source-free', output: 'trailer', time_points: ids, media: {} });
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: ids[0] });
+  assert.deepEqual(b.time_points.map(t => t.time_point), ids);
+  assert.equal(b.time_points[0].dialogue[0].speaker, 'Julie Hart', 'same_as alias relation resolves to its canonical character');
+  assert.equal(b.time_points[1].dialogue[0].speaker, 'Julie Hart');
+  assert.equal(b.time_points[0].dialogue[0].full_line, undefined);
+  assert.equal(b.time_points[1].dialogue[0].full_line, undefined);
+  assert.equal(b.time_points[0].dialogue[0].merged_into, undefined);
+  assert.equal(b.time_points[1].dialogue[0].merged_into, undefined, 'complete same-speaker utterances stay separate');
+  assert.equal(b.time_points[2].action, 'Evan Mercer tightens the fan.', 'unique scoped done_by outranks the stale first-cast guess');
+  assert.equal(b.time_points[3].action, 'Julie Hart sits down.', 'source-free action without an applicable relation keeps the established fallback');
+});
+
+test('board inputs: explicit fields and overrides win; ambiguous semantic ownership never guesses', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_semantic_actor_override', W = 'workspace_semantic_actor_override';
+  const ids = [1, 2, 3, 4].map(n => 'time_point_actor_override_' + n);
+  await store.insert('sa_projects', { id: P, name: 'semantic actor overrides' });
+  const nodes = [
+    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: {} },
+    { id: 'character_evan', kind: 'characters', name: 'Evan', fields: {} },
+    { id: 'dialogue_explicit', kind: 'dialogue', name: 'Explicit line.', fields: { line: 'Explicit line.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie', time_points: [ids[0]] }] }, time_points: [ids[0]] },
+    { id: 'dialogue_conflict_a', kind: 'dialogue', name: 'Conflicted line.', fields: { line: 'Conflicted line.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie', time_points: [ids[1]] }] }, time_points: [ids[1]] },
+    { id: 'dialogue_conflict_b', kind: 'dialogue', name: 'Conflicted line.', fields: { line: 'Conflicted line.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_evan', time_points: [ids[1]] }] }, time_points: [ids[1]] },
+    { id: 'dialogue_cleared', kind: 'dialogue', name: 'Cleared line.', fields: { line: 'Cleared line.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie', time_points: [ids[2]] }] }, time_points: [ids[2]] },
+    { id: 'action_user_edit', kind: 'action', name: 'She points to the door.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_julie', time_points: [ids[2]] }] }, time_points: [ids[2]] },
+    { id: 'action_text_only', kind: 'action', name: 'He opens the window.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_evan', time_points: [ids[0]] }] }, time_points: [ids[0]] },
+    { id: 'action_ambiguous', kind: 'action', name: 'He checks the latch.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_julie', time_points: [ids[3]] }, { relation: 'done_by', target: 'character_evan', time_points: [ids[3]] }] }, time_points: [ids[3]] },
+  ];
+  for (const n of nodes) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], ...n });
+  const rows = [
+    { id: ids[0], order: 1, text: 'Raw source.', cast: ['character_julie', 'character_evan'], action: 'He opens the window.', dialogue: [{ speaker: 'Evan (V.O.)', line: 'Explicit line.' }] },
+    { id: ids[1], order: 2, text: 'Raw conflict.', cast: ['character_julie'], action: null, dialogue: [{ line: 'Conflicted line.' }] },
+    { id: ids[2], order: 3, text: 'Raw cleared.', cast: ['character_julie'], action: 'She points to the door.', dialogue: [{ line: 'Cleared line.' }] },
+    { id: ids[3], order: 4, text: 'Raw action.', cast: ['character_julie', 'character_evan'], action: 'He checks the latch.', dialogue: [] },
+  ];
+  for (const row of rows) await store.insert('sa_time_points', { project_id: P, media: [], props: [], ...row });
+  const overrides = { time_points: {
+    [ids[0]]: { text: 'User supplied text-only override.' },
+    [ids[2]]: { text: 'User edited source.', action: 'She points away from the door.', dialogue: [] },
+  } };
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Override checks', output: 'trailer', time_points: ids, arrangement: { overrides }, media: {} });
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: ids[0] });
+  assert.equal(b.time_points[0].dialogue[0].speaker, 'Evan (V.O.)', 'explicit TP speaker outranks conflicting semantic speaker');
+  assert.equal(b.time_points[0].dialogue[0].delivery, 'voiceover', 'explicit delivery cue remains authoritative');
+  assert.equal(b.time_points[0].source, 'User supplied text-only override.');
+  assert.equal(b.time_points[0].action, 'He opens the window.', 'text-only override does not trigger actor substitution');
+  assert.equal(b.time_points[1].dialogue[0].speaker, undefined, 'duplicate same-line nodes with conflicting actors remain unresolved');
+  assert.equal(b.time_points[2].source, 'User edited source.');
+  assert.equal(b.time_points[2].action, 'She points away from the door.', 'explicit action override remains exact');
+  assert.deepEqual(b.time_points[2].dialogue, [], 'explicitly empty dialogue remains empty');
+  assert.equal(b.time_points[3].action, 'He checks the latch.', 'conflicting done_by targets bypass legacy actor guessing');
+});
+test('board inputs: dangling scoped actor relations stay unresolved rather than falling through to a guess', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_semantic_actor_dangling', W = 'workspace_semantic_actor_dangling';
+  const at = 'time_point_actor_dangling';
+  await store.insert('sa_projects', { id: P, name: 'dangling semantic actor' });
+  await store.insert('sa_nodes', { project_id: P, id: 'character_julie', kind: 'characters', level: 4, version: 1, media: [], name: 'Julie', fields: {} });
+  await store.insert('sa_nodes', { project_id: P, id: 'dialogue_dangling', kind: 'dialogue', level: 3, version: 1, media: [], name: 'Wait.', fields: { line: 'Wait.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_missing', time_points: [at] }] }, time_points: [at] });
+  await store.insert('sa_nodes', { project_id: P, id: 'action_dangling', kind: 'action', level: 3, version: 1, media: [], name: 'He leaves.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_missing', time_points: [at] }] }, time_points: [at] });
+  await store.insert('sa_time_points', { project_id: P, id: at, order: 1, text: 'He leaves. “Wait.”', cast: ['character_julie'], props: [], action: 'He leaves.', dialogue: [{ line: 'Wait.' }] });
+  await store.insert('sa_workspaces', { project_id: P, id: W, name: 'Dangling actor', output: 'trailer', time_points: [at], media: {} });
+  const b = await boardInputs(store, { project_id: P, workspace_id: W, time_point: at });
+  assert.equal(b.time_points[0].dialogue[0].speaker, undefined);
+  assert.equal(b.time_points[0].action, 'He leaves.');
+});

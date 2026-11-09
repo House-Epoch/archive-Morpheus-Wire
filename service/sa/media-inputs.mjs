@@ -404,7 +404,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     store.list('sa_sources', { project_id }).catch(() => []),
   ]);
   const { rawNodes, rawTps } = applyWorkspaceOverrides(ws, baseNodes, baseTps);
-  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
@@ -416,6 +416,31 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     scriptBlocksByTp.get(b.start_time_point).push(b);
   }
   const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
+  const activeActionNodes = rawNodes.filter(n => n?.kind === 'action' && !n.fields?._retired);
+  const semanticActor = (node, relation, tpId) => {
+    const rels = Array.isArray(node?.fields?._semantic_relations) ? node.fields._semantic_relations : [];
+    const applicable = rels.filter(r => r?.relation === relation
+      && (!Array.isArray(r.time_points) || r.time_points.length === 0 || r.time_points.includes(tpId)));
+    if (!applicable.length) return { state: 'absent' };
+    const actorIds = new Set();
+    for (const r of applicable) {
+      if (typeof r.target !== 'string' || !r.target) return { state: 'unresolved' };
+      const id = canonOf(r.target);
+      if (byId.get(id)?.kind !== CAST) return { state: 'unresolved' };
+      actorIds.add(id);
+    }
+    if (actorIds.size !== 1) return { state: 'unresolved' };
+    const id = [...actorIds][0];
+    const name = clean(byId.get(id)?.name);
+    return name ? { state: 'resolved', id, name } : { state: 'unresolved' };
+  };
+  const semanticDialogueSpeaker = (matches, tpId, explicitSpeaker = null) => {
+    const explicit = clean(explicitSpeaker) ?? (matches.length === 1 ? clean(matches[0].fields?.speaker) : null);
+    if (explicit) return canonicalSpeakerName(explicit, rawNodes, edges);
+    if (matches.length !== 1) return undefined;
+    const actor = semanticActor(matches[0], 'spoken_by', tpId);
+    return actor.state === 'resolved' ? actor.name : undefined;
+  };
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
   const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
   const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement, nodes).find(b => b.includes(time_point));
@@ -440,10 +465,12 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     return (Array.isArray(d) ? d : []).map(x => {
       if (typeof x === 'string') {
         const line = x.trim();
-        const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === line);
+        const matchingNodes = tpNodes.filter(n => (n.fields?.line ?? n.name)?.trim() === line);
+        const matchNode = matchingNodes.length === 1 ? matchingNodes[0] : null;
+        const speaker = semanticDialogueSpeaker(matchingNodes, tpId);
         const matchBlock = sBlocks.find(b => b.line === line || b.line.includes(line) || line.includes(b.line));
         const nodeDel = matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null));
-        const entry = { line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
+        const entry = { ...(speaker ? { speaker } : {}), line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
         if (nodeDel && nodeDel !== 'on_camera') {
           entry.delivery = nodeDel;
         } else {
@@ -452,9 +479,10 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
         return entry;
       }
       const rawSpk = x?.speaker ? String(x.speaker) : undefined;
-      const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
       const lineText = String(x?.line ?? x?.text ?? '').trim();
-      const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === lineText);
+      const matchingNodes = tpNodes.filter(n => (n.fields?.line ?? n.name)?.trim() === lineText);
+      const matchNode = matchingNodes.length === 1 ? matchingNodes[0] : null;
+      const spk = semanticDialogueSpeaker(matchingNodes, tpId, rawSpk);
       const matchBlock = sBlocks.find(b => b.line === lineText || b.line.includes(lineText) || lineText.includes(b.line));
       const delivery = deliveryOfSpeaker(rawSpk, x?.delivery ?? matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null)));
       const entry = {
@@ -496,6 +524,12 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   // Resolve pronoun-leading actions across adjacent story time points in the same top-level location so no cell drops its subject.
   const PRONOUN_LEAD_RE = /^(He|She|They|His|Her|Their)\b/;
   const resolvedActionByTp = new Map();
+  const workspaceOverrides = ws?.arrangement?.overrides || ws?.overrides;
+  const hasActionTextOverride = tpId => {
+    const patch = workspaceOverrides?.time_points?.[tpId];
+    return typeof patch === 'string' || Boolean(patch && typeof patch === 'object'
+      && (Object.hasOwn(patch, 'action') || Object.hasOwn(patch, 'text')));
+  };
   let lastSceneSubject = null;
   let lastScenePlace = null;
   for (const t of orderedTps) {
@@ -508,10 +542,28 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     const castIds = asIds(t.cast).filter(id => byId.get(id)?.kind === CAST);
     const firstCastName = castIds.map(id => clean(byId.get(id)?.name)).find(Boolean) ?? null;
     let resolved = rawAct;
-    if (rawAct && PRONOUN_LEAD_RE.test(rawAct)) {
-      const subj = lastSceneSubject ?? firstCastName;
-      if (subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
-        resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+    const actionMatches = rawAct
+      ? activeActionNodes.filter(n => (n.time_points || []).includes(t.id)
+          && clean(n.fields?.action ?? n.name) === rawAct)
+      : [];
+    if (rawAct && !hasActionTextOverride(t.id)) {
+      if (actionMatches.length === 1) {
+        const actor = semanticActor(actionMatches[0], 'done_by', t.id);
+        if (actor.state === 'resolved') {
+          if (PRONOUN_LEAD_RE.test(rawAct) && !rawAct.toLowerCase().includes(actor.name.toLowerCase())) {
+            resolved = rawAct.replace(/^(He|She|They)\b/, actor.name).replace(/^(His|Her|Their)\b/, `${actor.name}'s`);
+          }
+        } else if (actor.state === 'absent') {
+          const subj = lastSceneSubject ?? firstCastName;
+          if (PRONOUN_LEAD_RE.test(rawAct) && subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
+            resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+          }
+        }
+      } else if (actionMatches.length === 0) {
+        const subj = lastSceneSubject ?? firstCastName;
+        if (PRONOUN_LEAD_RE.test(rawAct) && subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
+          resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+        }
       }
     }
     if (firstCastName) lastSceneSubject = firstCastName;
