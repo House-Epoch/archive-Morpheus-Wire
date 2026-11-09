@@ -136,7 +136,7 @@ const localDb = LOCAL ? local.createSqliteDb(local.localDbPath()) : null;
 // The Studio's one data client (db/client.mjs): Supabase service-role client in cloud, local SQLite client in LOCAL mode, null for FILE_DIR files.
 const studioDb = LOCAL ? local.createSqliteClient(localDb) : studioClient(env);
 // mw writes the guard redirects (node-media links, finalize/import) land in local SQLite + the project media folder, and mirror into local Story Atom.
-const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb, onLink: args => saHost?.linkMedia?.(args) }) : null;
+const mwLocal = LOCAL ? local.createMwLocalMedia({ db: localDb, onLink: args => saHost?.linkMedia?.(args), saStore: () => saHost?.store ?? null, providerFetch: (url, init) => local.providerFetch(providerServe)(url, init), port: PORT }) : null;
 if (LOCAL) {   // legacy blob rows -> files (idempotent); a failure is logged, never fatal
   const moved = await localDb.migrateLegacyObjects().catch(e => ({ migrated: 0, failed: [{ code: e.code || 'error' }] }));
   if (moved.migrated || moved.failed.length) console.log('[local] legacy object migration', JSON.stringify(moved));
@@ -417,7 +417,24 @@ if (LOCAL) {
     const bytes = await localDb.storage.download(`local/${project}/${media_id}`).catch(() => null);
     if (!bytes?.length) throw fail(404, 'not_found');
     const b = Buffer.from(bytes);
-    const mime = b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : 'image/png';
+    const mime = b.length >= 12 && b.subarray(4, 8).toString('latin1') === 'ftyp' ? 'video/mp4'
+      : b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3 ? 'video/webm'
+      : b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WAVE' ? 'audio/wav'
+      : b.length >= 3 && (b.subarray(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) ? 'audio/mpeg'
+      : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg'
+      : b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : 'image/png';
+    const range = req.headers.range;
+    if (range && (mime.startsWith('video/') || mime.startsWith('audio/'))) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (m) {
+        const start = m[1] ? parseInt(m[1], 10) : 0;
+        const end = m[2] ? Math.min(parseInt(m[2], 10), b.length - 1) : b.length - 1;
+        if (start >= 0 && start <= end && end < b.length) {
+          res.status(206).set({ 'Content-Type': mime, 'Content-Range': `bytes ${start}-${end}/${b.length}`, 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Cache-Control': 'private, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
+          return res.send(b.subarray(start, end + 1));
+        }
+      }
+    }
     res.set({ 'Content-Type': mime, 'Cache-Control': 'private, max-age=300', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
     res.send(b);
   }));

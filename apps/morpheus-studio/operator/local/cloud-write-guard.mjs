@@ -87,6 +87,20 @@ const REDIRECT = Object.freeze({
   set_workspace_corrections: 'setWorkspaceCorrections',
 });
 
+const OPTIONAL_LOCAL = Object.freeze({
+  request_wave_approval: 'requestWaveApproval',
+  read_wave: 'readWave',
+  prepare_wave_item: 'prepareWaveItem',
+  review_results: 'reviewResults',
+  submit_review: 'submitReview',
+  approve_storyboard: 'approveStoryboard',
+  compose_director_board: 'composeDirectorBoard',
+  start_assembly: 'startAssembly',
+  set_master_audio: 'setMasterAudio',
+});
+const _UNUSED_REDIRECT_END = Object.freeze({
+});
+
 const LOCAL_TAG = Object.freeze({ ok: true, local: true });
 
 const blockedResult = tool => ({
@@ -113,7 +127,7 @@ const localSuccess = (tool, out) => {
   };
 };
 
-const knownTool = name => MW_WRITE_TOOLS.has(name) || MW_READ_TOOLS.has(name);
+const knownTool = name => MW_WRITE_TOOLS.has(name) || MW_READ_TOOLS.has(name) || Boolean(OPTIONAL_LOCAL[name]);
 const safeName = name => (typeof name === 'string' && knownTool(name) ? name : 'unknown_tool');
 
 /**
@@ -128,6 +142,11 @@ export function guardCloudClient({ service, client, local = {}, log = defaultLog
 
   async function call(name, args) {
     const tool = typeof name === 'string' ? name : '';
+    if (OPTIONAL_LOCAL[tool] && typeof local[OPTIONAL_LOCAL[tool]] === 'function') {
+      emit(tool, 'redirected', OPTIONAL_LOCAL[tool]);
+      try { return localSuccess(tool, await local[OPTIONAL_LOCAL[tool]](args)); }
+      catch { return localErrorResult(tool); }
+    }
     if (REDIRECT[tool]) {
       const handler = local[REDIRECT[tool]];
       if (typeof handler !== 'function') { emit(tool, 'blocked', 'no_local_handler'); return blockedResult(tool); }

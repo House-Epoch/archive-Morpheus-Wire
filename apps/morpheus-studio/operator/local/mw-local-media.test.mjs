@@ -186,3 +186,55 @@ test('asMcpClient + readMedia: list_media, get_media_delivery, list_node_media, 
     assert.equal(audio.structuredContent.a1, null);
   });
 });
+
+test('plan_trailer hydrates from saStore and returns an arrangement object with picks, and local waves execute through guardCloudClient', async () => {
+  await withDb(async (_env, db) => {
+    const fakeSaStore = {
+      list: async (table) => {
+        if (table === 'sa_time_points') {
+          return [1, 2, 3, 4].map(i => ({
+            id: `time_point_000${i}`,
+            order: i,
+            location: 'location_bar',
+            action: `Action ${i}`,
+            text: `Moment ${i}`,
+            cast: ['character_evan'],
+            dialogue: [],
+          }));
+        }
+        if (table === 'sa_nodes') {
+          return [
+            { id: 'character_evan', kind: 'characters', name: 'Evan Mercer', fields: { appearance: 'Dark wool coat' } },
+            { id: 'location_bar', kind: 'locations', name: 'The Last Light Bar', fields: { description: 'Amber neon dive bar' } },
+          ];
+        }
+        return [];
+      },
+    };
+    const mwLocal = createMwLocalMedia({
+      db,
+      saStore: () => fakeSaStore,
+      providerFetch: async () => new Response('offline', { status: 503 }),
+      port: 3116,
+      log: quiet,
+    });
+    const guarded = guardCloudClient({ service: 'mw', client: mwLocal.asMcpClient({ port: 3116 }), local: mwLocal, log: quiet });
+
+    const plan = await guarded.call('plan_trailer', { project_id: P, workspace_id: 'workspace_trailer', target_seconds: 15 });
+    assert.equal(plan.isError, undefined);
+    assert.equal(plan.structuredContent.board_count, 1);
+    assert.equal(Array.isArray(plan.structuredContent.arrangement.picks), true);
+    assert.deepEqual(plan.structuredContent.arrangement.picks[0].time_points, ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004']);
+
+    const refWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'references' });
+    assert.equal(refWave.isError, undefined);
+    assert.equal(refWave.structuredContent.state, 'complete');
+    assert.equal(refWave.structuredContent.items.length, 2);
+
+    const sbWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'storyboards' });
+    assert.equal(sbWave.isError, undefined);
+    assert.equal(sbWave.structuredContent.state, 'complete');
+    assert.equal(sbWave.structuredContent.items.length, 5); // 4 frames + 1 2x2 board grid
+    assert.equal(sbWave.structuredContent.local, true);
+  });
+});
