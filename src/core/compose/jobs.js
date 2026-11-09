@@ -14,6 +14,28 @@ const running = new WeakMap();
 const scopeOf = p => ({ project_id: p.project_id, workspace_id: p.workspace_id, idempotency_key: p.idempotency_key });
 const sizes = { '16:9': { width: 854, height: 480 }, '9:16': { width: 480, height: 854 }, '1:1': { width: 480, height: 480 } };
 const codeOf = error => /^[a-z_]{1,80}$/.test(error?.message || '') ? error.message : 'assembly_failed';
+const OUTPUT_DIAGNOSTIC_TYPES = {
+  target_frames: 'number', target_frame_rate: 'number', target_seconds: 'number',
+  video_present: 'boolean', video_frame_count: 'number|null', video_frame_count_matches: 'boolean',
+  video_rate_numerator: 'number|null', video_rate_denominator: 'number|null', video_rate_matches: 'boolean',
+  video_seconds: 'number|null', video_duration_frames: 'number|null', video_duration_matches: 'boolean',
+  audio_present: 'boolean', audio_seconds: 'number|null', audio_duration_in_bounds: 'boolean',
+  container_seconds: 'number|null', container_duration_in_bounds: 'boolean',
+};
+function logOutputDurationFailure(ctx, error) {
+  if (error?.message !== 'assembly_output_duration_out_of_bounds') return;
+  const values = error.diagnostics;
+  if (!values || typeof values !== 'object' || Array.isArray(values) ||
+      Object.keys(values).length !== Object.keys(OUTPUT_DIAGNOSTIC_TYPES).length ||
+      Object.keys(values).some(key => !Object.hasOwn(OUTPUT_DIAGNOSTIC_TYPES, key))) return;
+  for (const [key, type] of Object.entries(OUTPUT_DIAGNOSTIC_TYPES)) {
+    const value = values[key];
+    if (type === 'boolean' ? typeof value !== 'boolean' :
+        type === 'number' ? typeof value !== 'number' || !Number.isFinite(value) :
+        value !== null && (typeof value !== 'number' || !Number.isFinite(value))) return;
+  }
+  try { ctx.log?.({ event: 'assembly_output_validation_failed', ...values }); } catch { /* preserve the original assembly error */ }
+}
 const canonical = value => JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 function receipt(row, p) {
@@ -97,6 +119,7 @@ export async function startAssembly(ctx, input) {
         input => renderAssembly(ctx.runFfmpeg, { ...input, signal }));
       await ctx.repo.assembly(ctx.owner, 'complete', { ...key, lease_token: row.lease_token, result });
     } catch (error) {
+      try { logOutputDurationFailure(ctx, error); } catch { /* diagnostics must not mask the assembly failure */ }
       try { await ctx.repo.assembly(ctx.owner, 'fail', { ...key, lease_token: row.lease_token, error_code: signal.aborted ? 'assembly_timed_out' : codeOf(error) }); }
       catch { ctx.log?.({ event: 'assembly_receipt_write_failed' }); }
     } finally { running.delete(ctx.repo); }

@@ -188,11 +188,37 @@ export async function renderAssembly(run, { clips, a1, voiceovers, size, signal,
       const count = Number(video?.nb_frames);
       const videoSeconds = streamSeconds(video);
       const [rateNumerator, rateDenominator] = /^\d+\/\d+$/.test(video?.avg_frame_rate ?? '') ? video.avg_frame_rate.split('/').map(Number) : [0, 0];
-      if (!video || count !== arrangement_plan.total_frames || rateNumerator <= 0 || rateDenominator <= 0 || rateNumerator !== 24 * rateDenominator ||
-          !Number.isFinite(videoSeconds) || Math.abs(videoSeconds * 24 - arrangement_plan.total_frames) > 1e-6 ||
-          !audio || !Number.isFinite(audioSeconds) || audioSeconds < targetSeconds - 1e-6 || audioSeconds > targetSeconds + 0.064 + 1e-6 ||
-          !Number.isFinite(measured.duration) || measured.duration < targetSeconds - 1e-6 || measured.duration > targetSeconds + 0.064 + 1e-6) {
-        throw Object.assign(Error('assembly_output_duration_out_of_bounds'), { status: 502 });
+      const frameRateMatches = rateNumerator > 0 && rateDenominator > 0 && rateNumerator === 24 * rateDenominator;
+      const frameCountMatches = count === arrangement_plan.total_frames;
+      const videoDurationFrames = videoSeconds === null ? null : videoSeconds * 24;
+      const videoDurationMatches = Number.isFinite(videoSeconds) && Math.abs(videoSeconds * 24 - arrangement_plan.total_frames) <= 1e-6;
+      const audioDurationInBounds = Number.isFinite(audioSeconds) && audioSeconds >= targetSeconds - 1e-6 && audioSeconds <= targetSeconds + 0.064 + 1e-6;
+      const containerDurationInBounds = Number.isFinite(measured.duration) && measured.duration >= targetSeconds - 1e-6 && measured.duration <= targetSeconds + 0.064 + 1e-6;
+      if (!video || !frameCountMatches || !frameRateMatches ||
+          !videoDurationMatches ||
+          !audio || !audioDurationInBounds ||
+          !containerDurationInBounds) {
+        const finiteOrNull = value => Number.isFinite(value) ? value : null;
+        const diagnostics = {
+          target_frames: arrangement_plan.total_frames,
+          target_frame_rate: arrangement_plan.frame_rate,
+          target_seconds: targetSeconds,
+          video_present: Boolean(video),
+          video_frame_count: finiteOrNull(count),
+          video_frame_count_matches: frameCountMatches,
+          video_rate_numerator: finiteOrNull(rateNumerator),
+          video_rate_denominator: finiteOrNull(rateDenominator),
+          video_rate_matches: frameRateMatches,
+          video_seconds: finiteOrNull(videoSeconds),
+          video_duration_frames: finiteOrNull(videoDurationFrames),
+          video_duration_matches: videoDurationMatches,
+          audio_present: Boolean(audio),
+          audio_seconds: finiteOrNull(audioSeconds),
+          audio_duration_in_bounds: audioDurationInBounds,
+          container_seconds: finiteOrNull(measured.duration),
+          container_duration_in_bounds: containerDurationInBounds,
+        };
+        throw Object.assign(Error('assembly_output_duration_out_of_bounds'), { status: 502, diagnostics });
       }
     }
     return bytes;

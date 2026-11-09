@@ -115,3 +115,56 @@ test('database lease prevents duplicate claims, detects interrupted renders and 
   await assert.rejects(repo.assembly(users[0],'complete',{ ...scope,lease_token:a.lease_token,result:{} }),/assembly_lease_lost/);
   assert.equal((await repo.assembly(users[0],'read',scope)).state,'running');
 });
+
+test('output duration failure logs only finite allowlisted probe diagnostics and preserves the receipt error', async t => {
+  const db = await fixture(); t.after(() => db.close()); const repo = makeRepo(db);
+  const dir = await mkdtemp(join(tmpdir(), 'mw-output-diagnostic-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const clipPath = join(dir, 'clip.mp4');
+  await exec('ffmpeg', ['-v','error','-f','lavfi','-i','color=c=orange:s=128x72:r=24','-t','0.5','-c:v','libx264','-pix_fmt','yuv420p','-y',clipPath]);
+  const bytes = await readFile(clipPath);
+  const media = await repo.media(users[0], 'reserve_media_upload', { project_id: PROJECT, filename: 'clip.mp4',
+    mime_type: 'video/mp4', size: bytes.length, idempotency_key: 'diagnostic-clip-upload' });
+  await repo.store(media.object_path, bytes, 'video/mp4');
+  await repo.media(users[0], 'finalize_media_upload', { project_id: PROJECT, media_id: media.media_id, idempotency_key: 'diagnostic-clip-finalize' });
+
+  const diagnostics = {
+    target_frames: 480, target_frame_rate: 24, target_seconds: 20,
+    video_present: true, video_frame_count: 479, video_frame_count_matches: false,
+    video_rate_numerator: 24, video_rate_denominator: 1, video_rate_matches: true,
+    video_seconds: 479 / 24, video_duration_frames: 479, video_duration_matches: false,
+    audio_present: true, audio_seconds: 20.064, audio_duration_in_bounds: true,
+    container_seconds: 20.064, container_duration_in_bounds: true,
+  };
+  const logs = [];
+  const guardedError = Object.assign(Error('assembly_output_duration_out_of_bounds'), { status: 502, diagnostics });
+  const ctx = {
+    repo, owner: users[0], log: event => logs.push(event),
+    storyAtom: { requiredMedia: async () => ({}), workspaceNodes: async () => ({ time_points: ['time_point_0001'] }),
+      boardInputs: async () => ({ workspace_arrangement_present: false }), linkMedia: async () => ({ held: false }), raiseFlag: async () => ({}) },
+    runFfmpeg: async () => { throw guardedError; },
+  };
+  const request = { ...scope, clips: [media.media_id] };
+  await startAssembly(ctx, request);
+  const receipt = await finished(ctx);
+  assert.equal(receipt.data.state, 'failed');
+  assert.equal(receipt.data.error_code, 'assembly_output_duration_out_of_bounds');
+  assert.deepEqual(logs, [{ event: 'assembly_output_validation_failed', ...diagnostics }]);
+  assert.ok(Object.values(logs[0]).every(value => value === null || typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value)) || value === 'assembly_output_validation_failed'));
+
+  const hiddenLogs = [];
+  const malformed = Object.assign(Error('assembly_output_duration_out_of_bounds'), {
+    status: 502, diagnostics: { ...diagnostics, signed_url: 'https://private.invalid/token' },
+  });
+  const hiddenCtx = { ...ctx, log: event => hiddenLogs.push(event), runFfmpeg: async () => { throw malformed; } };
+  const hiddenRequest = { ...scope, idempotency_key: 'diagnostic-invalid-fields', clips: [media.media_id] };
+  await startAssembly(hiddenCtx, hiddenRequest);
+  assert.equal((await finished(hiddenCtx, { ...scope, idempotency_key: 'diagnostic-invalid-fields' })).data.error_code, 'assembly_output_duration_out_of_bounds');
+  assert.deepEqual(hiddenLogs, [], 'unexpected diagnostic fields are rejected without changing the receipt');
+
+  const throwingLoggerCtx = { ...ctx, log: () => { throw Error('logger failure'); } };
+  const throwingLogRequest = { ...scope, idempotency_key: 'diagnostic-throwing-logger', clips: [media.media_id] };
+  await startAssembly(throwingLoggerCtx, throwingLogRequest);
+  assert.equal((await finished(throwingLoggerCtx, { ...scope, idempotency_key: 'diagnostic-throwing-logger' })).data.error_code, 'assembly_output_duration_out_of_bounds',
+    'diagnostic logging failure does not mask the assembly error');
+});
