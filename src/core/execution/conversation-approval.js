@@ -6,6 +6,7 @@ import {projectId,workspaceId,waveId} from '../ids.js';
 import {unitOf} from './waves.js';
 import {prepareWaveItem} from '../tools/execution.js';
 import {detailsOf} from '../surfaces.js';
+import {beginWavePreparation,completeWavePreparation,startWavePreparationItem,finishWavePreparationItem} from './wave-preparation-status.js';
 const scope={project_id:projectId,workspace_id:workspaceId,wave_id:waveId};
 export const reviewWaveInput=z.object(scope).strict();
 export const confirmWaveInput=z.object({...scope,presentation_id:z.string().regex(/^approval_[a-f0-9]{64}\.[a-f0-9]{24}$/),
@@ -37,19 +38,31 @@ const PREPARE_WAIT_MS=8000;
 export const prepareKey=(wave_id,item)=>('prep_'+wave_id+'_'+item).replace(/[^a-z0-9_]/gi,'_').slice(0,100);
 export async function prepareApprovedWave(ctx,w,{wait=PREPARE_WAIT_MS}={}){
   const results=[];
+  const progress=beginWavePreparation({owner:ctx.owner,project_id:w.project_id,workspace_id:w.workspace_id,wave_id:w.wave_id},w.items?.length??0);
+  const waveCtx={...ctx,wavePreparation:progress};
   const work=(async()=>{
-    for(const it of w.items??[]){
-      const item=it?.key;if(typeof item!=='string')continue;
-      try{
-        const r=(await prepareWaveItem(ctx,{project_id:w.project_id,wave_id:w.wave_id,item,idempotency_key:prepareKey(w.wave_id,item)})).data;
-        results.push({item,state:r?.state??null,job_id:r?.job_id??null});
-      }catch(error){
-        const details=detailsOf(error);
-        ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code:error.message,...(details?{details}:{})});
-        results.push({item,error:error.message,code:error.message,reason:details?.missing?'The graph does not give '+details.missing.join(', ')+(details.route?' for '+details.route:'')+'.':(error.details?.reason??error.message),...(details?{details}:{})});
+    try{
+      for(const it of w.items??[]){
+        const item=it?.key;if(typeof item!=='string')continue;
+        startWavePreparationItem(progress,it);
+        try{
+          const r=(await prepareWaveItem(waveCtx,{project_id:w.project_id,wave_id:w.wave_id,item,idempotency_key:prepareKey(w.wave_id,item)})).data;
+          const result={item,state:r?.state??null,job_id:r?.job_id??null};
+          results.push(result);
+          finishWavePreparationItem(progress,result);
+        }catch(error){
+          const details=detailsOf(error);
+          const code=error.code??error.message;
+          ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code,...(details?{details}:{})});
+          const result={item,error:error.message,code,reason:details?.missing?'The graph does not give '+details.missing.join(', ')+(details.route?' for '+details.route:'')+'.':(error.details?.reason??error.message),...(details?{details}:{})};
+          results.push(result);
+          finishWavePreparationItem(progress,result);
+        }
       }
+      return true;
+    }finally{
+      completeWavePreparation(progress);
     }
-    return true;
   })();
   let timer;
   const done=await Promise.race([work,new Promise(r=>{timer=setTimeout(()=>r(false),wait);})]);

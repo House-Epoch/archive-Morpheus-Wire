@@ -3,10 +3,12 @@
 // One world per place, stored by us and reused by every board there. Blind: all story content comes from the graph.
 
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { storeDerived, bytesOf } from '../compose/service.js';
 import { linkMedia } from './links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
+import { touchWavePreparation } from './wave-preparation-status.js';
 
 // 1K: about a storyboard cell. Pictures carry number labels only; the legend goes into prompts as text.
 const SIZE = { width: 1024, height: 576 };
@@ -20,7 +22,48 @@ export const WORLD_ROUNDS = 14;
 const RIG = 'room_view';
 const GUIDES = ['worlds', 'jsx', 'stickers', 'materials'];
 
-const coded = (code, message) => Object.assign(new Error(message), { code });
+const coded = (code, message, details) => Object.assign(new Error(message), { code, ...(details ? { details } : {}) });
+const MAX_LINT_DIAGNOSTIC = 1200;
+const stableJson = (value, seen = new Set()) => {
+  if (value === null) return 'null';
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
+  if (typeof value !== 'object' || seen.has(value)) return null;
+  if (Array.isArray(value)) {
+    seen.add(value);
+    const parts = value.map(item => stableJson(item, seen));
+    seen.delete(value);
+    return parts.some(part => part === null) ? null : '[' + parts.join(',') + ']';
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  seen.add(value);
+  const parts = [];
+  for (const key of Object.keys(value).sort()) {
+    const part = stableJson(value[key], seen);
+    if (part === null) { seen.delete(value); return null; }
+    parts.push(JSON.stringify(key) + ':' + part);
+  }
+  seen.delete(value);
+  return '{' + parts.join(',') + '}';
+};
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const lintDiagnosticOf = text => {
+  const source = String(text ?? '');
+  const errors = lintErrors(source);
+  const codes = [...new Set([...source.matchAll(/\[ERROR:([A-Z][A-Z0-9_]{0,63})\]/g)].map(match => match[1]))];
+  if (errors < 1 || !codes.length) return null;
+  return { count: errors, diagnostic: `Lint Status: ${errors} Errors; codes: ${codes.join(', ')}` };
+};
+const lintFailureOf = (jsx, lint, round) => ({
+  phase: 'world_apply',
+  round,
+  candidate_sha256: sha256(jsx),
+  diagnostic: lint.diagnostic.slice(0, MAX_LINT_DIAGNOSTIC),
+  diagnostic_truncated: lint.diagnostic.length > MAX_LINT_DIAGNOSTIC,
+});
+const terminalLintFailure = Symbol('terminal_lint_failure');
+const terminalWorldFailure = error => error?.[terminalLintFailure] === true;
 const textPart = (text) => ({ type: 'input_text', text });
 const imagePart = (bytes, mimeType = 'image/png') => ({ type: 'input_image', detail: 'high', image_url: `data:${mimeType};base64,${bytes.toString('base64')}` });
 const lastJsx = (text) => [...text.matchAll(/```(?:jsx)?\s*\n([\s\S]*?)```/g)].at(-1)?.[1]?.trim() ?? null;
@@ -122,18 +165,24 @@ export async function openWorld(client, jobId, { location, scope, reference }) {
   return { instructions: instructionsFor(scope, guides), content };
 }
 
-export const newWorldState = () => ({ camera: null, lintRounds: 0, lookRounds: 0, looked: false });
+export const newWorldState = () => ({ camera: null, lintRounds: 0, lookRounds: 0, looked: false, lastLintFailure: null });
 
 // One turn: the writer's answer goes in, and what it is told next comes out, with the pictures when it got a look. { finished: true } when it says DONE.
-export async function worldTurn({ client, jobId, scope, state, text }) {
+export async function worldTurn({ client, jobId, scope, state, text, round = null }) {
   const jsx = lastJsx(text);
   if (!jsx && saysDone(text) && state.looked) return { finished: true };
   const moved = !jsx && state.looked ? cameraIn(text) : null;
   if (!jsx && !moved) return { content: [textPart('Answer with a ```jsx block, or DONE on its own line once you have seen the pictures and are satisfied.')] };
   if (jsx) {
     const applied = await client.tool(jobId, 'spatial_apply', { scope, jsx, mode: 'replace' });
+    const lint = lintDiagnosticOf(applied.text);
     if (applied.error || lintErrors(applied.text) > 0) {
-      state.lintRounds++;
+      if (!applied.error && lint) {
+        state.lintRounds++;
+        state.lastLintFailure = lintFailureOf(jsx, lint, round ?? state.lintRounds);
+      } else {
+        state.applyFailures = (state.applyFailures ?? 0) + 1;
+      }
       return { content: [textPart(`The write has problems. Fix them and send the whole place again.\n${applied.error ?? lintLines(applied.text)}`)] };
     }
   }
@@ -160,13 +209,29 @@ export async function runWorldLoop({ client, luna, location, scope, reference, s
       rounds++;
       const reply = await luna.write({ instructions: opened.instructions, content, previous });
       previous = reply.id;
-      const turn = await worldTurn({ client, jobId, scope, state, text: reply.text });
+      const turn = await worldTurn({ client, jobId, scope, state, text: reply.text, round: rounds });
+      if (state.lastLintFailure?.round === rounds) {
+        log({ event: 'spatial_world_lint_rejected', scope, ...state.lastLintFailure });
+      }
       if (turn.finished) { finished = true; break; }
       if (turn.shots) shots = turn.shots;
       content = turn.content;
     }
-    log({ event: 'spatial_world_loop', scope, rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished });
-    if (!shots) throw coded('world_not_made', `No clean world after ${rounds} rounds.`);
+    log({ event: 'spatial_world_loop', scope, rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished,
+      ...(state.lastLintFailure ? { lastLint: state.lastLintFailure } : {}) });
+    if (!shots) {
+      const lintExhausted = state.lintRounds === rounds && state.lintRounds > 0;
+      const error = coded('world_not_made', `No clean world after ${rounds} rounds.`, {
+        phase: lintExhausted ? 'world_apply' : 'world_loop',
+        terminal_reason: lintExhausted ? 'lint_exhausted' : 'no_clean_world',
+        ...(lintExhausted ? { reason: 'SpatialLang lint rejected every candidate through the world build rounds.' } : {}),
+        rounds,
+        lint_rounds: state.lintRounds,
+        ...(state.lastLintFailure ? { last_lint: state.lastLintFailure } : {}),
+      });
+      if (lintExhausted) error[terminalLintFailure] = true;
+      throw error;
+    }
     return { ...shots, camera: state.camera, bundle: await client.bundle(jobId), rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished };
   } finally {
     await client.remove(jobId).catch(() => {});
@@ -315,18 +380,55 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
   if (ctx.worldProjects && !ctx.worldProjects.has(project_id)) return null;
   const key = project_id + '|' + node;
   if (runningWorlds.has(key)) return runningWorlds.get(key);
+  let failureKey = null;
+  let cachedFailure = false;
   const run = (async () => {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
     if (hasCurrentWorld(links)) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
     const { location, reference } = await worldInputs(ctx, { project_id, workspace_id, node, links });
-    const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, log: (l) => ctx.log?.({ ...l, node }) });
+    const parent = location?.node;
+    const revision = links.filter(l => Object.values(WORLD_SLOTS).includes(l.slot)).map(l => ({
+      slot: l.slot, media_id: l.media_id ?? null, stale: Boolean(l.is_stale), made_with: l.association_meta?.made_with ?? null,
+    })).sort((a, b) => a.slot.localeCompare(b.slot) || String(a.media_id).localeCompare(String(b.media_id)));
+    let basis = null;
+    try {
+      const serialized = stableJson({
+        project_id, workspace_id: workspace_id ?? null, parent,
+        location,
+        reference_sha256: reference?.bytes ? sha256(reference.bytes) : null,
+        revision, world_process: WORLD_PROCESS, phase: 'world_build',
+      });
+      if (typeof serialized === 'string' && parent) basis = sha256(serialized);
+    } catch { basis = null; }
+    const prep = ctx.wavePreparation;
+    const failures = prep?.worldFailures instanceof Map ? prep.worldFailures : null;
+    if (failures && basis && parent && prep.scope?.owner === ctx.owner && prep.scope?.project_id === project_id
+      && prep.scope?.workspace_id === workspace_id && prep.scope?.wave_id) {
+      failureKey = [ctx.owner, project_id, workspace_id ?? '', prep.scope.wave_id, parent, WORLD_PROCESS, basis, 'world_build'].join('|');
+      const prior = failures.get(failureKey);
+      if (prior) {
+        cachedFailure = true;
+        throw coded(prior.code, prior.message, prior.details);
+      }
+    }
+    const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, log: (l) => { touchWavePreparation(ctx.wavePreparation); ctx.log?.({ ...l, node }); } });
     const stored = await storeWorld(ctx, { project_id, workspace_id, node, made });
     const older = links.filter((l) => Object.values(WORLD_SLOTS).includes(l.slot) && !l.is_stale && l.media_id);
     if (older.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('rebuilt-' + stored.bundle).slice(0, 100), items: older.map((l) => ({ node, media_id: l.media_id, reason: 'This world was built by an older process. The place was built again.' })) });
     return stored;
   })().catch(async (error) => {
-    ctx.log?.({ event: 'spatial_world_failed', node, code: error.code ?? error.message });
-    await ctx.storyAtom.raiseFlag(ctx.owner, { project_id, kind: 'provider_failure', node, message: 'The 3D world of ' + node + ' could not be made (' + (error.code ?? 'failed') + '). Try again.' }).catch(() => {});
+    if (failureKey && terminalWorldFailure(error)) {
+      ctx.wavePreparation.worldFailures.set(failureKey, {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+      });
+    }
+    const details = terminalWorldFailure(error) ? error.details : undefined;
+    if (!cachedFailure) {
+      ctx.log?.({ event: 'spatial_world_failed', node, code: error.code ?? error.message, ...(details ? { details } : {}) });
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id, kind: 'provider_failure', node, message: 'The 3D world of ' + node + ' could not be made (' + (error.code ?? 'failed') + '). Try again.' }).catch(() => {});
+    }
     throw error;
   }).finally(() => runningWorlds.delete(key));
   runningWorlds.set(key, run);

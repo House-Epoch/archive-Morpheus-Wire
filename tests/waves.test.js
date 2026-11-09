@@ -4,6 +4,7 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { media, readyMedia, users, PROJECT } from './helpers.js';
 import { priceSlot } from '../src/core/execution/waves.js';
+import { beginWavePreparation, startWavePreparationItem, finishWavePreparationItem, completeWavePreparation, readWavePreparation } from '../src/core/execution/wave-preparation-status.js';
 import { CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds } from '../src/core/execution/routes.js';
 
 const WS = 'workspace_trailer';
@@ -50,6 +51,36 @@ test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboard
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
   assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'gpt_image_2_5_openai', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
   assert.deepEqual([price('cast_cells').model, price('cast_cells').credits], ['gpt_image_2_5_openai', 0.7]);
+});
+
+test('read_wave reports transient preparation for the exact owner and wave without changing the frozen manifest', async t => {
+  const { sa, s } = await wired(t);
+  sa.require(users[0], PROJECT, WS, [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' }]);
+  const wave = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-status-0001' })));
+  const frozen = { hash: wave.manifest_hash, items: wave.items };
+  const scope = { owner: users[0], project_id: PROJECT, workspace_id: WS, wave_id: wave.wave_id };
+  const progress = beginWavePreparation(scope, wave.items.length);
+  startWavePreparationItem(progress, { key: wave.items[0].key, route: wave.items[0].route });
+  const active = payload(ok(await s.call('read_wave', { project_id: PROJECT, workspace_id: WS, wave_id: wave.wave_id })));
+  assert.deepEqual([active.preparation.state, active.preparation.source, active.preparation.durable], ['running', 'process_local', false]);
+  assert.deepEqual(active.preparation.active_item, { key: wave.items[0].key, route: wave.items[0].route, phase: 'prepare_wave_item' });
+  assert.deepEqual([active.manifest_hash, active.items], [frozen.hash, frozen.items]);
+
+  finishWavePreparationItem(progress, {
+    item: wave.items[0].key, code: 'world_not_made', error: 'world_not_made',
+    reason: 'SpatialLang lint rejected every candidate through the world build rounds.',
+    details: { phase: 'world_apply', terminal_reason: 'lint_exhausted', reason: 'SpatialLang lint rejected every candidate through the world build rounds.',
+      rounds: 14, lint_rounds: 14, last_lint: { round: 14, candidate_sha256: 'a'.repeat(64), diagnostic: 'Lint Status: 1 Errors; codes: OVERLAP', diagnostic_truncated: false, candidate: 'private_scene_blob' } },
+  });
+  completeWavePreparation(progress);
+  const done = payload(ok(await s.call('read_wave', { project_id: PROJECT, wave_id: wave.wave_id })));
+  assert.deepEqual([done.preparation.state, done.preparation.completed, done.preparation.prepared, done.preparation.refused], ['complete', 1, 0, 1]);
+  assert.equal(done.preparation.active_item, null);
+  assert.equal(done.preparation.refused_items[0].details.last_lint.round, 14);
+  assert.match(done.preparation.refused_items[0].details.last_lint.diagnostic, /OVERLAP/);
+  assert.doesNotMatch(JSON.stringify(done.preparation), /private_scene_blob/);
+  assert.deepEqual([done.manifest_hash, done.items], [frozen.hash, frozen.items]);
+  assert.equal(readWavePreparation({ ...scope, owner: users[1] }).state, 'unknown');
 });
 
 test('required_media of one workspace: estimate, APPROVE through Story Atom, then jobs admitted per item without a ceiling', async t => {

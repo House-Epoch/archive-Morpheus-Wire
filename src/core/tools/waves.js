@@ -5,6 +5,7 @@ import { approveStoryboard, reviewResults, submitReview } from '../execution/rev
 import { mediaId, nodeId, projectId, waveId, workspaceId } from '../ids.js';
 import { fillRest } from '../execution/fill-rest.js';
 import { preflightItem } from './execution.js';
+import { readWavePreparation } from '../execution/wave-preparation-status.js';
 
 // required_media, scoped to one workspace (docs/samo 01 §3): count the media the workspace still needs (or the stale media
 // to rebuild), freeze it for the APPROVE widget, and read it. There is no separate estimate tool (Rule-Clear-Authority detail 8):
@@ -146,7 +147,7 @@ export const waveTools = [
   },
   {
     name: 'read_wave', title: 'Read required media waves', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true, widget: true,
-    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items and the jobs admitted into it; without wave_id, the workspace\'s waves. Each prepared item shows its final prompt; a clip item shows its video prompt.',
+    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items and the jobs admitted into it; without wave_id, the workspace\'s waves. Each prepared item shows its final prompt; a clip item shows its video prompt. A conversation approval also shows process-local preparation progress; it is unknown after a service restart.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId.optional(), wave_id: waveId.optional() }).strict(),
     run: async (ctx, p) => {
       if (!p.wave_id) {
@@ -161,7 +162,7 @@ export const waveTools = [
       const issues = promptIssuesOf(items);
       const arrangement_preview = arrangementPreviewOf(items);
       const board_warnings = boardWarningsOf(items);
-      return { data: { ...w, jobs, items, ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
+      return { data: { ...w, jobs, items, preparation: readWavePreparation({ owner: ctx.owner, project_id: w.project_id ?? p.project_id, workspace_id: w.workspace_id ?? p.workspace_id ?? null, wave_id: w.wave_id ?? p.wave_id }), ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
         summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + plural(w.jobs.length, 'job') + ' admitted.' };
     },
   },

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { insideView, runWorldLoop } from '../src/core/execution/spatial-world.js';
+import { beginWavePreparation } from '../src/core/execution/wave-preparation-status.js';
 
 const scope = '/world/place_a';
 const png = Buffer.from('PNG');
@@ -18,7 +19,7 @@ function fakeClient({ lint = () => clean } = {}) {
     tool: async (_j, name, args) => {
       calls.push({ name, args });
       if (name === 'spatial_guide') return { text: `guide ${args.topic}` };
-      if (name === 'spatial_apply') return { text: lint(args.jsx), images: [] };
+      if (name === 'spatial_apply') { const result = lint(args.jsx); return result && typeof result === 'object' ? result : { text: result, images: [] }; }
       return { text: 'ok', images: [] };
     },
   };
@@ -109,9 +110,104 @@ test('out of rounds with no clean world: it fails plainly', async () => {
   await assert.rejects(runWorldLoop({ client, luna, location: place, scope, stopAfterRounds: 3 }), (e) => e.code === 'world_not_made');
 });
 
+test('14 lint failures retain bounded round diagnostics before Spatial cleanup, without retaining candidate JSX', async () => {
+  const client = fakeClient({ lint: () => '• Lint Status: 1 Errors\n  [ERROR:PHYSICAL_OVERLAP] table <-> chair TOKEN=secret Bearer abc123 <Scope label="PRIVATE_SCENE_BLOB" />' });
+  let removed = false;
+  const remove = client.remove;
+  client.remove = async job => { removed = true; return remove(job); };
+  const candidate = '```jsx\n<Scope id="/world/place_a" w={10} d={8} label="PRIVATE_SCENE_BLOB" />\n```';
+  const logs = [];
+  const luna = fakeLuna(Array(14).fill(candidate));
+  await assert.rejects(runWorldLoop({ client, luna, location: place, scope, log: e => logs.push(e) }), error => {
+    assert.equal(error.code, 'world_not_made');
+    assert.deepEqual([error.details.phase, error.details.terminal_reason, error.details.rounds, error.details.lint_rounds], ['world_apply', 'lint_exhausted', 14, 14]);
+    assert.equal(error.details.last_lint.round, 14);
+    assert.match(error.details.last_lint.candidate_sha256, /^[a-f0-9]{64}$/);
+    assert.equal(error.details.last_lint.diagnostic, 'Lint Status: 1 Errors; codes: PHYSICAL_OVERLAP');
+    assert.doesNotMatch(JSON.stringify(error.details), /PRIVATE_SCENE_BLOB|TOKEN=secret|Bearer abc123|table <-> chair/);
+    return true;
+  });
+  assert.equal(removed, true, 'diagnostics are attached before runWorldLoop removes the ephemeral Spatial job');
+  const rejected = logs.filter(e => e.event === 'spatial_world_lint_rejected');
+  assert.equal(rejected.length, 14);
+  assert.deepEqual([rejected[0].phase, rejected[0].round, rejected.at(-1).round], ['world_apply', 1, 14]);
+  assert.doesNotMatch(JSON.stringify(rejected), /PRIVATE_SCENE_BLOB/);
+});
+
+function worldFailureContext({ waveId = 'wave_diagnostics_a', onWrite = async () => {} } = {}) {
+  const calls = [];
+  const spatial = fakeClient({ lint: () => '• Lint Status: 1 Errors\n  [ERROR:OVERLAP] object_a <-> object_b' });
+  const flags = [];
+  const ctx = {
+    owner: 'user_roxy_test',
+    spatial,
+    worldWriter: { write: async () => { calls.push('write'); await onWrite(calls.length); return { text: jsx, id: 'response_' + calls.length }; } },
+    repo: { media: async () => ({ links: [] }) },
+    storyAtom: {
+      graphFields: async (_owner, { node }) => ({ location: { node, name: 'Bar', contents: ['tables and chairs'] } }),
+      raiseFlag: async (_owner, flag) => flags.push(flag),
+    },
+    log: () => {},
+  };
+  ctx.wavePreparation = beginWavePreparation({ owner: ctx.owner, project_id: 'project_diag', workspace_id: 'workspace_diag', wave_id: waveId }, 3);
+  return { ctx, calls, flags };
+}
+
+test('only a same-run lint-exhausted failure for the same parent and deterministic basis suppresses retries', async () => {
+  const { ctx, calls } = worldFailureContext();
+  const fail = () => assert.rejects(ensureLocationWorld(ctx, { project_id: 'project_diag', workspace_id: 'workspace_diag', node: 'location_bar' }),
+    error => error.code === 'world_not_made' && error.details?.terminal_reason === 'lint_exhausted');
+  await fail();
+  assert.equal(calls.length, 14);
+  await fail();
+  assert.equal(calls.length, 14, 'same parent, phase and basis reuses the definitive failure within this approval run');
+
+  ctx.storyAtom.graphFields = async (_owner, { node }) => ({ location: { node, name: 'Bar', contents: ['tables, chairs, and a new stage'] } });
+  await fail();
+  assert.equal(calls.length, 28, 'changed deterministic graph input retries');
+
+  ctx.storyAtom.graphFields = async (_owner, { node }) => ({ location: { node, name: 'Bar', contents: ['tables and chairs'] } });
+  ctx.wavePreparation = beginWavePreparation({ owner: ctx.owner, project_id: 'project_diag', workspace_id: 'workspace_diag', wave_id: 'wave_diagnostics_b' }, 3);
+  await fail();
+  assert.equal(calls.length, 42, 'a later approval run retries the same basis');
+
+  await assert.rejects(ensureLocationWorld(ctx, { project_id: 'project_diag', workspace_id: 'workspace_diag', node: 'location_lounge' }),
+    error => error.code === 'world_not_made' && error.details?.terminal_reason === 'lint_exhausted');
+  assert.equal(calls.length, 56, 'an independent parent is attempted');
+});
+
+test('transient writer failures are never cached as a terminal same-parent failure', async () => {
+  let first = true;
+  const { ctx, calls } = worldFailureContext({ waveId: 'wave_diagnostics_transient', onWrite: async () => {
+    if (first) { first = false; throw Object.assign(new Error('writer timeout'), { code: 'world_writer_unavailable' }); }
+  } });
+  await assert.rejects(ensureLocationWorld(ctx, { project_id: 'project_diag', workspace_id: 'workspace_diag', node: 'location_bar' }), e => e.code === 'world_writer_unavailable');
+  assert.equal(ctx.wavePreparation.worldFailures.size, 0);
+  await assert.rejects(ensureLocationWorld(ctx, { project_id: 'project_diag', workspace_id: 'workspace_diag', node: 'location_bar' }), e => e.code === 'world_not_made');
+  assert.equal(calls.length, 15, 'the second attempt actually reaches the writer');
+});
+
 import { ensureLocationWorld, spatialProjects, WORLD_PROCESS, WORLD_SLOTS } from '../src/core/execution/spatial-world.js';
 import { locationPerspectivePrompt } from '../src/core/prompts/presets.js';
 import { orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+
+test('non-lint apply refusals with secret or JSX echoes stay uncached and out of terminal diagnostics', async () => {
+  const { ctx } = worldFailureContext({ waveId: 'wave_diagnostics_apply_error' });
+  ctx.spatial = fakeClient({ lint: () => ({ error: 'Bearer hidden API_KEY=secret?token=private JSX PRIVATE_SCENE_BLOB', text: 'apply unavailable' }) });
+  const applyCount = () => ctx.spatial.calls.filter(call => call.name === 'spatial_apply').length;
+  const fail = () => assert.rejects(ensureLocationWorld(ctx, { project_id: 'project_diag', workspace_id: 'workspace_diag', node: 'location_bar' }), error => {
+    assert.equal(error.code, 'world_not_made');
+    assert.equal(error.details.terminal_reason, 'no_clean_world');
+    assert.equal(error.details.last_lint, undefined);
+    assert.doesNotMatch(JSON.stringify(error.details), /Bearer|API_KEY|token=|PRIVATE_SCENE_BLOB|Scope/);
+    return true;
+  });
+  await fail();
+  assert.equal(applyCount(), 14);
+  assert.equal(ctx.wavePreparation.worldFailures.size, 0);
+  await fail();
+  assert.equal(applyCount(), 28, 'an unclassified apply refusal is never reused as a definitive lint failure');
+});
 
 test('with worlds off, or another project, nothing happens', async () => {
   assert.equal(await ensureLocationWorld({}, { project_id: 'p', node: 'n' }), null);

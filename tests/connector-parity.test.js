@@ -10,6 +10,7 @@ import { verifyOutput } from '../src/core/execution/provider-output.js';
 import { replicateImages, REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL } from '../src/core/execution/replicate-images.js';
 import { NATIVE_MEDIA_TOOLS } from '../src/core/native-media.js';
 import { approveFrozenWave, confirmConversationWave, prepareApprovedWave, prepareKey } from '../src/core/execution/conversation-approval.js';
+import { readWavePreparation } from '../src/core/execution/wave-preparation-status.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
 
@@ -126,7 +127,7 @@ const OWNER = 'user_julie_writer', P = 'project_julie', WAVE = 'wave_' + '1'.rep
 const media = n => 'media_' + String(n).repeat(32).slice(0, 32);
 const CAST = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' });
 const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' }, medias: { type: 'array' } } } } } };
-function fakeCtx({ items = [CAST], failOn = null } = {}) {
+function fakeCtx({ items = [CAST], failOn = null, failError = null, prepareWait = null } = {}) {
   const h = { prepared: [], state: 'pending_approval', approvals: 0, logs: [] };
   const wave = () => ({ project_id: P, wave_id: WAVE, workspace_id: WS, wave: 'references', state: h.state, version: h.state === 'approved' ? 2 : 1, manifest_hash: 'a'.repeat(64),
     items, jobs: [], estimate_credits: items.reduce((s, i) => s + i.credits, 0), expires_at: new Date(Date.now() + 3600_000).toISOString() });
@@ -141,7 +142,8 @@ function fakeCtx({ items = [CAST], failOn = null } = {}) {
       approveWave: async () => { h.approvals++; h.state = 'approved'; return wave(); },
       execution: async (_o, action, p) => {
         assert.equal(action, 'prepare');
-        if (failOn && p.spec.route === failOn) throw Error('preset_field_missing');
+        if (prepareWait) await prepareWait();
+        if (failOn && p.spec.route === failOn) throw failError ?? Error('preset_field_missing');
         h.prepared.push(p);
         return { job_id: 'job_' + h.prepared.length, project_id: P, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] };
       },
@@ -188,6 +190,34 @@ test('a refused item is reported and logged; the approval stands; a wave that is
   const r = await prepareApprovedWave(pending.ctx, pending.wave());
   assert.equal(r.refused[0].error, 'WAVE_NOT_APPROVED');
   assert.equal(pending.prepared.length, 0);
+});
+
+test('approved preparation exposes active status and preserves the original typed world failure code', async () => {
+  let markStarted;
+  let unblock;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const gate = new Promise(resolve => { unblock = resolve; });
+  const failure = Object.assign(new Error('No clean world after 14 rounds.'), {
+    code: 'world_not_made',
+    details: { phase: 'world_apply', terminal_reason: 'lint_exhausted', rounds: 14, lint_rounds: 14,
+      last_lint: { round: 14, candidate_sha256: 'a'.repeat(64), diagnostic: 'Lint Status: 1 Errors; codes: PHYSICAL_OVERLAP' } },
+  });
+  const h = fakeCtx({ failOn: 'cast_turnaround', failError: failure, prepareWait: async () => { markStarted(); await gate; } });
+  const scope = { owner: OWNER, project_id: P, workspace_id: WS, wave_id: WAVE };
+  const pending = approveFrozenWave(h.ctx, frozen(h));
+  await started;
+  const active = readWavePreparation(scope);
+  assert.deepEqual([active.state, active.source, active.durable, active.completed], ['running', 'process_local', false, 0]);
+  assert.deepEqual(active.active_item, { key: CAST.key, route: CAST.route, phase: 'prepare_wave_item' });
+  unblock();
+  const approved = await pending;
+  assert.equal(approved.preparation.refused[0].error, failure.message, 'the established response message remains intact');
+  assert.equal(approved.preparation.refused[0].code, failure.code, 'the typed code is preserved separately');
+  const done = readWavePreparation(scope);
+  assert.deepEqual([done.state, done.completed, done.refused, done.active_item], ['complete', 1, 1, null]);
+  assert.equal(done.refused_items[0].code, 'world_not_made');
+  assert.equal(done.refused_items[0].reason, 'SpatialLang lint rejected every candidate through the world build rounds.');
+  assert.deepEqual(done.refused_items[0].details.last_lint, { ...failure.details.last_lint, diagnostic_truncated: false });
 });
 
 test('the story-confirmation gate for the references wave is enforced by the service for the connector too', async t => {
