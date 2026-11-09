@@ -12,15 +12,12 @@ COPY service ./service
 COPY config ./config
 COPY skill ./skill
 COPY pregraph ./pregraph
-COPY hybrid ./hybrid
 COPY skills ./skills
 COPY --from=widget /build/dist ./dist
 COPY test ./test
 COPY scripts ./scripts
 COPY docs ./docs
 COPY supabase ./supabase
-COPY test-plugin ./test-plugin
-COPY chatgpt-plugin ./chatgpt-plugin
 COPY AGENTS.md README.package.md ./
-RUN npm test && rm -rf test scripts docs supabase test-plugin chatgpt-plugin AGENTS.md README.package.md && npm prune --omit=dev --workspaces=false
+RUN npm test && rm -rf test scripts docs supabase AGENTS.md README.package.md && npm prune --omit=dev --workspaces=false
 CMD ["node","service/server.mjs"]

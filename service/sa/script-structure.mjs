@@ -127,7 +127,7 @@ function isDialogueContinuationLine(subLine, prevSpokenLine, speakerBase) {
   if (SCENE_HEADING_LINE_RE.test(t)) return false;
   if (isDialogueCueLine(t)) return false;
   if (/^\([^)]+\)$/.test(t)) return true;
-  if (prevSpokenLine && /\s{2,}/.test(t)) return false;
+  if (prevSpokenLine && /[.!?…][\"'”’)\]]*$/.test(prevSpokenLine.trimmed) && /\s{2,}/.test(t)) return false;
   if (/^[A-Z][A-Z\s.'\-]{2,},\s*\d+/.test(t) || /^The\s+[A-Z]{2,}/.test(t) || /^At\s+a\s+table:\s+[A-Z]{2,}/.test(t)) {
     return false;
   }
@@ -167,6 +167,93 @@ function buildWordToTpResolver(orderedTps, totalWords) {
       if (clamped >= r.start && clamped <= r.end) return r;
     }
     return ranges.at(-1) ?? null;
+  };
+  return { ranges, byIdx };
+}
+
+/**
+ * Maps source word starts to their owning time points using the persisted source-relative character spans.
+ * Spans use normalized source text and [char_start, char_end); legacy/incomplete metadata keeps the stream resolver.
+ */
+function buildSourceWordToTpResolver(orderedTps, allWords, sources) {
+  if (!orderedTps.length || !Array.isArray(sources) || !sources.length) return null;
+  const orderedSources = sources.slice().sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id ?? '').localeCompare(String(b.id ?? '')));
+  const sourceRows = orderedSources.map(source => ({ id: source?.id, text: String(source?.text ?? '') })).filter(s => s.text);
+  if (!sourceRows.length) return null;
+  // addSource stores normalized LF text with surrounding whitespace trimmed; refuse ambiguous legacy bodies.
+  if (sourceRows.some(s => s.text !== s.text.replace(/\r\n?/g, '\n').trim())) return null;
+  const sourceById = new Map();
+  let base = 0;
+  for (let i = 0; i < sourceRows.length; i++) {
+    const source = sourceRows[i];
+    if (!source.id || sourceById.has(source.id)) return null;
+    sourceById.set(source.id, { ...source, base });
+    base += source.text.length + (i + 1 < sourceRows.length ? 2 : 0);
+  }
+
+  const spansBySource = new Map();
+  for (let i = 0; i < orderedTps.length; i++) {
+    const tp = orderedTps[i];
+    const span = tp?.source_span;
+    const source = span?.source_id ? sourceById.get(span.source_id) : null;
+    if (!source || !Number.isInteger(span.char_start) || !Number.isInteger(span.char_end)
+      || span.char_start < 0 || span.char_end <= span.char_start || span.char_end > source.text.length) return null;
+    if (!spansBySource.has(source.id)) spansBySource.set(source.id, []);
+    spansBySource.get(source.id).push({
+      id: tp.id,
+      index: i,
+      start: source.base + span.char_start,
+      end: source.base + span.char_end,
+    });
+  }
+  for (const spans of spansBySource.values()) {
+    spans.sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let i = 1; i < spans.length; i++) if (spans[i].start < spans[i - 1].end) return null;
+  }
+
+  const wordOwners = [];
+  let previousTimePointIndex = -1;
+  const spansPerSource = new Map([...spansBySource].map(([id, spans]) => [id,
+    spans.sort((a, b) => a.start - b.start || a.end - b.end).map(span => ({
+      ...span,
+      localStart: span.start - sourceById.get(id).base,
+      localEnd: span.end - sourceById.get(id).base,
+    })),
+  ]));
+  for (const word of allWords) {
+    const source = sourceRows.map(s => sourceById.get(s.id))
+      .find(s => word.start >= s.base && word.start < s.base + s.text.length);
+    if (!source) return null;
+    const localStart = word.start - source.base;
+    const spans = spansPerSource.get(source.id) || [];
+    let lo = 0, hi = spans.length - 1, owner = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const span = spans[mid];
+      if (localStart < span.localStart) hi = mid - 1;
+      else if (localStart >= span.localEnd) lo = mid + 1;
+      else { owner = span; break; }
+    }
+    if (!owner || owner.index < previousTimePointIndex) return null;
+    previousTimePointIndex = owner.index;
+    wordOwners.push(owner.id);
+  }
+
+  const wordIndicesByTp = new Map(orderedTps.map(tp => [tp.id, []]));
+  wordOwners.forEach((id, index) => wordIndicesByTp.get(id)?.push(index));
+  const ranges = [];
+  for (let index = 0; index < orderedTps.length; index++) {
+    const tp = orderedTps[index];
+    const wordIndices = wordIndicesByTp.get(tp.id) || [];
+    if (!wordIndices.length) continue;
+    const start = wordIndices[0], end = wordIndices.at(-1);
+    if (wordIndices.length !== end - start + 1) return null;
+    ranges.push({ id: tp.id, index, start, end, count: wordIndices.length });
+  }
+  const byIdx = wordIdx => {
+    const idx = Math.max(0, wordIdx);
+    const id = wordOwners[idx];
+    return id ? ranges.find(r => r.id === id) ?? null : ranges.at(-1) ?? null;
   };
   return { ranges, byIdx };
 }
@@ -455,7 +542,8 @@ export function parseScriptStructure({ sources = [], timePoints = [] } = {}) {
   }
 
   const allWords = sliceWords(fullText);
-  const resolver = buildWordToTpResolver(orderedTps, allWords.length);
+  const resolver = buildSourceWordToTpResolver(orderedTps, allWords, sources)
+    ?? buildWordToTpResolver(orderedTps, allWords.length);
   const excludedWordIndices = new Set();
 
   const wordIdxAtChar = charPos => {

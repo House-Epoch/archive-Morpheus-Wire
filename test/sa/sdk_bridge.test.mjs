@@ -284,3 +284,32 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.state,'approved');
 });
 
+
+
+test('retired Studio operations are truthful across MCP initialize, contract, and tools/list',async()=>{
+  const x=await fixture(),nativePlanner={name:'plan_trailer',description:'Plan a trailer.',inputSchema:{type:'object',properties:{project_id:{type:'string'}},required:['project_id'],additionalProperties:false},securitySchemes:[]};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[nativePlanner]});
+    return Response.json({data:{}});
+  }}});
+  const initialize=(await bridge(x.headers,{jsonrpc:'2.0',id:1,method:'initialize'})).body.result;
+  const listed=(await bridge(x.headers,{jsonrpc:'2.0',id:2,method:'tools/list'})).body.result.tools;
+  const names=new Set(listed.map(t=>t.name));
+  assert.ok(names.has('morpheus_plan_trailer'));
+  assert.deepEqual(listed.find(t=>t.name==='morpheus_plan_trailer').inputSchema,nativePlanner.inputSchema);
+  assert.ok(!listed.some(t=>t.name.startsWith('studio_')));
+  assert.doesNotMatch(initialize.instructions,/studio_(?:workspace|write_api|get_capabilities)/);
+  const contract=(await bridge(x.headers,{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'get_workflow_contract',arguments:{}}})).body.result.structuredContent;
+  assert.equal(contract.studio_operations.status,'removed');
+  assert.ok(contract.available_tools.includes('morpheus_plan_trailer'));
+  assert.equal(contract.media_operations.tool_name_map.plan_trailer,'morpheus_plan_trailer');
+  for(const entry of Object.values(contract.studio_tool_map)) if(entry.status==='available'){
+    assert.ok(entry.tools.length>0);
+    assert.ok(entry.tools.every(name=>names.has(name)),entry.tools.join(', '));
+  }
+  for(const retired of ['studio_workspace','studio_write_api','studio_get_capabilities']){
+    const result=await x.call(retired,{});
+    assert.equal(result.structuredContent.code,'RETIRED_OR_UNKNOWN_TOOL',retired);
+  }
+});

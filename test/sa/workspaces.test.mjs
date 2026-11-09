@@ -9,6 +9,7 @@ import { staleSet } from '../../service/sa/stale.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
   submitWorkspaceForm, buildWorkspaceForm } from '../../service/sa/workspaces.mjs';
 import { linkMedia, requiredMedia, frameFlag, boardsOf, rebaseForm } from '../../service/sa/media.mjs';
+import { boardInputs } from '../../service/sa/media-inputs.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 
 const media = n => 'media_' + String(n).padStart(32, '0');
@@ -313,4 +314,24 @@ test('reorder and arrangement resolve moments by quote/prose, strip invalid plac
   assert.deepEqual(arranged.time_points, [tp(5), tp(6), tp(7), tp(8)]);
   assert.equal(arranged.arrangement.picks.length, 1);
   assert.deepEqual(arranged.arrangement.picks[0].time_points, [tp(5), tp(6), tp(7), tp(8)]);
+});
+
+test('workspace form overrides persist into board inputs without changing the canonical graph', async () => {
+  const { store, project_id } = await julie(2);
+  const submitted = await submitWorkspaceForm(store, { project_id, entries: [{
+    name: 'Form trailer',
+    output: 'trailer',
+    overrides: {
+      nodes: { character_julie: { name: 'Julie for this cut' } },
+      time_points: { [tp(1)]: { action: 'Rain on the window.' } },
+    },
+  }] });
+  assert.equal(submitted.rejected.length, 0);
+  const workspace = await getWorkspace(store, project_id, submitted.written[0].workspace);
+  assert.equal(workspace.arrangement.overrides.nodes.character_julie.name, 'Julie for this cut');
+  const inputs = await boardInputs(store, { project_id, workspace_id: workspace.id, time_point: tp(1) });
+  assert.equal(inputs.time_points[0].action, 'Rain on the window.');
+  assert.ok(inputs.cast.some(c => c.node === 'character_julie' && c.name === 'Julie for this cut'));
+  assert.equal((await store.get('sa_time_points', { project_id, id: tp(1) })).action, undefined);
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'character_julie' })).name, 'Julie');
 });

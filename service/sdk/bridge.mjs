@@ -74,12 +74,14 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
   const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
   const studioOperations={configured:false,catalog:async()=>({contract:'removed',tools:[],api_operations:[]}),toolCatalog:async()=>[]};
   async function instructionState(who) {
-    let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'not_configured'};
+    let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'removed'};
     try{media=await nativeMedia.catalog(who);}catch{/* Media discovery failure stays explicit. */}
-    try{
-      const c=await studioOperations.catalog();studio=await studioOperations.toolCatalog();
-      studioState={status:'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
-    }catch{/* Original graph/media calls stay available if Studio is down. */}
+    if(studioOperations.configured){
+      try{
+        const c=await studioOperations.catalog();studio=await studioOperations.toolCatalog();
+        studioState={status:c.contract==='removed'?'removed':'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
+      }catch{/* Original graph/media calls stay available if Studio is down. */}
+    }
     const policy=await hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media,...studio]});
     // Native media discovery is authoritative even when the optional Studio instruction source is not configured.
     policy.media_tool_name_map=Object.fromEntries(media.filter(t=>t.name.startsWith('morpheus_')).map(t=>[t.name.slice(9),t.name]));

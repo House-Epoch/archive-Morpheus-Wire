@@ -32,7 +32,10 @@ function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = [])
     h = fnv1a(`${e.child_id ?? e.from_id}->${e.parent_id ?? e.to_id}|`, h);
   }
   for (const t of tps) {
-    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).join(',')}:${(t.props || []).join(',')}:${t.action || ''}:${t.text || ''}:${JSON.stringify(t.dialogue || [])}|`, h);
+    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).join(',')}:${(t.props || []).join(',')}:${t.action || ''}:${t.text || ''}:${JSON.stringify(t.dialogue || [])}:${JSON.stringify([t.order, t.source_id, t.source_span])}|`, h);
+  }
+  for (const s of sources) {
+    h = fnv1a(`${JSON.stringify([s.id, s.order, s.format, s.text])}|`, h);
   }
   return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${h.toString(36)}`;
 }

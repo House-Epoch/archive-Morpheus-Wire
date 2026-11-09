@@ -270,8 +270,27 @@ export async function getWorkspace(store, project_id, id) {
   return ws;
 }
 
-export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null, arrangement = null }) {
-  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio, ...(arrangement !== null && arrangement !== undefined ? { arrangement } : {}) };
+// Route the advertised form field into the arrangement column. When both forms are submitted,
+// the incoming arrangement override map is the baseline and the explicit top-level map applies last.
+// With no incoming nested map, preserve the stored map; null clears as setWorkspaceOverrides does.
+function normalizeWorkspaceOverrideWrite(arrangement, previous, overrides) {
+  const held = arrangement && Object.hasOwn(arrangement, 'overrides')
+    ? arrangement.overrides
+    : previous?.arrangement?.overrides ?? previous?.overrides;
+  const prev = held && typeof held === 'object' && !Array.isArray(held) ? held : {};
+  const nodes = { ...(overrides?.nodes || {}) };
+  const time_points = { ...(overrides?.time_points || {}) };
+  const bare = Object.fromEntries(Object.entries(overrides ?? {}).filter(([key]) => key !== 'nodes' && key !== 'time_points'));
+  for (const [id, patch] of Object.entries(bare)) (/^time_point_/.test(id) ? time_points : nodes)[id] = patch;
+  for (const [id, patch] of Object.entries(time_points)) if (typeof patch === 'string') time_points[id] = { action: patch };
+  const next = overrides === null
+    ? {}
+    : { nodes: { ...(prev.nodes || {}), ...nodes }, time_points: { ...(prev.time_points || {}), ...time_points } };
+  return { ...(arrangement || {}), overrides: next };
+}
+
+export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null, arrangement = null, overrides }) {
+  const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio, ...(arrangement !== null && arrangement !== undefined ? { arrangement } : {}), ...(overrides !== undefined ? { overrides } : {}) };
   const problems = await checkFields(store, project_id, values);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });
   const fromArr = arrangementOrder(arrangement);
@@ -282,8 +301,9 @@ export async function createWorkspace(store, { project_id, name, output, time_po
     if (n > 999) fail('ID_EXHAUSTED');
     try {
       // aspect_ratio and arrangement are written only when provided: a live DB without the column still creates plain workspaces
+      const storedArrangement = overrides !== undefined ? normalizeWorkspaceOverrideWrite(arrangement, null, overrides) : arrangement;
       ws = await store.insert('sa_workspaces', { project_id, id: n === 1 ? base : `${base}_${n}`, name: name.trim(), output, time_points: order,
-        media_style: media_style || null, ...(aspect_ratio ? { aspect_ratio } : {}), ...(arrangement ? { arrangement } : {}), media: {} });
+        media_style: media_style || null, ...(aspect_ratio ? { aspect_ratio } : {}), ...(storedArrangement ? { arrangement: storedArrangement } : {}), media: {} });
     } catch (e) { if (e.message !== 'CONFLICT') throw e; }
   }
   await adoptDefaultStyle(store, project_id, ws.media_style);
@@ -312,6 +332,10 @@ export async function updateWorkspace(store, { project_id, workspace_id, ...patc
     }
   }
   if (patch.arrangement && existing.arrangement?.overrides && !patch.arrangement.overrides) patch.arrangement = { ...patch.arrangement, overrides: existing.arrangement.overrides };
+  if ('overrides' in patch) {
+    patch.arrangement = normalizeWorkspaceOverrideWrite(patch.arrangement || existing.arrangement, existing, patch.overrides);
+    delete patch.overrides;
+  }
   if (typeof patch.name === 'string') patch.name = patch.name.trim();
   if ('aspect_ratio' in patch && !patch.aspect_ratio) patch.aspect_ratio = null;   // '' or null = back to the 16:9 default
   const ws = await store.update('sa_workspaces', { project_id, id: workspace_id }, patch);
