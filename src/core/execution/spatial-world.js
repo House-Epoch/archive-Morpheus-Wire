@@ -122,7 +122,7 @@ const ROUND = ['cylinder', 'cone', 'sphere'];
 export const plainObjects = (room) => (room?.stickers ?? []).filter((s) => s.type === 'CUSTOM' && !s.meta?.form && !ROUND.includes(s.meta?.shape3d)).map((s) => s.id);
 
 const instructionsFor = (scope, guides) => `You build one location as a small 3D world for film pre-visualisation, in SpatialLang JSX.
-Build the place the story describes: every thing it names, at real sizes, laid out so the action can play out in it. Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Every object names its material. Anything that hangs or is mounted takes z, its height in metres above the floor. Build it as a real, working place that people use every day: every thing stands, rests or hangs where it would be in a place like this, on what would hold it and at the height it would be, so the place works the way people use it. A place can hold rooms of its own: its sub_locations, each with the scene looks of what happens there. Build each as its own room with its own job, set apart where a real one would be and joined the way the story moves between them, so every room works as that room and nothing that does one room's work stands in another. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
+Build the place as a complete, rational, working architectural space: include everything the story names at real sizes along with the functional rooms, doors and storage fixtures that make the building make sense in real life. Think for yourself as an architect and production designer: ask where each room sits in the floorplan, what adjoining rooms or service areas a place like this requires, and where items that are out in a scene live or get put away when not in use (closets, cabinets, shelves, racks, back rooms). Use only the materials and sticker types in the guides. The image model paints from these shapes, so every object should look like what it is. Use a built-in type whenever one is close, sized to fit, with your own label: any table is a table type. When none is close use CUSTOM with a form and material from the guide, meta={{ form: "counter", material: "dark_wood" }}: an object with no form draws as a plain block. Every object names its material. Anything that hangs or is mounted takes z, its height in metres above the floor. Build it as a real, working place that people use every day: every thing stands, rests or hangs where it would be in a place like this, on what would hold it and at the height it would be, so the place works the way people use it. A place can hold rooms of its own: its sub_locations, each with the scene looks of what happens there, plus any implied functional or service rooms the building needs so appliances, storage and back-of-house work live where they belong. Build each as its own room with its own job, set apart where a real one would be and joined the way the story moves between them, so every room works as that room and nothing that does one room's work stands in another. An open-air place has no room to lean on: build its ground, its edges and barriers, the fronts along it, what lies beyond it and what stands in the open, across the whole place.
 Every prop, door and window gets a short stable id. Every prop gets a label and a descriptor saying what it really is, because those words are what the image model will read. A door or window takes label and descriptor too.
 Write to the scope ${scope}. Do not build people into the place.
 Answer with one \`\`\`jsx block holding the whole place as a <Scope>. After each write you get the linter's report. Fix every error. A NEST_UNBOUND warning is expected here.
@@ -267,11 +267,11 @@ export function spatialProjects(env) {
   return list.length ? new Set(list) : null;
 }
 
-// One Luna call on OpenAI's Responses API, continuing from the last answer. Low effort by default, a setting.
+// One Luna call on OpenAI's Responses API, continuing from the last answer. Medium effort by default, a setting.
 export function lunaWriter(env, fetchImpl = globalThis.fetch, log = () => {}) {
   if (!env.OPENAI_API_KEY) return null;
   const model = env.SPATIAL_WRITER_MODEL || 'gpt-6-luna';
-  const effort = env.SPATIAL_WRITER_EFFORT || 'low';
+  const effort = env.SPATIAL_WRITER_EFFORT || 'medium';
   const url = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1') + '/responses';
   return {
     async write({ instructions, content, previous }) {
@@ -307,7 +307,7 @@ export const runningWorlds = new Map();
 // Raise this when a change to how places are built should reach worlds already stored: the next item there builds the place again.
 // A world stored before versions counts as 1. 2: each room of a place is its own room doing its own job (Nik 2026-11-05: the bar's
 // kitchen and dining room ran together).
-export const WORLD_PROCESS = 2;
+export const WORLD_PROCESS = 3;
 export const hasFreshWorld = (links) => links.some((l) => l.slot === WORLD_SLOTS.top && !l.is_stale);
 export const hasCurrentWorld = (links) => links.some((l) => l.slot === WORLD_SLOTS.top && !l.is_stale && (l.association_meta?.made_with ?? 1) >= WORLD_PROCESS);
 
