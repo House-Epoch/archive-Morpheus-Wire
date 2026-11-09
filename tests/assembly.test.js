@@ -32,6 +32,8 @@ test('assemblyPlan: without voiceover keeps [acut] un-ducked; with voiceovers du
   assert.equal(CLIP_DUCK_VOLUME, 0.25);
 
   const noVo = assemblyPlan({ clips: [{ path: 'c0.mp4' }, { path: 'c1.mp4' }], output: 'out.mp4' });
+  assert.equal(noVo.args.includes('-r:v'), false, 'legacy assembly keeps its previous frame-rate arguments');
+  assert.equal(noVo.args.includes('-vsync'), false, 'legacy assembly keeps its previous frame-rate arguments');
   const fcNoVo = noVo.args[noVo.args.indexOf('-filter_complex') + 1];
   assert.match(fcNoVo, /concat=n=2:v=1:a=1\[vcut\]\[acut\]/);
   assert.match(fcNoVo, /\[acut\]anull\[aout\]/);
@@ -92,6 +94,8 @@ test('arranged native assembly trims three padded sources to exactly 1440 frames
   const filter = command.args[command.args.indexOf('-filter_complex') + 1];
   assert.match(filter, /fps=24,trim=end_frame=480,setpts=PTS-STARTPTS/);
   assert.match(filter, /atrim=duration=20,asetpts=PTS-STARTPTS/);
+  assert.equal(command.args[command.args.indexOf('-r:v') + 1], '24');
+  assert.equal(command.args[command.args.indexOf('-vsync') + 1], 'cfr');
   assert.equal(command.args[command.args.indexOf('-t') + 1], '60');
   const rendered = await renderAssembly(ffmpegRunner({}), {
     clips, a1: { bytes: songBytes }, voiceovers: [{ bytes: songBytes, at_seconds: 2, duration_s: 1 }],

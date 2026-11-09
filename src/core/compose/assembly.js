@@ -77,6 +77,7 @@ export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size =
   const totalSeconds = arrangement_plan ? arrangement_plan.total_frames / arrangement_plan.frame_rate : null;
   const args = ['-hide_banner', '-loglevel', 'error', ...inputs.flat(), '-filter_complex', f.join(';'), '-map', '[vcut]', '-map', '[aout]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
+    ...(arrangement_plan ? ['-r:v', '24', '-vsync', 'cfr'] : []),
     ...(totalSeconds ? ['-t', String(totalSeconds)] : []), '-y', output];
   return { args, inputs: inputs.length };
 }
