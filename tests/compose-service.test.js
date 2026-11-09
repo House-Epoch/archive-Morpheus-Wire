@@ -225,6 +225,7 @@ test('arrangement resolver uses the actual stored three-pick sequence and refuse
   const jobIds = ['job_b3999967f7f94f76a3529b85f3636940','job_2fe86ba59388448d95516740c5555f99','job_1153ec8602cb4e3597b9451821dda2ca'];
   const makeCtx = ({ presence = true, rawDuration = 20, jobDuration = 20, badBoard = false, noRows = false,
     missingPickAt = null, reverseBoardIndex = false } = {}) => {
+    const boardCalls = { count: 0, active: 0, maxActive: 0 };
     const links = picks.map((pick, index) => ({ node: pick.time_points[0], media_id: mediaIds[index], role: 'clip', slot: 'clip',
       workspace_id, time_point: pick.time_points[0], is_current: true, is_stale: false, created_by_job_id: jobIds[index] }));
     const jobs = Object.fromEntries(jobIds.map((job_id, index) => [job_id, {
@@ -238,13 +239,20 @@ test('arrangement resolver uses the actual stored three-pick sequence and refuse
     const storyAtom = {
       workspaceNodes: async () => ({ time_points: noRows ? [] : tps }),
       boardInputs: async (_owner, request) => {
+        boardCalls.count++;
+        boardCalls.active++;
+        boardCalls.maxActive = Math.max(boardCalls.maxActive, boardCalls.active);
+        await Promise.resolve();
         const pick = picks.find(item => item.time_points.includes(request.time_point));
         const node = pick?.time_points[0] ?? request.time_point;
-        const points = pick?.time_points.map(time_point => ({ time_point })) ?? [{ time_point: request.time_point }];
-        const stored = pick && { ...pick, duration_seconds: rawDuration,
+        const visiblePoints = pick?.time_points.filter(id => id !== missingPickAt) ?? [];
+        const points = visiblePoints.map(time_point => ({ time_point })) || [{ time_point: request.time_point }];
+        const stored = pick && { ...pick, time_points: visiblePoints, duration_seconds: rawDuration,
           ...(reverseBoardIndex ? { board_index: picks.length + 1 - pick.board_index } : {}) };
-        return { workspace_arrangement_present: presence, node, pick: request.time_point === missingPickAt ? null : stored,
-          time_points: badBoard && pick ? [] : points };
+        const result = { workspace_arrangement_present: presence, node, pick: request.time_point === missingPickAt ? null : stored,
+          time_points: badBoard && pick ? [] : (pick ? points : [{ time_point: request.time_point }]) };
+        boardCalls.active--;
+        return result;
       },
     };
     const repo = {
@@ -252,10 +260,13 @@ test('arrangement resolver uses the actual stored three-pick sequence and refuse
         action === 'media_capability' ? mediaRows[p.media_id] : null,
       execution: async (_owner, _action, p) => jobs[p.job_id],
     };
-    return { owner: 'user_nikoles_7770ae', storyAtom, repo };
+    return { owner: 'user_nikoles_7770ae', storyAtom, repo, boardCalls };
   };
   const p = { project_id: 'project_9e52316482094dec84a1d050800165b3', workspace_id, clips: mediaIds };
-  const resolved = await resolveWorkspaceAssemblyPlan(makeCtx(), p);
+  const current = makeCtx();
+  const resolved = await resolveWorkspaceAssemblyPlan(current, p);
+  assert.equal(current.boardCalls.count, 3, 'one complete Story board response covers each validated four-cell pick; no fixed group size is assumed');
+  assert.equal(current.boardCalls.maxActive, 1, 'adaptive reads are sequential and do not fan out');
   assert.deepEqual(resolved.clips.map(item => [item.pick_id, item.media_id, item.frames]), [
     ['pick_1_hook', mediaIds[0], 480], ['pick_2_setup', mediaIds[1], 480], ['pick_3_button', mediaIds[2], 480],
   ]);
@@ -269,7 +280,9 @@ test('arrangement resolver uses the actual stored three-pick sequence and refuse
     'every selected workspace time point must have a pick assignment');
   await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ reverseBoardIndex: true }), p), /workspace_arrangement_inconsistent/,
     'board indexes may not reverse the stored workspace order');
-  assert.equal(await resolveWorkspaceAssemblyPlan(makeCtx({ presence: false }), p), null, 'explicitly absent arrangement preserves legacy full-clip path');
+  const legacy = makeCtx({ presence: false });
+  assert.equal(await resolveWorkspaceAssemblyPlan(legacy, p), null, 'explicitly absent arrangement preserves legacy full-clip path');
+  assert.equal(legacy.boardCalls.count, 1, 'workspace-level absent arrangement is decided by one complete board response');
   assert.equal(await resolveWorkspaceAssemblyPlan(makeCtx({ noRows: true, presence: false }), p), null,
     'an empty graph reaches the explicit false capability through the clip job time point');
   await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ noRows: true }), p), /workspace_time_points_invalid/);

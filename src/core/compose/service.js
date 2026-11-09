@@ -282,42 +282,41 @@ export async function resolveWorkspaceAssemblyPlan(ctx, p) {
   const discovered = new Map();
   const pointPicks = new Map();
   let capability;
-  for (let offset = 0; offset < orderedPoints.length; offset += 12) {
-    const batch = orderedPoints.slice(offset, offset + 12);
-    const boards = await Promise.all(batch.map(time_point => ctx.storyAtom.boardInputs(ctx.owner, {
-      project_id: p.project_id, workspace_id: p.workspace_id, time_point,
-    })));
-    for (let i = 0; i < boards.length; i++) {
-      const bi = boards[i], requestedPoint = batch[i];
-      if (typeof bi?.workspace_arrangement_present !== 'boolean') throw fail('workspace_arrangement_capability_unavailable', 503);
-      if (capability === undefined) capability = bi.workspace_arrangement_present;
-      else if (capability !== bi.workspace_arrangement_present) throw fail('workspace_arrangement_inconsistent', 409);
-      if (!capability) continue;
-      const pick = bi.pick;
-      if (!pick) continue;
-      if (typeof pick.pick_id !== 'string' || !pick.pick_id || typeof pick.duration_seconds !== 'number' ||
-          !Number.isFinite(pick.duration_seconds) || pick.duration_seconds <= 0 ||
-          !Array.isArray(pick.time_points) || !pick.time_points.length || typeof bi.node !== 'string' || !bi.node ||
-          (pick.board_index !== undefined && (!Number.isInteger(pick.board_index) || pick.board_index < 1))) {
-        throw fail('assembly_pick_provenance_unavailable', 409);
-      }
-      const pickPoints = pick.time_points.map(pointId);
-      const priorPick = pointPicks.get(requestedPoint);
-      if (priorPick && priorPick !== pick.pick_id) throw fail('workspace_arrangement_inconsistent', 409);
-      pointPicks.set(requestedPoint, pick.pick_id);
-      const boardPoints = Array.isArray(bi.time_points) ? bi.time_points.map(pointId) : [];
-      if (boardPoints.length !== pickPoints.length || boardPoints.some((id, idx) => !id || id !== pickPoints[idx]) ||
-          !pickPoints.includes(requestedPoint) || pickPoints.some(id => !pointIndex.has(id))) {
-        throw fail('assembly_arrangement_mismatch', 409);
-      }
-      const indices = pickPoints.map(id => pointIndex.get(id));
-      if (indices.some((index, idx) => idx > 0 && index !== indices[idx - 1] + 1)) throw fail('assembly_arrangement_mismatch', 409);
-      const previous = discovered.get(pick.pick_id);
-      const normalized = { pick_id: pick.pick_id, node: bi.node, time_points: pickPoints, duration_seconds: pick.duration_seconds,
-        ...(pick.board_index !== undefined ? { board_index: pick.board_index } : {}) };
-      if (previous && JSON.stringify(previous) !== JSON.stringify(normalized)) throw fail('workspace_arrangement_inconsistent', 409);
-      if (!previous) discovered.set(pick.pick_id, normalized);
+  for (const requestedPoint of orderedPoints) {
+    if (pointPicks.has(requestedPoint)) continue;
+    const bi = await ctx.storyAtom.boardInputs(ctx.owner, {
+      project_id: p.project_id, workspace_id: p.workspace_id, time_point: requestedPoint,
+    });
+    if (typeof bi?.workspace_arrangement_present !== 'boolean') throw fail('workspace_arrangement_capability_unavailable', 503);
+    if (capability === undefined) capability = bi.workspace_arrangement_present;
+    else if (capability !== bi.workspace_arrangement_present) throw fail('workspace_arrangement_inconsistent', 409);
+    if (!capability) return null;
+    const pick = bi.pick;
+    if (!pick) continue;
+    if (typeof pick.pick_id !== 'string' || !pick.pick_id || typeof pick.duration_seconds !== 'number' ||
+        !Number.isFinite(pick.duration_seconds) || pick.duration_seconds <= 0 ||
+        !Array.isArray(pick.time_points) || !pick.time_points.length || typeof bi.node !== 'string' || !bi.node ||
+        (pick.board_index !== undefined && (!Number.isInteger(pick.board_index) || pick.board_index < 1))) {
+      throw fail('assembly_pick_provenance_unavailable', 409);
     }
+    const pickPoints = pick.time_points.map(pointId);
+    const boardPoints = Array.isArray(bi.time_points) ? bi.time_points.map(pointId) : [];
+    if (boardPoints.length !== pickPoints.length || boardPoints.some((id, idx) => !id || id !== pickPoints[idx]) ||
+        !pickPoints.includes(requestedPoint) || pickPoints.some(id => !pointIndex.has(id))) {
+      throw fail('assembly_arrangement_mismatch', 409);
+    }
+    const indices = pickPoints.map(id => pointIndex.get(id));
+    if (indices.some((index, idx) => idx > 0 && index !== indices[idx - 1] + 1)) throw fail('assembly_arrangement_mismatch', 409);
+    for (const id of pickPoints) {
+      const priorPick = pointPicks.get(id);
+      if (priorPick && priorPick !== pick.pick_id) throw fail('workspace_arrangement_inconsistent', 409);
+      pointPicks.set(id, pick.pick_id);
+    }
+    const previous = discovered.get(pick.pick_id);
+    const normalized = { pick_id: pick.pick_id, node: bi.node, time_points: pickPoints, duration_seconds: pick.duration_seconds,
+      ...(pick.board_index !== undefined ? { board_index: pick.board_index } : {}) };
+    if (previous && JSON.stringify(previous) !== JSON.stringify(normalized)) throw fail('workspace_arrangement_inconsistent', 409);
+    if (!previous) discovered.set(pick.pick_id, normalized);
   }
   if (capability === false) return null;
   if (capability !== true) throw fail('workspace_arrangement_capability_unavailable', 503);

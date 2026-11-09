@@ -59,15 +59,26 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
 
   async function call(path, body, user = null, callTimeoutMs = timeoutMs) {
     if (!enabled) throw fail('story_atom_not_configured', 503);
+    const startedAt = now();
+    const signal = AbortSignal.timeout(callTimeoutMs);
+    const action = path.startsWith('/internal/') ? path.slice('/internal/'.length) : 'internal_call';
     let response;
     try {
       response = await fetchImpl(url + path, {
-        method: 'POST', signal: AbortSignal.timeout(callTimeoutMs),
+        method: 'POST', signal,
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, ...(user ? { [USER_HEADER]: user } : {}) },
         body: JSON.stringify(body ?? {}),
       });
-    } catch { markDown(); throw fail('story_atom_unavailable', 503); }
-    if (response.status >= 500) { markDown(); throw fail('story_atom_unavailable', 503); }
+    } catch {
+      log({ event: 'story_atom_call_failed', action, status: null, elapsed_ms: Math.max(0, now() - startedAt),
+        error_class: signal.aborted ? 'timeout' : 'network_error' });
+      markDown(); throw fail('story_atom_unavailable', 503);
+    }
+    if (response.status >= 500) {
+      log({ event: 'story_atom_call_failed', action, status: response.status, elapsed_ms: Math.max(0, now() - startedAt),
+        error_class: 'upstream_5xx' });
+      markDown(); throw fail('story_atom_unavailable', 503);
+    }
     markUp();
     const data = await response.json().catch(() => null);
     if (!response.ok) {
