@@ -20,6 +20,22 @@ export const SECONDS_PER_TIME_POINT = 8, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 
 // is a clip of 30 s and its last time point gets 6 s; boards are never split (Nik 2026-10-31).
 export const SEEDANCE_MAX_SECONDS = 30;
 export const CLIP_MAX_SECONDS = Math.min(BOARD_CELLS * SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS);
+export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
+export const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+export const CLIP_ASPECT_VERSION = 1;
+export function workspaceAspectOf(boardInputs) {
+  if (boardInputs?.workspace_aspect_ratio_supported !== true) {
+    throw coded('workspace_aspect_unavailable', { reason: 'workspace_aspect_capability_unavailable' }, 409);
+  }
+  if (!Object.hasOwn(boardInputs, 'workspace_aspect_ratio')) {
+    throw coded('workspace_aspect_unavailable', { reason: 'workspace_aspect_value_missing' }, 409);
+  }
+  const ratio = boardInputs.workspace_aspect_ratio;
+  if (typeof ratio !== 'string' || !WORKSPACE_RATIOS.includes(ratio)) {
+    throw coded('workspace_aspect_invalid', { ratio: ratio ?? null }, 409);
+  }
+  return ratio;
+}
 
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 // ratio 'workspace' = the person's chosen shape for the workspace: no aspect_ratio is written here, prepare fills it in.
@@ -102,7 +118,7 @@ export const ROUTES = Object.freeze({
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   // video_role: the optional grounding-video slot (slot 6 of the clip inputs; node slot grounding_media, Nik 2026-10-31).
-  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
+  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
     args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },

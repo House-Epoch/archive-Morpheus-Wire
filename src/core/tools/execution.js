@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
-import { ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
-import { assertCastSheets, coded, waveItemRequest, validateBoardFrameContext } from '../execution/waves.js';
+import { CLIP_ASPECT_VERSION, ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
+import { assertCastSheets, clipAspectOf, coded, waveItemRequest, validateBoardFrameContext } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
@@ -403,6 +403,17 @@ export function clipInputOrder({ dirBoard, sheets = {}, bi = {}, styleRef = null
 
 async function prepareClipItem(ctx, p, request) {
   const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
+  if (request.workspace_aspect_version !== undefined) {
+    if (request.workspace_aspect_version !== CLIP_ASPECT_VERSION) {
+      throw coded('workspace_aspect_version_unsupported', 409, { version: request.workspace_aspect_version });
+    }
+    const currentAspect = clipAspectOf(bi);
+    if (currentAspect !== request.workspace_aspect_ratio || request.arguments?.params?.aspect_ratio !== currentAspect) {
+      throw coded('workspace_aspect_changed', 409, {
+        approved: request.workspace_aspect_ratio ?? null, current: currentAspect,
+      });
+    }
+  }
   const now = (bi.time_points ?? []).map(t => t.time_point);
   if (request.time_points?.length && JSON.stringify(request.time_points) !== JSON.stringify(now)) throw coded('board_changed', 409, { approved: request.time_points, now });
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'clip', node: bi.node, grounding: p.grounding_media });

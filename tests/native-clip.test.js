@@ -65,6 +65,11 @@ test('payload shape: the images, the per-board prompt, duration and aspect go to
   assert.deepEqual(post.body, { prompt: '[Image1] is the Director Board. 0-8s: Mara runs.', duration: 24, resolution: '480p', aspect_ratio: '21:9', bitrate_mode: 'standard', generate_audio: true,
     image_urls: ['https://cdn.test/in2.png'] });
   assert.deepEqual(JSON.parse(sent.content[0].text), { job_id: REQ, status: 'queued' });
+  await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'Portrait trailer board.', duration: 20, aspect_ratio: '9:16', medias: [{ role: 'image_references', value: first.media_id }] } });
+  const portrait = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);
+  assert.deepEqual([portrait.body.duration, portrait.body.resolution, portrait.body.aspect_ratio, portrait.body.bitrate_mode, portrait.body.generate_audio, portrait.body.image_urls],
+    [20, '480p', '9:16', 'standard', true, ['https://cdn.test/in2.png']]);
+  assert.equal(tablePrice({ model: ROUTES.clip.model, ...ROUTES.clip.args }, 20), 60, '20 seconds retains the native three-credit-per-second estimate');
   assert.ok(!JSON.stringify(sent).includes(KEY));
   await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'HD master clip.', duration: 8, aspect_ratio: '16:9', resolution: '1080p', bitrate_mode: 'high', medias: [{ role: 'image_references', value: first.media_id }] } });
   const hdPost = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);

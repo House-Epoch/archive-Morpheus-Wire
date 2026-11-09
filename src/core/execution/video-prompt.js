@@ -82,7 +82,7 @@ function attachSliceMeta(items, meta) {
   for (const [k, v] of Object.entries(meta)) {
     descriptors[k] = { value: v, enumerable: false, configurable: true, writable: true };
   }
-  if (meta.has_radius) {
+  if (meta.has_radius || meta.workspace_aspect_ratio) {
     descriptors.toJSON = {
       enumerable: false,
       configurable: true,
@@ -90,6 +90,7 @@ function attachSliceMeta(items, meta) {
       value() {
         return nonEmpty({
           location_name: this.location_name,
+          workspace_aspect_ratio: this.workspace_aspect_ratio,
           entry_state: this.entry_state,
           exit_state: this.exit_state,
           context_before: this.context_before,
@@ -110,7 +111,7 @@ function attachSliceMeta(items, meta) {
 
 // What the model is told about each time point of the board, from Story Atom's board_inputs: its window, the verbatim words, the people
 // by name, their movement for that time point and state when known, plus surrounding 3-beat context and dialogue allowlists when present.
-export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length, bi?.duration_seconds ?? bi?.pick?.duration_seconds)) {
+export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length, bi?.duration_seconds ?? bi?.pick?.duration_seconds), workspace_aspect_ratio = undefined) {
   const names = new Map();
   for (const x of [...(bi?.cast ?? []), ...(bi?.props ?? []), bi?.location]) if (x?.node && x?.name) names.set(x.node, x.name);
   const nameOf = x => (typeof x === 'object' && x?.name) || names.get(idOf(x)) || pretty(idOf(x));
@@ -216,6 +217,7 @@ export function boardSlices(bi, seconds = clipSeconds(bi?.time_points?.length, b
   return attachSliceMeta(items, {
     board: [...items],
     location_name: topPlaceName ?? items[0]?.location ?? null,
+    ...(workspace_aspect_ratio ? { workspace_aspect_ratio } : {}),
     allowed_dialogue,
     forbidden_context_dialogue,
     context_before,
@@ -406,6 +408,7 @@ export async function auditBoardSlices(slicesOrBi, { bi = null, prompter = null,
   const slices = attachSliceMeta(finalItems, {
     board: [...finalItems],
     location_name: baseSlices.location_name,
+    workspace_aspect_ratio: baseSlices.workspace_aspect_ratio,
     allowed_dialogue: baseSlices.allowed_dialogue,
     forbidden_context_dialogue: baseSlices.forbidden_context_dialogue,
     context_before: baseSlices.context_before,
@@ -428,11 +431,11 @@ export const basisOf = ({ preset_version, director_board, slices }) => createHas
 
 // One board's prompt: null (the caller falls back to the old composition) without a prompter or a director board; the earlier record of
 // the same basis when reuse(basis) finds one (no call); else Step 1 (audit when radius context is present) + Step 2 (vision prompt).
-export async function boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds, director_board, reuse = () => null }) {
+export async function boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds, director_board, workspace_aspect_ratio, reuse = () => null }) {
   const skip = reason => { ctx.log?.({ event: 'video_prompt_skipped', board: bi?.node ?? null, reason }); return null; };
   if (!ctx.videoPrompter) return skip('no_prompter');
   if (!director_board) return skip('no_director_board');
-  const preset = loadVideoPromptPreset(), rawSlices = boardSlices(bi, seconds);
+  const preset = loadVideoPromptPreset(), rawSlices = boardSlices(bi, seconds, workspace_aspect_ratio);
   const basis = basisOf({ preset_version: preset.version, director_board, slices: rawSlices });
   const earlier = reuse(basis);
   if (earlier) return earlier;

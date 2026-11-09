@@ -10,10 +10,10 @@
 // The key is only ever sent in the Authorization header; it is never logged or put in an error. Not configured: null.
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { SEEDANCE_MAX_SECONDS } from './routes.js';
+import { SEEDANCE_ASPECTS, SEEDANCE_MAX_SECONDS } from './routes.js';
+export { SEEDANCE_ASPECTS };
 
 export const SEEDANCE_ENDPOINT = 'bytedance/seedance-2.5/reference-to-video';
-export const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
 export const SEEDANCE_RESOLUTIONS = Object.freeze(['480p', '720p', '1080p', '4k']);
 export const SEEDANCE_BITRATES = Object.freeze(['standard', 'high']);
 export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'audio/wav']);

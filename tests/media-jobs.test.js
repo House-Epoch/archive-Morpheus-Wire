@@ -155,6 +155,19 @@ test('route arguments: a workspace route accepts the nine workspace ratios and r
   assert.throws(() => routeArguments('fixed', { model: NANO, args: { aspect_ratio: '16:9' } }, { params: { aspect_ratio: '9:16' } }, 'params.prompt'));
 });
 
+test('clip route accepts only native Seedance aspects and leaves markerless legacy aspect omitted', () => {
+  assert.equal(ROUTES.clip.aspect, 'workspace');
+  assert.deepEqual([...ROUTES.clip.workspace_aspects], ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+  for (const ratio of ROUTES.clip.workspace_aspects) {
+    assert.equal(routeArguments('clip', ROUTES.clip, { params: { aspect_ratio: ratio } }, 'params.prompt').params.aspect_ratio, ratio);
+  }
+  for (const ratio of ['4:5', '2:3', '3:2']) {
+    assert.throws(() => routeArguments('clip', ROUTES.clip, { params: { aspect_ratio: ratio } }, 'params.prompt'),
+      err => err.message === 'route_mismatch' && err.details.fields.join() === 'aspect_ratio');
+  }
+  assert.equal(routeArguments('clip', ROUTES.clip, { params: {} }, 'params.prompt').params.aspect_ratio, undefined);
+});
+
 test('route arguments: only params-based prompts are checked; other shapes pass through', () => {
   const args = { prompt: 'x', model: 'anything' };
   assert.equal(routeArguments('cast_turnaround', ROUTES.cast_turnaround, args, 'prompt'), args);

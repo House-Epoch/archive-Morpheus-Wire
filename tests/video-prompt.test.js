@@ -17,7 +17,7 @@ const BOARD = 'time_point_0001', DIR_BOARD = media('d'), OTHER_BOARD = media('e'
 const png = (width = 640, height = 360) => sharp({ create: { width, height, channels: 3, background: '#406080' } }).png().toBuffer();
 const tp = (n, extra = {}) => ({ time_point: 'time_point_000' + n, source: 'Source line ' + n + '.', action: 'Action ' + n + '.', dialogue: [], cast: ['character_mara_quill'], props: ['prop_brass_key'], location: 'location_lighthouse', time_of_day: 'dusk', ...extra });
 const BI = {
-  node: BOARD, style_line: 'Graphic noir.', location: { node: 'location_lighthouse', name: 'The Lighthouse' }, props: [{ node: 'prop_brass_key', name: 'Brass Key' }],
+  node: BOARD, workspace_aspect_ratio_supported: true, workspace_aspect_ratio: '16:9', style_line: 'Graphic noir.', location: { node: 'location_lighthouse', name: 'The Lighthouse' }, props: [{ node: 'prop_brass_key', name: 'Brass Key' }],
   cast: [{ node: 'character_mara_quill', name: 'Mara Quill', billing: 1, sheet: 'skip',
     motion: [{ name: 'run', movement: 'runs up the stairs', intensity: 'fast', time_points: ['time_point_0001', 'time_point_0002'], per_time_point: [{ time_point: 'time_point_0001', movement: 'sprints', intensity: 'high' }, { time_point: 'time_point_0002', movement: 'slows', intensity: 'low' }] }],
     states: [{ name: 'soaked', wardrobe: 'yellow oilskin coat', time_points: ['time_point_0002', 'time_point_0003'] }] }],
@@ -149,6 +149,9 @@ test('basisOf is stable for the same preset, board and slices and changes with e
   assert.notEqual(base, basisOf({ preset_version: 'v1', director_board: DIR_BOARD, slices: s }));
   assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: OTHER_BOARD, slices: s }));
   assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: s.slice(1) }));
+  const portrait = boardSlices(BI, 30, '9:16');
+  assert.match(JSON.stringify(portrait), /workspace_aspect_ratio/);
+  assert.notEqual(base, basisOf({ preset_version: 'v2', director_board: DIR_BOARD, slices: portrait }), 'the same board and story with a different workspace shape cannot reuse a prompt');
 });
 
 // ---------------------------------------------------------------- the wave freezes it
@@ -156,7 +159,7 @@ test('basisOf is stable for the same preset, board and slices and changes with e
 function harness({ videoPrompter, waves = [], bi = BI, links = { [bi.node]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] } } = {}) {
   const h = { logs: [], waves, links, prepared: [], bi };
   h.ctx = {
-    owner: OWNER, config: {}, videoPrompter, log: e => h.logs.push(e),
+    owner: OWNER, config: { routesNotReady: new Set(['clip_extend']) }, videoPrompter, log: e => h.logs.push(e),
     repo: {
       wave: async (owner, action, p) => {
         if (action === 'list') return { waves: h.waves };
@@ -172,7 +175,7 @@ function harness({ videoPrompter, waves = [], bi = BI, links = { [bi.node]: [{ s
       download: async () => h.picture ??= await png(),
     },
     storyAtom: {
-      requiredMedia: async () => [{ node: h.bi.node, slot: 'clip', kind: 'board', time_points: h.bi.time_points.map(t => t.time_point) }],
+      requiredMedia: async () => [{ node: h.bi.node, slot: 'clip', kind: 'board', time_points: h.bi.time_points.map(t => t.time_point), ...(h.bi.duration_seconds ? { duration_seconds: h.bi.duration_seconds } : {}) }],
       boardInputs: async () => h.bi,
     },
   };
@@ -195,6 +198,34 @@ test('an output wave puts video_prompt on the clip item with ONE call: preset as
   assert.ok(JSON.stringify(clip.video_prompt).length < 4096);
   const made = h.logs.find(e => e.event === 'video_prompt_made');
   assert.deepEqual([made.board, made.model, made.basis], [BOARD, 'gpt-6-luna', clip.video_prompt.basis]);
+  assert.deepEqual([clip.params.aspect_ratio, clip.workspace_aspect_version, clip.workspace_aspect_ratio], ['16:9', 1, '16:9']);
+  const portrait = harness({ videoPrompter: null, bi: { ...BI, duration_seconds: 20, workspace_aspect_ratio: '9:16' } });
+  const portraitClip = (await output(portrait)).items.find(i => i.route === 'clip');
+  assert.deepEqual([portraitClip.seconds, portraitClip.credits, portraitClip.params.aspect_ratio], [20, 60, '9:16']);
+});
+
+test('new clip quotes freeze only validated Seedance-compatible workspace ratios and reject unavailable or invalid API data', async () => {
+  for (const ratio of ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']) {
+    const h = harness({ videoPrompter: null, bi: { ...BI, workspace_aspect_ratio: ratio } });
+    const clip = (await output(h)).items.find(i => i.route === 'clip');
+    assert.deepEqual([clip.params.aspect_ratio, clip.workspace_aspect_version, clip.workspace_aspect_ratio], [ratio, 1, ratio]);
+  }
+  for (const ratio of ['4:5', '2:3', '3:2']) {
+    const h = harness({ videoPrompter: null, bi: { ...BI, workspace_aspect_ratio: ratio } });
+    await assert.rejects(output(h), err => err.message === 'workspace_aspect_unsupported_for_video' && err.status === 409 && err.details.ratio === ratio);
+  }
+  for (const bi of [
+    (({ workspace_aspect_ratio_supported: _, ...rest }) => rest)(BI),
+    { ...BI, workspace_aspect_ratio_supported: false },
+    (({ workspace_aspect_ratio: _, ...rest }) => rest)(BI),
+  ]) {
+    const h = harness({ videoPrompter: null, bi });
+    await assert.rejects(output(h), err => err.message === 'workspace_aspect_unavailable' && err.status === 409);
+  }
+  for (const ratio of [null, '', '5:4', undefined]) {
+    const h = harness({ videoPrompter: null, bi: { ...BI, workspace_aspect_ratio: ratio } });
+    await assert.rejects(output(h), err => err.message === 'workspace_aspect_invalid' && err.status === 409);
+  }
 });
 
 test('a second freeze with a wave already holding the same basis makes zero calls and returns the identical record', async () => {
@@ -209,6 +240,10 @@ test('a second freeze with a wave already holding the same basis makes zero call
   const changed = harness({ videoPrompter: vp, waves: again.waves, bi: { ...BI, time_points: [tp(1, { source: 'Another line.' }), ...BI.time_points.slice(1)] } });
   await output(changed);
   assert.equal(vp.calls.length, 1);
+  const changedAspect = harness({ videoPrompter: vp, waves: again.waves, bi: { ...BI, workspace_aspect_ratio: '9:16' } });
+  const portrait = (await output(changedAspect)).items.find(i => i.route === 'clip');
+  assert.equal(vp.calls.length, 2, 'a different workspace shape cannot reuse the earlier prompt');
+  assert.notEqual(portrait.video_prompt.basis, frozen.video_prompt.basis);
 });
 
 test('an item the caller did not include (or excluded) costs no model call', async () => {
@@ -272,10 +307,22 @@ async function prepareHarness({ video_prompt, links, bi = BI, videoPrompter = pr
 const prepare = h => prepareWave.run(h.ctx, prepareWave.input.parse({ project_id: PROJECT, wave_id: WAVE, item: h.item.key, idempotency_key: 'video-prompt-0001' }));
 const LINKS = { [BOARD]: [{ slot: 'director_board', role: 'board', media_id: DIR_BOARD, is_stale: false }] };
 
-test('waveItemRequest carries the frozen video_prompt', async () => {
+test('waveItemRequest carries the frozen video_prompt and aspect contract', async () => {
   const h = await prepareHarness({ links: LINKS });
   const request = await waveItemRequest(h.ctx, { project_id: PROJECT, wave_id: WAVE, item_key: h.item.key });
   assert.deepEqual(request.video_prompt, h.item.video_prompt);
+  assert.deepEqual([request.workspace_aspect_version, request.workspace_aspect_ratio, request.arguments.params.aspect_ratio], [1, '16:9', '16:9']);
+});
+
+test('a portrait 20-second quote keeps its prompt basis and workspace aspect through prepare', async () => {
+  const h = await prepareHarness({ bi: { ...BI, duration_seconds: 20, workspace_aspect_ratio: '9:16' }, links: LINKS });
+  assert.deepEqual([h.item.params.aspect_ratio, h.item.workspace_aspect_version, h.item.workspace_aspect_ratio, h.item.credits], ['9:16', 1, '9:16', 60]);
+  const request = await waveItemRequest(h.ctx, { project_id: PROJECT, wave_id: WAVE, item_key: h.item.key });
+  assert.deepEqual([request.workspace_aspect_version, request.workspace_aspect_ratio, request.arguments.params.aspect_ratio], [1, '9:16', '9:16']);
+  await prepare(h);
+  const spec = h.prepared.at(-1).spec;
+  assert.deepEqual([spec.arguments.params.aspect_ratio, spec.arguments.params.duration, spec.arguments.params.model], ['9:16', 20, 'seedance_2_5']);
+  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis });
 });
 
 test('prepare: the prompt is the [ImageN] header then the generated text, not the beat lines; the inputs are unchanged', async () => {
@@ -289,6 +336,30 @@ test('prepare: the prompt is the [ImageN] header then the generated text, not th
   assert.deepEqual(spec.inputs.map(i => i.media_id), [DIR_BOARD, STYLE]);
   assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
   assert.equal(spec.arguments.params.duration, 30);
+});
+
+test('prepare: a changed workspace aspect is refused before media preparation', async () => {
+  const h = await prepareHarness({ links: LINKS });
+  h.bi = { ...h.bi, workspace_aspect_ratio: '9:16' };
+  await assert.rejects(prepare(h), err => err.message === 'workspace_aspect_changed' && err.status === 409 && err.details.approved === '16:9' && err.details.current === '9:16');
+  assert.equal(h.prepared.length, 0);
+});
+
+test('prepare: markerless legacy clip items preserve the old omitted aspect behavior', async () => {
+  const h = await prepareHarness({ links: LINKS });
+  const legacy = { ...h.waves[0].items[0] };
+  delete legacy.workspace_aspect_version;
+  delete legacy.workspace_aspect_ratio;
+  legacy.params = { ...legacy.params };
+  delete legacy.params.aspect_ratio;
+  h.waves[0].items = [legacy];
+  h.item = legacy;
+  const request = await waveItemRequest(h.ctx, { project_id: PROJECT, wave_id: WAVE, item_key: h.item.key });
+  assert.equal(request.workspace_aspect_version, undefined);
+  h.bi = { ...h.bi, workspace_aspect_ratio: '9:16' };
+  await prepare(h);
+  assert.equal(h.prepared.at(-1).spec.arguments.params.aspect_ratio, undefined);
+  assert.equal(h.prepared.at(-1).spec.arguments.params.duration, 30);
 });
 
 test('prepare: a director board that is not the one the prompt was written from is refused (board_changed) before anything is prepared', async () => {
@@ -336,6 +407,7 @@ test('the real wave store keeps video_prompt on the item (request, read, list) a
   const item = (await output(h)).items.find(i => i.route === 'clip');
   const w = await s.repo.wave(users[0], 'request', { project_id: PROJECT, workspace_id: WS, wave: 'output', items: [item], idempotency_key: 'video-prompt-wave-0001' });
   assert.deepEqual(w.items[0].video_prompt, item.video_prompt);
+  assert.deepEqual([w.items[0].workspace_aspect_version, w.items[0].workspace_aspect_ratio], [1, '16:9']);
   assert.deepEqual((await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: w.wave_id })).items[0].video_prompt, item.video_prompt);
   const again = harness({ videoPrompter: vp });
   again.ctx.repo.wave = (owner, action, p) => (action === 'list' ? s.repo.wave(users[0], action, p) : Promise.reject(Error('unexpected ' + action)));
@@ -348,7 +420,7 @@ test('the real wave store keeps video_prompt on the item (request, read, list) a
 
 // ---------------------------------------------------------------- a second, different story: the behavior is the same for every board
 const DINER = {
-  node: 'time_point_0201', style_line: 'Soft pastel.', location: { node: 'location_corner_diner', name: 'Corner Diner' }, props: [{ node: 'prop_coffee_pot', name: 'Coffee Pot' }],
+  node: 'time_point_0201', workspace_aspect_ratio_supported: true, workspace_aspect_ratio: '16:9', style_line: 'Soft pastel.', location: { node: 'location_corner_diner', name: 'Corner Diner' }, props: [{ node: 'prop_coffee_pot', name: 'Coffee Pot' }],
   cast: [{ node: 'character_rosa_vega', name: 'Rosa Vega', billing: 1, sheet: 'skip', motion: [{ name: 'pour', per_time_point: [{ time_point: 'time_point_0201', movement: 'pours coffee', intensity: 'low' }] }] },
     { node: 'character_theo_park', name: 'Theo Park', billing: 2, sheet: 'skip', motion: [{ name: 'fidget', per_time_point: [{ time_point: 'time_point_0202', movement: 'taps the counter', intensity: 'medium' }] }] }],
   time_points: [

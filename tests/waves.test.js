@@ -208,10 +208,11 @@ test('Story Atom unreachable: wave requests fail plainly, nothing is invented; a
 
 test('a wave job is bound to what was priced: tool, a named model and every priced argument', async t => {
   const { sa, s, internal } = await wired(t);
+  sa.state.boards = new Map([['board_0001', { node: 'board_0001', time_points: [], cast: [], props: [], location: null, workspace_aspect_ratio_supported: true, workspace_aspect_ratio: '16:9' }]]);
   sa.require(users[0], PROJECT, WS, [{ node: 'board_0001', slot: 'clip', kind: 'board' }]);
   const w = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'output', idempotency_key: 'wave-bind-0001' })));
   assert.equal((await internal('/internal/approve', w.approve)).status, 200);
-  const params = { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, prompt: 'x' };
+  const params = { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', aspect_ratio: '16:9', bitrate_mode: 'standard', generate_audio: true, prompt: 'x' };
   const prepare = (k, spec) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: w.wave_id, item_key: 'board_0001:clip',
     spec: { provider: 'higgsfield', route: 'clip', tool: 'generate_video', schema_hash: 'a'.repeat(64), arguments: { params }, ...spec } });
   await assert.rejects(prepare('bind-0001', { arguments: { params: { ...params, resolution: '1080p' } } }), /WAVE_ITEM_MISMATCH/);

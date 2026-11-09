@@ -1,6 +1,7 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
+import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, WORKSPACE_RATIOS, providerArguments, routeOf, tablePrice } from './routes.js';
+export { WORKSPACE_RATIOS };
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { seedancePrompt } from './native-higgsfield.js';
@@ -86,8 +87,7 @@ export function setPath(args, field, value) {
   return out;
 }
 // 04 route table: the model and the aspect ratio belong to the route. A caller may leave them out (the route's own are
-// applied); any other value is refused with route_mismatch. A route marked aspect: 'workspace' takes any workspace ratio.
-export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
+// applied); any other value is refused with route_mismatch. A workspace route accepts its declared workspace aspect set.
 export function routeArguments(name, route, args, promptField) {
   if (!String(promptField).startsWith('params.')) return args;
   const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
@@ -95,7 +95,7 @@ export function routeArguments(name, route, args, promptField) {
   const fields = [];
   if (params.model !== undefined && params.model !== route.model) fields.push('model');
   if (params.aspect_ratio !== undefined) {
-    const allowed = route.aspect === 'workspace' ? WORKSPACE_RATIOS.includes(params.aspect_ratio) : params.aspect_ratio === ratio;
+    const allowed = route.aspect === 'workspace' ? (route.workspace_aspects ?? WORKSPACE_RATIOS).includes(params.aspect_ratio) : params.aspect_ratio === ratio;
     if (!allowed) fields.push('aspect_ratio');
   }
   if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });

@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto';
 import { PROCESS_VERSIONS } from './process-versions.js';
 export { PROCESS_VERSIONS };
-import { EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE } from './routes.js';
+import { CLIP_ASPECT_VERSION, EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE, SEEDANCE_ASPECTS, workspaceAspectOf } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
 import { worldsOn } from './spatial-client.js';
 import { boardVideoPrompt } from './video-prompt.js';
+
+export function clipAspectOf(boardInputs) {
+  const ratio = workspaceAspectOf(boardInputs);
+  if (!SEEDANCE_ASPECTS.includes(ratio)) {
+    throw coded('workspace_aspect_unsupported_for_video', 409, { ratio, supported: [...SEEDANCE_ASPECTS] });
+  }
+  return ratio;
+}
 
 // Generation waves of ONE workspace (docs/samo 01 §3: required_media = request_wave_approval / read_wave
 // scoped by workspace). Story Atom says what the workspace needs and lacks (required_media) or what went stale (stale_set);
@@ -423,30 +431,40 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
 // A failed call never blocks the wave: it is logged with its error and the item keeps the old composition (no video_prompt).
 async function withVideoPrompts(ctx, project_id, workspace_id, items) {
   if (!items.some(i => i.route === 'clip')) return items;
-  if (!ctx.videoPrompter) { ctx.log?.({ event: 'video_prompt_skipped', reason: 'no_prompter' }); return items; }
+  const canWritePrompts = typeof ctx.videoPrompter === 'function';
   let earlier = [];
-  try { earlier = (await ctx.repo.wave(ctx.owner, 'list', { project_id, workspace_id }))?.waves ?? []; }
-  catch (error) { ctx.log?.({ event: 'video_prompt_failed', stage: 'list_waves', error: error.message }); }
+  if (canWritePrompts) {
+    try { earlier = (await ctx.repo.wave(ctx.owner, 'list', { project_id, workspace_id }))?.waves ?? []; }
+    catch (error) { ctx.log?.({ event: 'video_prompt_failed', stage: 'list_waves', error: error.message }); }
+  }
   const reuse = basis => earlier.flatMap(w => w.items ?? []).find(i => i.video_prompt?.basis === basis)?.video_prompt ?? null;
   const out = [];
   for (const item of items) {
     if (item.route !== 'clip') { out.push(item); continue; }
-    let bi = null;
-    try {
-      bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
-    } catch (error) {
-      ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
-      out.push(item);
+    const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: item.time_point ?? item.node });
+    const workspace_aspect_ratio = clipAspectOf(bi);
+    const frozen = {
+      ...item,
+      params: { ...(item.params ?? {}), aspect_ratio: workspace_aspect_ratio },
+      workspace_aspect_version: CLIP_ASPECT_VERSION,
+      workspace_aspect_ratio,
+    };
+    if (!canWritePrompts) {
+      ctx.log?.({ event: 'video_prompt_skipped', reason: 'no_prompter' });
+      out.push(frozen);
       continue;
     }
     const manifestInfo = inspectBoardManifest(bi);
     try {
       const { slot } = await currentSlots(ctx, project_id, bi.node, workspace_id);
-      const video_prompt = await boardVideoPrompt(ctx, { project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length, bi.duration_seconds ?? bi.pick?.duration_seconds), director_board: slot('director_board'), reuse });
-      out.push({ ...item, ...manifestInfo, ...(video_prompt ? { video_prompt } : {}) });
+      const video_prompt = await boardVideoPrompt(ctx, {
+        project_id, workspace_id, bi, seconds: item.seconds ?? clipSeconds(bi.time_points?.length, bi.duration_seconds ?? bi.pick?.duration_seconds),
+        director_board: slot('director_board'), workspace_aspect_ratio, reuse,
+      });
+      out.push({ ...frozen, ...manifestInfo, ...(video_prompt ? { video_prompt } : {}) });
     } catch (error) {
       ctx.log?.({ event: 'video_prompt_failed', node: item.node, error: error.message, ...(error.details ? { details: error.details } : {}) });
-      out.push({ ...item, ...manifestInfo });
+      out.push({ ...frozen, ...manifestInfo });
     }
   }
   return out;
@@ -518,6 +536,9 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
     ...(Array.isArray(item.time_points) ? { time_points: item.time_points } : {}),
     ...(item.output_key ? { output_key: item.output_key } : {}),
     ...(item.video_prompt ? { video_prompt: item.video_prompt } : {}),
+    ...(item.workspace_aspect_version !== undefined ? {
+      workspace_aspect_version: item.workspace_aspect_version, workspace_aspect_ratio: item.workspace_aspect_ratio,
+    } : {}),
     ...(item.board_context ? {
       board_context: item.board_context, current_time_point: item.current_time_point,
       board_context_version: item.board_context_version, board_context_sha256: item.board_context_sha256,
