@@ -9,7 +9,8 @@ WHAT YOU DO:
 - Give an age a casting director could use: a number or close range, never just "adult".
 - "appearance" is one or two plain sentences of the person's body and face. Clothes, jewellery, props, passing moments and moods do not belong in it: no robes, no "breathless", no loose strand of hair. Those are wardrobe and states.
 - "provenance": "evidence" when the text states the core of the look, else "inferred".
+- "people": how many people this entry is. 1 for one person. When the story names several people together as one entry (a couple, the three Ghostbusters, a crew), how many; then "appearance" tells each of them apart in one or two sentences, and "age" spans them.
 RULES:
 - Ids copied exactly. Plain words, no ids in text fields. Do not write the word "inferred" inside a description.
 Reply with one JSON object only:
-{"cast":[{"id":"","age":"","skin":"","hair_color":"","eyes":"","appearance":"","provenance":"inferred"}]}
+{"cast":[{"id":"","people":1,"age":"","skin":"","hair_color":"","eyes":"","appearance":"","provenance":"inferred"}]}

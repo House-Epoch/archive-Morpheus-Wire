@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAST_FRAMING, TOOLS, addClothing, castFraming, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle } from './fill-fields.mjs';
-import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
+import { CAST_FRAMING, TOOLS, addClothing, castFraming, ageIn, agesOf, canon, checklistOf, clothingIn, currentPhrases, imageOf, normName, pickByName, present, setAge, swapClothing, withArticle, FILL_STEPS } from './fill-fields.mjs';
+
 
 const P = 'project_julie_opening';
 const LEAD = 'Correction from the person, this replaces what the story says: ';

@@ -9,7 +9,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const DEFAULT_UPSTREAM = path.resolve(APP_ROOT, '../../../_source/morpheuswire-homepage');
+const resolveExistingRepo = (...candidates) => candidates.map(c => c ? path.resolve(c) : null).find(p => p && fs.existsSync(path.join(p, '.git'))) || path.resolve(candidates.find(Boolean));
+export const DEFAULT_UPSTREAM = resolveExistingRepo(process.env.STUDIO_UPSTREAM_ROOT, path.resolve(APP_ROOT, '../../../cloud-studio'), path.resolve(APP_ROOT, '../../../_source/morpheuswire-homepage'));
+export const DEFAULT_STORY_ATOM_UPSTREAM = resolveExistingRepo(process.env.STORY_ATOM_UPSTREAM_ROOT, path.resolve(APP_ROOT, '../../../story-atom'), path.resolve(APP_ROOT, '../../../_source/story-atom'));
+export const DEFAULT_SPATIALLANG_UPSTREAM = resolveExistingRepo(process.env.SPATIALLANG_UPSTREAM_ROOT, path.resolve(APP_ROOT, '../../../SpatialLang'), path.resolve(APP_ROOT, '../../../_source/SpatialLang'));
 
 export const STUDIO_PATH_MAP = Object.freeze([
   { upstream: 'studio', local: 'operator', isDir: true, excludeLocal: new Set(['local', 'SOURCE.txt']) },
@@ -29,6 +32,7 @@ export function parseSourceCommit(text) {
 }
 
 const normLf = buf => Buffer.from(buf).toString('utf8').replace(/\r\n/g, '\n');
+const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 
 function walkFiles(dir, excludeTop = new Set(), prefix = '') {
   if (!fs.existsSync(dir)) return [];
@@ -198,12 +202,97 @@ export function exportUpstreamPatch({ upstreamRoot = DEFAULT_UPSTREAM, appRoot =
   }
 }
 
+function copyDirFiltered(srcDir, dstDir, filterFn) {
+  if (!fs.existsSync(srcDir)) return 0;
+  let count = 0;
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (!filterFn(entry.name, srcPath, entry.isDirectory())) continue;
+    if (entry.isDirectory()) {
+      count += copyDirFiltered(srcPath, dstPath, filterFn);
+    } else {
+      fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+      fs.copyFileSync(srcPath, dstPath);
+      count++;
+    }
+  }
+  return count;
+}
+
+export function syncVendorStoryAtom({ storyAtomRoot = DEFAULT_STORY_ATOM_UPSTREAM, appRoot = APP_ROOT } = {}) {
+  if (!storyAtomRoot || !fs.existsSync(path.join(storyAtomRoot, '.git'))) {
+    return { synced: false, reason: 'upstream_not_found', root: storyAtomRoot };
+  }
+  const head = git(storyAtomRoot, ['rev-parse', 'HEAD']);
+  const headDate = git(storyAtomRoot, ['show', '-s', '--format=%cs', head]);
+  const vendorDir = path.join(appRoot, 'vendor', 'story-atom');
+  const dirs = ['service', 'config', 'skill', 'pregraph', 'skills'];
+  let filesCopied = 0;
+  for (const d of dirs) {
+    const targetSub = path.join(vendorDir, d);
+    if (fs.existsSync(targetSub)) fs.rmSync(targetSub, { recursive: true, force: true });
+    filesCopied += copyDirFiltered(path.join(storyAtomRoot, d), targetSub, (name) => !name.endsWith('.test.mjs') && !name.endsWith('.test.ts') && name !== 'node_modules' && name !== '.git');
+  }
+  if (fs.existsSync(path.join(storyAtomRoot, 'package.json'))) {
+    fs.mkdirSync(vendorDir, { recursive: true });
+    fs.copyFileSync(path.join(storyAtomRoot, 'package.json'), path.join(vendorDir, 'package.json'));
+    filesCopied++;
+  }
+  const sourceTxt = [
+    `Story Atom source vendored into apps/morpheus-studio/vendor/story-atom.`,
+    `Repository: House-Epoch/story-atom`,
+    `Commit:     ${head} (${headDate})`,
+    `Included:   service/, config/, skill/, pregraph/, skills/, package.json (tests, docs, display, node_modules omitted)`,
+    `Purpose:    Run Story Atom in-process on 127.0.0.1 for Local Studio with zero changes to engine or prompt files.`,
+    ``,
+  ].join('\n');
+  fs.writeFileSync(path.join(vendorDir, 'SOURCE.txt'), sourceTxt, 'utf8');
+  return { synced: true, commit: head, date: headDate, filesCopied };
+}
+
+export function syncVendorSpatialLang({ spatialRoot = DEFAULT_SPATIALLANG_UPSTREAM, appRoot = APP_ROOT } = {}) {
+  if (!spatialRoot || !fs.existsSync(path.join(spatialRoot, '.git'))) {
+    return { synced: false, reason: 'upstream_not_found', root: spatialRoot };
+  }
+  const head = git(spatialRoot, ['rev-parse', 'HEAD']);
+  const headDate = git(spatialRoot, ['show', '-s', '--format=%cs', head]);
+  const vendorDir = path.join(appRoot, 'vendor', 'spatiallang');
+  const dirs = ['dist', 'dist-web', 'src', 'docs', 'public'];
+  let filesCopied = 0;
+  for (const d of dirs) {
+    const targetSub = path.join(vendorDir, d);
+    if (fs.existsSync(targetSub)) fs.rmSync(targetSub, { recursive: true, force: true });
+    filesCopied += copyDirFiltered(path.join(spatialRoot, d), targetSub, (name) => !name.endsWith('.test.ts') && !name.endsWith('.test.mjs') && name !== 'node_modules' && name !== '.git');
+  }
+  const rootFiles = ['AGENTS.md', 'package.json', 'tsconfig.json', 'tsconfig.build.json', 'vite.config.ts', 'index.html', 'worlds.json'];
+  fs.mkdirSync(vendorDir, { recursive: true });
+  for (const f of rootFiles) {
+    if (fs.existsSync(path.join(spatialRoot, f))) {
+      fs.copyFileSync(path.join(spatialRoot, f), path.join(vendorDir, f));
+      filesCopied++;
+    }
+  }
+  const sourceTxt = [
+    `SpatialLang source & compiled engine vendored into apps/morpheus-studio/vendor/spatiallang.`,
+    `Repository: House-Epoch/SpatialLang`,
+    `Commit:     ${head} (${headDate})`,
+    `Included:   dist/, dist-web/, src/, docs/, public/, AGENTS.md, package.json, worlds.json`,
+    `Purpose:    Run SpatialLang HTTP + MCP + 2D-to-3D viewport service locally inside Local Studio.`,
+    ``,
+  ].join('\n');
+  fs.writeFileSync(path.join(vendorDir, 'SOURCE.txt'), sourceTxt, 'utf8');
+  return { synced: true, commit: head, date: headDate, filesCopied };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const cmd = process.argv[2] || 'status';
   if (cmd === 'status') {
     console.log(JSON.stringify(computeSyncStatus(), null, 2));
   } else if (cmd === 'pull') {
-    console.log(JSON.stringify(pullFromUpstream(), null, 2));
+    console.log(JSON.stringify({ ...pullFromUpstream(), storyAtom: syncVendorStoryAtom(), spatialLang: syncVendorSpatialLang() }, null, 2));
+  } else if (cmd === 'vendor') {
+    console.log(JSON.stringify({ storyAtom: syncVendorStoryAtom(), spatialLang: syncVendorSpatialLang() }, null, 2));
   } else if (cmd === 'export-patch') {
     process.stdout.write(exportUpstreamPatch());
   } else {

@@ -61,7 +61,7 @@ const MENTION_SCHEMA = {
   locations: { kinds: ['locations'], relations: ['refers_to'] },
 };
 // Directive 59: the place a location sits inside (the parent field), from the Round 1 location grouping and mention calls.
-export const PARENT_DESC = 'the place this one sits inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it';
+export const PARENT_DESC = 'the place this one sits physically inside: the id of an existing location, or the exact name of a new place the time point text names; null when the text does not show it, and null when this mention is itself a named place';
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
@@ -1161,7 +1161,6 @@ export async function runFlowWave(ctx, g) {
 }
 
 export const PRESENCE_REACH = 20;
-const MICRO_CALL_MS = 30000;
 
 /** The story's places and people first and identical on every call, so the calls share a cached front, then the moments around this one. */
 export function presenceContext(tps, i, places, people, reach = PRESENCE_REACH) {
@@ -1181,15 +1180,15 @@ export async function runPresenceWave(ctx, g) {
   const answers = await Promise.all(tps.map(async (tp, i) => {
     const t0 = Date.now(), started = new Date();
     let out = null, parsed = null;
+    // No clock of its own: in a wave of a thousand it also counted the wait for a slot and for rate limits (EJ 2026-11-05,
+    // 425 calls cut). A call the provider never answers is cut by the request timeout once it is sent (pregraph.mjs requestMs).
     for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-      const cut = new AbortController();
-      const timer = setTimeout(() => cut.abort(new Error('micro call timed out')), config?.microCallMs ?? MICRO_CALL_MS);
       try {
         out = await ask({ callType: 'binding_presence', model: config?.repairModel, system: PRESENCE_SYSTEM, prompt: JSON.stringify(presenceContext(tps, i, places, people)),
           responseFormat: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
-          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal: signal ? AbortSignal.any([signal, cut.signal]) : cut.signal, config });
+          cacheKey: cacheKey('binding_presence', PRESENCE_SYSTEM, ''), effort, signal, config });
         parsed = answerOf(String(out?.text ?? ''));
-      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; } finally { clearTimeout(timer); }
+      } catch (e) { if (e?.buildAbort || signal?.aborted) throw e; }
     }
     await record({ kind: 'model', stage: 'binding_3_presence', step: 'time_point_presence', mode: 'binding', round: 3, job: 'presence_' + tp.id,
       provider: config?.provider, model: config?.repairModel, effort, project,

@@ -1,0 +1,48 @@
+{
+  "name": "spatiallang",
+  "version": "0.1.0",
+  "description": "AI map designer: agents plan and draw in 2D Spatial JSX, hydrated live into 3D with Unreal-style viewport and Scope Prompts queue.",
+  "type": "module",
+  "bin": {
+    "spx": "./dist/cli.js"
+  },
+  "scripts": {
+    "dev": "vite --port 3000",
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "build:engine": "tsc -p tsconfig.build.json",
+    "build:web": "vite build",
+    "start": "node dist/server.js",
+    "preview": "vite preview --port 3000",
+    "spx": "tsx src/cli.ts",
+    "mcp": "tsx src/mcp.ts",
+    "test": "vitest run --no-file-parallelism",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.26.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@resvg/resvg-js": "^2.6.2",
+    "commander": "^12.1.0",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.170.0",
+    "ws": "^8.18.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@types/three": "^0.170.0",
+    "@types/ws": "^8.5.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}

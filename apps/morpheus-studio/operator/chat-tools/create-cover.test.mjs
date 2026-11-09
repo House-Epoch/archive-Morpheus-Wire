@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { TOOLS, candidatesFor } from './create-cover.mjs';
+import { TOOLS, candidatesFor, COVER_NEEDS } from './create-cover.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
-import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
+
 
 const P = 'project_julie_opening';
 const tool = TOOLS.find(t => t.name === 'cover');

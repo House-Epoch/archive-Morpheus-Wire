@@ -1,0 +1,2770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script id="lumi-getcssvar">
+window.getCssVar = window.getCssVar || function(name) {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  } catch (e) { return ''; }
+};
+</script>
+
+<script id="lumi-canvas-guard">
+(function() {
+  if (window.__lumiCanvasGuard) return;
+  window.__lumiCanvasGuard = true;
+  var MAX_PX = 4096, MIN_FONT_PX = 12;
+  try {
+    var CP = HTMLCanvasElement.prototype;
+    var BOX = {width: 'clientWidth', height: 'clientHeight'}, D = {};
+    Object.keys(BOX).forEach(function(p) {
+      D[p] = Object.getOwnPropertyDescriptor(CP, p);
+    });
+    var tracking = function(el, p) {
+      var box = el[BOX[p]];
+      return !el.style[p] && box > 0 && box === D[p].get.call(el) &&
+          box === el['__lumiLast' + p];
+    };
+    var MAX = {width: 'maxWidth', height: 'maxHeight'};
+    var PAD = {width: ['paddingLeft', 'paddingRight'],
+               height: ['paddingTop', 'paddingBottom']};
+    var avail = function(el, p) {
+      var pe = el.parentElement;
+      if (!pe) return 0;
+      var cs = getComputedStyle(pe);
+      return pe[BOX[p]] - parseFloat(cs[PAD[p][0]]) -
+          parseFloat(cs[PAD[p][1]]);
+    };
+    Object.keys(BOX).forEach(function(p) {
+      var d = D[p];
+      if (!d || !d.set || !d.get) return;
+      Object.defineProperty(CP, p, {
+        configurable: true, enumerable: d.enumerable, get: d.get,
+        set: function(v) {
+          var n = +v, box = this[BOX[p]];
+          if (n > MAX_PX) n = MAX_PX;
+          if (n > box && tracking(this, p)) {
+            var el = this, pins = {};
+            Object.keys(BOX).forEach(function(q) {
+              if (tracking(el, q)) pins[q] = avail(el, q) ||
+                  el['__lumiBox' + q];
+            });
+            Object.keys(pins).forEach(function(q) {
+              el.style[q] = '100%';
+              el.style[MAX[q]] = pins[q] + 'px';
+            });
+            n = box;
+          }
+          this['__lumiBox' + p] = box;
+          this['__lumiLast' + p] = n;
+          d.set.call(this, isNaN(n) ? v : n);
+        }
+      });
+    });
+  } catch (e) {}
+  try {
+    var XP = CanvasRenderingContext2D.prototype;
+    var px = /(\d*\.?\d+)px/;
+    var floorFont = function(ctx) {
+      var f = ctx.font, m = px.exec(f);
+      if (m && +m[1] >= 4 && +m[1] < MIN_FONT_PX) ctx.font = f.replace(px, MIN_FONT_PX + 'px');
+    };
+    ['fillText', 'strokeText', 'measureText'].forEach(function(k) {
+      var o = XP[k];
+      if (typeof o !== 'function') return;
+      XP[k] = function() { floorFont(this); return o.apply(this, arguments); };
+    });
+  } catch (e) {}
+})();
+</script>
+
+<style id="lumi-runtime">
+/* luminous.css */
+/*
+ * Luminous runtime stylesheet — injected once into every generated widget's
+ * <head> by the C++ widget agent (id="lumi-runtime"). Single Source of Truth
+ * for ALL design tokens and pre-baked .lumi-* component classes. The SI prompts
+ * (design.md / html_generation.jinja2 / chart.jinja2) must NOT re-declare these
+ * tokens or component CSS; they only reference them.
+ *
+ * Sections:
+ *   1. Web fonts (Google Sans Flex + Google Sans Code)
+ *   2. Light token :root (from previewer tokens.css, verbatim)
+ *   3. Dark token overrides — REMAPPED to :root so canvas/D3 readers of
+ *      getComputedStyle(document.documentElement) resolve dark values (D3).
+ *   4. Short diagram/chart aliases (bridge legacy --surface / --chart-N names).
+ *   5. In-scope pre-baked .lumi-* component classes.
+ */
+
+/* ============================================================
+ * 1. WEB FONTS & ICONOGRAPHY
+ *    Loads Google Sans Flex, Google Sans Code, and Material Symbols Outlined.
+ *    Enforces the dual-class iconography rendering protocol.
+ * ============================================================ */
+@import url('https://fonts.googleapis.com/css2?family=Google+Sans+Flex:ital,wght@0,300..700;1,300..700&family=Google+Sans+Code:ital,wght,MONO@0,300..700,0..1;1,300..700,0..1&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap');
+
+/* Dual-Class Iconography */
+.lumi-icon {
+  font-family: 'Luminous Symbols', 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  vertical-align: middle;
+}
+
+.material-icon {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  vertical-align: middle;
+}
+
+/* ============================================================
+ * 2. LIGHT TOKENS (:root)
+ * ============================================================ */
+:root {
+  --body-bg: transparent;
+  --ff-sans: 'Google Sans Flex', 'Google Sans Text', 'Google Sans', sans-serif;
+  --ff-mono: 'Google Sans Code', 'Google Sans Mono', monospace;
+
+  --lumi-sys-spacing--xxs: 2px;
+  --lumi-sys-spacing--xs: 4px;
+  --lumi-sys-spacing--s: 8px;
+  --lumi-sys-spacing--m: 12px;
+  --lumi-sys-spacing--l: 16px;
+  --lumi-sys-spacing--xl: 20px;
+  --lumi-sys-spacing--xxl: 24px;
+  --lumi-sys-spacing--3xl: 28px;
+  --lumi-sys-spacing--4xl: 36px;
+
+  --lumi-sys-shape--none: 0px;
+  --lumi-sys-shape--extra-small: 4px;
+  --lumi-sys-shape--small: 8px;
+  --lumi-sys-shape--medium: 12px;
+  --lumi-sys-shape--large: 16px;
+  --lumi-sys-shape--large-increased: 20px;
+  --lumi-sys-shape--large-max: 24px;
+  --lumi-sys-shape--xl: 28px;
+  --lumi-sys-shape--xl-increased: 32px;
+  --lumi-sys-shape--xl-max: 40px;
+  --lumi-sys-shape--xxl: 48px;
+  --lumi-sys-shape--xxl-increased: 56px;
+  --lumi-sys-shape--full: 999px;
+
+  --lumi-sys-elevation--level1: 0 0 20px 0 rgba(0, 0, 0, 0.04);
+  --lumi-sys-elevation--level2: 0 0 20px 0 rgba(0, 0, 0, 0.11);
+
+  --lumi-sys-color--surface: #fdfcfc;
+  --lumi-sys-color--surface-dim: #f2f0f0;
+  --lumi-sys-color--surface-bright: #ffffff;
+  --lumi-sys-color--surface-background: #fdfcfc;
+  --lumi-sys-color--surface-accent: #9dd2ff;
+  --lumi-sys-color--surface-container: #f2f0f0;
+  --lumi-sys-color--surface-container-high: #e6e6e6;
+  --lumi-sys-color--surface-translucent: rgba(255, 255, 255, 0.88);
+  --lumi-sys-color--on-surface: #000000;
+  --lumi-sys-color--on-surface-default: #000000;
+  --lumi-sys-color--on-surface-variant: rgba(0, 0, 0, 0.55);
+  --lumi-sys-color--on-surface-de-emphasis: rgba(0, 0, 0, 0.55);
+  --lumi-sys-color--on-surface-low: rgba(0, 0, 0, 0.08);
+  --lumi-sys-color--positive: #008052;
+  --lumi-sys-color--positive-container: #daf9d4;
+  --lumi-sys-color--on-positive-container: #009954;
+  --lumi-sys-color--error: #de2d29;
+  --lumi-sys-color--error-container: #ffdeec;
+  --lumi-sys-color--on-error-container: #de2d29;
+  --lumi-sys-color--accent: #9dd2ff;
+  --lumi-sys-color--accent-container: #dcf1ff;
+  --lumi-sys-color--accent-fixed: #3186ff;
+  --lumi-sys-color--primary: #3186ff;
+  --lumi-sys-color--on-primary: #ffffff;
+  --lumi-sys-color--black: #000000;
+  --lumi-sys-color--white: #ffffff;
+  --lumi-sys-color--outline: #727676;
+  --lumi-sys-color--stroke-default: #e3e3e3;
+
+  /* --- Luminous Typography Tokens: Display (Carbon SSoT) --- */
+  --lumi-sys-typography-type-scale--display-l-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--display-l-font-size: 2.625rem;
+  --lumi-sys-typography-type-scale--display-l-line-height: 3rem;
+  --lumi-sys-typography-type-scale--display-l-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--display-l-font-weight: 280;
+  --lumi-sys-typography-type-scale--display-l-font-wght: 280;
+  --lumi-sys-typography-type-scale--display-l-font-width: 100;
+  --lumi-sys-typography-type-scale--display-l-font-rond: 100;
+  --lumi-sys-typography-type-scale--display-l-opsz: 42;
+
+  --lumi-sys-typography-type-scale--display-m-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--display-m-font-size: 2.25rem;
+  --lumi-sys-typography-type-scale--display-m-line-height: 2.75rem;
+  --lumi-sys-typography-type-scale--display-m-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--display-m-font-weight: 320;
+  --lumi-sys-typography-type-scale--display-m-font-wght: 320;
+  --lumi-sys-typography-type-scale--display-m-font-width: 100;
+  --lumi-sys-typography-type-scale--display-m-font-rond: 100;
+  --lumi-sys-typography-type-scale--display-m-opsz: 36;
+
+  --lumi-sys-typography-type-scale--display-s-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--display-s-font-size: 2rem;
+  --lumi-sys-typography-type-scale--display-s-line-height: 2.375rem;
+  --lumi-sys-typography-type-scale--display-s-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--display-s-font-weight: 360;
+  --lumi-sys-typography-type-scale--display-s-font-wght: 360;
+  --lumi-sys-typography-type-scale--display-s-font-width: 100;
+  --lumi-sys-typography-type-scale--display-s-font-rond: 100;
+  --lumi-sys-typography-type-scale--display-s-opsz: 32;
+
+  /* --- Luminous Typography Tokens: Headline (Carbon SSoT) --- */
+  --lumi-sys-typography-type-scale--headline-l-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--headline-l-font-size: 1.75rem;
+  --lumi-sys-typography-type-scale--headline-l-line-height: 2.25rem;
+  --lumi-sys-typography-type-scale--headline-l-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--headline-l-font-weight: 350;
+  --lumi-sys-typography-type-scale--headline-l-font-wght: 350;
+  --lumi-sys-typography-type-scale--headline-l-font-width: 100;
+  --lumi-sys-typography-type-scale--headline-l-font-rond: 20;
+  --lumi-sys-typography-type-scale--headline-l-opsz: 28;
+
+  --lumi-sys-typography-type-scale--headline-m-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--headline-m-font-size: 1.5rem;
+  --lumi-sys-typography-type-scale--headline-m-line-height: 1.75rem;
+  --lumi-sys-typography-type-scale--headline-m-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--headline-m-font-weight: 380;
+  --lumi-sys-typography-type-scale--headline-m-font-wght: 380;
+  --lumi-sys-typography-type-scale--headline-m-font-width: 100;
+  --lumi-sys-typography-type-scale--headline-m-font-rond: 20;
+  --lumi-sys-typography-type-scale--headline-m-opsz: 24;
+
+  --lumi-sys-typography-type-scale--headline-s-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--headline-s-font-size: 1.25rem;
+  --lumi-sys-typography-type-scale--headline-s-line-height: 1.5rem;
+  --lumi-sys-typography-type-scale--headline-s-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--headline-s-font-weight: 470;
+  --lumi-sys-typography-type-scale--headline-s-font-wght: 470;
+  --lumi-sys-typography-type-scale--headline-s-font-width: 94;
+  --lumi-sys-typography-type-scale--headline-s-font-rond: 20;
+  --lumi-sys-typography-type-scale--headline-s-opsz: 20;
+
+  /* --- Luminous Typography Tokens: Body (Carbon SSoT) --- */
+  --lumi-sys-typography-type-scale--body-l-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--body-l-font-size: 1.0625rem;
+  --lumi-sys-typography-type-scale--body-l-line-height: 1.5rem;
+  --lumi-sys-typography-type-scale--body-l-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--body-l-font-weight: 400;
+  --lumi-sys-typography-type-scale--body-l-font-wght: 400;
+  --lumi-sys-typography-type-scale--body-l-font-width: 92;
+  --lumi-sys-typography-type-scale--body-l-font-rond: 0;
+  --lumi-sys-typography-type-scale--body-l-opsz: 17;
+
+  --lumi-sys-typography-type-scale--body-m-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--body-m-font-size: 0.9375rem;
+  --lumi-sys-typography-type-scale--body-m-line-height: 1.25rem;
+  --lumi-sys-typography-type-scale--body-m-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--body-m-font-weight: 400;
+  --lumi-sys-typography-type-scale--body-m-font-wght: 400;
+  --lumi-sys-typography-type-scale--body-m-font-width: 92;
+  --lumi-sys-typography-type-scale--body-m-font-rond: 0;
+  --lumi-sys-typography-type-scale--body-m-opsz: 15;
+
+  --lumi-sys-typography-type-scale--body-s-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--body-s-font-size: 0.8125rem;
+  --lumi-sys-typography-type-scale--body-s-line-height: 1.0625rem;
+  --lumi-sys-typography-type-scale--body-s-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--body-s-font-weight: 400;
+  --lumi-sys-typography-type-scale--body-s-font-wght: 400;
+  --lumi-sys-typography-type-scale--body-s-font-width: 92;
+  --lumi-sys-typography-type-scale--body-s-font-rond: 0;
+  --lumi-sys-typography-type-scale--body-s-opsz: 13;
+
+  /* --- Luminous Typography Tokens: Label (Carbon SSoT) --- */
+  --lumi-sys-typography-type-scale--label-l-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--label-l-font-size: 1.0625rem;
+  --lumi-sys-typography-type-scale--label-l-line-height: 1.5rem;
+  --lumi-sys-typography-type-scale--label-l-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--label-l-font-weight: 370;
+  --lumi-sys-typography-type-scale--label-l-font-wght: 370;
+  --lumi-sys-typography-type-scale--label-l-font-width: 92;
+  --lumi-sys-typography-type-scale--label-l-font-rond: 0;
+  --lumi-sys-typography-type-scale--label-l-opsz: 17;
+
+  --lumi-sys-typography-type-scale--label-m-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--label-m-font-size: 0.9375rem;
+  --lumi-sys-typography-type-scale--label-m-line-height: 1.25rem;
+  --lumi-sys-typography-type-scale--label-m-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--label-m-font-weight: 370;
+  --lumi-sys-typography-type-scale--label-m-font-wght: 370;
+  --lumi-sys-typography-type-scale--label-m-font-width: 92;
+  --lumi-sys-typography-type-scale--label-m-font-rond: 0;
+  --lumi-sys-typography-type-scale--label-m-opsz: 15;
+
+  --lumi-sys-typography-type-scale--label-s-font-name: 'Google Sans Flex';
+  --lumi-sys-typography-type-scale--label-s-font-size: 0.8125rem;
+  --lumi-sys-typography-type-scale--label-s-line-height: 1.25rem;
+  --lumi-sys-typography-type-scale--label-s-font-tracking: 0rem;
+  --lumi-sys-typography-type-scale--label-s-font-weight: 370;
+  --lumi-sys-typography-type-scale--label-s-font-wght: 370;
+  --lumi-sys-typography-type-scale--label-s-font-width: 92;
+  --lumi-sys-typography-type-scale--label-s-font-rond: 0;
+  --lumi-sys-typography-type-scale--label-s-opsz: 13;
+
+  --lumi-sys-opacity-state--hover: 0.08;
+  --lumi-sys-opacity-state--focus: 0.08;
+  --lumi-sys-opacity-state--pressed: 0.12;
+  --lumi-sys-opacity-state--disabled: 0.12;
+  --lumi-sys-opacity-state--disabled-label: 0.38;
+
+  --lumi-sys-color--code-background: #000000;
+  --lumi-sys-color--code-primary-text: #ffffff;
+  --lumi-sys-color--code-blue-text: #4fa0ff;
+  --lumi-sys-color--code-green-text: #60d673;
+  --lumi-sys-color--code-grey-text: #808080;
+  --lumi-sys-color--code-pink-text: #ff96da;
+  --lumi-sys-color--code-purple-text: #969dff;
+  --lumi-sys-color--code-red-text: #ff5a59;
+  --lumi-sys-color--code-yellow-text: #ffdb0f;
+
+  --lumi-sys-color--chart-series-1: #2575fc;
+  --lumi-sys-color--chart-series-2: #5b6e9e;
+  --lumi-sys-color--chart-series-3: #228a49;
+  --lumi-sys-color--chart-series-4: #62991b;
+  --lumi-sys-color--chart-series-5: #1e564d;
+  --lumi-sys-color--chart-series-6: #526a45;
+  --lumi-sys-color--chart-series-7: #2780c4;
+  --lumi-sys-color--chart-series-8: #997112;
+  --lumi-sys-color--chart-series-9: #705ec2;
+  --lumi-sys-color--chart-series-10: #c84288;
+}
+
+/* ============================================================
+ * 3. DARK TOKENS  (REMAPPED to :root — Decision D3)
+ *    Canvas / Chart.js / D3 read getComputedStyle(document.documentElement);
+ *    the theme-sync listener sets data-theme="dark" on <html>, so dark values
+ *    MUST live on :root (not scoped to body) to prevent black-chart regressions.
+ * ============================================================ */
+:root[data-theme="dark"],
+body.dark-mode,
+:root[data-theme="dark"] body {
+  --body-bg: #0f0f0f;
+  --lumi-sys-elevation--level1: 0 0 20px 0 rgba(0, 0, 0, 0.28);
+  --lumi-sys-elevation--level2: 0 0 20px 0 rgba(0, 0, 0, 0.40);
+
+  --lumi-sys-color--surface: #0f0f0f;
+  --lumi-sys-color--surface-dim: #141414;
+  --lumi-sys-color--surface-bright: #1c1c1c;
+  --lumi-sys-color--surface-background: #0f0f0f;
+  --lumi-sys-color--surface-accent: #14204f;
+  --lumi-sys-color--surface-container: #141414;
+  --lumi-sys-color--surface-container-high: #1c1c1c;
+  --lumi-sys-color--surface-translucent: rgba(24, 24, 27, 0.88);
+  --lumi-sys-color--on-surface: #e0e0e0;
+  --lumi-sys-color--on-surface-default: #e0e0e0;
+  --lumi-sys-color--on-surface-variant: rgba(255, 255, 255, 0.55);
+  --lumi-sys-color--on-surface-de-emphasis: rgba(255, 255, 255, 0.55);
+  --lumi-sys-color--on-surface-low: rgba(255, 255, 255, 0.12);
+  --lumi-sys-color--positive: #0ebc5f;
+  --lumi-sys-color--positive-container: #002220;
+  --lumi-sys-color--on-positive-container: #0ebc5f;
+  --lumi-sys-color--error: #ff4c45;
+  --lumi-sys-color--error-container: #3c0202;
+  --lumi-sys-color--on-error-container: #ff4c45;
+  --lumi-sys-color--accent: #1f3b9b;
+  --lumi-sys-color--accent-container: #192967;
+  --lumi-sys-color--accent-fixed: #3186ff;
+  --lumi-sys-color--primary: #9dd2ff;
+  --lumi-sys-color--on-primary: #192967;
+  --lumi-sys-color--black: #000000;
+  --lumi-sys-color--white: #ffffff;
+  --lumi-sys-color--outline: #9a9b9c;
+  --lumi-sys-color--stroke-default: #2d2f38;
+
+  --lumi-sys-color--code-background: #141414;
+  --lumi-sys-color--code-primary-text: #ffffff;
+  --lumi-sys-color--code-blue-text: #4fa0ff;
+  --lumi-sys-color--code-green-text: #60d673;
+  --lumi-sys-color--code-grey-text: #808080;
+  --lumi-sys-color--code-pink-text: #ff96da;
+  --lumi-sys-color--code-purple-text: #969dff;
+  --lumi-sys-color--code-red-text: #ff5a59;
+  --lumi-sys-color--code-yellow-text: #ffdb0f;
+
+  --lumi-sys-color--chart-series-1: #9dd2ff;
+  --lumi-sys-color--chart-series-2: #96a7d6;
+  --lumi-sys-color--chart-series-3: #50e389;
+  --lumi-sys-color--chart-series-4: #c8f585;
+  --lumi-sys-color--chart-series-5: #f5f2e6;
+  --lumi-sys-color--chart-series-6: #dcd8c0;
+  --lumi-sys-color--chart-series-7: #82c7ff;
+  --lumi-sys-color--chart-series-8: #f5d77f;
+  --lumi-sys-color--chart-series-9: #d9ceff;
+  --lumi-sys-color--chart-series-10: #ffa6d7;
+}
+
+/* ============================================================
+ * 3b. OS-LEVEL DARK FALLBACK  (prefers-color-scheme)
+ *     A prior refactor introduced this stylesheet and moved the dark tokens onto
+ *     :root[data-theme="dark"], but dropped the @media (prefers-color-scheme:
+ *     dark) trigger that widgets previously carried in their own <style>.
+ *     Inline widgets whose host sends no set-theme / data-theme message therefore
+ *     stayed on the light --surface (#fdfcfc), rendering white in dark mode.
+ *     Re-apply the dark values on OS dark; an explicit host data-theme="light"
+ *     still opts back to light. Keep in sync with the :root[data-theme="dark"]
+ *     block above.
+ * ============================================================ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --body-bg: #0f0f0f;
+    --lumi-sys-elevation--level1: 0 0 20px 0 rgba(0, 0, 0, 0.28);
+    --lumi-sys-elevation--level2: 0 0 20px 0 rgba(0, 0, 0, 0.40);
+
+    --lumi-sys-color--surface: #0f0f0f;
+    --lumi-sys-color--surface-dim: #141414;
+    --lumi-sys-color--surface-bright: #1c1c1c;
+    --lumi-sys-color--surface-background: #0f0f0f;
+    --lumi-sys-color--surface-accent: #14204f;
+    --lumi-sys-color--surface-container: #141414;
+    --lumi-sys-color--surface-container-high: #1c1c1c;
+    --lumi-sys-color--surface-translucent: rgba(24, 24, 27, 0.88);
+    --lumi-sys-color--on-surface: #e0e0e0;
+    --lumi-sys-color--on-surface-default: #e0e0e0;
+    --lumi-sys-color--on-surface-variant: rgba(255, 255, 255, 0.55);
+    --lumi-sys-color--on-surface-de-emphasis: rgba(255, 255, 255, 0.55);
+    --lumi-sys-color--on-surface-low: rgba(255, 255, 255, 0.12);
+    --lumi-sys-color--positive: #0ebc5f;
+    --lumi-sys-color--positive-container: #002220;
+    --lumi-sys-color--on-positive-container: #0ebc5f;
+    --lumi-sys-color--error: #ff4c45;
+    --lumi-sys-color--error-container: #3c0202;
+    --lumi-sys-color--on-error-container: #ff4c45;
+    --lumi-sys-color--accent: #1f3b9b;
+    --lumi-sys-color--accent-container: #192967;
+    --lumi-sys-color--accent-fixed: #3186ff;
+    --lumi-sys-color--primary: #9dd2ff;
+    --lumi-sys-color--on-primary: #192967;
+    --lumi-sys-color--black: #000000;
+    --lumi-sys-color--white: #ffffff;
+    --lumi-sys-color--outline: #9a9b9c;
+    --lumi-sys-color--stroke-default: #2d2f38;
+
+    --lumi-sys-color--code-background: #141414;
+    --lumi-sys-color--code-primary-text: #ffffff;
+    --lumi-sys-color--code-blue-text: #4fa0ff;
+    --lumi-sys-color--code-green-text: #60d673;
+    --lumi-sys-color--code-grey-text: #808080;
+    --lumi-sys-color--code-pink-text: #ff96da;
+    --lumi-sys-color--code-purple-text: #969dff;
+    --lumi-sys-color--code-red-text: #ff5a59;
+    --lumi-sys-color--code-yellow-text: #ffdb0f;
+
+    --lumi-sys-color--chart-series-1: #9dd2ff;
+    --lumi-sys-color--chart-series-2: #96a7d6;
+    --lumi-sys-color--chart-series-3: #50e389;
+    --lumi-sys-color--chart-series-4: #c8f585;
+    --lumi-sys-color--chart-series-5: #f5f2e6;
+    --lumi-sys-color--chart-series-6: #dcd8c0;
+    --lumi-sys-color--chart-series-7: #82c7ff;
+    --lumi-sys-color--chart-series-8: #f5d77f;
+    --lumi-sys-color--chart-series-9: #d9ceff;
+    --lumi-sys-color--chart-series-10: #ffa6d7;
+  }
+}
+
+/* Dark mode slider thumb override */
+:root[data-theme="dark"] .lumi-slider::-webkit-slider-thumb,
+body.dark-mode .lumi-slider::-webkit-slider-thumb {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='%23ffffff'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lumi-slider::-webkit-slider-thumb {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='%23ffffff'/%3E%3C/svg%3E");
+  }
+}
+
+/* ============================================================
+ * 4. SHORT DIAGRAM / CHART ALIASES
+ *    Legacy diagram.md and chart.jinja2 reference short names such as
+ *    --surface, --on-surface, --chart-1..10, --primary, --r-full. These MUST
+ *    resolve to the canonical --lumi-sys-color--* tokens (which flip in dark
+ *    mode) — otherwise every diagram var() falls back to black (historical
+ *    mass-regression bug #4). Light-hex fallbacks are a last resort only.
+ * ============================================================ */
+:root {
+  /* surfaces */
+  --surface: var(--lumi-sys-color--surface, #fdfcfc);
+  --surface-dim: var(--lumi-sys-color--surface-dim, #f2f0f0);
+  --surface-bright: var(--lumi-sys-color--surface-bright, #ffffff);
+  --surface-container: var(--lumi-sys-color--surface-container, #f2f0f0);
+  --surface-container-high: var(--lumi-sys-color--surface-container-high, #e6e6e6);
+  --surface-container-lowest: var(--lumi-sys-color--surface, #ffffff);
+  --surface-accent: var(--lumi-sys-color--surface-accent, #9dd2ff);
+  --surface-translucent: var(--lumi-sys-color--surface-translucent, rgba(255, 255, 255, 0.88));
+  --surface-glass: var(--lumi-sys-color--surface-translucent, rgba(255, 255, 255, 0.88));
+  /* foreground */
+  --on-surface: var(--lumi-sys-color--on-surface, #000000);
+  --on-surface-variant: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55));
+  --on-surface-low: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08));
+  /* accents / brand */
+  --primary: var(--lumi-sys-color--primary, #3186ff);
+  --primary-container: var(--lumi-sys-color--accent-container, #dcf1ff);
+  --accent: var(--lumi-sys-color--accent, #9dd2ff);
+  --accent-container: var(--lumi-sys-color--accent-container, #dcf1ff);
+  --accent-fixed: var(--lumi-sys-color--accent-fixed, #3186ff);
+  /* status */
+  --positive: var(--lumi-sys-color--positive, #008052);
+  --positive-container: var(--lumi-sys-color--positive-container, #daf9d4);
+  --error: var(--lumi-sys-color--error, #de2d29);
+  --error-container: var(--lumi-sys-color--error-container, #ffdeec);
+  /* structure */
+  --outline: var(--lumi-sys-color--outline, #727676);
+  --stroke-default: var(--lumi-sys-color--stroke-default, #e3e3e3);
+  /* chart series 1..10 */
+  --chart-1: var(--lumi-sys-color--chart-series-1, #2575fc);
+  --chart-2: var(--lumi-sys-color--chart-series-2, #5b6e9e);
+  --chart-3: var(--lumi-sys-color--chart-series-3, #228a49);
+  --chart-4: var(--lumi-sys-color--chart-series-4, #62991b);
+  --chart-5: var(--lumi-sys-color--chart-series-5, #1e564d);
+  --chart-6: var(--lumi-sys-color--chart-series-6, #526a45);
+  --chart-7: var(--lumi-sys-color--chart-series-7, #2780c4);
+  --chart-8: var(--lumi-sys-color--chart-series-8, #997112);
+  --chart-9: var(--lumi-sys-color--chart-series-9, #705ec2);
+  --chart-10: var(--lumi-sys-color--chart-series-10, #c84288);
+  /* code palette */
+  --code-background: var(--lumi-sys-color--code-background, #000000);
+  --code-primary-text: var(--lumi-sys-color--code-primary-text, #ffffff);
+  /* spacing shorthands */
+  --spacing-xs: var(--lumi-sys-spacing--xs, 4px);
+  --spacing-s: var(--lumi-sys-spacing--s, 8px);
+  --spacing-m: var(--lumi-sys-spacing--m, 12px);
+  --spacing-l: var(--lumi-sys-spacing--l, 16px);
+  --spacing-xl: var(--lumi-sys-spacing--xl, 20px);
+  /* radius shorthands */
+  --r-container: var(--lumi-sys-shape--xl-max, 40px);
+  --r-xl: var(--lumi-sys-shape--xl, 28px);
+  --r-l: var(--lumi-sys-shape--large-max, 24px);
+  --r-m: var(--lumi-sys-shape--large, 16px);
+  --r-s: var(--lumi-sys-shape--small, 8px);
+  --r-full: var(--lumi-sys-shape--full, 999px);
+}
+
+/* ============================================================
+ * 5. IN-SCOPE PRE-BAKED COMPONENT CLASSES
+ *    Interactive controls + simple display components only (Decision D5).
+ *    Complex components (timeline, sequence, stepper, pros-cons, hero, HUD,
+ *    hotspot, media grid) are intentionally excluded.
+ * ============================================================ */
+
+/* Global font rendering quality + themed surface backdrop.
+ * background/color MUST be set here (SSoT) so the widget backdrop follows the
+ * light/dark surface token deterministically. Without this, a widget whose
+ * model-generated markup forgets `background: var(--surface)` on its root
+ * container falls back to the browser-default white body, producing a broken
+ * dark mode (light header/chart area behind a dark card). Regression source:
+ * batch1 PB-A02 dark. */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  background: var(--body-bg, transparent) !important;
+  color: var(--on-surface) !important;
+  /* Auto-resizing iframe: content grows the frame, never scrolls the document.
+   * Model widgets already emit this; declared here as the SSoT default. */
+  overflow-y: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+}
+
+.widget-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding-inline: 0 !important;
+  box-sizing: border-box;
+}
+
+/* ============================================================
+ * SCROLLBAR DISCIPLINE (single source of truth)
+ *   Long lists/cards flow and let the iframe auto-resize (see the C++
+ *   NeutralizeInnerScroll pass, which removes accidental tiny scroll boxes).
+ *   For LEGITIMATE overflow that remains (wide tables, code, pan-containers,
+ *   large >=240px viewports) render a slim, theme-aware scrollbar.
+ *   One token carries the correct light/dark contrast (the auto-flipped
+ *   stroke token is too dark on #0f0f0f), referenced once = SSoT.
+ * ============================================================ */
+:root { --lumi-scrollbar-thumb: rgba(0, 0, 0, 0.20); }
+:root[data-theme="dark"], body.dark-mode { --lumi-scrollbar-thumb: rgba(255, 255, 255, 0.20); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --lumi-scrollbar-thumb: rgba(255, 255, 255, 0.20); }
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--lumi-scrollbar-thumb) transparent;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background-color: var(--lumi-scrollbar-thumb);
+  border-radius: var(--lumi-sys-shape--full, 999px);
+}
+
+/* --- Buttons --- */
+/* Universal button fallback (element specificity 0,0,1) — beats `* { padding: 0 }`
+   author resets (0,0,0) while still yielding to any author class selector (0,1,0). */
+button {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lumi-sys-spacing--xs, 6px);
+  min-height: 36px;
+  padding: 6px 16px;
+  font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--on-surface, #000000);
+  background-color: var(--surface-bright, #ffffff);
+  border: 1px solid var(--stroke-default, #e3e3e3);
+  border-radius: var(--lumi-sys-shape--full, 999px);
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+button:hover {
+  background-color: var(--surface-container-high, #e6e6e6);
+}
+button.active, button.is-active, button.selected, button.is-selected, button[aria-pressed="true"], button[aria-selected="true"] {
+  background-color: var(--accent-container, #dcf1ff);
+  color: var(--accent-fixed, #3186ff);
+  border-color: transparent;
+}
+
+.lumi-btn, [class^="lumi-btn-"], [class*=" lumi-btn-"] { display: inline-flex; align-items: center; justify-content: center; gap: var(--lumi-sys-spacing--s, 8px); min-height: 40px; padding: 0px 20px; font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 14px; font-weight: 500; line-height: 20px; border-radius: var(--lumi-sys-shape--full, 999px); border: 1px solid var(--lumi-sys-color--stroke-default, #e3e3e3); cursor: pointer; user-select: none; transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; text-decoration: none; box-sizing: border-box; white-space: nowrap; }
+.lumi-btn:active, .lumi-btn.is-pressed, [class^="lumi-btn-"]:active, [class*=" lumi-btn-"]:active { transform: scale(0.98); }
+.lumi-btn--tonal, .lumi-btn-tonal, .lumi-btn--secondary, .lumi-btn-secondary, [class^="lumi-btn-"], [class*=" lumi-btn-"] { background-color: var(--lumi-sys-color--surface-bright, #ffffff); color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-btn--tonal:hover, .lumi-btn-tonal:hover, .lumi-btn--secondary:hover, .lumi-btn-secondary:hover, [class^="lumi-btn-"]:hover, [class*=" lumi-btn-"]:hover { background-color: var(--lumi-sys-color--surface-container-high, #e6e6e6); }
+.lumi-btn--accent, .lumi-btn-accent, .lumi-btn--primary, .lumi-btn-primary { background-color: var(--lumi-sys-color--accent, #9dd2ff); color: var(--lumi-sys-color--on-surface-default, #000000); border-color: transparent; }
+.lumi-btn--accent:hover, .lumi-btn-accent:hover, .lumi-btn--primary:hover, .lumi-btn-primary:hover { background-color: var(--lumi-sys-color--accent-container, #dcf1ff); }
+.lumi-btn--bright, .lumi-btn-bright { background-color: var(--lumi-sys-color--surface-bright, #ffffff); color: var(--lumi-sys-color--on-surface-default, #000000); border-color: var(--lumi-sys-color--stroke-default, #e3e3e3); box-shadow: none; }
+.lumi-btn--bright:hover, .lumi-btn-bright:hover { background-color: var(--lumi-sys-color--surface-container-high, #e6e6e6); }
+.lumi-btn--ghost, .lumi-btn-ghost, .lumi-btn--on-surface { background-color: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.04)); color: var(--lumi-sys-color--on-surface-default, #000000); border-color: transparent; }
+.lumi-btn--ghost:hover, .lumi-btn-ghost:hover, .lumi-btn--on-surface:hover { background-color: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-btn--translucent { background-color: rgba(255, 255, 255, 0.25); backdrop-filter: blur(12px); color: var(--lumi-sys-color--on-surface-default, #000000); border-color: rgba(255, 255, 255, 0.3); }
+.lumi-btn--translucent:hover { background-color: rgba(255, 255, 255, 0.35); }
+.lumi-btn--small, .lumi-btn-small { min-height: 36px; padding: 0px 16px; font-size: 13px; line-height: 18px; gap: var(--lumi-sys-spacing--xs, 4px); }
+.lumi-btn--xsmall, .lumi-btn-xsmall { min-height: 24px; padding: 0px 10px; font-size: 11px; line-height: 16px; gap: 4px; }
+/* Toggleable Buttons */
+.lumi-btn.is-selected,
+.lumi-btn.selected,
+.lumi-btn.is-active,
+.lumi-btn.active,
+.lumi-btn[aria-pressed="true"],
+.lumi-btn[aria-selected="true"] {
+  background-color: var(--lumi-sys-color--accent-container, #dcf1ff);
+  color: var(--lumi-sys-color--on-surface-default, #000000);
+  border: none;
+  box-shadow: none;
+}
+.lumi-btn.is-selected:hover,
+.lumi-btn.selected:hover,
+.lumi-btn.is-active:hover,
+.lumi-btn.active:hover,
+.lumi-btn[aria-pressed="true"]:hover,
+.lumi-btn[aria-selected="true"]:hover {
+  background-color: var(--lumi-sys-color--accent, #9dd2ff);
+  color: var(--lumi-sys-color--on-surface-default, #000000);
+}
+.lumi-btn.is-selected:active,
+.lumi-btn.selected:active,
+.lumi-btn[aria-pressed="true"]:active {
+  transform: scale(0.98);
+}
+
+:root[data-theme="dark"] .lumi-btn.is-selected,
+:root[data-theme="dark"] .lumi-btn.selected,
+:root[data-theme="dark"] .lumi-btn[aria-pressed="true"],
+body.dark-mode .lumi-btn.is-selected,
+body.dark-mode .lumi-btn.selected,
+body.dark-mode .lumi-btn[aria-pressed="true"],
+.lumi-theme-dark .lumi-btn.is-selected,
+.lumi-theme-dark .lumi-btn.selected,
+.lumi-theme-dark .lumi-btn[aria-pressed="true"] {
+  background-color: var(--lumi-sys-color--accent-container, #004a77);
+  color: var(--lumi-sys-color--on-surface-default, #ffffff);
+  border: none;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .lumi-btn.is-selected:hover,
+:root[data-theme="dark"] .lumi-btn.selected:hover,
+:root[data-theme="dark"] .lumi-btn[aria-pressed="true"]:hover,
+body.dark-mode .lumi-btn.is-selected:hover,
+body.dark-mode .lumi-btn.selected:hover,
+body.dark-mode .lumi-btn[aria-pressed="true"]:hover,
+.lumi-theme-dark .lumi-btn.is-selected:hover,
+.lumi-theme-dark .lumi-btn.selected:hover,
+.lumi-theme-dark .lumi-btn[aria-pressed="true"]:hover {
+  background-color: var(--lumi-sys-color--accent, #9dd2ff);
+  color: #000000;
+}
+
+/* --- Switch --- */
+.lumi-switch { display: inline-flex; align-items: center; gap: var(--lumi-sys-spacing--s, 8px); cursor: pointer; font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 15px; color: var(--lumi-sys-color--on-surface-default, #000000); user-select: none; }
+.lumi-switch input[type="checkbox"] { position: absolute; opacity: 0; width: 0px; height: 0px; pointer-events: none; }
+.lumi-switch__track { position: relative; display: inline-flex; align-items: center; width: 52px; height: 32px; background-color: var(--lumi-sys-color--surface-dim, #f2f0f0); border: 2px solid var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)); border-radius: var(--lumi-sys-shape--full, 999px); transition: background-color 0.2s, border-color 0.2s; flex-shrink: 0; box-sizing: border-box; }
+.lumi-switch__thumb, .lumi-switch__track::after { content: ""; position: absolute; top: 50%; left: 6px; transform: translateY(-50%); width: 16px; height: 16px; border-radius: 50%; background-color: var(--lumi-sys-color--on-surface-variant, #757575); transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.lumi-switch input[type="checkbox"]:checked + .lumi-switch__track { background-color: var(--lumi-sys-color--accent-fixed, #3186ff); border-color: transparent; }
+.lumi-switch input[type="checkbox"]:checked + .lumi-switch__track .lumi-switch__thumb, .lumi-switch input[type="checkbox"]:checked + .lumi-switch__track::after { left: 22px; width: 24px; height: 24px; background-color: rgb(255, 255, 255); }
+.lumi-switch input[type="checkbox"]:disabled + .lumi-switch__track { opacity: var(--lumi-sys-opacity-state--disabled, 0.38); cursor: not-allowed; }
+.lumi-switch--small .lumi-switch__track, .lumi-switch--mini .lumi-switch__track { width: 32px; height: 20px; }
+.lumi-switch--small .lumi-switch__thumb, .lumi-switch--small .lumi-switch__track::after, .lumi-switch--mini .lumi-switch__thumb, .lumi-switch--mini .lumi-switch__track::after { width: 12px; height: 12px; left: 2px; }
+.lumi-switch--small input[type="checkbox"]:checked + .lumi-switch__track .lumi-switch__thumb, .lumi-switch--small input[type="checkbox"]:checked + .lumi-switch__track::after, .lumi-switch--mini input[type="checkbox"]:checked + .lumi-switch__track .lumi-switch__thumb, .lumi-switch--mini input[type="checkbox"]:checked + .lumi-switch__track::after { left: 12px; width: 16px; height: 16px; }
+
+/* --- Checkbox --- */
+.lumi-checkbox-label { display: inline-flex; align-items: center; gap: var(--lumi-sys-spacing--s, 8px); cursor: pointer; font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 15px; color: var(--lumi-sys-color--on-surface-default, #000000); user-select: none; }
+.lumi-checkbox-label input[type="checkbox"] { position: absolute; opacity: 0; width: 0px; height: 0px; pointer-events: none; }
+.lumi-checkbox { position: relative; width: 24px; height: 24px; border-radius: var(--lumi-sys-shape--small, 8px); border: 2px solid var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); background-color: transparent; transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; }
+.lumi-checkbox-label:hover .lumi-checkbox { background-color: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.04)); border-color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-checkbox-label input[type="checkbox"]:checked ~ .lumi-checkbox, .lumi-checkbox-label input[type="checkbox"]:indeterminate ~ .lumi-checkbox, .lumi-checkbox.is-indeterminate { background-color: var(--lumi-sys-color--on-surface-default, #000000); border-color: transparent; }
+.lumi-checkbox .lumi-checkmark { font-size: 18px; line-height: 1; color: var(--lumi-sys-color--surface, #ffffff); fill: var(--lumi-sys-color--surface, #ffffff); display: none; user-select: none; }
+.lumi-checkbox-label input[type="checkbox"]:checked ~ .lumi-checkbox .lumi-checkmark, .lumi-checkbox-label input[type="checkbox"]:checked ~ .lumi-checkbox .lumi-checkbox__check { display: block; }
+.lumi-checkbox-label input[type="checkbox"]:indeterminate ~ .lumi-checkbox .lumi-checkbox__indeterminate, .lumi-checkbox.is-indeterminate .lumi-checkbox__indeterminate { display: block; }
+.lumi-checkbox-label input[type="checkbox"]:disabled ~ .lumi-checkbox, .lumi-checkbox-label input[type="checkbox"]:disabled ~ span { opacity: var(--lumi-sys-opacity-state--disabled, 0.38); cursor: not-allowed; }
+
+/* --- Slider --- */
+.lumi-slider-container { display: flex; align-items: center; gap: var(--lumi-sys-spacing--m, 16px); width: 100%; }
+.lumi-slider-row { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xs, 4px); width: 100%; }
+.lumi-slider-label { font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 15px; font-weight: 400; color: var(--lumi-sys-color--on-surface-default, #000000); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lumi-slider { appearance: none; width: calc(100% + 28px); margin-left: -14px; margin-right: -14px; height: 40px; background: transparent; cursor: pointer; box-sizing: border-box; }
+.lumi-slider:focus { outline: none; }
+.lumi-slider::-webkit-slider-runnable-track { height: 4px; --thumb-center: calc(14px + (100% - 28px) * (var(--progress, 50%) / 100%)); --active-end: calc(var(--thumb-center) - 8px + (var(--progress, 50%) / 100%) * 6px); background-image: radial-gradient(circle at calc(100% - 18px) center, var(--lumi-sys-color--on-surface-variant, #757575) 2px, transparent 2.5px), linear-gradient( to right, transparent 0, transparent 14px, var(--lumi-sys-color--on-surface-default, #000000) 14px, var(--lumi-sys-color--on-surface-default, #000000) var(--active-end), transparent var(--active-end), transparent calc(var(--thumb-center) + 8px), var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)) calc(var(--thumb-center) + 8px), var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)) calc(100% - 16px), transparent calc(100% - 16px), transparent 100% ); border-radius: var(--lumi-sys-shape--full, 999px); border-width: medium; border-style: none; border-color: currentcolor; border-image: none; }
+.lumi-slider::-webkit-slider-thumb { appearance: none; width: 32px; height: 32px; border-radius: 50%; background-color: transparent; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='%23000000'/%3E%3C/svg%3E"); background-size: 32px 32px; background-repeat: no-repeat; background-position: center center; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; box-sizing: border-box; margin-top: -14px; cursor: pointer; transition: background-color 0.15s; }
+.lumi-slider:hover::-webkit-slider-thumb { background-color: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-slider:active::-webkit-slider-thumb { background-color: var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.12)); }
+.lumi-slider:disabled { opacity: var(--lumi-sys-opacity-state--disabled, 0.38); cursor: not-allowed; }
+.lumi-slider:disabled::-webkit-slider-thumb { cursor: not-allowed; box-shadow: none; }
+.lumi-slider-value { display: flex; align-items: center; justify-content: center; min-width: 64px; height: 40px; padding: 0px 12px; background-color: var(--lumi-sys-color--surface-dim, #f2f0f0); border-radius: var(--lumi-sys-shape--medium, 16px); font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 15px; line-height: 20px; font-weight: 540; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 15; font-variant-numeric: tabular-nums; color: var(--lumi-sys-color--on-surface-default, #000000); flex-shrink: 0; box-sizing: border-box; }
+
+/* --- Text input --- */
+.lumi-input-group { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xs, 4px); width: 100%; }
+.lumi-input-label { font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 14px; font-weight: 500; line-height: 20px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-input { appearance: none; width: 100%; min-height: 48px; padding: 0px 16px; font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 15px; font-weight: 400; line-height: 22px; color: var(--lumi-sys-color--on-surface-default, #000000); background-color: var(--lumi-sys-color--surface-bright, #ffffff); border: 1px solid var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)); border-radius: var(--lumi-sys-shape--large, 16px); background-clip: padding-box; outline: none; box-sizing: border-box; transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s; }
+.lumi-input::placeholder { color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); opacity: 0.7; }
+.lumi-input:hover { border-color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-input:focus, .lumi-input:focus-visible { border-color: var(--lumi-sys-color--accent-fixed, #3186ff); box-shadow: 0 0 0 2px var(--lumi-sys-color--accent-container, rgba(49, 134, 255, 0.25)); }
+textarea.lumi-input, .lumi-input--area { min-height: 100px; padding: 12px 16px; resize: vertical; line-height: 22px; }
+.lumi-input.is-error, .lumi-input-group.is-error .lumi-input { border-color: var(--lumi-sys-color--error, #ff4c45); }
+.lumi-input-helper { font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif); font-size: 12px; line-height: 16px; color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); }
+.lumi-input-group.is-error .lumi-input-helper, .lumi-input-helper--error { color: var(--lumi-sys-color--error, #ff4c45); }
+.lumi-input:disabled, .lumi-input.is-disabled { opacity: var(--lumi-sys-opacity-state--disabled, 0.38); background-color: var(--lumi-sys-color--surface-dim, #f2f0f0); cursor: not-allowed; }
+
+/* --- Focus ring --- */
+:focus-visible { outline: 2px solid var(--lumi-sys-color--on-surface-default, #000000) !important; outline-offset: 2px !important; box-shadow: none !important; }
+.lumi-btn:focus-visible, .lumi-switch input[type="checkbox"]:focus-visible + .lumi-switch__track, .lumi-checkbox-label input[type="checkbox"]:focus-visible ~ .lumi-checkbox, .lumi-slider:focus-visible::-webkit-slider-thumb, .lumi-input:focus-visible { outline: 2px solid var(--lumi-sys-color--on-surface-default, #000000); outline-offset: 2px; box-shadow: none; }
+
+/* --- Typography: Display / Headline / Body / Label --- */
+.lumi-display-l { font-family: var(--lumi-sys-typography-type-scale--display-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-l-font-size, 2.625rem); line-height: var(--lumi-sys-typography-type-scale--display-l-line-height, 3rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-l-font-weight, 280); font-variation-settings: "wght" 280, "wdth" 100, "opsz" 42, "ROND" 100; }
+.lumi-display-l-emphasized { font-family: var(--lumi-sys-typography-type-scale--display-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-l-font-size, 2.625rem); line-height: var(--lumi-sys-typography-type-scale--display-l-line-height, 3rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-l-font-weight, 280); font-variation-settings: "wght" 280, "wdth" 100, "opsz" 42, "ROND" 100; }
+.lumi-display-m { font-family: var(--lumi-sys-typography-type-scale--display-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-m-font-size, 2.25rem); line-height: var(--lumi-sys-typography-type-scale--display-m-line-height, 2.75rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-m-font-weight, 320); font-variation-settings: "wght" 320, "wdth" 100, "opsz" 36, "ROND" 100; }
+.lumi-display-m-emphasized { font-family: var(--lumi-sys-typography-type-scale--display-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-m-font-size, 2.25rem); line-height: var(--lumi-sys-typography-type-scale--display-m-line-height, 2.75rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-m-font-weight, 320); font-variation-settings: "wght" 320, "wdth" 100, "opsz" 36, "ROND" 100; }
+.lumi-display-s { font-family: var(--lumi-sys-typography-type-scale--display-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-s-font-size, 2rem); line-height: var(--lumi-sys-typography-type-scale--display-s-line-height, 2.375rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-s-font-weight, 360); font-variation-settings: "wght" 360, "wdth" 100, "opsz" 32, "ROND" 100; }
+.lumi-display-s-emphasized { font-family: var(--lumi-sys-typography-type-scale--display-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--display-s-font-size, 2rem); line-height: var(--lumi-sys-typography-type-scale--display-s-line-height, 2.375rem); letter-spacing: var(--lumi-sys-typography-type-scale--display-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--display-s-font-weight, 360); font-variation-settings: "wght" 360, "wdth" 100, "opsz" 32, "ROND" 100; }
+.lumi-headline-l { font-family: var(--lumi-sys-typography-type-scale--headline-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-l-font-size, 1.75rem); line-height: var(--lumi-sys-typography-type-scale--headline-l-line-height, 2.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-l-font-weight, 350); font-variation-settings: "wght" 350, "wdth" 100, "opsz" 28, "ROND" 20; }
+.lumi-headline-l-emphasized { font-family: var(--lumi-sys-typography-type-scale--headline-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-l-font-size, 1.75rem); line-height: var(--lumi-sys-typography-type-scale--headline-l-line-height, 2.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-l-font-weight, 350); font-variation-settings: "wght" 350, "wdth" 100, "opsz" 28, "ROND" 20; }
+.lumi-headline-m { font-family: var(--lumi-sys-typography-type-scale--headline-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-m-font-size, 1.5rem); line-height: var(--lumi-sys-typography-type-scale--headline-m-line-height, 1.75rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-m-font-weight, 380); font-variation-settings: "wght" 380, "wdth" 100, "opsz" 24, "ROND" 20; }
+.lumi-headline-m-emphasized { font-family: var(--lumi-sys-typography-type-scale--headline-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-m-font-size, 1.5rem); line-height: var(--lumi-sys-typography-type-scale--headline-m-line-height, 1.75rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-m-font-weight, 380); font-variation-settings: "wght" 380, "wdth" 100, "opsz" 24, "ROND" 20; }
+.lumi-headline-s { font-family: var(--lumi-sys-typography-type-scale--headline-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-s-font-size, 1.25rem); line-height: var(--lumi-sys-typography-type-scale--headline-s-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-s-font-weight, 470); font-variation-settings: "wght" 470, "wdth" 94, "opsz" 20, "ROND" 20; }
+.lumi-headline-s-emphasized { font-family: var(--lumi-sys-typography-type-scale--headline-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--headline-s-font-size, 1.25rem); line-height: var(--lumi-sys-typography-type-scale--headline-s-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--headline-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--headline-s-font-weight, 470); font-variation-settings: "wght" 470, "wdth" 94, "opsz" 20, "ROND" 20; }
+.lumi-body-l { font-family: var(--lumi-sys-typography-type-scale--body-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-l-font-size, 1.0625rem); line-height: var(--lumi-sys-typography-type-scale--body-l-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--body-l-font-weight, 400); font-variation-settings: "wght" 400, "wdth" 92, "opsz" 17; }
+.lumi-body-l-emphasized { font-family: var(--lumi-sys-typography-type-scale--body-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-l-font-size, 1.0625rem); line-height: var(--lumi-sys-typography-type-scale--body-l-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-l-font-tracking, 0rem); font-weight: 540; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 17; font-variant-numeric: tabular-nums; }
+.lumi-body-m { font-family: var(--lumi-sys-typography-type-scale--body-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-m-font-size, 0.9375rem); line-height: var(--lumi-sys-typography-type-scale--body-m-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--body-m-font-weight, 400); font-variation-settings: "wght" 400, "wdth" 92, "opsz" 15; }
+.lumi-body-m-emphasized { font-family: var(--lumi-sys-typography-type-scale--body-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-m-font-size, 0.9375rem); line-height: var(--lumi-sys-typography-type-scale--body-m-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-m-font-tracking, 0rem); font-weight: 540; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 15; font-variant-numeric: tabular-nums; }
+.lumi-body-s { font-family: var(--lumi-sys-typography-type-scale--body-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-s-font-size, 0.8125rem); line-height: var(--lumi-sys-typography-type-scale--body-s-line-height, 1.0625rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--body-s-font-weight, 400); font-variation-settings: "wght" 400, "wdth" 92, "opsz" 13; }
+.lumi-body-s-emphasized { font-family: var(--lumi-sys-typography-type-scale--body-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--body-s-font-size, 0.8125rem); line-height: var(--lumi-sys-typography-type-scale--body-s-line-height, 1.0625rem); letter-spacing: var(--lumi-sys-typography-type-scale--body-s-font-tracking, 0rem); font-weight: 540; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 13; font-variant-numeric: tabular-nums; }
+.lumi-label-l { font-family: var(--lumi-sys-typography-type-scale--label-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-l-font-size, 1.0625rem); line-height: var(--lumi-sys-typography-type-scale--label-l-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-l-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 17; }
+.lumi-label-l-emphasized { font-family: var(--lumi-sys-typography-type-scale--label-l-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-l-font-size, 1.0625rem); line-height: var(--lumi-sys-typography-type-scale--label-l-line-height, 1.5rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-l-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-l-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 17; }
+.lumi-label-m { font-family: var(--lumi-sys-typography-type-scale--label-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-m-font-size, 0.9375rem); line-height: var(--lumi-sys-typography-type-scale--label-m-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-m-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 15; }
+.lumi-label-m-emphasized { font-family: var(--lumi-sys-typography-type-scale--label-m-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-m-font-size, 0.9375rem); line-height: var(--lumi-sys-typography-type-scale--label-m-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-m-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-m-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 15; }
+.lumi-label-s { font-family: var(--lumi-sys-typography-type-scale--label-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-s-font-size, 0.8125rem); line-height: var(--lumi-sys-typography-type-scale--label-s-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-s-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 13; }
+.lumi-label-s-emphasized { font-family: var(--lumi-sys-typography-type-scale--label-s-font-name, 'Google Sans Flex', sans-serif); font-size: var(--lumi-sys-typography-type-scale--label-s-font-size, 0.8125rem); line-height: var(--lumi-sys-typography-type-scale--label-s-line-height, 1.25rem); letter-spacing: var(--lumi-sys-typography-type-scale--label-s-font-tracking, 0rem); font-weight: var(--lumi-sys-typography-type-scale--label-s-font-weight, 370); font-variation-settings: "wght" 370, "wdth" 92, "opsz" 13; }
+
+/* --- Typography: Monospace / Extended (Google Sans Code) --- */
+.lumi-blockquote { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-style: italic; font-size: 22px; line-height: 30px; font-weight: 300; font-variation-settings: "wght" 300, "opsz" 22, "MONO" 0; }
+.lumi-takeaway { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-style: italic; font-size: 17px; line-height: 24px; font-weight: 400; font-variation-settings: "wght" 400, "opsz" 17, "MONO" 0; }
+.lumi-caption { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-style: italic; font-size: 13px; line-height: 20px; font-weight: 400; font-variation-settings: "wght" 400, "opsz" 13, "MONO" 0; }
+.lumi-code { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-size: 15px; line-height: 20px; font-weight: 400; font-variation-settings: "wght" 400, "MONO" 1; }
+.lumi-bullet { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-size: 15px; line-height: 24px; font-weight: 650; font-variation-settings: "wght" 650, "MONO" 1; }
+
+/* --- Cards & attribution --- */
+.lumi-summary-card { padding: var(--lumi-sys-spacing--l, 16px); background-color: var(--lumi-sys-color--surface-bright, #ffffff); border-radius: var(--lumi-sys-shape--medium, 12px); color: var(--lumi-sys-color--on-surface-default, #000000); font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 15px; line-height: 20px; box-sizing: border-box; }
+.lumi-link-card { display: flex; align-items: center; justify-content: space-between; padding: var(--lumi-sys-spacing--l, 16px); background-color: var(--lumi-sys-color--surface-bright, #ffffff); border-radius: var(--lumi-sys-shape--medium, 12px); text-decoration: none; color: var(--lumi-sys-color--on-surface-default, #000000); transition: background-color 0.15s; box-sizing: border-box; }
+.lumi-link-card:hover { background-color: var(--lumi-sys-color--surface-container-high, #e6e6e6); }
+.lumi-attribution-buffer { margin-top: var(--lumi-sys-spacing--xxl, 24px); font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 13px; color: var(--lumi-sys-color--on-surface-de-emphasis, rgba(0, 0, 0, 0.55)); }
+.lumi-card { background-color: var(--lumi-sys-color--surface-bright, #ffffff); border-radius: var(--lumi-sys-shape--xl-max, 40px); padding: var(--lumi-sys-spacing--3xl, 28px); display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--s, 8px); width: 100%; box-sizing: border-box; }
+.lumi-card.is-prominent, .lumi-card--prominent, .lumi-card.surface-dim { background-color: var(--lumi-sys-color--surface-dim, #f2f0f0); }
+.lumi-card-title { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 20px; font-weight: 500; font-variation-settings: "wght" 470, "wdth" 94, "opsz" 20; color: var(--lumi-sys-color--on-surface, #000000); margin: 0px; }
+.lumi-card-subtitle { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 13px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 13; color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); margin: 0px; }
+.lumi-card-body { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 15px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 15; color: var(--lumi-sys-color--on-surface, #000000); margin: var(--lumi-sys-spacing--xs, 4px) 0 0 0; }
+.lumi-overlay-card { background-color: var(--surface-translucent, rgba(255, 255, 255, 0.88)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--stroke-default); border-radius: var(--lumi-sys-shape--medium, 12px); padding: var(--lumi-sys-spacing--m, 12px) var(--lumi-sys-spacing--l, 16px); color: var(--on-surface); box-shadow: var(--lumi-sys-elevation--level1); box-sizing: border-box; }
+
+/* --- Progress bar --- */
+.lumi-progress-tracker { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xs, 4px); width: 100%; }
+.lumi-progress-bar { width: 100%; height: 8px; background-color: var(--lumi-sys-color--stroke-default, #e3e3e3); border-radius: var(--lumi-sys-shape--full, 999px); overflow: hidden; }
+.lumi-progress-fill { height: 100%; background-color: var(--lumi-sys-color--accent-fixed, #3186ff); border-radius: var(--lumi-sys-shape--full, 999px); transition: width 0.3s; }
+
+/* --- Accordion (card group variant) --- */
+.lumi-accordion-group { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--s, 8px); }
+.lumi-accordion-group .lumi-accordion-item { background-color: var(--lumi-sys-color--surface-container, #f2f0f0); border-radius: var(--lumi-sys-shape--medium, 12px); overflow: hidden; transition: background-color 0.15s; }
+.lumi-accordion-group .lumi-accordion-header { padding: var(--lumi-sys-spacing--l, 16px); font-family: var(--ff-sans, sans-serif); font-size: 15px; font-weight: 540; cursor: pointer; user-select: none; display: flex; justify-content: space-between; align-items: center; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-accordion-group .lumi-accordion-chevron { transition: transform 0.2s; font-size: 12px; }
+.lumi-accordion-group .lumi-accordion-item.active .lumi-accordion-chevron { transform: rotate(180deg); }
+.lumi-accordion-group .lumi-accordion-body { display: none; padding: 0 var(--lumi-sys-spacing--l, 16px) var(--lumi-sys-spacing--l, 16px) var(--lumi-sys-spacing--l, 16px); font-family: var(--ff-sans, sans-serif); font-size: 15px; color: var(--lumi-sys-color--on-surface-de-emphasis, rgba(0, 0, 0, 0.55)); line-height: 20px; }
+.lumi-accordion-group .lumi-accordion-item.active .lumi-accordion-body { display: block; }
+
+/* --- Accordion (borderless list variant) --- */
+.lumi-accordion { display: flex; flex-direction: column; width: 100%; border-top: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-accordion-item { display: flex; flex-direction: column; width: 100%; background: transparent; border-radius: 0px; border-bottom: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-accordion-header { display: flex; justify-content: space-between; align-items: center; padding: var(--lumi-sys-spacing--xl, 20px) 0; cursor: pointer; user-select: none; }
+.lumi-accordion-title { margin: 0px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-accordion-item.active .lumi-accordion-content { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--l, 16px); }
+.lumi-accordion-content { display: none; padding-bottom: var(--lumi-sys-spacing--xxl, 24px); }
+.lumi-accordion-field { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xxs, 2px); }
+.lumi-accordion-field-label { margin: 0px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-accordion-field-val { margin: 0px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+
+/* --- Segmented control --- */
+.lumi-segmented-group { display: flex; background-color: var(--lumi-sys-color--surface-container, #f2f0f0); padding: 4px; border-radius: var(--lumi-sys-shape--full, 999px); gap: 4px; }
+.lumi-segmented-btn { flex: 1 1 0%; padding: 8px 16px; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; border-radius: var(--lumi-sys-shape--full, 999px); background-color: transparent; font-family: var(--ff-sans, sans-serif); font-size: 14px; font-weight: 510; cursor: pointer; color: var(--lumi-sys-color--on-surface-de-emphasis, rgba(0, 0, 0, 0.55)); transition: 0.2s; }
+.lumi-segmented-btn.is-active, .lumi-segmented-btn.active, .lumi-segmented-btn.is-selected, .lumi-segmented-btn.selected, .lumi-segmented-btn[aria-selected="true"] { background-color: var(--lumi-sys-color--surface-bright, #ffffff); color: var(--lumi-sys-color--on-surface-default, #000000); box-shadow: var(--lumi-sys-elevation--level1); }
+
+/* --- Tabs --- */
+.lumi-tab-group { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--4xl, 36px); width: 100%; }
+.lumi-tab-bar { display: flex; gap: var(--lumi-sys-spacing--l, 16px); padding-bottom: 0px; overflow-x: auto; scrollbar-width: none; }
+.lumi-tab-bar::-webkit-scrollbar { display: none; }
+.lumi-tab { height: 40px; padding: 0 var(--lumi-sys-spacing--xl, 20px); display: flex; align-items: center; justify-content: center; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 17px; line-height: 24px; font-weight: 370; font-variation-settings: "wght" 370, "wdth" 92, "opsz" 17; color: var(--lumi-sys-color--on-surface-de-emphasis, rgba(0, 0, 0, 0.55)); background: transparent; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; border-radius: var(--lumi-sys-shape--full, 999px); cursor: pointer; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+.lumi-tab:hover { color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-tab.active, .lumi-tab.is-active, .lumi-tab.is-selected, .lumi-tab.selected, .lumi-tab[aria-selected="true"] { background-color: var(--lumi-sys-color--surface-container-high, #f2f0f0); color: var(--lumi-sys-color--on-surface-default, #000000); font-weight: 510; font-variation-settings: "wght" 510, "wdth" 92, "opsz" 17; }
+.lumi-tab-content { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--m, 12px); padding-top: 0px; padding-bottom: 0px; }
+.lumi-tab-content .lumi-body-l-emphasized, .lumi-tab-content .lumi-headline-s { margin: 0px; }
+.lumi-tab-content .lumi-body-l { margin: 0px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+
+/* --- Callout / pullquote --- */
+.lumi-callout { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xs, 4px); width: 100%; }
+.lumi-callout .lumi-body-l-emphasized { margin: 0px; }
+.lumi-pullquote { display: flex; gap: var(--lumi-sys-spacing--xl, 20px); width: 100%; margin: 0px; }
+.lumi-pullquote-mark { width: 30px; height: 22px; flex-shrink: 0; margin-top: 4px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-pullquote-body { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--l, 16px); flex: 1 1 0%; min-width: 0px; }
+p.lumi-pullquote-text, .lumi-pullquote-text { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-style: italic; font-weight: 300; font-variation-settings: "wght" 300, "opsz" 22, "MONO" 0; color: var(--lumi-sys-color--on-surface-default, #000000); margin: 0px; font-size: 22px !important; line-height: 30px !important; }
+.lumi-pullquote-cite { display: flex; flex-direction: column; font-style: normal; }
+.lumi-pullquote-cite .lumi-de-emphasis { color: var(--lumi-sys-color--on-surface-de-emphasis, rgba(0, 0, 0, 0.55)); }
+
+/* --- Data table (simple) --- */
+.lumi-data-table-container { width: 100%; overflow-x: auto; border-radius: var(--lumi-sys-shape--medium, 12px); border: 1px solid var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)); }
+.lumi-data-table { width: 100%; border-collapse: collapse; font-family: var(--ff-sans, sans-serif); font-size: 14px; text-align: left; }
+.lumi-data-table th { padding: 12px 16px; font-weight: 600; background-color: var(--lumi-sys-color--surface-container, #f2f0f0); border-bottom: 1px solid var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)); color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-data-table td { padding: 12px 16px; border-bottom: 1px solid var(--lumi-sys-color--stroke-default, rgba(0, 0, 0, 0.12)); color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-data-table tr:last-child td { border-bottom-width: medium; border-bottom-style: none; border-bottom-color: currentcolor; }
+
+/* --- Table widget (prose-style) --- */
+.lumi-table-widget { display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--xxl, 24px); width: 100%; }
+.lumi-table-title { margin: 0px; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-table { width: 100%; border-collapse: collapse; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); text-align: left; }
+.lumi-table th { padding: 12px 16px 12px 0px; font-size: 17px; line-height: 24px; font-weight: 540; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 17; color: var(--lumi-sys-color--on-surface-default, #000000); border-bottom: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-table td { padding: 16px 16px 16px 0px; font-size: 17px; line-height: 24px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 17; color: var(--lumi-sys-color--on-surface-default, #000000); border-bottom: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); }
+.lumi-table td:last-child, .lumi-table th:last-child { padding-right: 0px; }
+.lumi-table tr.lumi-table-ellipsis-row td { padding: 16px 0px 0px; border-bottom-width: medium; border-bottom-style: none; border-bottom-color: currentcolor; color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); }
+
+/* --- Luminous Spec Table (Figma 8543-1878) --- */
+.lumi-spec-table-container { width: 100%; overflow-x: auto; background: transparent; }
+.lumi-spec-table { width: 100%; border-collapse: collapse; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); text-align: left; background: transparent; }
+.lumi-spec-table th { padding: 12px 28px 16px 0px; font-size: 17px; line-height: 24px; font-weight: 540; font-variation-settings: "wght" 540, "wdth" 100, "opsz" 17; color: var(--lumi-sys-color--on-surface-default, #000000); border-bottom: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); background: transparent; }
+.lumi-spec-table td { padding: 16px 28px 16px 0px; border-bottom: 1px solid var(--lumi-sys-color--on-surface-low, rgba(0, 0, 0, 0.08)); vertical-align: top; background: transparent; }
+.lumi-spec-table th:last-child, .lumi-spec-table td:last-child { padding-right: 0px; }
+.lumi-spec-label { display: block; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 13px; line-height: 17px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 13; color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); margin-bottom: 2px; }
+.lumi-spec-value { display: block; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 15px; line-height: 20px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 15; color: var(--lumi-sys-color--on-surface-default, #000000); }
+.lumi-spec-table-more { display: flex; align-items: center; justify-content: center; padding: 12px; color: var(--lumi-sys-color--on-surface-variant, rgba(0, 0, 0, 0.55)); font-size: 15px; line-height: 20px; cursor: pointer; }
+
+/* --- Code block --- */
+.lumi-code-block { background-color: var(--lumi-sys-color--code-background, #000000); border-radius: var(--lumi-sys-shape--xl-max, 40px); padding: 32px; display: flex; flex-direction: column; gap: var(--lumi-sys-spacing--l, 16px); width: 100%; box-sizing: border-box; }
+.lumi-code-header { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.lumi-code-lang { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 15px; font-weight: 500; font-variation-settings: "wght" 540, "wdth" 92, "opsz" 15; color: var(--lumi-sys-color--code-primary-text, #ffffff); }
+.lumi-code-copy { background: transparent; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; color: var(--lumi-sys-color--code-primary-text, #ffffff); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 4px; border-radius: var(--lumi-sys-shape--full, 999px); transition: background-color 0.2s; }
+.lumi-code-copy:hover { background-color: rgba(255, 255, 255, 0.1); }
+.lumi-code-snippet { margin: 0px; overflow-x: auto; width: 100%; }
+.lumi-code-snippet code { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-size: 15px; line-height: 20px; color: var(--lumi-sys-color--code-primary-text, #ffffff); display: block; white-space: pre; }
+
+/* --- Section / prose --- */
+.lumi-section { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+.lumi-section h1 { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 28px; line-height: 36px; font-weight: 350; font-variation-settings: "wght" 350, "wdth" 100, "opsz" 28; color: var(--lumi-sys-color--on-surface, #000000); margin-top: var(--lumi-sys-spacing--m, 12px); margin-bottom: var(--lumi-sys-spacing--xxl, 24px); }
+.lumi-section h1:first-child { margin-top: 0px; }
+.lumi-section h2 { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 24px; line-height: 28px; font-weight: 380; font-variation-settings: "wght" 380, "wdth" 100, "opsz" 24; color: var(--lumi-sys-color--on-surface, #000000); margin-top: var(--lumi-sys-spacing--m, 12px); margin-bottom: var(--lumi-sys-spacing--m, 12px); }
+.lumi-section h2:first-child { margin-top: 0px; }
+.lumi-section h3 { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 20px; line-height: 24px; font-weight: 470; font-variation-settings: "wght" 470, "wdth" 94, "opsz" 20; color: var(--lumi-sys-color--on-surface, #000000); margin-top: var(--lumi-sys-spacing--m, 12px); margin-bottom: var(--lumi-sys-spacing--xs, 4px); }
+.lumi-section h3:first-child { margin-top: 0px; }
+.lumi-section p { font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 17px; line-height: 24px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 17; color: var(--lumi-sys-color--on-surface, #000000); margin-top: 0px; margin-bottom: var(--lumi-sys-spacing--m, 12px); }
+.lumi-section p:last-child { margin-bottom: 0px; }
+.lumi-section ul { list-style: none; padding: 0px; margin: 0 0 var(--lumi-sys-spacing--m, 12px) 0; width: 100%; }
+.lumi-section ul:last-child { margin-bottom: 0px; }
+.lumi-section li { position: relative; padding-left: 40px; padding-bottom: 12px; font-family: var(--ff-sans, 'Google Sans Flex', sans-serif); font-size: 17px; line-height: 24px; font-weight: 400; font-variation-settings: "wght" 400, "wdth" 92, "opsz" 17; color: var(--lumi-sys-color--on-surface, #000000); box-sizing: border-box; }
+.lumi-section li:last-child { padding-bottom: 0px; }
+.lumi-section li::before { content: "○"; position: absolute; left: 3.5px; top: 0px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-family: var(--ff-mono, 'Google Sans Code', monospace); font-size: 15px; font-weight: 650; font-variation-settings: "MONO" 1, "wght" 650; color: var(--lumi-sys-color--on-surface, #000000); }
+.lumi-section li ul { margin-top: 12px; margin-bottom: 0px; padding-left: 40px; }
+
+/* --- Chart legend (1:1 series color match) --- */
+.lumi-chart-header, .lumi-chart-title { margin-bottom: 32px; }
+.lumi-chart-legend { display: flex; justify-content: center; align-items: center; gap: 24px; margin-top: 32px; padding-top: 0px; width: 100%; flex-wrap: wrap; }
+.lumi-legend-item { display: inline-flex; align-items: center; gap: 8px; }
+.lumi-legend-dot { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.lumi-legend-dot-swatch { width: 20px; height: 20px; border-radius: 50%; display: block; }
+span.lumi-legend-dot[style*="background"] { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.lumi-legend-label { font-family: var(--ff-mono, 'Google Sans Code', monospace); font-style: italic; font-size: 13px; font-weight: 400; line-height: 20px; color: var(--lumi-sys-color--on-surface, #000000); font-variation-settings: "wght" 400, "opsz" 13, "MONO" 0; font-feature-settings: "kern" 1, "liga" 1; white-space: nowrap; }
+
+/* Canonical themed <select>. Uses element+class specificity (select.lumi-select)
+   so it intentionally wins over any model hand-rolled `.lumi-select` rule: the
+   runtime stylesheet is injected before widget <style> blocks, so a bare
+   `.lumi-select` (same specificity, later) would otherwise override it. This
+   provides appearance:none + a theme-neutral chevron so no native OS arrow leaks. */
+select.lumi-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  width: 100%;
+  padding: var(--lumi-sys-spacing--s, 8px) 40px var(--lumi-sys-spacing--s, 8px)
+    var(--lumi-sys-spacing--m, 12px);
+  border: 1px solid var(--stroke-default);
+  border-radius: var(--r-full, 999px);
+  background-color: var(--surface);
+  color: var(--on-surface);
+  font-family: var(--ff-sans, 'Google Sans Flex', sans-serif);
+  font-size: 15px;
+  line-height: 20px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2380868b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px;
+}
+select.lumi-select:focus-visible {
+  outline: 2px solid var(--lumi-sys-color--accent-fixed, #3186ff);
+  outline-offset: 2px;
+}
+
+/* Toggle / filter chip. Models frequently emit `<button class="lumi-chip">`
+   (or `.lumi-chip-btn`, `.lumi-filter-btn`, `[class^="lumi-chip-"]`, with
+   `.is-active`/`.active`/`.is-selected`) for toggle pills; without a
+   canonical rule these fall back to native (retro) browser button chrome.
+   Theme-aware via runtime tokens so it is correct in light and dark. */
+.lumi-chip,
+[class^="lumi-chip"],
+[class*=" lumi-chip"],
+[class^="lumi-pill"],
+[class*=" lumi-pill"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lumi-sys-spacing--s, 8px);
+  min-height: 32px;
+  padding: 0 16px;
+  font-family: var(--ff-sans, 'Google Sans Flex', 'Google Sans', sans-serif);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--lumi-sys-color--on-surface-default, #1f1f1f);
+  background: var(--lumi-sys-color--surface-dim, #f2f0f0);
+  border: 1px solid transparent;
+  border-radius: var(--lumi-sys-shape--full, 999px);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.lumi-chip:hover,
+[class^="lumi-chip"]:hover,
+[class*=" lumi-chip"]:hover,
+[class^="lumi-pill"]:hover,
+[class*=" lumi-pill"]:hover {
+  background: var(--lumi-sys-color--surface-container-high, #e6e6e6);
+}
+.lumi-chip.is-active,
+.lumi-chip.active,
+.lumi-chip.is-selected,
+.lumi-chip.selected,
+.lumi-chip[aria-pressed="true"],
+.lumi-chip[aria-selected="true"],
+[class^="lumi-chip"].is-active,
+[class^="lumi-chip"].active,
+[class^="lumi-chip"].is-selected,
+[class^="lumi-chip"].selected,
+[class^="lumi-chip"][aria-pressed="true"],
+[class^="lumi-chip"][aria-selected="true"],
+[class*=" lumi-chip"].is-active,
+[class*=" lumi-chip"].active,
+[class*=" lumi-chip"].is-selected,
+[class*=" lumi-chip"].selected,
+[class^="lumi-pill"].is-active,
+[class^="lumi-pill"].active,
+[class*=" lumi-pill"].is-active,
+[class*=" lumi-pill"].active {
+  color: var(--lumi-sys-color--accent-fixed, #3186ff);
+  background: var(--lumi-sys-color--accent-container, rgba(49, 134, 255, 0.14));
+  border-color: transparent;
+  font-weight: 600;
+}
+.lumi-chip:focus-visible,
+[class^="lumi-chip"]:focus-visible,
+[class*=" lumi-chip"]:focus-visible,
+[class^="lumi-pill"]:focus-visible,
+[class*=" lumi-pill"]:focus-visible {
+  outline: 2px solid var(--lumi-sys-color--accent-fixed, #3186ff);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+ * DIAGRAM GUARD — SVG <text> is fill-only.
+ *   An inherited group stroke (e.g. `.node:hover { stroke }` on a <g>)
+ *   otherwise cascades into child <text>, thickening glyph outlines
+ *   (fake-bold) and recoloring the label. Highlight strokes belong on
+ *   shapes (rect/path); text never paints a stroke.
+ * ============================================================ */
+svg text { stroke: none; paint-order: fill; }
+
+</style>
+<style id="lumi-surface-button-fallbacks">
+.widget-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding-inline: 0 !important;
+  box-sizing: border-box;
+}
+:root {
+  --lumi-sys-color--surface-translucent: rgba(255, 255, 255, 0.88);
+  --surface-translucent: var(--lumi-sys-color--surface-translucent, rgba(255, 255, 255, 0.88));
+  --surface-glass: var(--lumi-sys-color--surface-translucent, rgba(255, 255, 255, 0.88));
+}
+:root[data-theme="dark"], body.dark-mode {
+  --lumi-sys-color--surface-translucent: rgba(24, 24, 27, 0.88);
+  --surface-translucent: rgba(24, 24, 27, 0.88);
+  --surface-glass: rgba(24, 24, 27, 0.88);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --lumi-sys-color--surface-translucent: rgba(24, 24, 27, 0.88);
+    --surface-translucent: rgba(24, 24, 27, 0.88);
+    --surface-glass: rgba(24, 24, 27, 0.88);
+  }
+}
+button {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 18px;
+  font-family: var(--ff-sans, 'Google Sans Flex', sans-serif);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--on-surface, #000000);
+  background-color: var(--lumi-sys-color--surface-bright, #ffffff);
+  border: 1px solid var(--stroke-default, #e3e3e3);
+  border-radius: 999px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+button:hover {
+  background-color: var(--surface-container-high, #e6e6e6);
+}
+button.active, button.is-active, button.selected, button.is-selected, button[aria-pressed="true"], button[aria-selected="true"] {
+  background-color: var(--accent-container, #dcf1ff);
+  color: var(--accent-fixed, #3186ff);
+  border-color: transparent;
+}
+.lumi-btn, [class^="lumi-btn-"], [class*=" lumi-btn-"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 18px;
+  background-color: var(--lumi-sys-color--surface-bright, #ffffff);
+  color: var(--on-surface, #000000);
+  border: 1px solid var(--stroke-default, #e3e3e3);
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+.lumi-btn--primary, .lumi-btn-primary {
+  background-color: var(--lumi-sys-color--accent, #9dd2ff);
+  color: var(--lumi-sys-color--on-surface-default, #000000);
+  border-color: transparent;
+}
+.lumi-btn--primary:hover, .lumi-btn-primary:hover {
+  background-color: var(--lumi-sys-color--accent-container, #dcf1ff);
+}
+:where(.lumi-chip, [class^="lumi-chip"], [class*=" lumi-chip"], [class^="lumi-pill"], [class*=" lumi-pill"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 16px;
+  font-family: var(--ff-sans, 'Google Sans Flex', sans-serif);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--on-surface, #1f1f1f);
+  background: var(--surface-dim, #f2f0f0);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+:where(.lumi-chip.is-active, .lumi-chip.active, [class^="lumi-chip"].is-active, [class^="lumi-chip"].active, [class*=" lumi-chip"].is-active, [class*=" lumi-chip"].active, [class^="lumi-pill"].is-active, [class^="lumi-pill"].active) {
+  color: var(--accent-fixed, #3186ff);
+  background: var(--accent-container, rgba(49, 134, 255, 0.14));
+  border-color: transparent;
+  font-weight: 600;
+}
+</style>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2D-to-3D Spatial Animation & Camera Choreography Studio</title>
+  <!-- Three.js r146 global build (+ OrbitControls): 3D scenes -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.146.0/three.min.js"
+    onerror="let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js';document.head.appendChild(s)"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/controls/OrbitControls.js"
+    onerror="console.warn('OrbitControls failed to load')"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-y: hidden;
+      font-family: var(--ff-sans, system-ui, -apple-system, sans-serif);
+    }
+
+    .widget-container {
+      width: 100%;
+      max-width: 708px;
+      min-height: 280px;
+      margin: 0 auto;
+      padding-inline: 0;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-l, 16px);
+    }
+
+    .studio-deck {
+      background-color: var(--surface-bright);
+      border-radius: var(--r-container, 40px);
+      padding: var(--spacing-xl, 20px);
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-l, 16px);
+    }
+
+    .studio-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--spacing-m, 12px);
+    }
+
+    .linter-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--spacing-xs, 4px);
+      padding: 6px 14px;
+      border-radius: var(--r-full, 999px);
+      background-color: var(--positive-container);
+      color: var(--positive);
+      font-family: var(--ff-mono, monospace);
+      font-size: 13px;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .linter-pill.is-error {
+      background-color: var(--error-container);
+      color: var(--error);
+    }
+
+    .linter-pill.is-warn {
+      background-color: var(--surface-dim);
+      color: var(--on-surface);
+    }
+
+    .widget-viewport {
+      position: relative;
+      width: 100%;
+      height: 360px;
+      overflow: hidden;
+      border-radius: var(--r-l, 24px);
+      background-color: var(--surface-dim);
+    }
+
+    .viewport-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #stageCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    #stageCanvas:active {
+      cursor: grabbing;
+    }
+
+    .hud-overlay-top {
+      position: absolute;
+      inset-block-start: 12px;
+      inset-inline-start: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-s, 8px);
+      pointer-events: none;
+    }
+
+    .hud-chip {
+      background-color: var(--surface-translucent);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 6px 12px;
+      border-radius: var(--r-full, 999px);
+      color: var(--on-surface);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: var(--r-full, 999px);
+      display: inline-block;
+    }
+
+    .pip-frame {
+      position: absolute;
+      inset-block-end: 12px;
+      inset-inline-end: 12px;
+      width: 196px;
+      height: 126px;
+      border-radius: var(--r-m, 16px);
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8px 10px;
+      box-sizing: border-box;
+      background: linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 68%, rgba(0,0,0,0.5) 100%);
+    }
+
+    .pip-frame.is-hidden {
+      display: none;
+    }
+
+    .pip-label {
+      color: #ffffff;
+      font-family: var(--ff-mono, monospace);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    }
+
+    .rec-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--r-full, 999px);
+      background-color: var(--error);
+      display: inline-block;
+    }
+
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--spacing-s, 8px);
+      background-color: var(--surface-dim);
+      padding: var(--spacing-m, 12px) var(--spacing-l, 16px);
+      border-radius: var(--r-l, 24px);
+    }
+
+    @media (max-width: 540px) {
+      .telemetry-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .pip-frame {
+        width: 148px;
+        height: 96px;
+      }
+    }
+
+    .telemetry-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .telemetry-val {
+      font-family: var(--ff-mono, monospace);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--on-surface);
+    }
+
+    .tracks-container {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .track-row {
+      display: grid;
+      grid-template-columns: 170px minmax(0, 1fr) 74px;
+      align-items: center;
+      gap: var(--spacing-s, 8px);
+      padding: 6px 12px;
+      border-radius: var(--r-m, 16px);
+      background-color: transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .track-row:hover {
+      background-color: var(--surface-container-high);
+    }
+
+    .track-row.is-active {
+      background-color: var(--accent-container);
+    }
+
+    .track-row.is-collision {
+      background-color: var(--error-container);
+    }
+
+    @media (max-width: 500px) {
+      .track-row {
+        grid-template-columns: 120px minmax(0, 1fr) 64px;
+      }
+    }
+
+    .track-bar-well {
+      position: relative;
+      height: 10px;
+      background-color: var(--on-surface-low);
+      border-radius: var(--r-full, 999px);
+      overflow: hidden;
+    }
+
+    .track-bar-fill {
+      position: absolute;
+      inset-block: 0;
+      border-radius: var(--r-full, 999px);
+      background-color: var(--chart-1);
+    }
+
+    .track-bar-fill.cam-track {
+      background-color: var(--chart-8);
+    }
+
+    .track-bar-fill.door-track {
+      background-color: var(--chart-3);
+    }
+
+    .track-bar-fill.is-locked {
+      background-color: var(--error);
+    }
+
+    .track-playhead {
+      position: absolute;
+      inset-block: 0;
+      width: 2px;
+      background-color: var(--on-surface);
+      pointer-events: none;
+    }
+
+    .jsx-inspector {
+      background-color: var(--surface-dim);
+      border-radius: var(--r-l, 24px);
+      padding: var(--spacing-m, 12px) var(--spacing-l, 16px);
+      font-family: var(--ff-mono, monospace);
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--on-surface);
+      overflow-x: auto;
+    }
+
+    .control-deck {
+      display: flex;
+      flex-direction: column;
+      gap: var(--spacing-m, 12px);
+      padding: var(--spacing-l, 16px);
+      background-color: var(--surface-dim);
+      border-radius: var(--r-l, 24px);
+    }
+
+    .scrubber-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-m, 12px);
+      flex-wrap: wrap;
+    }
+
+    .controls-bottom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing-m, 12px);
+      flex-wrap: wrap;
+    }
+  </style>
+<script id="lumi-os-theme-init">
+(function() {
+  function syncBody() {
+    var dt = document.documentElement.getAttribute('data-theme');
+    if (document.body && (dt === 'dark' || dt === 'light')) {
+      document.body.classList.toggle('dark-mode', dt === 'dark');
+    }
+  }
+  function syncTheme(theme) {
+    if (theme !== 'dark' && theme !== 'light') return;
+    document.documentElement.setAttribute('data-theme', theme);
+    syncBody();
+  }
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(syncBody).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['data-theme']
+    });
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('DOMContentLoaded', syncBody);
+  }
+  try {
+    var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq) {
+      var cur = document.documentElement.getAttribute('data-theme');
+      if (!cur) {
+        syncTheme(mq.matches ? 'dark' : 'light');
+      } else {
+        syncTheme(cur);
+      }
+      if (mq.addEventListener) {
+        mq.addEventListener('change', function(e) {
+          syncTheme(e.matches ? 'dark' : 'light');
+        });
+      }
+    }
+  } catch (e) {}
+  window.addEventListener('message', function(e) {
+    if (e.data && (e.data.type === 'set-theme' || e.data.type === 'APPLY_THEME') && e.data.theme) {
+      syncTheme(e.data.theme);
+    }
+  });
+})();
+</script>
+</head>
+<body>
+  <div class="widget-container">
+    <div class="studio-deck">
+      <!-- Header -->
+      <div class="studio-header" id="header-zone">
+        <div>
+          <h2 class="lumi-headline-m" style="margin: 0; color: var(--on-surface);">Spatial Animation &amp; Camera Choreography</h2>
+          <p class="lumi-body-m" style="margin: 4px 0 0 0; color: var(--on-surface);">Stage <code>/world/apt_01/f1</code> &middot; Declarative 10.0s A* Spline, 2-Bone IK &amp; Catmull-Rom Dolly</p>
+        </div>
+        <div id="linter-badge" class="linter-pill" role="status">
+          <span class="lumi-body-s-emphasized" id="linter-status-text">4D LINTER: PASS (0 Collisions)</span>
+        </div>
+      </div>
+
+      <!-- 3D / 2D Viewport -->
+      <div class="widget-viewport" id="viewport-zone">
+        <div class="viewport-inner" id="viewport-inner">
+          <canvas id="stageCanvas" tabindex="0" aria-label="Interactive 3D Spatial Animation Stage"></canvas>
+
+          <!-- Top HUD Legend -->
+          <div class="hud-overlay-top">
+            <div class="hud-chip lumi-body-s">
+              <span class="swatch-dot" style="background-color: var(--chart-1);"></span>
+              <span>A* Motion Trail (<code>actor_leo</code>)</span>
+            </div>
+            <div class="hud-chip lumi-body-s">
+              <span class="swatch-dot" style="background-color: var(--chart-8);"></span>
+              <span>Dolly Spline (<code>cam_rail_1</code>)</span>
+            </div>
+            <div class="hud-chip lumi-body-s">
+              <span class="swatch-dot" style="background-color: var(--chart-3);"></span>
+              <span>IK Socket &amp; Hinges</span>
+            </div>
+          </div>
+
+          <!-- Camera Dolly PiP Overlay Frame -->
+          <div class="pip-frame" id="pip-overlay">
+            <div class="pip-label">
+              <span><span class="rec-dot"></span> CAM_DOLLY_1 (35mm)</span>
+              <span id="pip-fov-readout">LOOKAT: #head</span>
+            </div>
+            <div class="pip-label">
+              <span id="pip-pos-readout">(1.0, 5.5, 1.7)</span>
+              <span id="pip-time-readout">00:00.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Telemetry Bar (Focal Readout) -->
+      <div class="telemetry-strip" id="telemetry-zone">
+        <div class="telemetry-item">
+          <span class="lumi-body-s" style="color: var(--on-surface-variant);">Actor Pose &amp; Pos</span>
+          <span class="lumi-body-m telemetry-val" id="tel-actor">SEATED (2.0, 2.0, 0.45)</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="lumi-body-s" style="color: var(--on-surface-variant);">Portal &amp; Fridge Hinges</span>
+          <span class="lumi-body-m telemetry-val" id="tel-doors">Door: 0&deg; | Fridge: 0&deg;</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="lumi-body-s" style="color: var(--on-surface-variant);">2-Bone IK Effectors</span>
+          <span class="lumi-body-m telemetry-val" id="tel-ik">L: armrests | R: armrests</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="lumi-body-s" style="color: var(--on-surface-variant);">Dolly Rail (cam_shot_1)</span>
+          <span class="lumi-body-m telemetry-val" id="tel-cam">u=0.00 (1.0, 5.5, 1.7)</span>
+        </div>
+      </div>
+
+      <!-- Synchronized Keyframe Timeline Tracks (Static DOM Emission) -->
+      <div class="tracks-container" role="region" aria-label="Declarative Timeline Tracks">
+        <div class="track-row is-active" data-track-id="1" data-start="0.0" data-end="1.5">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">T1: Stand Up</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill" style="inset-inline-start: 0%; width: 15%;"></div>
+            <div class="track-playhead" id="ph-1" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">0.0–1.5s</span>
+        </div>
+
+        <div class="track-row" data-track-id="2" data-start="1.5" data-end="4.5">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">T2: A* Walk Path</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill" style="inset-inline-start: 15%; width: 30%;"></div>
+            <div class="track-playhead" id="ph-2" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">1.5–4.5s</span>
+        </div>
+
+        <div class="track-row" id="track-row-3" data-track-id="3" data-start="3.2" data-end="4.2">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">T3: Door Swing</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill door-track" id="track-3-fill" style="inset-inline-start: 32%; width: 10%;"></div>
+            <div class="track-playhead" id="ph-3" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">3.2–4.2s</span>
+        </div>
+
+        <div class="track-row" data-track-id="4" data-start="4.5" data-end="7.0">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">T4: Approach Fridge</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill" style="inset-inline-start: 45%; width: 25%;"></div>
+            <div class="track-playhead" id="ph-4" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">4.5–7.0s</span>
+        </div>
+
+        <div class="track-row" data-track-id="5" data-start="7.0" data-end="10.0">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">T5: IK Grasp Drink</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill door-track" style="inset-inline-start: 70%; width: 30%;"></div>
+            <div class="track-playhead" id="ph-5" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">7.0–10.0s</span>
+        </div>
+
+        <div class="track-row" data-track-id="6" data-start="0.0" data-end="10.0">
+          <span class="lumi-body-s-emphasized" style="color: var(--on-surface);">Cam: cam_dolly_1</span>
+          <div class="track-bar-well">
+            <div class="track-bar-fill cam-track" style="inset-inline-start: 0%; width: 100%;"></div>
+            <div class="track-playhead" id="ph-6" style="inset-inline-start: 0%;"></div>
+          </div>
+          <span class="lumi-code" style="font-size: 12px; text-align: end; color: var(--on-surface-variant);">0.0–10.0s</span>
+        </div>
+      </div>
+
+      <!-- Declarative JSX Track Inspector -->
+      <div class="jsx-inspector" id="jsx-readout">
+        &lt;Track id="stand_up" t="0.0..1.5" actor="actor_leo" from="chair_exec#seat_0(Z=0.45m)" to="STAND(Z=0.0m)" /&gt;
+      </div>
+
+      <!-- Control Deck (3 Substantive Controls) -->
+      <div class="control-deck">
+        <!-- Control 1: Timeline Scrubber Slider + Play/Pause -->
+        <div class="scrubber-header">
+          <div style="display: flex; align-items: center; gap: var(--spacing-s, 8px);">
+            <button class="lumi-btn lumi-btn--accent lumi-btn--small" id="play-pause-btn" aria-label="Pause Timeline">Pause</button>
+            <span class="lumi-body-m" style="color: var(--on-surface);">Timeline Scrubber (<i>t</i>)</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: var(--spacing-s, 8px); flex: 1; min-width: 200px; justify-content: flex-end;">
+            <input type="range" id="time-slider" class="lumi-slider" min="0" max="10" step="0.02" value="0" style="--progress: 0%; flex: 1; max-width: 320px;" aria-label="Timeline Scrubber">
+            <div id="time-slider-val" class="lumi-slider-value" style="font-family: var(--ff-mono, monospace);">0.0s</div>
+          </div>
+        </div>
+
+        <!-- Control 2 & 3: View Mode Selector + 4D Temporal Collision Linter Toggle -->
+        <div class="controls-bottom-row">
+          <div style="display: flex; gap: var(--spacing-xs, 4px); flex-wrap: wrap;" role="group" aria-label="Viewport Camera Mode">
+            <button class="lumi-btn lumi-btn--tonal lumi-btn--small togglable is-selected" data-view="split" aria-pressed="true">3D Stage + Camera PiP</button>
+            <button class="lumi-btn lumi-btn--tonal lumi-btn--small togglable" data-view="dolly" aria-pressed="false">1st-Person Camera Dolly</button>
+            <button class="lumi-btn lumi-btn--tonal lumi-btn--small togglable" data-view="blueprint" aria-pressed="false">2D FigJam Blueprint</button>
+          </div>
+
+          <label class="lumi-switch">
+            <input type="checkbox" id="lock-door-switch">
+            <span class="lumi-switch__track"></span>
+            <span class="lumi-body-s" style="color: var(--on-surface);">Lock Door Closed (4D Collision @ <i>t</i>=3.8s)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function getCssVar(name) {
+      if (!name) return '';
+      const clean = name.replace(/^var\(/, '').replace(/\)$/, '').trim();
+      return getComputedStyle(document.documentElement).getPropertyValue(clean.startsWith('--') ? clean : '--' + clean).trim();
+    }
+
+    function showErrorFallback(containerId, error) {
+      console.error(`Render error in ${containerId}:`, error);
+      const container = document.getElementById(containerId);
+      if (container) {
+        const reason = String((error && error.message) || error || 'unknown').replaceAll('"', "'").slice(0, 160);
+        if (container) container.innerHTML = `
+          <div class="error-fallback-card" data-error="${reason}" style="padding: var(--lumi-sys-spacing--l, 16px); background: var(--lumi-sys-color--surface-dim, #f2f0f0); border-radius: var(--lumi-sys-shape--medium, 12px); text-align: center; color: var(--lumi-sys-color--on-surface-variant, rgba(0,0,0,0.55));">
+            <p style="margin: 0;" class="lumi-body-m">Data Unavailable</p>
+            <p style="margin: 4px 0 0 0;" class="lumi-body-s">Unable to render visualization module.</p>
+          </div>`;
+      }
+    }
+
+    function whenReady(globalName, init, zoneId, tries = 100) {
+      if (typeof window[globalName] !== 'undefined') {
+        Promise.resolve().then(init).catch(err => showErrorFallback(zoneId, err));
+        return;
+      }
+      if (tries <= 0) {
+        showErrorFallback(zoneId, new Error(globalName + ' failed to load'));
+        return;
+      }
+      setTimeout(() => whenReady(globalName, init, zoneId, tries - 1), 30);
+    }
+
+    // Central Reactive State
+    const state = {
+      t: 0.0,
+      duration: 10.0,
+      isPlaying: true,
+      viewMode: 'split', // 'split' | 'dolly' | 'blueprint'
+      lockDoorClosed: false,
+      lastFrameTime: performance.now()
+    };
+
+    // Coordinate mapping helper: Stage (x: 0..12, y: 0..6, z: up) -> Three.js World (X: x-6, Y: z, Z: y-3)
+    function stageToWorld(sx, sy, sz = 0) {
+      return new THREE.Vector3(sx - 6.0, sz, sy - 3.0);
+    }
+
+    // Three.js Global Handles
+    let renderer = null;
+    let scene = null;
+    let stageCam = null;
+    let blueprintCam = null;
+    let dollyCam = null;
+    let controls = null;
+
+    // Scene Dynamic Rig Handles
+    let actorRig = null;
+    let connectingDoorPivot = null;
+    let fridgeDoorPivot = null;
+    let coldDrinkMesh = null;
+    let camRigGroup = null;
+    let collisionRingGroup = null;
+    let actorTrailCurve = null;
+    let camRailCurve = null;
+    let waypointMeshes = [];
+
+    function createActorHumanoid(primaryHex, limbHex, skinHex, drinkHex) {
+      const group = new THREE.Group();
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: primaryHex, roughness: 0.5, metalness: 0.15 });
+      const limbMat = new THREE.MeshStandardMaterial({ color: limbHex, roughness: 0.6, metalness: 0.1 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.5, metalness: 0.1 });
+
+      // Pelvis root
+      const pelvis = new THREE.Group();
+      pelvis.position.set(0, 0.9, 0);
+      group.add(pelvis);
+
+      // Torso
+      const torsoGeo = new THREE.BoxGeometry(0.36, 0.52, 0.22);
+      const torso = new THREE.Mesh(torsoGeo, bodyMat);
+      torso.position.set(0, 0.28, 0);
+      torso.castShadow = true;
+      pelvis.add(torso);
+
+      // Head
+      const headGeo = new THREE.SphereGeometry(0.13, 16, 16);
+      const head = new THREE.Mesh(headGeo, skinMat);
+      head.position.set(0, 0.68, 0);
+      head.castShadow = true;
+      pelvis.add(head);
+
+      // Visor to indicate look direction (+Z in local actor space)
+      const visorGeo = new THREE.BoxGeometry(0.18, 0.05, 0.08);
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3 });
+      const visor = new THREE.Mesh(visorGeo, visorMat);
+      visor.position.set(0, 0.69, 0.11);
+      pelvis.add(visor);
+
+      // Left & Right Legs (2-bone hierarchy)
+      function makeLeg(xOffset) {
+        const hip = new THREE.Group();
+        hip.position.set(xOffset, 0, 0);
+        const upperGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.44, 10);
+        upperGeo.translate(0, -0.22, 0);
+        const upper = new THREE.Mesh(upperGeo, limbMat);
+        upper.castShadow = true;
+        hip.add(upper);
+
+        const knee = new THREE.Group();
+        knee.position.set(0, -0.44, 0);
+        hip.add(knee);
+
+        const lowerGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.44, 10);
+        lowerGeo.translate(0, -0.22, 0);
+        const lower = new THREE.Mesh(lowerGeo, limbMat);
+        lower.castShadow = true;
+        knee.add(lower);
+
+        pelvis.add(hip);
+        return { hip, knee };
+      }
+
+      const leftLeg = makeLeg(0.1);
+      const rightLeg = makeLeg(-0.1);
+
+      // Left & Right Arms (Shoulder + Elbow + Hand Socket)
+      function makeArm(xOffset) {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(xOffset, 0.48, 0);
+        const upperGeo = new THREE.CylinderGeometry(0.05, 0.042, 0.32, 10);
+        upperGeo.translate(0, -0.16, 0);
+        const upper = new THREE.Mesh(upperGeo, bodyMat);
+        upper.castShadow = true;
+        shoulder.add(upper);
+
+        const elbow = new THREE.Group();
+        elbow.position.set(0, -0.32, 0);
+        shoulder.add(elbow);
+
+        const lowerGeo = new THREE.CylinderGeometry(0.042, 0.038, 0.30, 10);
+        lowerGeo.translate(0, -0.15, 0);
+        const lower = new THREE.Mesh(lowerGeo, skinMat);
+        lower.castShadow = true;
+        elbow.add(lower);
+
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+        hand.position.set(0, -0.30, 0);
+        elbow.add(hand);
+
+        pelvis.add(shoulder);
+        return { shoulder, elbow, hand };
+      }
+
+      const leftArm = makeArm(0.24);
+      const rightArm = makeArm(-0.24);
+
+      // Attached drink in right hand (hidden until t >= 8.5s)
+      const drinkMat = new THREE.MeshStandardMaterial({ color: drinkHex, roughness: 0.3, metalness: 0.4 });
+      const heldDrink = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.14, 12), drinkMat);
+      heldDrink.position.set(0, -0.06, 0.05);
+      heldDrink.rotation.x = Math.PI / 2;
+      heldDrink.visible = false;
+      rightArm.hand.add(heldDrink);
+
+      return {
+        root: group,
+        pelvis,
+        torso,
+        head,
+        leftLeg,
+        rightLeg,
+        leftArm,
+        rightArm,
+        heldDrink,
+        bodyMat
+      };
+    }
+
+    function initThreeScene() {
+      const canvas = document.getElementById('stageCanvas');
+      const container = document.getElementById('viewport-inner');
+      const w = container.clientWidth || 668;
+      const h = container.clientHeight || 360;
+
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.autoClear = false;
+
+      scene = new THREE.Scene();
+
+      // Resolve theme colors
+      const cChart1 = getCssVar('--chart-1') || '#2575fc';
+      const cChart3 = getCssVar('--chart-3') || '#228a49';
+      const cChart8 = getCssVar('--chart-8') || '#997112';
+      const cError = getCssVar('--error') || '#de2d29';
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+
+      // Cameras
+      stageCam = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      stageCam.position.set(-1.5, 8.2, 8.8);
+      stageCam.lookAt(0.2, 0.6, 0.0);
+
+      const aspect = w / h;
+      const frustumHeight = 7.6;
+      blueprintCam = new THREE.OrthographicCamera(
+        (-frustumHeight * aspect) / 2,
+        (frustumHeight * aspect) / 2,
+        frustumHeight / 2,
+        -frustumHeight / 2,
+        0.1,
+        50
+      );
+      blueprintCam.position.set(0, 15, 0);
+      blueprintCam.up.set(0, 0, -1); // Study on left, Y=0 at top, Y=6 at bottom
+      blueprintCam.lookAt(0, 0, 0);
+
+      dollyCam = new THREE.PerspectiveCamera(50, 196 / 126, 0.1, 50);
+
+      if (typeof THREE.OrbitControls === 'function') {
+        controls = new THREE.OrbitControls(stageCam, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.target.set(0.2, 0.6, 0.0);
+        controls.maxPolarAngle = Math.PI / 2 - 0.05;
+        controls.minDistance = 4;
+        controls.maxDistance = 22;
+      }
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, isDark ? 0.65 : 0.75);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, isDark ? 0.9 : 1.05);
+      dirLight.position.set(6, 12, 8);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      dirLight.shadow.camera.near = 0.5;
+      dirLight.shadow.camera.far = 30;
+      const d = 8.5;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      dirLight.shadow.bias = -0.0005;
+      scene.add(dirLight);
+
+      // Architectural Floor & Rooms (/world/apt_01/f1)
+      const floorGroup = new THREE.Group();
+      scene.add(floorGroup);
+
+      // Study Floor (x: 0..6, y: 0..6) -> World X: -6..0, Z: -3..3
+      const studyFloorMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x1e222a : 0xe9ecef,
+        roughness: 0.85,
+        metalness: 0.05
+      });
+      const studyFloor = new THREE.Mesh(new THREE.BoxGeometry(6, 0.12, 6), studyFloorMat);
+      studyFloor.position.set(-3, -0.06, 0);
+      studyFloor.receiveShadow = true;
+      floorGroup.add(studyFloor);
+
+      // Kitchen Floor (x: 6..12, y: 0..6) -> World X: 0..6, Z: -3..3
+      const kitchenFloorMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x252830 : 0xf3f4f6,
+        roughness: 0.75,
+        metalness: 0.08
+      });
+      const kitchenFloor = new THREE.Mesh(new THREE.BoxGeometry(6, 0.12, 6), kitchenFloorMat);
+      kitchenFloor.position.set(3, -0.06, 0);
+      kitchenFloor.receiveShadow = true;
+      floorGroup.add(kitchenFloor);
+
+      // Blueprint Metric Grid Overlay
+      const gridHelper = new THREE.GridHelper(12, 12, isDark ? 0x3b4252 : 0xcbd5e1, isDark ? 0x2a2f3a : 0xe2e8f0);
+      gridHelper.position.set(0, 0.005, 0);
+      gridHelper.scale.z = 0.5; // 12m wide by 6m deep
+      scene.add(gridHelper);
+
+      // Low Cutaway Architectural Walls
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x323846 : 0xdbe0e6,
+        roughness: 0.7,
+        metalness: 0.1
+      });
+      // Back wall (y = 0 -> Z = -3)
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(12.16, 1.8, 0.16), wallMat);
+      backWall.position.set(0, 0.9, -3.08);
+      backWall.receiveShadow = true;
+      backWall.castShadow = true;
+      scene.add(backWall);
+
+      // Left wall (x = 0 -> X = -6)
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 6.0), wallMat);
+      leftWall.position.set(-6.08, 0.9, 0);
+      leftWall.receiveShadow = true;
+      leftWall.castShadow = true;
+      scene.add(leftWall);
+
+      // Right wall (x = 12 -> X = +6)
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 6.0), wallMat);
+      rightWall.position.set(6.08, 0.9, 0);
+      rightWall.receiveShadow = true;
+      rightWall.castShadow = true;
+      scene.add(rightWall);
+
+      // Partition Wall at x = 6.0 (World X = 0), with doorway gap around y = 3.5 (World Z = 0.5)
+      // Segment 1: y = 0..2.9 (length 2.9, center y = 1.45 -> Z = -1.55)
+      const partWall1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 2.9), wallMat);
+      partWall1.position.set(0, 0.9, -1.55);
+      partWall1.castShadow = true;
+      partWall1.receiveShadow = true;
+      scene.add(partWall1);
+
+      // Segment 2: y = 4.1..6.0 (length 1.9, center y = 5.05 -> Z = 2.05)
+      const partWall2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 1.9), wallMat);
+      partWall2.position.set(0, 0.9, 2.05);
+      partWall2.castShadow = true;
+      partWall2.receiveShadow = true;
+      scene.add(partWall2);
+
+      // Portal(door_connecting) at (6.0, 3.5) -> Hinge at (6.0, 2.95) -> World (0, 0, -0.05)
+      connectingDoorPivot = new THREE.Group();
+      connectingDoorPivot.position.copy(stageToWorld(6.0, 2.95, 0));
+      scene.add(connectingDoorPivot);
+
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: cChart3,
+        roughness: 0.5,
+        metalness: 0.2
+      });
+      const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.72, 1.1), doorMat);
+      doorLeaf.position.set(0, 0.86, 0.55); // Hinged at Z=0
+      doorLeaf.castShadow = true;
+      connectingDoorPivot.add(doorLeaf);
+
+      // Door handle
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.2 });
+      const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.12), handleMat);
+      doorHandle.position.set(0, 0.86, 0.95);
+      connectingDoorPivot.add(doorHandle);
+
+      // Study Furniture: desk_main at (2.0, 1.2) & chair_exec at (2.0, 2.0)
+      const woodMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x6b4c35 : 0x8d6e63, roughness: 0.6, metalness: 0.1 });
+      const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.5, metalness: 0.5 });
+
+      const deskGroup = new THREE.Group();
+      deskGroup.position.copy(stageToWorld(2.0, 1.2, 0));
+      const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.75), woodMat);
+      deskTop.position.set(0, 0.73, 0);
+      deskTop.castShadow = true;
+      deskTop.receiveShadow = true;
+      deskGroup.add(deskTop);
+      [[-0.68, -0.32], [0.68, -0.32], [-0.68, 0.32], [0.68, 0.32]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 8), darkMetalMat);
+        leg.position.set(lx, 0.36, lz);
+        leg.castShadow = true;
+        deskGroup.add(leg);
+      });
+      // Monitor on desk
+      const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.04), darkMetalMat);
+      monitor.position.set(0, 0.96, -0.15);
+      monitor.castShadow = true;
+      deskGroup.add(monitor);
+      scene.add(deskGroup);
+
+      // chair_exec at (2.0, 2.0)
+      const chairGroup = new THREE.Group();
+      chairGroup.position.copy(stageToWorld(2.0, 2.0, 0));
+      const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 0.52), darkMetalMat);
+      seatMesh.position.set(0, 0.45, 0);
+      seatMesh.castShadow = true;
+      chairGroup.add(seatMesh);
+      const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.52, 0.06), darkMetalMat);
+      chairBack.position.set(0, 0.74, 0.23);
+      chairBack.castShadow = true;
+      chairGroup.add(chairBack);
+      const chairPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.45, 8), darkMetalMat);
+      chairPedestal.position.set(0, 0.225, 0);
+      chairGroup.add(chairPedestal);
+      const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 12), darkMetalMat);
+      chairBase.position.set(0, 0.02, 0);
+      chairGroup.add(chairBase);
+      scene.add(chairGroup);
+
+      // Kitchen Furniture:
+      // 1. island_counter at (9.0, 3.5) with mug_coffee socket
+      const counterGroup = new THREE.Group();
+      counterGroup.position.copy(stageToWorld(9.0, 3.5, 0));
+      const counterBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 0.86, 0.95),
+        new THREE.MeshStandardMaterial({ color: isDark ? 0x3b4252 : 0xcfd8dc, roughness: 0.6, metalness: 0.1 })
+      );
+      counterBody.position.set(0, 0.43, 0);
+      counterBody.castShadow = true;
+      counterBody.receiveShadow = true;
+      counterGroup.add(counterBody);
+
+      const counterTop = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.06, 1.05),
+        new THREE.MeshStandardMaterial({ color: isDark ? 0xd8dee9 : 0xffffff, roughness: 0.3, metalness: 0.1 })
+      );
+      counterTop.position.set(0, 0.89, 0);
+      counterTop.castShadow = true;
+      counterTop.receiveShadow = true;
+      counterGroup.add(counterTop);
+
+      // mug_coffee socket on island_counter
+      const mugMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.05, 0.12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 })
+      );
+      mugMesh.position.set(-0.4, 0.98, -0.15);
+      mugMesh.castShadow = true;
+      counterGroup.add(mugMesh);
+      scene.add(counterGroup);
+
+      // 2. kitchen_fridge at (10.5, 1.0) with articulated door_right & shelf_middle
+      const fridgeGroup = new THREE.Group();
+      fridgeGroup.position.copy(stageToWorld(10.5, 1.0, 0));
+      scene.add(fridgeGroup);
+
+      const fridgeShellMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x64748b : 0x94a3b8,
+        roughness: 0.35,
+        metalness: 0.45
+      });
+      // Back & sides of fridge so interior shelf is visible when door swings open
+      const fridgeBack = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.82, 0.62), fridgeShellMat);
+      fridgeBack.position.set(0, 0.91, -0.08);
+      fridgeBack.castShadow = true;
+      fridgeBack.receiveShadow = true;
+      fridgeGroup.add(fridgeBack);
+
+      // Interior recessed cavity visual
+      const cavityMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.4, emissive: 0x0284c7, emissiveIntensity: 0.15 });
+      const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.80, 1.60, 0.05), cavityMat);
+      cavity.position.set(0, 0.92, 0.22);
+      fridgeGroup.add(cavity);
+
+      // shelf_middle inside fridge
+      const shelfMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.82, 0.03, 0.26),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, metalness: 0.1 })
+      );
+      shelfMesh.position.set(0, 1.08, 0.26);
+      fridgeGroup.add(shelfMesh);
+
+      // cold_drink on shelf_middle (grasped at t=8.5s)
+      coldDrinkMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 0.14, 12),
+        new THREE.MeshStandardMaterial({ color: cChart1, roughness: 0.3, metalness: 0.4 })
+      );
+      coldDrinkMesh.position.set(-0.12, 1.16, 0.28);
+      fridgeGroup.add(coldDrinkMesh);
+
+      // Articulated kitchen_fridge.door_right (hinged at right edge x=+0.44, z=+0.26)
+      fridgeDoorPivot = new THREE.Group();
+      fridgeDoorPivot.position.set(0.44, 0, 0.26);
+      fridgeGroup.add(fridgeDoorPivot);
+
+      const fridgeDoorMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x94a3b8 : 0xcbd5e1,
+        roughness: 0.3,
+        metalness: 0.5
+      });
+      const fridgeDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.78, 0.07), fridgeDoorMat);
+      fridgeDoorLeaf.position.set(-0.44, 0.91, 0.035);
+      fridgeDoorLeaf.castShadow = true;
+      fridgeDoorPivot.add(fridgeDoorLeaf);
+
+      // Fridge door handle on left side of right-hinged door
+      const fridgeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), handleMat);
+      fridgeHandle.position.set(-0.80, 1.05, 0.09);
+      fridgeDoorPivot.add(fridgeHandle);
+
+      // Front Halo indicator at kitchen_fridge#front_halo (10.5, 2.0)
+      const haloGeo = new THREE.RingGeometry(0.28, 0.36, 24);
+      haloGeo.rotateX(-Math.PI / 2);
+      const haloMat = new THREE.MeshBasicMaterial({ color: cChart3, side: THREE.DoubleSide });
+      const frontHalo = new THREE.Mesh(haloGeo, haloMat);
+      frontHalo.position.copy(stageToWorld(10.5, 2.0, 0.015));
+      scene.add(frontHalo);
+
+      // A* Walk Spline Curve & 2D FigJam Motion-Trail on Floor
+      actorTrailCurve = new THREE.CatmullRomCurve3([
+        stageToWorld(2.0, 2.0, 0.02),
+        stageToWorld(2.0, 2.5, 0.02),
+        stageToWorld(3.8, 3.1, 0.02),
+        stageToWorld(6.0, 3.5, 0.02),
+        stageToWorld(7.6, 2.5, 0.02),
+        stageToWorld(9.2, 2.1, 0.02),
+        stageToWorld(10.5, 2.0, 0.02)
+      ]);
+
+      const trailPoints = actorTrailCurve.getPoints(80);
+      const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPoints);
+      const trailMat = new THREE.LineDashedMaterial({
+        color: cChart1,
+        dashSize: 0.22,
+        gapSize: 0.12
+      });
+      const trailLine = new THREE.Line(trailGeo, trailMat);
+      trailLine.computeLineDistances();
+      scene.add(trailLine);
+
+      // Timestamp Waypoint Nodes along Motion Trail (clickable)
+      const keyframeTimestamps = [
+        { t: 0.0, sx: 2.0, sy: 2.0, label: 't=0.0s (Seat)' },
+        { t: 1.5, sx: 2.0, sy: 2.5, label: 't=1.5s (Stand)' },
+        { t: 3.8, sx: 6.0, sy: 3.5, label: 't=3.8s (Portal)' },
+        { t: 5.8, sx: 8.5, sy: 2.2, label: 't=5.8s (Kitchen)' },
+        { t: 7.0, sx: 10.5, sy: 2.0, label: 't=7.0s (Fridge)' }
+      ];
+
+      waypointMeshes = [];
+      keyframeTimestamps.forEach(wp => {
+        const markerGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.04, 16);
+        const markerMat = new THREE.MeshBasicMaterial({ color: cChart1 });
+        const marker = new THREE.Mesh(markerGeo, markerMat);
+        marker.position.copy(stageToWorld(wp.sx, wp.sy, 0.025));
+        marker.userData = { jumpTime: wp.t, label: wp.label };
+        scene.add(marker);
+        waypointMeshes.push(marker);
+      });
+
+      // 4D Temporal Collision Warning Ring at (6.0, 3.5)
+      collisionRingGroup = new THREE.Group();
+      collisionRingGroup.position.copy(stageToWorld(6.0, 3.5, 0.03));
+      const colRingGeo = new THREE.RingGeometry(0.35, 0.52, 24);
+      colRingGeo.rotateX(-Math.PI / 2);
+      const colRingMat = new THREE.MeshBasicMaterial({ color: cError, side: THREE.DoubleSide });
+      const colRing = new THREE.Mesh(colRingGeo, colRingMat);
+      collisionRingGroup.add(colRing);
+
+      // Vertical wireframe cylinder for 4D space-time volume clash
+      const clashCylGeo = new THREE.CylinderGeometry(0.45, 0.45, 1.8, 16, 1, true);
+      const clashCylMat = new THREE.MeshBasicMaterial({ color: cError, wireframe: true });
+      const clashCyl = new THREE.Mesh(clashCylGeo, clashCylMat);
+      clashCyl.position.y = 0.9;
+      collisionRingGroup.add(clashCyl);
+      collisionRingGroup.visible = false;
+      scene.add(collisionRingGroup);
+
+      // Camera Dolly Catmull-Rom Spline (<Spline id="cam_rail_1"> from (1.0, 5.5, 1.7) to (8.5, 5.5, 1.6))
+      camRailCurve = new THREE.CatmullRomCurve3([
+        stageToWorld(1.0, 5.5, 1.7),
+        stageToWorld(3.5, 5.6, 1.68),
+        stageToWorld(6.0, 5.5, 1.64),
+        stageToWorld(8.5, 5.5, 1.6)
+      ]);
+
+      const railPts = camRailCurve.getPoints(50);
+      const railGeo = new THREE.BufferGeometry().setFromPoints(railPts);
+      const railMat = new THREE.LineBasicMaterial({ color: cChart8 });
+      const railLine = new THREE.Line(railGeo, railMat);
+      scene.add(railLine);
+
+      // Camera Dolly Rig & Visual Frustum Cone
+      camRigGroup = new THREE.Group();
+      scene.add(camRigGroup);
+
+      const camBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.2, 0.36),
+        new THREE.MeshStandardMaterial({ color: cChart8, roughness: 0.4, metalness: 0.5 })
+      );
+      camRigGroup.add(camBody);
+
+      // Frustum wireframe pyramid pointing along -Z (or +Z when using lookAt)
+      const frustumGeo = new THREE.ConeGeometry(0.85, 2.2, 4, 1, true);
+      frustumGeo.rotateY(Math.PI / 4);
+      frustumGeo.rotateX(-Math.PI / 2); // Point cone base toward +Z (lookAt forward direction)
+      frustumGeo.translate(0, 0, 1.1);
+      const frustumMat = new THREE.MeshBasicMaterial({ color: cChart8, wireframe: true });
+      const frustumMesh = new THREE.Mesh(frustumGeo, frustumMat);
+      camRigGroup.add(frustumMesh);
+
+      // Create Humanoid Actor Rig (actor_leo)
+      actorRig = createActorHumanoid(cChart1, isDark ? 0x94a3b8 : 0x334155, 0xfcd34d, cChart1);
+      scene.add(actorRig.root);
+
+      // Click Raycasting on Waypoint Nodes to Jump to Timestamp
+      const raycaster = new THREE.Raycaster();
+      const mouse = new THREE.Vector2();
+      canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        const activeCam = state.viewMode === 'blueprint' ? blueprintCam : (state.viewMode === 'dolly' ? dollyCam : stageCam);
+        raycaster.setFromCamera(mouse, activeCam);
+        const hits = raycaster.intersectObjects(waypointMeshes, false);
+        if (hits.length > 0 && hits[0].object.userData.jumpTime !== undefined) {
+          state.t = hits[0].object.userData.jumpTime;
+          state.isPlaying = false;
+          syncPlayPauseButton();
+          syncSliderUI();
+          updateViz();
+        }
+      });
+
+      updateViz();
+      requestAnimationFrame(animateLoop);
+    }
+
+    // Evaluate 4D Space-Time State at time t (0..10s)
+    function evaluateChoreography(t) {
+      let sx = 2.0, sy = 2.0, sz = 0.0;
+      let facingAngle = 0; // Radians around Y
+      let poseName = 'SEATED';
+      let activeTrackId = 1;
+      let jsxCode = '';
+      let ikStatus = 'L: armrests | R: armrests';
+      let isCollisionActive = false;
+
+      // Reset actor limb rotations to neutral before applying track logic
+      if (actorRig) {
+        actorRig.leftLeg.hip.rotation.set(0, 0, 0);
+        actorRig.leftLeg.knee.rotation.set(0, 0, 0);
+        actorRig.rightLeg.hip.rotation.set(0, 0, 0);
+        actorRig.rightLeg.knee.rotation.set(0, 0, 0);
+        actorRig.leftArm.shoulder.rotation.set(0, 0, 0);
+        actorRig.leftArm.elbow.rotation.set(0, 0, 0);
+        actorRig.rightArm.shoulder.rotation.set(0, 0, 0);
+        actorRig.rightArm.elbow.rotation.set(0, 0, 0);
+        actorRig.torso.rotation.set(0, 0, 0);
+      }
+
+      // Track 1: t = 0.0s -> 1.5s (Stand Up from chair_exec#seat_0 Z=0.45m to STAND Z=0.0m)
+      if (t <= 1.5) {
+        activeTrackId = 1;
+        const u = THREE.MathUtils.clamp(t / 1.5, 0, 1);
+        const smooth = THREE.MathUtils.smoothstep(u, 0, 1);
+        sx = 2.0;
+        sy = THREE.MathUtils.lerp(2.0, 2.5, smooth);
+        sz = THREE.MathUtils.lerp(0.45, 0.0, smooth);
+        facingAngle = 0; // Facing +Z (towards y=2.5)
+        poseName = u < 0.85 ? 'STAND_TRANSITION' : 'STAND';
+        ikStatus = u < 0.7 ? 'L/R: chair_exec#armrests' : 'L/R: neutral_blend';
+        jsxCode = `&lt;Track id="stand_up" t="0.0..1.5s" actor="actor_leo" from="chair_exec#seat_0(Z=0.45m)" to="STAND(Z=0.0m)" progress="${(u * 100).toFixed(0)}%" /&gt;`;
+
+        if (actorRig) {
+          const sitFactor = 1.0 - smooth;
+          actorRig.pelvis.position.y = THREE.MathUtils.lerp(0.9, 0.56, sitFactor);
+          actorRig.leftLeg.hip.rotation.x = -sitFactor * 1.45;
+          actorRig.leftLeg.knee.rotation.x = sitFactor * 1.45;
+          actorRig.rightLeg.hip.rotation.x = -sitFactor * 1.45;
+          actorRig.rightLeg.knee.rotation.x = sitFactor * 1.45;
+          actorRig.torso.rotation.x = Math.sin(u * Math.PI) * 0.35; // Lean forward while standing
+          actorRig.leftArm.shoulder.rotation.x = -sitFactor * 0.5;
+          actorRig.leftArm.elbow.rotation.x = -sitFactor * 0.8;
+          actorRig.rightArm.shoulder.rotation.x = -sitFactor * 0.5;
+          actorRig.rightArm.elbow.rotation.x = -sitFactor * 0.8;
+        }
+      }
+      // Track 2 & Track 4: Locomotion along A* Spline (t = 1.5s -> 7.0s)
+      else if (t <= 7.0) {
+        activeTrackId = t <= 4.5 ? 2 : 4;
+        // Map t=1.5..4.5 to curve u=0.14..0.52 (door at 6.0, 3.5), and t=4.5..7.0 to u=0.52..1.0
+        let curveU = 0;
+        if (t <= 4.5) {
+          const segU = (t - 1.5) / 3.0;
+          curveU = THREE.MathUtils.lerp(0.14, 0.52, segU);
+        } else {
+          const segU = (t - 4.5) / 2.5;
+          curveU = THREE.MathUtils.lerp(0.52, 1.0, segU);
+        }
+
+        // If door is locked closed and actor reaches threshold (t >= 3.75 and t <= 4.35), clamp at door collision plane
+        if (state.lockDoorClosed && t >= 3.65 && t <= 4.45) {
+          isCollisionActive = true;
+        }
+
+        if (actorTrailCurve) {
+          const pt = actorTrailCurve.getPointAt(curveU);
+          const tan = actorTrailCurve.getTangentAt(curveU);
+          sx = pt.x + 6.0;
+          sy = pt.z + 3.0;
+          sz = 0.0;
+          facingAngle = Math.atan2(tan.x, tan.z);
+        }
+
+        poseName = isCollisionActive ? 'COLLISION_HALT' : 'WALK_LOCOMOTION';
+        ikStatus = 'Locomotion Swing (Off)';
+
+        if (t >= 3.2 && t <= 4.2) {
+          activeTrackId = 3;
+          jsxCode = state.lockDoorClosed
+            ? `&lt;LinterError t="${t.toFixed(2)}s" code="E_4D_PORTAL_BLOCKED" actor="actor_leo" obstacle="door_connecting(0&deg;)" /&gt;`
+            : `&lt;Track id="door_swing" t="3.2..4.2s" target="door_connecting" angle="0&deg;..85&deg;" clearance="VALID" /&gt;`;
+        } else if (t <= 4.5) {
+          jsxCode = `&lt;Track id="walk_path" t="1.5..4.5s" actor="actor_leo" spline="A*(2.0,2.5 -&gt; 6.0,3.5)" speed="1.42m/s" /&gt;`;
+        } else {
+          jsxCode = `&lt;Track id="approach_fridge" t="4.5..7.0s" actor="actor_leo" target="kitchen_fridge#front_halo(10.5,2.0)" /&gt;`;
+        }
+
+        if (actorRig) {
+          const walkCycle = (t - 1.5) * 8.5;
+          const swingAmp = isCollisionActive ? 0.1 : 0.55;
+          actorRig.pelvis.position.y = 0.9 + Math.abs(Math.sin(walkCycle)) * 0.035;
+          actorRig.leftLeg.hip.rotation.x = Math.sin(walkCycle) * swingAmp;
+          actorRig.rightLeg.hip.rotation.x = -Math.sin(walkCycle) * swingAmp;
+          actorRig.leftLeg.knee.rotation.x = Math.max(0, -Math.sin(walkCycle) * 0.6);
+          actorRig.rightLeg.knee.rotation.x = Math.max(0, Math.sin(walkCycle) * 0.6);
+
+          actorRig.leftArm.shoulder.rotation.x = -Math.sin(walkCycle) * (swingAmp * 0.75);
+          actorRig.rightArm.shoulder.rotation.x = Math.sin(walkCycle) * (swingAmp * 0.75);
+          actorRig.leftArm.elbow.rotation.x = -0.25;
+          actorRig.rightArm.elbow.rotation.x = -0.25;
+        }
+      }
+      // Track 5: t = 7.0s -> 10.0s (Open Fridge & 2-Bone IK Grasp Item)
+      else {
+        activeTrackId = 5;
+        sx = 10.5;
+        sy = 2.0;
+        sz = 0.0;
+        facingAngle = Math.PI; // Facing -Z (towards fridge at y=1.0)
+        poseName = t < 8.5 ? 'IK_REACH_SHELF' : 'IK_GRASP_ATTACHED';
+
+        const u = THREE.MathUtils.clamp((t - 7.0) / 3.0, 0, 1);
+        const reachIn = t < 8.5
+          ? THREE.MathUtils.smoothstep((t - 7.3) / 1.2, 0, 1)
+          : 1.0 - THREE.MathUtils.smoothstep((t - 8.5) / 1.2, 0, 1) * 0.45;
+
+        ikStatus = `L: door_handle | R: ${t >= 8.5 ? 'cold_drink (Held)' : 'shelf_middle'}`;
+        jsxCode = `&lt;Track id="open_fridge_ik" t="7.0..10.0s" leftHandIK="door_handle" rightHandIK="shelf_middle#cold_drink" attached="${t >= 8.5}" /&gt;`;
+
+        if (actorRig) {
+          actorRig.pelvis.position.y = 0.9;
+          // Left Hand IK locked to fridge door handle
+          const leftReach = THREE.MathUtils.smoothstep(u, 0, 0.35);
+          actorRig.leftArm.shoulder.rotation.x = -leftReach * 1.15;
+          actorRig.leftArm.shoulder.rotation.z = leftReach * 0.25;
+          actorRig.leftArm.elbow.rotation.x = -leftReach * 0.45;
+
+          // Right Hand IK reaches inside shelf_middle to grasp cold_drink
+          actorRig.rightArm.shoulder.rotation.x = -reachIn * 1.38;
+          actorRig.rightArm.shoulder.rotation.y = -reachIn * 0.18;
+          actorRig.rightArm.elbow.rotation.x = -reachIn * 0.55;
+        }
+      }
+
+      // Track 3: Connecting Door Swing Angle (t = 3.2s -> 4.2s, 0° -> 85°)
+      let doorDeg = 0;
+      if (!state.lockDoorClosed) {
+        if (t >= 3.2 && t <= 4.2) {
+          const du = THREE.MathUtils.smoothstep((t - 3.2) / 1.0, 0, 1);
+          doorDeg = du * 85;
+        } else if (t > 4.2) {
+          doorDeg = 85;
+        }
+      }
+      if (connectingDoorPivot) {
+        connectingDoorPivot.rotation.y = -THREE.MathUtils.degToRad(doorDeg);
+      }
+
+      // Track 5: Kitchen Fridge Door Right Swing (t = 7.0s -> 8.2s, 0° -> 75°)
+      let fridgeDeg = 0;
+      if (t >= 7.0) {
+        const fu = THREE.MathUtils.smoothstep(Math.min(1, (t - 7.0) / 1.2), 0, 1);
+        fridgeDeg = fu * 75;
+      }
+      if (fridgeDoorPivot) {
+        fridgeDoorPivot.rotation.y = THREE.MathUtils.degToRad(fridgeDeg);
+      }
+
+      // Cold drink visibility transfer at t = 8.5s
+      const isDrinkHeld = t >= 8.5;
+      if (coldDrinkMesh) coldDrinkMesh.visible = !isDrinkHeld;
+      if (actorRig && actorRig.heldDrink) actorRig.heldDrink.visible = isDrinkHeld;
+
+      // Apply Actor World Position & Orientation
+      if (actorRig) {
+        const worldPos = stageToWorld(sx, sy, 0);
+        actorRig.root.position.copy(worldPos);
+        actorRig.root.rotation.y = facingAngle;
+
+        // Highlight actor torso red during active 4D collision
+        const cError = getCssVar('--error') || '#de2d29';
+        const cChart1 = getCssVar('--chart-1') || '#2575fc';
+        actorRig.bodyMat.color.set(isCollisionActive ? cError : cChart1);
+      }
+
+      if (collisionRingGroup) {
+        collisionRingGroup.visible = isCollisionActive || (state.lockDoorClosed && t >= 3.5 && t <= 4.3);
+        collisionRingGroup.rotation.y = t * 2.5;
+      }
+
+      // CameraTrack (cam_dolly_1): Catmull-Rom spline u = t / 10.0, LookAt actor_leo#head
+      const camU = THREE.MathUtils.clamp(t / state.duration, 0, 1);
+      let camStageX = 1.0, camStageY = 5.5, camStageZ = 1.7;
+      if (camRailCurve && dollyCam && camRigGroup && actorRig) {
+        const camWorldPos = camRailCurve.getPointAt(camU);
+        camStageX = camWorldPos.x + 6.0;
+        camStageY = camWorldPos.z + 3.0;
+        camStageZ = camWorldPos.y;
+
+        dollyCam.position.copy(camWorldPos);
+        const headWorldPos = new THREE.Vector3();
+        actorRig.head.getWorldPosition(headWorldPos);
+        dollyCam.lookAt(headWorldPos);
+
+        camRigGroup.position.copy(camWorldPos);
+        camRigGroup.lookAt(headWorldPos);
+      }
+
+      return {
+        sx, sy, sz,
+        poseName,
+        doorDeg,
+        fridgeDeg,
+        ikStatus,
+        camU,
+        camStageX, camStageY, camStageZ,
+        activeTrackId,
+        jsxCode,
+        isCollisionActive
+      };
+    }
+
+    function renderSceneToViewport() {
+      if (!renderer || !scene) return;
+      const canvas = renderer.domElement;
+      const w = canvas.clientWidth || 668;
+      const h = canvas.clientHeight || 360;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        renderer.setSize(w, h, false);
+      }
+
+      if (controls) {
+        controls.enabled = state.viewMode === 'split';
+        if (controls.enabled) controls.update();
+      }
+
+      renderer.setViewport(0, 0, w, h);
+      renderer.setScissorTest(false);
+      renderer.clear();
+
+      if (state.viewMode === 'split') {
+        stageCam.aspect = w / h;
+        stageCam.updateProjectionMatrix();
+        if (camRigGroup) camRigGroup.visible = true;
+        renderer.render(scene, stageCam);
+
+        // Render Camera Dolly PiP in bottom-right corner
+        const pipEl = document.getElementById('pip-overlay');
+        const pipW = pipEl ? pipEl.offsetWidth : 196;
+        const pipH = pipEl ? pipEl.offsetHeight : 126;
+        const pipX = w - pipW - 12;
+        const pipY = 12; // WebGL bottom-left origin
+
+        dollyCam.aspect = pipW / pipH;
+        dollyCam.updateProjectionMatrix();
+
+        if (camRigGroup) camRigGroup.visible = false; // Hide camera rig inside its own lens
+        renderer.setScissorTest(true);
+        renderer.setScissor(pipX, pipY, pipW, pipH);
+        renderer.setViewport(pipX, pipY, pipW, pipH);
+        renderer.clearDepth();
+        renderer.render(scene, dollyCam);
+        renderer.setScissorTest(false);
+        if (camRigGroup) camRigGroup.visible = true;
+      } else if (state.viewMode === 'dolly') {
+        dollyCam.aspect = w / h;
+        dollyCam.updateProjectionMatrix();
+        if (camRigGroup) camRigGroup.visible = false;
+        renderer.render(scene, dollyCam);
+        if (camRigGroup) camRigGroup.visible = true;
+      } else if (state.viewMode === 'blueprint') {
+        const aspect = w / h;
+        const frustumHeight = 7.4;
+        blueprintCam.left = (-frustumHeight * aspect) / 2;
+        blueprintCam.right = (frustumHeight * aspect) / 2;
+        blueprintCam.top = frustumHeight / 2;
+        blueprintCam.bottom = -frustumHeight / 2;
+        blueprintCam.updateProjectionMatrix();
+        if (camRigGroup) camRigGroup.visible = true;
+        renderer.render(scene, blueprintCam);
+      }
+    }
+
+    function renderTelemetryAndDOM(sim) {
+      // Linter status pill
+      const badge = document.getElementById('linter-badge');
+      const statusText = document.getElementById('linter-status-text');
+      if (badge && statusText) {
+        if (!state.lockDoorClosed) {
+          badge.className = 'linter-pill';
+          if (statusText) statusText.innerHTML = '4D LINTER: PASS (0 Collisions)';
+        } else if (sim.isCollisionActive) {
+          badge.className = 'linter-pill is-error';
+          if (statusText) statusText.innerHTML = '4D COLLISION @ <i>t</i>=3.8s: <code>door_connecting</code>';
+        } else {
+          badge.className = 'linter-pill is-warn';
+          if (statusText) statusText.innerHTML = '4D LINTER: WARN (Portal Clash Scheduled @ <i>t</i>=3.8s)';
+        }
+      }
+
+      // Telemetry bar values
+      const telActor = document.getElementById('tel-actor');
+      if (telActor) {
+        if (telActor) telActor.innerHTML = `${sim.poseName} (${sim.sx.toFixed(1)}, ${sim.sy.toFixed(1)}, ${sim.sz.toFixed(2)})`;
+      }
+      const telDoors = document.getElementById('tel-doors');
+      if (telDoors) {
+        if (telDoors) telDoors.innerHTML = `Door: ${sim.doorDeg.toFixed(0)}&deg; | Fridge: ${sim.fridgeDeg.toFixed(0)}&deg;`;
+      }
+      const telIk = document.getElementById('tel-ik');
+      if (telIk) {
+        if (telIk) telIk.innerHTML = sim.ikStatus;
+      }
+      const telCam = document.getElementById('tel-cam');
+      if (telCam) {
+        if (telCam) telCam.innerHTML = `<i>u</i>=${sim.camU.toFixed(2)} (${sim.camStageX.toFixed(1)}, ${sim.camStageY.toFixed(1)}, ${sim.camStageZ.toFixed(1)})`;
+      }
+
+      // PiP Overlay visibility and text
+      const pipOverlay = document.getElementById('pip-overlay');
+      if (pipOverlay) {
+        pipOverlay.classList.toggle('is-hidden', state.viewMode !== 'split');
+      }
+      const pipPos = document.getElementById('pip-pos-readout');
+      if (pipPos) {
+        if (pipPos) pipPos.innerHTML = `(${sim.camStageX.toFixed(1)}, ${sim.camStageY.toFixed(1)}, ${sim.camStageZ.toFixed(1)})`;
+      }
+      const pipTime = document.getElementById('pip-time-readout');
+      if (pipTime) {
+        if (pipTime) pipTime.innerHTML = `00:0${state.t.toFixed(2)}`;
+      }
+
+      // Timeline Tracks Highlight & Playhead
+      const pct = (state.t / state.duration) * 100;
+      for (let i = 1; i <= 6; i++) {
+        const ph = document.getElementById(`ph-${i}`);
+        if (ph) ph.style.insetInlineStart = `${pct}%`;
+      }
+
+      document.querySelectorAll('.track-row').forEach(row => {
+        const id = parseInt(row.getAttribute('data-track-id'), 10);
+        const isCurrent = id === sim.activeTrackId;
+        row.classList.toggle('is-active', isCurrent && !(id === 3 && state.lockDoorClosed));
+        if (id === 3) {
+          row.classList.toggle('is-collision', state.lockDoorClosed && state.t >= 3.2 && state.t <= 4.3);
+        }
+      });
+
+      const track3Fill = document.getElementById('track-3-fill');
+      if (track3Fill) {
+        track3Fill.classList.toggle('is-locked', state.lockDoorClosed);
+      }
+
+      // JSX Readout
+      const jsxEl = document.getElementById('jsx-readout');
+      if (jsxEl) {
+        if (jsxEl) jsxEl.innerHTML = sim.jsxCode;
+      }
+    }
+
+    function updateViz() {
+      let sim = null;
+      try {
+        sim = evaluateChoreography(state.t);
+      } catch (err) {
+        showErrorFallback('telemetry-zone', err);
+      }
+      if (sim) {
+        try {
+          renderTelemetryAndDOM(sim);
+        } catch (err) {
+          showErrorFallback('header-zone', err);
+        }
+      }
+      try {
+        renderSceneToViewport();
+      } catch (err) {
+        showErrorFallback('viewport-zone', err);
+      }
+    }
+
+    function syncSliderUI() {
+      const slider = document.getElementById('time-slider');
+      const valBadge = document.getElementById('time-slider-val');
+      if (slider) {
+        slider.value = state.t.toFixed(2);
+        const pct = (state.t / state.duration) * 100;
+        slider.style.setProperty('--progress', `${pct}%`);
+      }
+      if (valBadge) {
+        if (valBadge) valBadge.textContent = `${state.t.toFixed(1)}s`;
+      }
+    }
+
+    function syncPlayPauseButton() {
+      const btn = document.getElementById('play-pause-btn');
+      if (btn) {
+        if (btn) btn.textContent = state.isPlaying ? 'Pause' : 'Play';
+      }
+    }
+
+    function animateLoop(now) {
+      const dt = Math.min(0.05, (now - state.lastFrameTime) / 1000);
+      state.lastFrameTime = now;
+
+      if (state.isPlaying) {
+        state.t += dt;
+        if (state.t > state.duration) {
+          state.t = 0.0;
+        }
+        syncSliderUI();
+        updateViz();
+      } else if (controls && state.viewMode === 'split') {
+        renderSceneToViewport();
+      }
+
+      requestAnimationFrame(animateLoop);
+    }
+
+    // Event Listeners
+    // 1. Timeline Scrubber Slider
+    const timeSlider = document.getElementById('time-slider');
+    if (timeSlider) {
+      timeSlider.addEventListener('input', (e) => {
+        state.t = parseFloat(e.target.value);
+        state.isPlaying = false;
+        syncPlayPauseButton();
+        syncSliderUI();
+        updateViz();
+      });
+    }
+
+    // Play / Pause Button
+    const playPauseBtn = document.getElementById('play-pause-btn');
+    if (playPauseBtn) {
+      playPauseBtn.addEventListener('click', () => {
+        state.isPlaying = !state.isPlaying;
+        state.lastFrameTime = performance.now();
+        syncPlayPauseButton();
+        updateViz();
+      });
+    }
+
+    // 2. View Mode Toggle Buttons
+    document.querySelectorAll('.lumi-btn.togglable[data-view]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.lumi-btn.togglable[data-view]').forEach(b => {
+          b.classList.remove('is-selected', 'selected');
+          b.setAttribute('aria-pressed', 'false');
+        });
+        e.currentTarget.classList.add('is-selected');
+        e.currentTarget.setAttribute('aria-pressed', 'true');
+        state.viewMode = e.currentTarget.getAttribute('data-view');
+        updateViz();
+      });
+    });
+
+    // 3. 4D Temporal Collision Linter Switch
+    const lockSwitch = document.getElementById('lock-door-switch');
+    if (lockSwitch) {
+      lockSwitch.addEventListener('change', (e) => {
+        state.lockDoorClosed = e.target.checked;
+        if (state.lockDoorClosed && (state.t < 3.0 || state.t > 4.4)) {
+          // Jump to just before collision threshold so user immediately witnesses the 4D clash
+          state.t = 3.8;
+          syncSliderUI();
+        }
+        updateViz();
+      });
+    }
+
+    // Clickable Timeline Track Rows
+    document.querySelectorAll('.track-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const start = parseFloat(row.getAttribute('data-start') || '0');
+        state.t = start === 3.2 ? 3.8 : start + 0.2;
+        state.isPlaying = false;
+        syncPlayPauseButton();
+        syncSliderUI();
+        updateViz();
+      });
+    });
+
+    // Boot Three.js via whenReady Gate
+    whenReady('THREE', initThreeScene, 'viewport-zone');
+
+    // Iframe Auto-Resize & Dynamic Theme Sync
+    const applyTheme = t => { document.documentElement.setAttribute('data-theme', t); if (typeof updateViz === 'function') updateViz(); };
+    if (!document.documentElement.hasAttribute('data-theme') && window.matchMedia?.('(prefers-color-scheme: dark)').matches) applyTheme('dark');
+    window.addEventListener('message', e => { if (e.data?.type === 'set-theme' || e.data?.type === 'APPLY_THEME') applyTheme(e.data.theme); });
+    (function autoResize() {
+      function notifyHeight() {
+        const root = document.querySelector('.widget-container') || document.body;
+        const h = Math.ceil(Math.max(root.getBoundingClientRect().bottom, root.scrollHeight));
+        window.parent.postMessage({type: 'widget-resize', height: h}, '*');
+      }
+      window.addEventListener('load', () => setTimeout(notifyHeight, 120));
+      new ResizeObserver(notifyHeight).observe(document.documentElement);
+    })();
+  </script>
+
+<script>/*luminous-slider-normalizer*/(function(){function f(r){if(!r||r.type!=='range')return;var mn=parseFloat(r.min||'0'),mx=parseFloat(r.max||'100'),v=parseFloat(r.value);if(isNaN(v))v=(mn+mx)/2;var p=mx>mn?((v-mn)/(mx-mn))*100:50;r.style.setProperty('--progress',p+'%');r.style.removeProperty('--slider-fill');}function all(){document.querySelectorAll('input[type="range"], .lumi-slider').forEach(f);}document.addEventListener('input',function(e){f(e.target);});if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',all);else all();})();</script>
+</body>
+</html>

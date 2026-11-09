@@ -21,10 +21,16 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
-import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
-import { statusOf } from './skills/pre-graph/index.mjs';
+
+
+
+
+
+import { CONFIG, callModel, providerReady, stage1Windows, statusOf, shouldAutostartEnrichment, graphEdit } from './graph-edit-mcp.mjs';
+
+
 import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
-import { shouldAutostartEnrichment } from './skills/graph-enrichment/index.mjs';
+
 import { castLine, placeLine } from './story-look.mjs';
 import { createStudioStore } from './store.mjs';
 import { LEGACY_CONVERSATION_ID, conversationStore, conversationInfrastructure, createConversationService } from './conversation-runtime.mjs';
@@ -38,7 +44,7 @@ import { fillRest } from './fill-rest.mjs';
 import { pictureOnNode } from './node-picture.mjs';
 import { renameNode } from './node-rename.mjs';
 import { mergeNodes, unmergeNodes } from './node-merge.mjs';
-import { graphEdit } from './skills/graph-edit/index.mjs';
+
 import { admitTurn, createLateToolNoticeScheduler, noticeOf, runChatTurn, studioToolResult, streamWriter, transcript, turnGate, openaiCaller, NOTICE_WAIT_MS } from './chat.mjs';
 import { DISPATCH_EFFORT } from './chat-dispatch.mjs';
 import { createDrain } from './shutdown.mjs';
@@ -157,8 +163,10 @@ const saHost = LOCAL ? await (await import('./local/story-atom-host.mjs')).start
     return { media, links: links.map(l => ({ ...l, is_current: true, stale: false, is_stale: false, variant: 'clean' })), previews };
   },
 }) : null;
+const spatialHost = LOCAL ? await (await import('./local/spatial-host.mjs')).startSpatialHost() : null;
 if (LOCAL) {
-  console.log(JSON.stringify({ studio_sa: 'local-host', origin: saHost.origin }));
+  console.log(JSON.stringify({ studio_sa: 'local-host', origin: saHost.origin, ...(spatialHost ? { spatial: spatialHost.origin } : {}) }));
+  if (spatialHost) process.env.SPATIAL_URL = spatialHost.origin;
   Object.assign(SERVICES, { sa: saHost.origin, sdk: saHost.origin });
 }
 // The local Story Atom host's secret header (story-atom-host.mjs): every request to it carries this, and none carries an Origin.
@@ -175,7 +183,7 @@ const studioMcp = LOCAL ? local.createStudioMcp({
   port: PORT,
   onToolResult: mediaMirror.onToolResult,
   instructions: () => studioInstructionDocument({ tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES }).content,
-  directTools: modelTools,
+  directTools: async () => [...modelTools(), ...(spatialHost ? await spatialHost.listTools() : [])],
   executeDirect: body => executeToolForPerson(LOCAL_PERSON, body),
 }) : null;
 const turnBridge = project => { let handle = null; return { open: api => (handle = studioMcp.open({ ...api, project })), close: () => handle?.close() }; };
@@ -349,6 +357,11 @@ const externalIdentity = createExternalIdentity({
   audiences: new Set([...Object.values(SERVICES).map(url => url.replace(/\/+$/, '') + '/mcp'), ...(env.STUDIO_EXTERNAL_AUDIENCES || '').split(',').map(s => s.trim()).filter(Boolean)]),
 });
 const executeToolForPerson = async (person, body) => {
+  if (LOCAL && spatialHost && typeof body?.name === 'string' && body.name.startsWith('spatial_')) {
+    const res = await spatialHost.callTool(body.name, body.arguments || {}, { jobId: body.job_id, world: body.world });
+    const text = (res?.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n') || 'ok';
+    return { ok: !res?.isError, text, content: res?.content, data: res?.structuredContent || null };
+  }
   const isDelete = body.name === 'projects' && String(body.arguments?.action).startsWith('delete');
   const resolvedProject = body.project_id ? await canonicalProjectId(person, body.project_id) : null;
   const project = isDelete ? null : resolvedProject;
@@ -382,7 +395,7 @@ const studioLocal = await import('./local/studio-mcp.mjs');
 app.use('/studio-api', studioLocal.launchGate(LAUNCH_SECRET));
 
 app.get('/studio-api/health', (req, res) => res.json({ ...(LOCAL
-  ? { ok: true, local: true, store: 'sqlite', chat: 'cli-route', tools: TOOLS.length, services: SERVICES }
+  ? { ok: true, local: true, store: 'sqlite', chat: 'cli-route', tools: TOOLS.length, services: { ...SERVICES, ...(spatialHost ? { spatial: spatialHost.origin } : {}) }, spatial: spatialHost ? { origin: spatialHost.origin, mcp: spatialHost.mcpUrl, workspace: spatialHost.workspaceDir } : null }
   : { ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }),
   // The shell's liveness proof: HMAC-SHA256(STUDIO_LAUNCH_SECRET, nonce), no secret needed to ask.
@@ -446,6 +459,10 @@ app.get('/studio-api/tools', route(async (req, res) => {
   for (const service of Object.keys(SERVICES)) {
     out[service] = (await mcp(person, service)).tools.map(t => full ? { name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations } : t.name);
   }
+  if (spatialHost) {
+    out.spatial = (await spatialHost.listTools()).map(t => full ? { name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations } : t.name);
+  }
+
   res.json(out);
 }));
 
@@ -497,6 +514,25 @@ app.get('/studio-api/stream', route(async (req, res) => {
     res.write(Buffer.from(value));
   }
   res.end();
+}));
+
+// The Story Atom Graph Navigator module and stylesheet (src/studio/navigator.ts imports them): Story Atom's /sdk/navigator/ files,
+// passed through from this origin (the page's CSP takes scripts from 'self' only), so the page shows exactly the navigator Story
+// Atom ships. Public: the files hold no account data. Story Atom's ETag passes both ways, so an unchanged build is not re-sent.
+const NAVIGATOR_FILES = new Set(['graph-navigator.js', 'graph-navigator.css']);
+app.get('/studio-api/navigator/:file', route(async (req, res) => {
+  const file = req.params.file;
+  if (!NAVIGATOR_FILES.has(file)) throw fail(404, 'not_found');
+  const seen = req.get('if-none-match');
+  const upstream = await fetch(SERVICES.sa.replace(/\/+$/, '') + '/sdk/navigator/' + file, { headers: seen ? { 'If-None-Match': seen } : {}, signal: AbortSignal.timeout(15000) });
+  const etag = upstream.headers.get('etag');
+  res.set({ 'Cache-Control': 'no-cache', ...(etag ? { ETag: etag } : {}) });
+  if (upstream.status === 304) return void res.status(304).end();
+  if (!upstream.ok) {
+    console.log(JSON.stringify({ event: 'navigator_failed', file, status: upstream.status }));
+    throw fail(502, 'navigator_unavailable');
+  }
+  res.type(upstream.headers.get('content-type') || 'application/octet-stream').send(Buffer.from(await upstream.arrayBuffer()));
 }));
 
 // The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
@@ -1012,6 +1048,7 @@ app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
   const person = await personFor(req);
   const out = await skillOps.graphNoteInbox(person, req.params.project, req.body);
   invalidateStoryCache(req.params.project);
+
   res.json(out);
 }));
 app.get('/studio-api/graph-note/:project/receipt/:id', route(async (req, res) => {
@@ -1677,6 +1714,7 @@ app.delete('/studio-api/projects/:id', route(async (req,res)=>{
   const confirm=[project.project_id,project.identity_id,req.params.id].includes(rawConfirm)?project.project_id:rawConfirm;
   const out = await chatCtx(person,null).deleteProject(project.project_id,confirm);
   invalidateProjectList(person.id);
+
   res.json(out);
 }));
 app.patch('/studio-api/projects/:id', route(async (req, res) => {
@@ -1919,6 +1957,7 @@ app.post('/studio-api/waves/approve', route(async (req, res) => {
   // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
   // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
   if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
+
   res.json(out);
 }));
 
@@ -1992,7 +2031,8 @@ app.post('/studio-api/cards/approve', route(async (req, res) => {
     const out = await approveOnCard({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, runTool });
     invalidateStoryCache(project);
     logLine({ kind: 'card_decision', project, decision: out.decision, card: out.card, already: Boolean(out.already) });
-    res.json(out);
+  
+  res.json(out);
   } catch (error) {
     logLine({ kind: 'card_decision_failed', project, error: error.message, detail: error.detail ?? null });
     throw error;
@@ -2045,7 +2085,8 @@ app.post('/studio-api/nodes/picture', route(async (req, res) => {
   try {
     const out = await pictureOnNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, files: store, user: person.id, project, body, runTool });
     logLine({ kind: 'node_picture', project, node: out.node, node_kind: out.kind, media_id: out.media_id });
-    res.json(out);
+  
+  res.json(out);
   } catch (error) {
     logLine({ kind: 'node_picture_failed', project, error: error.message, detail: error.detail ?? null });
     if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
@@ -2064,7 +2105,8 @@ app.post('/studio-api/nodes/rename', route(async (req, res) => {
     const out = await renameNode({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
     invalidateStoryCache(project);
     logLine({ kind: 'node_rename', project, node: out.node });
-    res.json(out);
+  
+  res.json(out);
   } catch (error) {
     logLine({ kind: 'node_rename_failed', project, error: error.message, detail: error.detail ?? null });
     if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
@@ -2087,7 +2129,8 @@ for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_m
       const out = await run({ ctx: chatCtx(person, project, runtime), store: runtime.store, user: person.id, project, body, graphEdit });
       invalidateStoryCache(project);
       logLine({ kind, project, node: out.node, ...(out.into ? { into: out.into } : {}) });
-      res.json(out);
+    
+  res.json(out);
     } catch (error) {
       logLine({ kind: `${kind}_failed`, project, error: error.message, detail: error.detail ?? null });
       if (!res.headersSent && error.status) return res.status(error.status).json({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
@@ -2108,7 +2151,7 @@ const server6 = LOOPBACK ? app.listen(PORT, '::1').on('error', () => undefined) 
 let shuttingDown = false;
 // Local mode: the local Story Atom host and the provider forwarder close too. Best effort: a failure, or 5 s, never holds the exit.
 const closeLocalHosts = () => Promise.race([
-  Promise.allSettled([Promise.resolve().then(() => saHost?.close()), Promise.resolve().then(() => providerLoopback?.close())]),
+  Promise.allSettled([Promise.resolve().then(() => saHost?.close()), Promise.resolve().then(() => spatialHost?.close()), Promise.resolve().then(() => providerLoopback?.close())]),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 process.on('SIGTERM', () => {

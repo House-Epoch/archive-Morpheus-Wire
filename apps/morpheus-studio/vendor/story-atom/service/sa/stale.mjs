@@ -37,9 +37,18 @@ const markLinks = (media = [], reason, keep = () => false) => {
   return changed ? next : null;
 };
 
-// time points where a node appears: its own time_points plus TIME POINT rows that list it (cast, location, props)
-const appearsAt = (node, tps) => new Set([...(node.time_points || []),
-  ...tps.filter(t => t.location === node.id || (t.cast || []).includes(node.id) || (t.props || []).includes(node.id)).map(t => t.id)]);
+// Is this location the place, or a sublocation inside it?
+const withinPlace = (location, place, byId) => {
+  const seen = new Set();
+  for (let at = location; at && !seen.has(at); at = byId.get(at)?.fields?.parent) {
+    if (at === place) return true;
+    seen.add(at);
+  }
+  return false;
+};
+// time points where a node appears: its own time_points plus TIME POINT rows that list it (cast, location or a sublocation of it, props)
+const appearsAt = (node, tps, byId = new Map()) => new Set([...(node.time_points || []),
+  ...tps.filter(t => withinPlace(t.location, node.id, byId) || (t.cast || []).includes(node.id) || (t.props || []).includes(node.id)).map(t => t.id)]);
 
 /**
  * Mark the current media of these nodes stale, and the frames/clips/boards on every time point they appear at.
@@ -50,11 +59,11 @@ export async function markMediaStale(store, project_id, nodeIds, reason, { keep 
   const ids = new Set(nodeIds);
   const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }), store.list('sa_time_points', { project_id })]);
   let marked = 0;
-  const touched = new Set();
+  const touched = new Set(), byId = new Map(nodes.map(n => [n.id, n]));
   for (const n of nodes.filter(x => ids.has(x.id))) {
     const next = markLinks(n.media, reason, keep);
     if (next) { marked += next.filter((l, i) => l !== n.media[i]).length; await store.update('sa_nodes', { project_id, id: n.id }, { media: next }); }
-    for (const tp of appearsAt(n, tps)) touched.add(tp);
+    for (const tp of appearsAt(n, tps, byId)) touched.add(tp);
   }
   for (const t of tps.filter(x => touched.has(x.id))) {
     const next = markLinks(t.media, reason, keep);
@@ -102,9 +111,9 @@ export async function staleSet(store, project_id, workspace_id) {
   const inWs = new Set(ws.time_points);
   const inScope = l => !l.workspace_id || l.workspace_id === workspace_id;
   const [nodes, tps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id }, { order: 'order.asc' })]);
-  const out = [];
+  const out = [], byId = new Map(nodes.map(n => [n.id, n]));
   for (const n of nodes) {
-    if (![...appearsAt(n, tps)].some(tp => inWs.has(tp))) continue;
+    if (![...appearsAt(n, tps, byId)].some(tp => inWs.has(tp))) continue;
     const stale = currentLinks(n.media).filter(l => l.stale && inScope(l));
     for (const l of stale) out.push({ node: n.id, media_id: l.media_id, reason: l.stale_reason });
     if (n.stale && !currentLinks(n.media).some(inScope)) out.push({ node: n.id, media_id: null, reason: n.stale_reason });

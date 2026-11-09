@@ -1,8 +1,8 @@
 Poured copy of the Morpheus Wire Web Studio operator and UI.
 
 Source repo:   House-Epoch/morpheuswire-homepage (main)
-Commit:        8ebbc9b6994244d04e59bd3d0157babed03bebe4
-Subject:       fix(studio): import_workspace sends what Morpheus import_workspace_media takes
+Commit:        46b948610f244b6e1913c25c231f820d979c0a18
+Subject:       fix: surface trailer save failures and repair build check
 Poured on:     2026-11-02
 
 Mapped paths:

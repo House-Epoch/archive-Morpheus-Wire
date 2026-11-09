@@ -1,3 +1,4 @@
+import { mentionClass } from '../../pregraph/skill/mentions.mjs';
 // SAME AS - one identity, one record for media. A node whose semantic relations say same_as another node of its kind is that
 // node (semantics.mjs: nothing is retired or changed). The graph keeps both; the media reads (required media, board inputs,
 // location slices) fold each group into its canonical so a note written on one member reaches the frames that point at
@@ -297,6 +298,20 @@ export function foldedParentEdges(nodes = [], edges = []) {
   return extra;
 }
 
+// Two places can each end up inside the other once a member lends its parent, and then neither is a place and neither gets pictures.
+// The parent a member lent gives way first; a loop of the nodes' own parents stops at the earliest listed.
+function breakParentLoops(rows, lent) {
+  const byId = new Map(rows.map(r => [r.id, r]));
+  for (const row of rows) {
+    const path = [];
+    let at = row;
+    while (at?.fields?.parent && !path.includes(at)) { path.push(at); at = byId.get(at.fields.parent); }
+    if (!path.includes(at)) continue;
+    const loop = path.slice(path.indexOf(at));
+    delete (loop.find(r => lent.has(r.id)) ?? rows.find(r => loop.includes(r))).fields.parent;
+  }
+}
+
 /**
  * The graph as the media reads see it: one node per same_as group, the canonical's own values first and its members' filling
  * what it leaves empty (description, each field), time points and media joined. Ids inside fields (parent, of_node, worn_by,
@@ -307,7 +322,7 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
   const groups = new Map();
   for (const n of nodes) { const c = canonOf(n.id); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(n); }
   const mapIds = v => (Array.isArray(v) ? [...new Set(v.map(x => (typeof x === 'string' ? canonOf(x) : x)))] : typeof v === 'string' ? canonOf(v) : v);
-  const folded = [];
+  const folded = [], lent = new Set();
   for (const [id, members] of groups) {
     const head = members.find(n => n.id === id) ?? members[0];
     const rest = members.filter(n => n !== head);
@@ -321,12 +336,15 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
       if (empty(row.description) && !empty(m.description)) row.description = m.description;
       for (const [k, v] of Object.entries(m.fields || {})) {
         if (k === '_semantic_relations') continue;
+        // A vague word for a place ("room", "the bar") was used somewhere; where it was used says nothing of where the place sits.
+        if (k === 'parent' && row.kind === 'locations' && m.name && mentionClass(m.name)) continue;
         if (empty(row.fields[k]) && !empty(v)) row.fields[k] = v;
         else if (k === 'sheet' && row.fields.sheet === 'skip' && !empty(v) && v !== 'skip') row.fields.sheet = v;
       }
     }
     for (const k of ['parent', 'of_node', 'worn_by', 'identity_of']) if (row.fields[k] !== undefined) row.fields[k] = mapIds(row.fields[k]);
     if (row.fields.parent === id) delete row.fields.parent;
+    if (row.fields.parent !== undefined && empty(head.fields?.parent)) lent.add(id);
     if (rest.length) {
       const bornEdgeChildIds = new Set(
         (edges || [])
@@ -344,6 +362,7 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
     }
     folded.push(row);
   }
+  breakParentLoops(folded, lent);
   const tps = timePoints.map(t => ({ ...t, location: t.location ? canonOf(t.location) : t.location ?? null, cast: mapIds(asIds(t.cast)), props: mapIds(asIds(t.props)) }));
   return { nodes: folded, timePoints: tps, canonOf };
 }

@@ -20,14 +20,24 @@ function logSink() {
 
 const localSpy = (result = { media_id: 'media_' + '0'.repeat(32) }) => {
   const calls = [];
-  return { calls, linkNodeMedia: async args => { calls.push(['linkNodeMedia', args]); return result; }, saveMedia: async args => { calls.push(['saveMedia', args]); return result; } };
+  return {
+    calls,
+    linkNodeMedia: async args => { calls.push(['linkNodeMedia', args]); return result; },
+    saveMedia: async args => { calls.push(['saveMedia', args]); return result; },
+    deleteProjectMedia: async args => { calls.push(['deleteProjectMedia', args]); return result; },
+    planTrailer: async args => { calls.push(['planTrailer', args]); return result; },
+    saveTrailerPlan: async args => { calls.push(['saveTrailerPlan', args]); return result; },
+    setWorkspaceCorrections: async args => { calls.push(['setWorkspaceCorrections', args]); return result; },
+  };
 };
 
 test('the audited write set and read set are the mw tools the operator calls', () => {
   assert.deepEqual([...MW_WRITE_TOOLS].sort(), [
-    'approve_storyboard', 'cancel_provider_job', 'collect_provider_job', 'compose_style_sheet', 'execute_provider_job',
-    'finalize_media_upload', 'import_exploration_image', 'link_node_media', 'prepare_provider_job', 'prepare_wave_item',
-    'request_wave_approval', 'reserve_media_upload', 'set_master_audio', 'submit_review',
+    'approve_storyboard', 'cancel_provider_job', 'collect_provider_job', 'compose_style_sheet', 'delete_project_media', 'execute_provider_job',
+    'finalize_media_upload', 'import_exploration_image', 'link_node_media', 'plan_trailer', 'prepare_provider_job', 'prepare_wave_item',
+    'request_wave_approval', 'reserve_media_upload', 'save_trailer_plan', 'set_master_audio', 'set_workspace_corrections', 'submit_review',
+
+
   ]);
   assert.deepEqual([...MW_READ_TOOLS].sort(), [
     'get_agent_policy', 'get_media_delivery', 'get_skill', 'get_workspace_audio', 'list_media', 'list_node_media',

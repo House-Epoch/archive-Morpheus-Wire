@@ -47,6 +47,8 @@ const KIND_FIELDS = {
     hair_color: enrich(text('Hair color and style.')),
     eyes: enrich(text('Eye color and shape.')),
     age: enrich(text('Age as stated or read from the story ("40", "mid-twenties"). Age changes inside the story are state nodes.')),
+    // GROUPS (Nik 2026-11-05: one sheet per group): how many people one cast entry is, so a group gets one sheet of all of them.
+    people: enrich({ type: 'number', min: 1, description: 'How many people this cast entry is: 1 for one person; for several people the story names together as one (a couple, the three Ghostbusters, a crew), how many.' }),
     // THE SHEET FIELD (EJ 2026-10-26): filled by the system when the cast sheet is made; "skip" only when the person says so.
     sheet: { ...text('The cast sheet: filled by the system when it is made. Write "skip" only when the person says this character needs no sheet; otherwise leave it.'), system: true },
   },
@@ -60,7 +62,7 @@ const KIND_FIELDS = {
     lighting: enrich(text('Dominant lighting of the place.')),
     weather: enrich(text('Dominant weather at the place; empty for a place without weather.')),
     scene_looks: enrich(objects('How the place looks per scene: a list of {time_points: [ids], lighting, weather, look}.')),
-    room_matters: enrich({ type: 'boolean', description: 'True when this room is inside another place yet a scene takes place here and its own interior look matters for media.' }),
+    room_matters: enrich({ type: 'boolean', description: 'True when this room is inside another place yet a scene takes place here and its own interior look matters for media. A scene heading that names this room, or people working in it across moments, is a scene taking place here: the kitchen of Central Perk is true when a scene plays out in it, a booth only glimpsed is false.' }),
   },
   props: {
     appearance: text('How the object looks as stated.'),
@@ -196,7 +198,7 @@ export function splitEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { ski
     if (isEmpty(v)) { values[key] = v; continue; }
     if (f.type === 'text') { if (typeof v === 'string') values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'boolean') { const b = coerceBoolean(v); if (typeof b === 'boolean') values[key] = b; else lines.push(noteLine(key, v)); }
-    else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && (f.min == null || v >= f.min) && (f.max == null || v <= f.max)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'enum') { if (f.enum.includes(v)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'ref') { if (refOk(v, f.kinds)) values[key] = v; else lines.push(noteLine(key, v)); }
     else if (f.type === 'object[]') {

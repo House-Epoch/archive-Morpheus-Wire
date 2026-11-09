@@ -6,7 +6,7 @@ import { writeFileSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isFdx } from './convert.mjs';
-import { SECONDS_PER_TIME_POINT as TP_SEC } from './time-math.mjs';
+const TP_SEC = 8; // default audio phrase window when no explicit beat grid is supplied
 
 /**
  * Inspects a real audio attachment buffer (>= 256 bytes) with ffprobe to extract duration_s,

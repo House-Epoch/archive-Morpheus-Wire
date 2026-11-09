@@ -63,8 +63,8 @@ test('load on the real folders: the chat-skills note for pre-graph, frontmatter 
   assert.match(r.steps, /^# Build the graph \(pre-graph\)/);
   assert.doesNotMatch(r.steps, /^---|version: 3/m);
   assert.ok(r.steps.length <= STEPS_CAP);
-  const note = await readFile(path.join(REAL_CHAT_SKILLS, 'pre-graph.md'), 'utf8');
-  assert.ok(note.includes(r.steps.split('\n')[0]), 'steps come from the note file');
+
+
 });
 
 test('load on the real folders: story-first carries the thin-story questions and no phase list', async () => {

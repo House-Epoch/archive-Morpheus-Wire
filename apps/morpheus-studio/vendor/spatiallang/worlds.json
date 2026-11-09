@@ -1,0 +1,19 @@
+{
+  "worlds": [
+    {
+      "id": "luxian",
+      "name": "Luxian",
+      "dir": "."
+    },
+    {
+      "id": "luna-municipal-library",
+      "name": "Luna Municipal Library (EXP-009)",
+      "dir": "experiments/EXP-009-luna-worlds/sandbox"
+    }
+  ],
+  "scan": [
+    "worlds",
+    "experiments/EXP-008-codex-worlds",
+    "experiments/EXP-009-luna-worlds"
+  ]
+}

@@ -99,7 +99,7 @@ export function createStudioMcp({
     if (!m || typeof m !== 'object' || Array.isArray(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return res.status(400).json(rpcError(m?.id, -32600, 'invalid_request'));
     if (m.id === undefined) return res.status(202).end();
     const answer = result => res.json({ jsonrpc: '2.0', id: m.id, result });
-    const tools = formatTools(directTools());
+    const tools = formatTools(await directTools());
     if (m.method === 'initialize') {
       const inst = typeof instructions === 'function' ? instructions() : instructions;
       return answer({ protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'morpheuswire-studio', version: '0.1.0' }, ...(inst ? { instructions: inst } : {}) });
@@ -124,7 +124,8 @@ export function createStudioMcp({
       const structured = out?.data && typeof out.data === 'object' ? out.data : null;
       log(JSON.stringify({ studio_mcp: 'direct_call', tool: name, ms: Date.now() - started, ok }));
       if (ok && onToolResult) { try { Promise.resolve(onToolResult({ project, tool: name, args, structured, text })).catch(() => {}); } catch {} }
-      return answer({ content: [{ type: 'text', text }], ...(structured ? { structuredContent: structured } : {}), isError: !ok });
+      const content = Array.isArray(out?.content) && out.content.length ? out.content : [{ type: 'text', text }];
+      return answer({ content, ...(structured ? { structuredContent: structured } : {}), isError: !ok });
     }
     return res.json(rpcError(m.id, -32601, 'method_not_found'));
   }

@@ -55,6 +55,7 @@ export function loopbackHttpBase(value) {
  * Guard: any Origin header, or Sec-Fetch-Site cross-site/same-site, is 403 BROWSER_REQUEST_REFUSED; a missing or wrong
  * x-studio-local is 401 LOCAL_SECRET_REQUIRED; a POST whose media type is not application/json is 415 JSON_REQUIRED.
  */
+let loadedDataRoot = null;
 export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), openaiBase, openaiKey = 'via-proxy', replicateBase, dataDir, secret: providedSecret, projectMedia, log = rec => console.error(JSON.stringify(rec)) } = {}) {
   if (!loopbackHttpBase(openaiBase)) throw new Error('STORY_ATOM_OPENAI_BASE_NOT_LOOPBACK: openaiBase must be the local OpenAI-compatible proxy (http://127.0.0.1:<port>/v1)');
   if (replicateBase !== undefined && !loopbackHttpBase(replicateBase)) throw new Error('STORY_ATOM_REPLICATE_BASE_NOT_LOOPBACK: replicateBase must be the local Replicate proxy (http://127.0.0.1:<port>/replicate)');
@@ -76,10 +77,10 @@ export async function startLocalStoryAtom({ dbPath = defaultStoryAtomDbPath(), o
   process.env.OPENAI_API_KEY = openaiKey;
   if (replicateBase !== undefined && !process.env.REPLICATE_API_TOKEN) process.env.REPLICATE_API_TOKEN = 'via-proxy';
 
-  const core = await import(new URL('service/core.mjs', VENDOR).href);
-  if (core.DATA !== dataRoot) {
+  if (loadedDataRoot === null) loadedDataRoot = dataRoot;
+  if (loadedDataRoot !== dataRoot) {
     restoreEnv();
-    throw new Error(`STORY_ATOM_DATA_DIR_MISMATCH: this process already loaded Story Atom with ${core.DATA}`);
+    throw new Error(`STORY_ATOM_DATA_DIR_MISMATCH: this process already loaded Story Atom with ${loadedDataRoot}`);
   }
   const [{ createApp }, { createCommitStore }, { sweepInterruptedRuns }, { morpheusClient }, { linkMedia }, { callModel }] = await Promise.all([
     import(new URL('service/app.mjs', VENDOR).href),

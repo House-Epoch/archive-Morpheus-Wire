@@ -70,19 +70,19 @@ export const SAVE_ROOM_MS = 10000;
  */
 export function isQuickSave(name, args) {
   const a = argsObj(args);
-  if (name === 'media') return a.action === 'link';
+  if (name === 'media') return ['link', 'ground', 'custom_world', 'custom_scene'].includes(a.action);
   if (name === 'workspace') return ['create', 'aspect', 'style', 'select', 'song', 'reorder', 'arrangement', 'plan_trailer', 'override'].includes(a.action);
   if (name === 'cover') return ['hold', 'style_ref', 'set', 'match'].includes(a.action);
   if (name === 'fill_fields') return a.action === 'write';
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
   // fold the person spelled out was "not run" after two slow model rounds).
-  if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && typeof a.input?.op === 'string';
+  if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && (typeof a.input?.op === 'string' || Boolean(a.input?.forms));
   // The card the person will approve, and their confirmation of the story (loop 8: a wave request was "not run" twice after the
   // turn's tool budget went on reading).
   if (name === 'wave') return a.action === 'request_approval';
   if (name === 'review') return a.action === 'submit';
   if (name === 'projects') return a.action === 'confirm_story';
-  return name === 'graph_note' && a.action === 'note';
+  return name === 'graph_note' && (a.action === 'note' || Boolean(a.forms));
 }
 /** The placeholder for a call still running at TOOL_WAIT_MS; the real result replaces it in the store when it lands. */
 export const STILL_RUNNING = 'Still running: this step had not finished when the reply was due. Say plainly that it is still going and is not saved yet.';
@@ -510,7 +510,17 @@ export const LOOK_QUESTION = 'Shall I sketch a few looks from the world of the s
 export const PLACE_QUESTION = 'Shall I sketch the main place of the story first?';
 export const PLACE_QUESTION_2 = 'Shall I sketch the place the story keeps returning to?';
 // Once every gap is answered: the forward question for the stored making, then the opening-moment question (a build, or no making yet).
-export const FORWARD_QUESTION = { storyboard: 'Shall we start the storyboard with the opening scene?', comic: 'Shall we start the first page with the opening scene?', video: 'Shall we start the first shot with the opening scene?' };
+export const FORWARD_QUESTION = {
+  storyboard: 'Shall we start the storyboard with the opening scene?',
+  comic: 'Shall we start the first page with the opening scene?',
+  video: 'Shall we start the first shot with the opening scene?',
+  film: 'Shall we start the first shot with the opening scene?',
+  trailer: 'Shall we start the first shot with the opening scene?',
+  social: 'Shall we start the first shot with the opening scene?',
+  music_video: 'Shall we start the first shot with the opening scene?',
+  product_showcase: 'Shall we start the first shot with the opening scene?',
+  custom: 'Shall we start the first shot with the opening scene?',
+};
 // The forward steps after the cover, in phase order: cast looks, then places (world), then the storyboard.
 export const CAST_FORWARD = 'Shall we pin down how each main character looks next?';
 export const WORLD_FORWARD = 'Shall we picture the main places next?';

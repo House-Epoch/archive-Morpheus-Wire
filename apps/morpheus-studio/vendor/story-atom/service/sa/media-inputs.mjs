@@ -45,7 +45,9 @@ export const outfitsOnBoard = (nodes, ids, inBoard) => timelineFirst(nodes.filte
     const media_id = currentLinks(w.media || []).find(l => !l.stale && ['reference', 'icon', 'state', 'sheet'].includes(l.role))?.media_id ?? null;
     return { node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => inBoard.has(t)), ...(media_id ? { media_id } : {}) };
   })
-  .filter(o => o.time_points.length);
+  .filter(o => o.time_points.length)
+  // in board order: the outfit worn at the board's earlier time point first (each time point's active outfit is the one listing it)
+  .sort((a, b) => [...inBoard].findIndex(t => a.time_points.includes(t)) - [...inBoard].findIndex(t => b.time_points.includes(t)));
 
 // A place's per-scene looks (enrichment, fields.scene_looks): [{time_points, lighting, weather, look}], people stripped, as written.
 const sceneLooks = (n, text = v => v) => (Array.isArray(n.fields?.scene_looks) ? n.fields.scene_looks : []).filter(l => l && typeof l === 'object')
@@ -69,15 +71,20 @@ export function deliveryOfSpeaker(speaker, explicit = null) {
 }
 
 /**
- * Drops every sentence that names a person (a cast or identity name, whole word, any case). A text with no sentence left
+ * Drops every sentence or semicolon clause that names a person (a cast or identity name, whole word, any case), so one name in a
+ * long list does not cost the whole description. A text with nothing left
  * is null. Actions are never read at all: a location slice takes fields only, and no action node is ever in it.
  */
+// The graph's own bookkeeping lands in a node's notes: what a mention may refer to, which parent was kept. Only what was written about the place is its notes.
+const BOOKKEEPING = /time_point_\d|Binding Round|^(?:graph_note|unresolved|mention resolved|role: extra)\b/i;
+const writtenNotes = v => (typeof v === 'string' ? v.split('\n').filter(l => !BOOKKEEPING.test(l.trim())).join('\n').trim() || null : v);
+
 export function stripPeople(text, names = []) {
   const t = clean(text);
   if (!t) return null;
   const people = names.map(n => clean(n)).filter(n => n && n.length > 1);
   const pattern = people.length ? new RegExp(`\\b(?:${people.map(escapeRe).join('|')})\\b`, 'i') : null;
-  return t.split(/(?<=[.!?])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
+  return t.split(/(?<=[.!?;])\s+/).filter(sentence => !(pattern && pattern.test(sentence))).join(' ').trim() || null;
 }
 
 /**
@@ -86,7 +93,7 @@ export function stripPeople(text, names = []) {
  * A legacy workspace pointer is read only when the node has no current link. style_line is the project STYLE LINE.
  */
 /** An overridden moment no longer shows what the graph staged: it carries its own staging or none. */
-export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : lineOf(t));
+export const momentStaging = (t, lineOf) => (t.overridden ? clean(t.staging) ?? null : [lineOf(t), clean(t.staging)].filter(Boolean).join('; ') || null);
 
 export function applyWorkspaceOverrides(ws, rawNodes, rawTps) {
   const ov = ws?.arrangement?.overrides || ws?.overrides;
@@ -164,12 +171,19 @@ export async function locationSlice(store, project_id, nodeId) {
   const pointProps = new Set(here.flatMap(t => asIds(t.props)));
   const place = n => ({
     node: n.id, name: clean(n.name), interior_exterior: n.fields?.interior_exterior ?? null,
-    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(n.fields?.notes),
+    description: text(n.description), appearance: text(n.fields?.appearance), layout_notes: text(writtenNotes(n.fields?.notes)),
     fixtures: asStrings(n.fields?.contents).map(text).filter(Boolean),
     architecture: text(n.fields?.architecture), era: text(n.fields?.era), weather: text(n.fields?.weather),
     scene_looks: sceneLooks(n, text),
   });
   const subs = nodes.filter(n => n.kind === LOCATION && n.id !== loc.id && inside.has(n.id));
+  // A scene look is the look of the room it plays in: one whose every time point plays inside a sub-location goes with that room.
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const playsAt = new Map(here.map(t => [t.id, t.location]));
+  const within = (room, at) => { for (const seen = new Set(); at && !seen.has(at); at = byId.get(at)?.fields?.parent) { if (at === room) return true; seen.add(at); } return false; };
+  const roomOfLook = l => subs.find(s => l.time_points.length && l.time_points.every(id => within(s.id, playsAt.get(id))))?.id ?? null;
+  const ownLooks = sceneLooks(loc, text).filter(l => !roomOfLook(l));
+  const room = s => ({ ...place(s), scene_looks: [...place(s).scene_looks, ...sceneLooks(loc, text).filter(l => roomOfLook(l) === s.id)] });
   const props = nodes.filter(n => n.kind === 'props' && (pointProps.has(n.id) || (n.time_points || []).some(id => pointIds.has(id))))
     .map(p => ({ node: p.id, name: clean(p.name), description: text(p.description), appearance: text(p.fields?.appearance) }));
   // Parent locations & surrounding world environment on the outside perimeter of this location slice
@@ -198,11 +212,11 @@ export async function locationSlice(store, project_id, nodeId) {
   const parent_slice = parentPlaces.length || worldSurround.length
     ? { parents: parentPlaces, surrounding: worldSurround }
     : null;
-  const slice = { ...place(loc), sub_locations: subs.map(place), props, ...(parent_slice ? { parent_slice } : {}) };
+  const slice = { ...place(loc), scene_looks: ownLooks, sub_locations: subs.map(room), props, ...(parent_slice ? { parent_slice } : {}) };
   const tags = [
     slice.interior_exterior, slice.description, slice.appearance, slice.layout_notes, ...slice.fixtures,
     slice.architecture && `Architecture: ${slice.architecture}`, slice.era && `Era: ${slice.era}`, slice.weather && `Weather: ${slice.weather}`,
-    ...slice.scene_looks.map(l => `Scene look: ${[l.look, l.lighting && `lit ${l.lighting}`, l.weather].filter(Boolean).join(', ')}`),
+    ...sceneLooks(loc, text).map(l => `Scene look: ${[l.look, l.lighting && `lit ${l.lighting}`, l.weather].filter(Boolean).join(', ')}`),
     ...slice.sub_locations.map(s => `Sub-location: ${s.name ?? s.node}${s.description ? ` (${s.description})` : ''}`),
     ...slice.sub_locations.flatMap(s => s.fixtures),
     ...props.map(p => `Object: ${p.name ?? p.node}${p.appearance ? ` (${p.appearance})` : ''}`),
@@ -241,6 +255,9 @@ const agePhrase = text => (typeof text === 'string' ? AGE_WORDS.exec(text)?.[0] 
  * appearance): a number when one is stated, else the age as worded ("mid-twenties"). When an identity image (reference/icon/sheet
  * or picture field) is present on the node or its base, unset appearance/age/wardrobe fall back to the image identity.
  */
+/** How many people one cast entry is, when it is more than one (fields.people, written by casting); null for one person. */
+export const groupSize = n => { const v = Math.floor(Number(n?.fields?.people)); return Number.isFinite(v) && v > 1 ? v : null; };
+
 export async function identityFields(store, project_id, nodeId) {
   const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
   const n = nodes.find(x => x.id === canonOf(nodeId) && x.kind === CAST);
@@ -276,7 +293,8 @@ export async function identityFields(store, project_id, nodeId) {
     ?? clothingIn(rawAppearance) ?? clothingIn(description) ?? rawAppearance ?? (hasImage ? 'as shown in the reference portrait' : null);
   const notable_mark = asStrings(n.fields?.marks).map(clean).filter(Boolean).join('; ') || null;
   const motion = (await motionOf(store, project_id, nodes, [...owners])).map(motionLine).filter(Boolean).join('; ') || null;
-  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark,
+  const people = groupSize(n) ?? groupSize(base);
+  return { node: n.id, character_name: clean(n.name), appearance, age, wardrobe, notable_mark, ...(people ? { people } : {}),
     ...Object.fromEntries(['species', 'skin', 'hair_color', 'eyes'].map(k => [k, look(k)]).filter(([, v]) => v)), ...(motion ? { motion } : {}) };
 }
 
@@ -295,7 +313,7 @@ export async function propSlice(store, project_id, nodeId) {
   const f = p.fields ?? {};
   const first = (...vs) => vs.map(text).find(Boolean) ?? null;
   const details = first(f.appearance, f.details);
-  const description = first(p.description, f.description, f.look, f.summary) ?? (details ? null : first(f.notes));
+  const description = first(p.description, f.description, f.look, f.summary) ?? (details ? null : first(writtenNotes(f.notes)));
   return { name: clean(p.name), description, material: text(f.material), details };
 }
 
@@ -348,7 +366,14 @@ export async function graphFields(store, { project_id, workspace_id = null, node
   if (!loc && !who && !prop && !ward && !state) throw new Error('NO_SUCH_NODE');
   if (loc) Object.assign(out, { contents: loc.contents, location: loc.slice, ...(loc.lighting ? { lighting: loc.lighting } : {}) });
   if (who) out.identity = who;
-  if (prop) out.prop_slice = prop;
+  if (prop) {
+    out.prop_slice = prop;
+    // The prop's grid: the confirmed states, in the order required_media lists them.
+    const { nodes, canonOf } = foldSameAs(await store.list('sa_nodes', { project_id }, { order: 'id.asc' }));
+    const confirmed = nodes.filter(s => s.kind === STATE_KIND && stateConfirmed(s) && s.fields?.of_node === canonOf(node));
+    out.states = confirmed.map(s => clean(s.fields?.differences) || clean(s.name));
+    out.state_nodes = confirmed.map(s => s.id);
+  }
   if (ward) Object.assign(out, { wardrobe_slice: ward.wardrobe_slice, identity: ward.identity });
   if (state) out.state = state;
   return out;
@@ -379,7 +404,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     store.list('sa_sources', { project_id }).catch(() => []),
   ]);
   const { rawNodes, rawTps } = applyWorkspaceOverrides(ws, baseNodes, baseTps);
-  const { nodes, timePoints: tps } = foldSameAs(rawNodes, rawTps, edges);
+  const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
@@ -391,9 +416,34 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     scriptBlocksByTp.get(b.start_time_point).push(b);
   }
   const activeDialogueNodes = rawNodes.filter(n => n?.kind === 'dialogue' && !n.fields?._retired);
+  const activeActionNodes = rawNodes.filter(n => n?.kind === 'action' && !n.fields?._retired);
+  const semanticActor = (node, relation, tpId) => {
+    const rels = Array.isArray(node?.fields?._semantic_relations) ? node.fields._semantic_relations : [];
+    const applicable = rels.filter(r => r?.relation === relation
+      && (!Array.isArray(r.time_points) || r.time_points.length === 0 || r.time_points.includes(tpId)));
+    if (!applicable.length) return { state: 'absent' };
+    const actorIds = new Set();
+    for (const r of applicable) {
+      if (typeof r.target !== 'string' || !r.target) return { state: 'unresolved' };
+      const id = canonOf(r.target);
+      if (byId.get(id)?.kind !== CAST) return { state: 'unresolved' };
+      actorIds.add(id);
+    }
+    if (actorIds.size !== 1) return { state: 'unresolved' };
+    const id = [...actorIds][0];
+    const name = clean(byId.get(id)?.name);
+    return name ? { state: 'resolved', id, name } : { state: 'unresolved' };
+  };
+  const semanticDialogueSpeaker = (matches, tpId, explicitSpeaker = null) => {
+    const explicit = clean(explicitSpeaker) ?? (matches.length === 1 ? clean(matches[0].fields?.speaker) : null);
+    if (explicit) return canonicalSpeakerName(explicit, rawNodes, edges);
+    if (matches.length !== 1) return undefined;
+    const actor = semanticActor(matches[0], 'spoken_by', tpId);
+    return actor.state === 'resolved' ? actor.name : undefined;
+  };
   const tpById = new Map(orderedTps.map(t => [t.id, t]));
   const idxById = new Map(orderedTps.map((t, i) => [t.id, i]));
-  const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement).find(b => b.includes(time_point));
+  const board = boardsOf(ws.time_points, orderedTps, nodes.filter(n => n.kind === LOCATION), ws.arrangement, nodes).find(b => b.includes(time_point));
   if (!board) throw new Error('NO_SUCH_TIME_POINT');
   const inBoard = new Set(board);
   const wsTps = ws.time_points.map(id => tpById.get(id)).filter(Boolean);
@@ -415,10 +465,12 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     return (Array.isArray(d) ? d : []).map(x => {
       if (typeof x === 'string') {
         const line = x.trim();
-        const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === line);
+        const matchingNodes = tpNodes.filter(n => (n.fields?.line ?? n.name)?.trim() === line);
+        const matchNode = matchingNodes.length === 1 ? matchingNodes[0] : null;
+        const speaker = semanticDialogueSpeaker(matchingNodes, tpId);
         const matchBlock = sBlocks.find(b => b.line === line || b.line.includes(line) || line.includes(b.line));
         const nodeDel = matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null));
-        const entry = { line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
+        const entry = { ...(speaker ? { speaker } : {}), line: matchNode?.fields?._user_edited ? (matchNode.fields?.line ?? matchNode.name) : line };
         if (nodeDel && nodeDel !== 'on_camera') {
           entry.delivery = nodeDel;
         } else {
@@ -427,9 +479,10 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
         return entry;
       }
       const rawSpk = x?.speaker ? String(x.speaker) : undefined;
-      const spk = rawSpk ? canonicalSpeakerName(rawSpk, rawNodes, edges) : undefined;
       const lineText = String(x?.line ?? x?.text ?? '').trim();
-      const matchNode = tpNodes.find(n => (n.fields?.line ?? n.name)?.trim() === lineText);
+      const matchingNodes = tpNodes.filter(n => (n.fields?.line ?? n.name)?.trim() === lineText);
+      const matchNode = matchingNodes.length === 1 ? matchingNodes[0] : null;
+      const spk = semanticDialogueSpeaker(matchingNodes, tpId, rawSpk);
       const matchBlock = sBlocks.find(b => b.line === lineText || b.line.includes(lineText) || lineText.includes(b.line));
       const delivery = deliveryOfSpeaker(rawSpk, x?.delivery ?? matchNode?.fields?.delivery ?? (matchBlock?.delivery !== 'on_camera' ? matchBlock?.delivery : (proseDel !== 'on_camera' ? proseDel : null)));
       const entry = {
@@ -471,6 +524,12 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   // Resolve pronoun-leading actions across adjacent story time points in the same top-level location so no cell drops its subject.
   const PRONOUN_LEAD_RE = /^(He|She|They|His|Her|Their)\b/;
   const resolvedActionByTp = new Map();
+  const workspaceOverrides = ws?.arrangement?.overrides || ws?.overrides;
+  const hasActionTextOverride = tpId => {
+    const patch = workspaceOverrides?.time_points?.[tpId];
+    return typeof patch === 'string' || Boolean(patch && typeof patch === 'object'
+      && (Object.hasOwn(patch, 'action') || Object.hasOwn(patch, 'text')));
+  };
   let lastSceneSubject = null;
   let lastScenePlace = null;
   for (const t of orderedTps) {
@@ -483,10 +542,28 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     const castIds = asIds(t.cast).filter(id => byId.get(id)?.kind === CAST);
     const firstCastName = castIds.map(id => clean(byId.get(id)?.name)).find(Boolean) ?? null;
     let resolved = rawAct;
-    if (rawAct && PRONOUN_LEAD_RE.test(rawAct)) {
-      const subj = lastSceneSubject ?? firstCastName;
-      if (subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
-        resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+    const actionMatches = rawAct
+      ? activeActionNodes.filter(n => (n.time_points || []).includes(t.id)
+          && clean(n.fields?.action ?? n.name) === rawAct)
+      : [];
+    if (rawAct && !hasActionTextOverride(t.id)) {
+      if (actionMatches.length === 1) {
+        const actor = semanticActor(actionMatches[0], 'done_by', t.id);
+        if (actor.state === 'resolved') {
+          if (PRONOUN_LEAD_RE.test(rawAct) && !rawAct.toLowerCase().includes(actor.name.toLowerCase())) {
+            resolved = rawAct.replace(/^(He|She|They)\b/, actor.name).replace(/^(His|Her|Their)\b/, `${actor.name}'s`);
+          }
+        } else if (actor.state === 'absent') {
+          const subj = lastSceneSubject ?? firstCastName;
+          if (PRONOUN_LEAD_RE.test(rawAct) && subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
+            resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+          }
+        }
+      } else if (actionMatches.length === 0) {
+        const subj = lastSceneSubject ?? firstCastName;
+        if (PRONOUN_LEAD_RE.test(rawAct) && subj && !rawAct.toLowerCase().includes(subj.toLowerCase())) {
+          resolved = rawAct.replace(/^(He|She|They)\b/, subj).replace(/^(His|Her|Their)\b/, `${subj}'s`);
+        }
       }
     }
     if (firstCastName) lastSceneSubject = firstCastName;
@@ -497,7 +574,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const lineAt = t => momentStaging(t, t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
     id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null));
   const time_points = rows.map(t => ({
-    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}),
+    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}), ...(clean(t.lane) ? { lane: clean(t.lane) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
     action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],
@@ -578,7 +655,7 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
   const withOutfits = (e, id) => { const o = outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], inBoard); return o.length ? { ...e, outfits: o } : e; };
-  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...aliasField(id) }, id), [id, ...worn(id)]), id));
+  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...(groupSize(byId.get(id)) ? { people: groupSize(byId.get(id)) } : {}), ...aliasField(id) }, id), [id, ...worn(id)]), id));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),
@@ -604,6 +681,11 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     node: board[0], workspace_offset: ws.time_points.indexOf(board[0]),
     story_time_points_count: orderedTps.length, scene_time_points_count,
     ...(pick ? { pick } : {}),
+    ...(Number(pick?.duration_seconds) > 0
+      ? { duration_seconds: Number(pick.duration_seconds) }
+      : (Number(ws.arrangement?.target_seconds) > 0 && boards.length > 0
+        ? { duration_seconds: Math.max(4, Math.min(30, Math.round(Number(ws.arrangement.target_seconds) / boards.length))) }
+        : {})),
     ...(non_adjacent_cells.length ? { non_adjacent_cells } : {}),
     time_points, context_before, skipped, context_after,
     ...(cut_from ? { cut_from } : {}), ...(cut_to ? { cut_to } : {}),

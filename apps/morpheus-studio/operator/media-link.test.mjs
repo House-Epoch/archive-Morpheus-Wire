@@ -115,7 +115,7 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
-  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image']);
+  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image', 'custom_world', 'custom_scene']);
   assert.match(media.params.properties.role.description, /icon = base picture \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
   assert.match(media.params.properties.role.description, /frame = time point frame\./);
@@ -179,7 +179,7 @@ test('link: rebase is sent only when true', async () => {
   assert.equal('rebase' in calls[2][1], false);
   const media = TOOLS.find(t => t.name === 'media');
   assert.equal(media.params.properties.rebase.type, 'boolean');
-  assert.match(media.params.properties.rebase.description, /older pictures go stale/);
+  assert.match(media.params.properties.rebase.description, /replaces base look/);
 });
 
 test('link: project comes from the open project, or fails with project_id_required', async () => {

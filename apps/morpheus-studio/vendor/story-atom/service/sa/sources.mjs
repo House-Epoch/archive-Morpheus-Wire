@@ -1,6 +1,6 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
-// Legacy 25-word cut kept for old fixtures. Live ingest and recovery use token-slicer.mjs (~25 tokens = 1 time point = 8 s).
+// Legacy 25-word cut kept for old fixtures. Live ingest and recovery use token-slicer.mjs (~25 tokens = 1 sequential time point).
 import { createHash, randomUUID } from 'node:crypto';
 
 import { extractDocument, getUploadedDocument } from '../upload.mjs';

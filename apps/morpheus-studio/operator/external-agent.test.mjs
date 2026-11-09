@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createHash } from 'node:crypto';
+import { modelTools, runTool } from './tools.mjs';
 import { EXTERNAL_PERSON, EXTERNAL_BEARER, executeExternalTool, createExternalIdentity, mountExternalAgent, resolveOperation, apiCatalog } from './external-agent.mjs';
 const secret='s'.repeat(40),token='t'.repeat(43),scopes=['projects:read','projects:write','media:read','media:write'];
 const person={id:'owner',email:'owner@example.test',scopes,[EXTERNAL_BEARER]:token};
@@ -87,4 +88,34 @@ test('concurrent operations persist adjacent call/result pairs in completion ord
   await ready;release.b();await b;release.a();await a;
   assert.equal(entries[0].content,'Second');assert.equal(entries[1].tool_calls[0].id,entries[2].tool_call_id);
   assert.equal(entries[3].content,'First');assert.equal(entries[4].tool_calls[0].id,entries[5].tool_call_id);
+});
+
+
+test('external workspace plan_trailer uses the registered typed tool and preserves owner polling/errors',async t=>{
+  const app=express();let origin,mode='running';const ownerCalls=[];
+  const external=mountExternalAgent(app,{json:express.json({limit:'36mb'}),serviceToken:secret,
+    verifyPerson:async()=>person,modelTools,executeTool:async(p,b)=>{
+      assert.equal(p.id,'owner');
+      assert.equal(b.project_id,'project_1');
+      const ctx={person:p,project:b.project_id,workspaceId:'workspace_1',store:{appendChat:async()=>{}},
+        sa:async(name,args)=>{ownerCalls.push(['sa',name,args]);return {structuredContent:{current_workspace_id:'workspace_1'}};},
+        morpheus:async(name,args)=>{ownerCalls.push(['mw',name,args]);if(mode==='error')throw Error('owner_unavailable');return {structuredContent:{status:'running',poll_after_seconds:9,next_action:'poll_plan',arrangement:{time_points:['time_point_0001']}}};}};
+      const result=await runTool(ctx,b.name,b.arguments);
+      return {ok:result.ok,data:result.data};
+    },publicOrigin:'https://studio.test',loopbackOrigin:'http://127.0.0.1:1',sourceCommit:'commit'});
+  app.use(express.json());
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));origin='http://127.0.0.1:'+server.address().port;t.after(()=>new Promise(r=>server.close(r)));
+  const catalogResponse=await fetch(origin+'/studio-api/external/catalog',{headers:auth});const catalog=await catalogResponse.json();
+  const schemas=catalog.tools.map(t=>t.function??t);
+  const workspace=schemas.find(t=>t.name==='workspace');
+  assert.ok(workspace);assert.ok(workspace.parameters.properties.action.enum.includes('plan_trailer'));
+  assert.ok(!schemas.some(t=>['studio_workspace','morpheus_plan_trailer'].includes(t.name)));
+  assert.match(catalog.instructions,/registered Studio workspace tool with action: "plan_trailer"/);
+  const invoke=async()=>fetch(origin+'/studio-api/external/tool',{method:'POST',headers:auth,body:JSON.stringify({name:'workspace',project_id:'project_1',arguments:{action:'plan_trailer',runtime_seconds:60}})});
+  let response=await invoke(),value=await response.json();
+  assert.equal(response.status,200);assert.equal(value.data.status,'running');assert.equal(value.data.poll_after_seconds,9);assert.equal(value.data.next_action,'poll_plan');
+  assert.deepEqual(ownerCalls.filter(c=>c[0]==='mw').at(-1),['mw','plan_trailer',{project_id:'project_1',workspace_id:'workspace_1',target_seconds:60}]);
+  assert.ok(ownerCalls.some(c=>c[0]==='sa'&&c[1]==='story_atom_workspace'&&c[2].action==='arrangement'));
+  mode='error';response=await invoke();value=await response.json();
+  assert.equal(response.status,200);assert.equal(value.data.error,'owner_unavailable');assert.equal(value.ok,false);
 });

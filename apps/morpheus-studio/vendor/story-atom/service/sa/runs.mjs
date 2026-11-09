@@ -13,6 +13,8 @@ import { getProject, reopenLivingStage } from './projects.mjs';
 export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
 const runStage = new Map();
+const runSteps = new Map();   // a run whose steps are not its kind's ENGINE_STEPS (the hybrid build) names them while it runs
+export const setRunSteps = (id, steps) => { runSteps.set(id, [...steps]); };
 const codeOf = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 
 export function ingestRecovery(row) {
@@ -43,7 +45,7 @@ export function view(row) {
     ...(runStage.has(row.id) ? { stage: runStage.get(row.id) } : {}),
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
     ...(['pregraph_build', 'pregraph_recovery', 'timegraph_build', 'graphbinding_build', 'addsource_build'].includes(row.kind) ? {
-      completion_scope: 'graph_workflow', steps: row.result?.steps ?? ENGINE_STEPS[row.kind],
+      completion_scope: 'graph_workflow', steps: row.result?.steps ?? runSteps.get(row.id) ?? ENGINE_STEPS[row.kind],
       workflow_graph_status: row.status === 'running' ? 'running' : row.result?.workflow_graph_status ?? null,
       graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown'),
       ...(row.result?.graph_readback ? { graph_readback: row.result.graph_readback } : {}),

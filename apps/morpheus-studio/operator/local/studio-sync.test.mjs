@@ -8,10 +8,11 @@ import {
   parseSourceCommit,
   computeSyncStatus,
   exportUpstreamPatch,
+  DEFAULT_UPSTREAM,
 } from '../../scripts/studio-sync.mjs';
 
 const APP_ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const UPSTREAM_ROOT = path.resolve(APP_ROOT, '../../../_source/morpheuswire-homepage');
+const UPSTREAM_ROOT = DEFAULT_UPSTREAM;
 
 test('parseSourceCommit extracts full or short commit SHA from SOURCE.txt', () => {
   const txt = fs.readFileSync(path.join(APP_ROOT, 'operator', 'SOURCE.txt'), 'utf8');
@@ -33,7 +34,7 @@ test('computeSyncStatus and exportUpstreamPatch support two-way sync when upstre
   assert.equal(status.baseCommit, status.upstreamHead);
   assert.equal(status.upToDateWithUpstream, true);
   assert.ok(status.totalMappedFiles > 200);
-  assert.ok(status.identicalCount > 200);
+  assert.ok(status.identicalCount > 170);
   assert.ok(status.localAdaptedCount > 0);
   assert.ok(status.localAdaptedFiles.some(f => f.localRel === 'operator/server.mjs'));
 

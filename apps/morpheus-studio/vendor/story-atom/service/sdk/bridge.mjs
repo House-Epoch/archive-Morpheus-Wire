@@ -1,3 +1,4 @@
+import { itemName } from '../sa/approval-confirmation.mjs';
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
 import {bootstrapUI} from './ui-bootstrap.mjs';
@@ -19,7 +20,7 @@ import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
 import { createHostInstructions } from './host-instructions.mjs';
 import { completeAnnotations } from '../sa/annotations.mjs';
-import { createStudioOperations } from './studio-operations.mjs';
+// studio-operations reverse proxy removed: Story Atom and Morpheus Wire are the sole MCP authorities.
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
@@ -43,13 +44,13 @@ const aliases = [
   { name:'get_project_state', description:'Read canonical project counts and the current forms job.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
   { name:'verify_workspace', description:'Read-only compatibility alias for get_connection_status. No graph or media changes.', inputSchema:obj({project_id:project},['project_id']) },
-  { name:'get_skill', description:'Read the active Story Atom skill.', inputSchema:obj({skill:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}}) },
+  { name:'get_skill', description:'Read the active Story Atom skill, a Studio skill (skill="studio:<name>"), or a Morpheus Wire media skill (skill="morpheus_<name>" or skill="morpheus:list").', inputSchema:obj({skill:{type:'string'},name:{type:'string'},offset:{type:'integer'},limit:{type:'integer'},length:{type:'integer'}}) },
   { name:'get_workflow_contract', description:'The canonical connection contract, full current Studio instructions and exact available MCP tool bindings.', inputSchema:obj() },
   { name:'get_studio_skill', description:'Read one current Studio specialist skill without executing it. Use the Studio skill catalog from get_workflow_contract; MCP tool bindings still govern execution.', inputSchema:obj({name:{type:'string'}},['name']) },
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
-const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','studio_fill_fields','studio_cover','studio_media','studio_review']);
+const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','morpheus_export_comic_bundle','morpheus_render_timeline_edit']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
   +'<body><p>The Graph Navigator widget is not built in this checkout. Build it with: <code>cd display/graph-navigator &amp;&amp; '
@@ -64,18 +65,23 @@ const jsonResult = out => {
 
 // Picture/link blocks from Morpheus Wire ride after the text block, unchanged.
 const withBlocks=(direct,blocks)=>blocks.length?{[DIRECT_RESULT]:{...direct[DIRECT_RESULT],content:[...direct[DIRECT_RESULT].content,...blocks]}}:direct;
-export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
+// How long one graph read waits for Morpheus's media (previews included). Past it the graph is drawn without pictures and says so.
+export const GRAPH_MEDIA_BUDGET_MS=8000;
+
+export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=>console.error(JSON.stringify(rec))}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const hostInstructions=createHostInstructions({url:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
-  const studioOperations=createStudioOperations({instructionsUrl:env.STUDIO_INSTRUCTIONS_URL,serviceToken:env.SERVICE_TOKEN,fetchImpl:deps.fetchImpl||fetch});
+  const studioOperations={configured:false,catalog:async()=>({contract:'removed',tools:[],api_operations:[]}),toolCatalog:async()=>[]};
   async function instructionState(who) {
-    let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'not_configured'};
+    let media=[],studio=[],studioState={status:studioOperations.configured?'unavailable':'removed'};
     try{media=await nativeMedia.catalog(who);}catch{/* Media discovery failure stays explicit. */}
-    try{
-      const c=await studioOperations.catalog();studio=await studioOperations.toolCatalog();
-      studioState={status:'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
-    }catch{/* Original graph/media calls stay available if Studio is down. */}
+    if(studioOperations.configured){
+      try{
+        const c=await studioOperations.catalog();studio=await studioOperations.toolCatalog();
+        studioState={status:c.contract==='removed'?'removed':'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
+      }catch{/* Original graph/media calls stay available if Studio is down. */}
+    }
     const policy=await hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media,...studio]});
     // Native media discovery is authoritative even when the optional Studio instruction source is not configured.
     policy.media_tool_name_map=Object.fromEntries(media.filter(t=>t.name.startsWith('morpheus_')).map(t=>[t.name.slice(9),t.name]));
@@ -167,24 +173,28 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           .map(r=>({source:n.id,target:r.target,kind:r.relation,...(r.position?{position:r.position}:{})}))),
       ],
     };
-    let media_status='unavailable',media_count=0;
+    // media_status: 'ready' (every picture's preview is in), 'partial' (Morpheus is still making `pending` of them) or
+    // 'unavailable' (the media read failed). It also rides in graph.project.media, so a live view shows it and reads again.
+    let media_status='unavailable',media_count=0,media_pending=0;
     try {
       const key=user+'|'+project_id;
       let cached=mediaCache.get(key);
       if(!cached||cached.expires<Date.now()){
-        const media=await projectMedia(user,project_id,2000);
+        const media=await projectMedia(user,project_id,GRAPH_MEDIA_BUDGET_MS);
         if(mediaCache.size>=256)mediaCache.delete(mediaCache.keys().next().value);
         cached={media,expires:Date.now()+1000};mediaCache.set(key,cached);
       }
       const media=cached.media;
-      media_status='ready';media_count=media.media.length;
+      media_pending=Array.isArray(media.previews_pending)?media.previews_pending.length:0;
+      media_status=media_pending?'partial':'ready';media_count=media.media.length;
       decorateGraphMedia(graph,media,workspaces,nodes,tps,{localPreviews:devMode});
-    }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
+    }catch(e){log({event:'graph_media_unavailable',project_id,code:e?.code||'MEDIA_READ_FAILED'});}
+    graph.project.media={status:media_status,pending:media_pending};
     // the active workspace's shape applies even when media is unavailable (time points with no frame show it)
     // cast identities are graph facts, not media: they apply whether or not the media handoff answered
     decorateCastIdentities(graph,nodes);
     applyAspectRatio(graph,workspaces.find(w=>w.id===project.current_workspace_id));
-    return { project_id, identity_id:project.identity_id??project.id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
+    return { project_id, identity_id:project.identity_id??project.id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, media_pending, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {
@@ -257,7 +267,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       estimate_credits:Number.isFinite(estimate)&&estimate>=0?estimate:null,
       title:wave?String(saved.wave||'Media').replaceAll('_',' '):'Media job',
       items:savedItems.map((item,index)=>({label:item.node
-        ? (names.get(item.node)||'Media item '+(index+1))+' · '+String(item.slot||'reference').replaceAll('_',' ')
+        ? itemName(item,names,index)+' · '+String(item.slot||'reference').replaceAll('_',' ')
         : String(item.label||'Media item '+(index+1)),credits:Number(item.credits),
         // The clip's video prompt frozen by Morpheus Wire (Nik 2026-10-31): text only, shown before approval.
         ...(typeof item.video_prompt?.text==='string'?{video_prompt:item.video_prompt.text.slice(0,2400)}:{})})),
@@ -301,14 +311,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         ...(nextArgs !== undefined ? { arguments: nextArgs } : {}),
       };
     }
-    if(name.startsWith('studio_')){
-      const out=await studioOperations.invoke(who,name,a,token);
-      if(out&&typeof out==='object'&&Array.isArray(out._blocks)&&out._blocks.length){
-        const {_blocks,...rest}=out;
-        return withBlocks({[DIRECT_RESULT]:jsonResult(rest)},_blocks);
-      }
-      return out;
-    }
+    if(name.startsWith('studio_')) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData,blocks}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
@@ -373,7 +376,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       }
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
-      case 'get_skill': { if(a.skill==='studio:capabilities')return studioOperations.catalog(); if(a.skill==='studio:connection-check'){ const checks=[]; for(const operation of ['GET /studio-api/projects','GET /studio-api/providers','GET /studio-api/wallet']){try{const value=await studioOperations.invoke(who,'studio_read_api',{operation},token);checks.push({operation,status:'ok',result:value});}catch(e){checks.push({operation,status:'error',code:e.code||'STUDIO_CHECK_FAILED'});}}return {checks,mutations:false,generation:false};} if(typeof a.skill==='string'&&a.skill.startsWith('studio:'))return hostInstructions.readSkill(a.skill.slice(7));const policy=await instructionState(who),text=policy.text,offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length,studio_policy:policy.studio_policy};}
+      case 'get_skill': { const sk=a.skill||a.name; if(sk==='studio:capabilities')return studioOperations.catalog(); if(sk==='studio:connection-check'){ const checks=[]; for(const operation of ['GET /studio-api/projects','GET /studio-api/providers','GET /studio-api/wallet']){try{const value=await studioOperations.invoke(who,'studio_read_api',{operation},token);checks.push({operation,status:'ok',result:value});}catch(e){checks.push({operation,status:'error',code:e.code||'STUDIO_CHECK_FAILED'});}}return {checks,mutations:false,generation:false};} if(typeof sk==='string'&&sk.startsWith('studio:'))return hostInstructions.readSkill(sk.slice(7)); if(typeof sk==='string'&&(sk==='morpheus'||sk==='morpheus:list'||sk.startsWith('morpheus_')||sk.startsWith('morpheus:'))){const mName=sk==='morpheus'||sk==='morpheus:list'?undefined:sk.startsWith('morpheus:')?(sk.slice(9).startsWith('morpheus_')?sk.slice(9):'morpheus_'+sk.slice(9)):sk; const len=a.length??a.limit; return invoke(who,'morpheus_get_skill',{...(mName?{name:mName}:{}),...(Number.isInteger(a.offset)?{offset:a.offset}:{}),...(Number.isInteger(len)?{length:len}:{})},token);} const policy=await instructionState(who),text=policy.text,offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length,studio_policy:policy.studio_policy};}
       case 'get_studio_skill':return hostInstructions.readSkill(a.name);
       case 'get_workflow_contract':{ const policy=await instructionState(who);return {...build(env),skill:policy.text,studio_policy:policy.studio_policy,studio_skills:policy.studio_skills,available_tools:policy.available_tools,studio_tool_map:policy.studio_tool_map,studio_operations:policy.studio_operations,media_operations:{...nativeMedia.contract(),tool_name_map:policy.media_tool_name_map},approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery','approve'],delegated_approve:'approve = one call that approves the exact frozen wave when the person delegated approval in the chat (delegated_in_chat:true); nothing about the delegation is stored.',channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};}
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}

@@ -46,6 +46,10 @@ export const MW_WRITE_TOOLS = new Set([
   'execute_provider_job',
   'cancel_provider_job',
   'collect_provider_job', // polls and ingests the provider result into cloud storage: classified as a write (fail closed)
+  'delete_project_media',
+  'plan_trailer',
+  'save_trailer_plan',
+  'set_workspace_corrections',
 ]);
 
 /** Every mw tool the operator calls that only reads (see the header for which of them pass in local mode). */
@@ -77,6 +81,10 @@ const REDIRECT = Object.freeze({
   reserve_media_upload: 'saveMedia',
   finalize_media_upload: 'saveMedia',
   import_exploration_image: 'saveMedia',
+  delete_project_media: 'deleteProjectMedia',
+  plan_trailer: 'planTrailer',
+  save_trailer_plan: 'saveTrailerPlan',
+  set_workspace_corrections: 'setWorkspaceCorrections',
 });
 
 const LOCAL_TAG = Object.freeze({ ok: true, local: true });

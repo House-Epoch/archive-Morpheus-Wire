@@ -43,6 +43,10 @@ test('package.json bundles operator and vendor/story-atom in build.files and bui
   assert.ok(pkg.build.files.includes('operator/**/*'));
   assert.ok(pkg.build.files.includes('vendor/story-atom/**/*'));
   assert.ok(pkg.build.asarUnpack.includes('operator/**/*'));
+  assert.ok(pkg.build.files.includes('vendor/story-atom/**/*'));
+  assert.ok(pkg.build.files.includes('vendor/spatiallang/**/*'));
+  assert.ok(pkg.build.asarUnpack.includes('operator/**/*'));
   assert.ok(pkg.build.asarUnpack.includes('vendor/story-atom/**/*'));
+  assert.ok(pkg.build.asarUnpack.includes('vendor/spatiallang/**/*'));
   assert.equal(pkg.build.nsis.deleteAppDataOnUninstall, false);
 });

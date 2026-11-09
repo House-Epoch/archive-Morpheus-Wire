@@ -49,7 +49,7 @@ export function buildStopped(builds, { timePoints, hasSource = false, tried = fa
 }
 
 /** What the person makes from the finished story: the choice kept per project (projects, action making). */
-export const MAKING = ['comic', 'storyboard', 'video'];
+export const MAKING = ['comic', 'storyboard', 'video', 'film', 'trailer', 'social', 'music_video', 'product_showcase', 'custom'];
 
 /** The person's runs for one project still held in memory, newest first. */
 export function buildsOf(pregraphs, user, project) {

@@ -9,7 +9,25 @@ const number=v=>Number.isFinite(Number(v))?Number(v):null;
 const isCurrent=l=>l.is_current!==false&&!l.stale&&!l.is_stale&&l.variant!=='tagged';
 const asIds=value=>Array.isArray(value)?value.filter(isId):typeof value==='string'&&isId(value)?[value]:[];
 const profileScore=m=>m.role==='icon'?0:m.slot?.includes('icon')?1:m.role==='reference'?2:m.role==='sheet'?3:4;
-const frameScore=m=>m.role==='frame'?0:4;
+const frameScore=m=>m.role==='frame'?0:m.role==='comic_page'?1:4;
+// An outfit's pictures in its details panel: its icon crop first, then its sheet, then the other crops.
+const outfitScore=m=>m.slot==='state_icon'?0:['wardrobe','cast_state'].includes(m.slot)?1:2;
+// A picture's caption in plain words, never a slot name: "Outfit", "Turnaround", a crop's part ("Torso"), "Top-down view".
+const PART={face:'Face',torso:'Torso',full:'Full body',back:'Back',side:'Side',bust:'Bust',head:'Head',hands:'Hands'};
+const ROLE={icon:'Icon',sheet:'Sheet',reference:'Reference',state:'Outfit',frame:'Frame',comic_page:'Comic page',board:'Board',clip:'Clip',style_ref:'Style reference'};
+export function plainLabel({role,slot=''}={}){
+ if(role==='style_ref')return 'Style reference';
+ if(slot==='state_icon')return 'Outfit';
+ if(slot==='wardrobe'||slot==='cast_state')return 'Outfit sheet';
+ if(slot==='cast_turnaround')return 'Turnaround';
+ if(slot==='location_topdown')return 'Top-down view';
+ if(/(^|_)frame$/.test(slot))return 'Frame';
+ const part=/_([a-z]+)$/.exec(slot)?.[1];
+ if(PART[part])return PART[part];
+ if(/_icon$/.test(slot))return 'Icon';
+ if(/^location_/.test(slot))return 'Location';
+ return ROLE[role]||'Picture';
+}
 const byPreference=(score)=>((a,b)=>score(a)-score(b)||(b.sequence||0)-(a.sequence||0));
 const pushUnique=(list,seen,item)=>{
  const key=[item.media_id,item.source_node||'',item.time_point||''].join(':');
@@ -40,7 +58,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      slot:link.slot||'',workspace_id:link.workspace_id||null,time_point:link.time_point||null,
      source_node:target,sequence:number(link.request_seq)||0,
      width:number(asset.width),height:number(asset.height),mime_type:'image/webp',
-     label:link.role==='style_ref'?'Style reference':String(link.slot||link.role||'Image').replaceAll('_',' ')};
+     label:plainLabel(link)};
    const list=mediaByNode.get(target)||[];list.push(img);mediaByNode.set(target,list);
  }
  const appearances=new Map();
@@ -74,12 +92,12 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      for(const [id,cast] of eachPointCast)if(cast.has(n.id))memberships.add(id);
      const chronological=[...memberships].sort((a,b)=>(knownPointOrder.get(a)??Infinity)-(knownPointOrder.get(b)??Infinity));
      for(const wardrobe of appearances.get(n.id)||[]){
-       for(const asset of mediaByNode.get(wardrobe.id)||[])
+       for(const asset of (mediaByNode.get(wardrobe.id)||[]).slice().sort(byPreference(outfitScore)))
          pushUnique(items,seen,{...asset,section:'appearance',source_node:wardrobe.id,
            label:wardrobe.name||asset.label});
      }
      for(const id of chronological){
-       for(const asset of (mediaByNode.get(id)||[]).filter(m=>m.role==='frame').sort(byPreference(frameScore)))
+       for(const asset of (mediaByNode.get(id)||[]).filter(m=>['frame','comic_page'].includes(m.role)).sort(byPreference(frameScore)))
          pushUnique(items,seen,{...asset,section:'storyboard',time_point:id,
            label:'Frame '+String((knownPointOrder.get(id)??0)+1)});
      }
@@ -89,6 +107,12 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      items.sort((a,b)=>({profile:0,reference:1,appearance:2,storyboard:3}[a.section||'reference']??1)-({profile:0,reference:1,appearance:2,storyboard:3}[b.section||'reference']??1));
      n.media=items;n.thumbnail_url=profile?.thumbnail_url;n.thumbnail_ratio=profile?.width&&profile?.height?profile.width/profile.height:null;
    }else{
+     // A wardrobe or state node's panel opens on its outfit picture. Its frame stays plain (decorateCastIdentities: no state link
+     // is ever a frame picture), so the outfit shows in the panel only.
+     if(['wardrobe','state'].includes(canonical?.kind)){
+       items.sort(byPreference(outfitScore));
+       if(items[0])items[0]={...items[0],section:'profile'};
+     }
      n.media=items;
      const chosen=items.slice().sort(byPreference(profileScore))[0];
      n.thumbnail_url=chosen?.thumbnail_url;
@@ -109,7 +133,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
          pushUnique(items,seen,{...ref,section:'appearance',source_node:appearance.id,label:appearance.name||'Appearance'});
      }
    }
-   const frame=(mediaByNode.get(tp.id)||[]).slice().sort(byPreference(frameScore)).find(x=>x.role==='frame')||null;
+   const frame=(mediaByNode.get(tp.id)||[]).slice().sort(byPreference(frameScore)).find(x=>['frame','comic_page'].includes(x.role))||null;
    tp.media=items;tp.thumbnail_url=frame?.thumbnail_url;
    tp.thumbnail_ratio=frame?.width&&frame?.height?frame.width/frame.height:null;
  }

@@ -244,8 +244,8 @@ export const storyConfirmed = p => Boolean(p?.story_confirmed_at && p.living_sta
   && Date.parse(p.story_confirmed_at) >= Date.parse(p.living_stage_completed_at));
 
 export async function markStoryConfirmed(store, user_id, project_id, at = new Date().toISOString()) {
-  const project = await ownedProject(store, user_id, project_id);   // not theirs reads as NO_SUCH_PROJECT
-  if (!project.living_stage_completed_at) throw new Error('GRAPH_NOT_MATURE');
+  let project = await ownedProject(store, user_id, project_id);   // not theirs reads as NO_SUCH_PROJECT
+  if (!project.living_stage_completed_at) { const [s, t, n] = await Promise.all([store.list('sa_sources', { project_id: project.id }), store.list('sa_time_points', { project_id: project.id }), store.list('sa_nodes', { project_id: project.id })]); if ((s.length === 0 || t.some(tp => tp.source_span?.direct === true)) && t.length > 0 && n.length > 0) project = await store.update('sa_projects', { id: project.id }, { living_stage_completed_at: at }); else throw new Error('GRAPH_NOT_MATURE'); }
   if (storyConfirmed(project)) return project;
   return store.update('sa_projects', { id: project.id }, { story_confirmed_at: at });
 }

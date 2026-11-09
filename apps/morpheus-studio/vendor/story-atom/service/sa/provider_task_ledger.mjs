@@ -4,9 +4,12 @@ const retryable = error => !error?.buildAbort && (error?.transport === true || e
 // A project-scoped durable task ledger. CAS updates persist the claim before any provider request,
 // and a claim left in flight by a restart is never automatically replayed, except by the run that picks up that
 // interrupted build (reclaimInFlight): there the lost call counts as an attempt and is made once more within the cap.
-export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, recoveryOnly = false, reclaimInFlight = false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+// retryFailed (a start after a blocked or failed build, or a retry with no task key; EJ 2026-11-05: hundreds of failed calls
+// could only be retried one key at a time): every call that failed, or was left in flight, by an earlier run gets one new
+// generation of two tries. Calls this run claimed itself keep the ordinary cap.
+export function createProviderTaskLedger({ store, project_id, retryTaskKey = null, retryFailed = false, recoveryOnly = false, reclaimInFlight = false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const keyOf = task_key => ({ project_id, task_key });
-  let manualGeneration = null;
+  const manualGenerations = new Map();   // task key -> the generation this run opened for it
   const usedKeys = new Set();
   const recoveryMisses = new Map();
   const ownClaims = new Set();   // keys this ledger has in flight: never reclaimed from itself
@@ -33,18 +36,19 @@ export function createProviderTaskLedger({ store, project_id, retryTaskKey = nul
         recoveryMisses.set(task_key, { ...row, call_type: callType, state: 'unavailable', error: 'TASK_RECOVERY_CACHE_MISS' });
         throw Object.assign(new Error(`TASK_RECOVERY_CACHE_MISS:${task_key}`), { taskKey: task_key, buildAbort: true });
       }
-      const manual = retryTaskKey === task_key;
       const reclaim = reclaimInFlight && row.state === 'in_flight' && !ownClaims.has(task_key);
+      // A call cut off in flight with a try left is reclaimed as that try; anything else an earlier run left failed starts over.
+      const manual = retryTaskKey === task_key || (retryFailed && !ownClaims.has(task_key) && !(reclaim && row.attempts < 2));
       if (row.state === 'in_flight' && !manual && !reclaim) throw Object.assign(new Error(`TASK_AMBIGUOUS:${task_key}`), { taskKey: task_key });
       if (row.state !== 'failed' && row.state !== 'in_flight') throw Object.assign(new Error(`TASK_NOT_RETRYABLE:${task_key}`), { taskKey: task_key });
       if (row.attempts >= 2 && !manual) throw Object.assign(new Error(`TASK_RETRY_REQUIRED:${task_key}`), { taskKey: task_key });
-      const newManualGeneration = manual && (manualGeneration !== row.generation || row.state === 'in_flight');
+      const newManualGeneration = manual && (manualGenerations.get(task_key) !== row.generation || row.state === 'in_flight');
       const patch = newManualGeneration
         ? { generation: row.generation + 1, attempts: 1, total_attempts: row.total_attempts + 1, state: 'in_flight', result: null, error: null }
         : { attempts: row.attempts + 1, total_attempts: row.total_attempts + 1, state: 'in_flight', error: null };
       const claimed = await store.update('sa_provider_tasks', keyOf(task_key), patch,
         { state: row.state, generation: row.generation, attempts: row.attempts, request_hash });
-      if (claimed) { if (newManualGeneration) manualGeneration = claimed.generation; if (reclaim) reclaimed++; ownClaims.add(task_key); return { row: claimed, cached: false }; }
+      if (claimed) { if (newManualGeneration) manualGenerations.set(task_key, claimed.generation); if (reclaim) reclaimed++; ownClaims.add(task_key); return { row: claimed, cached: false }; }
     }
   }
 

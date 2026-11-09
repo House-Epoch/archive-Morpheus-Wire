@@ -11,6 +11,8 @@ import asyncio
 import json
 import os
 import re
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -860,6 +862,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_set.add_argument("value", nargs="?", help="Value to set")
     p_set.add_argument("--json", action="store_true", help="Output JSON response")
     p_set.set_defaults(func=cmd_settings)
+
+    p_studio = subparsers.add_parser("studio", help="Run unified Local Studio + SpatialLang CLI/MCP actions")
+    p_studio.add_argument("studio_args", nargs=argparse.REMAINDER, help="Arguments passed to studio-cli.mjs")
+    p_studio.set_defaults(func=lambda a: subprocess.call(["node", str(REPO_ROOT / "apps" / "morpheus-studio" / "scripts" / "studio-cli.mjs"), *(a.studio_args or [])]))
+
+    p_spatial = subparsers.add_parser("spatial", help="Run packaged SpatialLang CLI (spx) against local workspace")
+    p_spatial.add_argument("spatial_args", nargs=argparse.REMAINDER, help="Arguments passed to SpatialLang spx CLI")
+    p_spatial.set_defaults(func=lambda a: subprocess.call(["node", str(REPO_ROOT / "apps" / "morpheus-studio" / "scripts" / "studio-cli.mjs"), "spatial", *(a.spatial_args or [])]))
 
     return parser
 

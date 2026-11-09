@@ -1,5 +1,6 @@
 import { ownedProject } from '../sa/projects.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
+// Story Atom remains the graph authority.
 import { linkToken } from '../sa/dev-link.mjs';
 
 // The separate Morpheus service owns every schema, price, job and provider call.
@@ -50,6 +51,12 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "prepare_style_transfer",
   "generate_style_reference",
   "generate_all",
+  "request_image_edit",
+  "send_graph_note",
+  "assemble_workspace",
+  "export_comic_bundle",
+  "plan_timeline_edit",
+  "render_timeline_edit",
   "review_results",
   "submit_review",
   "approve_storyboard",
@@ -80,6 +87,7 @@ const PASS_BLOCKS=new Set(['image','resource_link','resource']);
 const blocksOf=content=>Array.isArray(content)?content.filter(b=>b&&typeof b==='object'&&PASS_BLOCKS.has(b.type)&&(b.type!=='image'||(typeof b.data==='string'&&typeof b.mimeType==='string'))):[];
 const cleanUrl=url=>String(url||'').replace(/[<>\r\n()]/g,encodeURIComponent);
 const cleanLabel=label=>String(label||'Media').replace(/[\[\]\r\n]/g,' ').trim()||'Media';
+// Clean display label helper above.
 const DISPLAY_INSTRUCTION='Lead with a plain clickable link (display.link_markdown) on Claude and for all video clips; on ChatGPT include display.markdown for images. The MCP App view renders the contained image or video player inline. Never wrap URLs in <...>.';
 const MAX_RESPONSE_BYTES=16*1024*1024;   // inline image blocks are base64 in the same JSON body
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -87,7 +95,7 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 // whole production: every cast member, place and board, and its price), so they get minutes; quick reads keep a short wait.
 // A wait that runs out is MORPHEUS_TIMEOUT: Morpheus may still be working, so the caller reads the saved outcome before retrying.
 export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','plan_trailer','compose_board_sheets','compose_director_board','compose_style_sheet',
-  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene']));
+  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene','assemble_workspace','export_comic_bundle','render_timeline_edit']));
 export const mediaTimeoutMs=body=>body?.action==='catalog'?5000:body?.name==='import_audio'?45000:LONG_MEDIA_OPS.has(body?.name)?300000:20000;
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
@@ -101,16 +109,22 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       next_action:{kind:'poll',tool:PREFIX+'read_assembly',arguments:{project_id:args.project_id,workspace_id:args.workspace_id,idempotency_key:args.idempotency_key},
         reason:'Read the saved assembly receipt before retrying. A lost response does not mean the render failed.'}}:null;
   let health={configured,status:configured?'undiscovered':'not_configured'},lastRequest=null;
-  async function request(who,body){
+  // A lost connection is retried once, and only for a read. A write may have landed, so it is reported and never repeated.
+  async function request(who,body,{read=false}={}){
     if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
     const started=now(),timeout_ms=mediaTimeoutMs(body);
     const metric={operation:body.action==='catalog'?'catalog':body.name,timeout_ms,outcome:'error',response_bytes:0,http_status:null};
     try{
     let r;
-    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
+    const send=()=>fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
       headers:{authorization:'Bearer '+mwToken,'x-user-id':who.user_id,'content-type':'application/json'},
-      body:JSON.stringify({...body,scopes:scopesOf(who)})});}
-    catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail(metric.outcome==='timeout'?'MORPHEUS_TIMEOUT':'MORPHEUS_UNAVAILABLE');}
+      body:JSON.stringify({...body,scopes:scopesOf(who)})});
+    const timedOut=error=>['TimeoutError','AbortError'].includes(error?.name);
+    try{
+      try{r=await send();}
+      catch(error){if(timedOut(error)||!(read||body.action==='catalog'))throw error;r=await send();}
+    }
+    catch(error){metric.outcome=timedOut(error)?'timeout':'transport_error';fail(metric.outcome==='timeout'?'MORPHEUS_TIMEOUT':'MORPHEUS_UNAVAILABLE');}
     metric.http_status=r.status;
     let raw;
     try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
@@ -170,7 +184,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     const native=name.slice(PREFIX.length);
     let out;
-    try{out=await request(who,{action:'call',name:native,arguments:args});}
+    try{out=await request(who,{action:'call',name:native,arguments:args},{read:Boolean(tool.annotations?.readOnlyHint)});}
     catch(e){
       // A lost response says nothing about whether an approved job was accepted.
       // Read its durable receipt; never suggest repeating a submission.
@@ -189,7 +203,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(!e.media_resume)e.media_resume=assemblyResume(native,args);
       throw e;
     }
-    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
+    const result={...out.data,...(out.data.next_action?.tool&&allow.has(out.data.next_action.tool)?{next_action:{...out.data.next_action,tool:PREFIX+out.data.next_action.tool}}:{}),summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(native==='get_skill'?{sdk_tool_prefix_note:'On this Story Atom MCP connection, call Morpheus Wire tools with the morpheus_ prefix (for example morpheus_request_wave_approval, morpheus_generate_all, morpheus_custom_world, morpheus_custom_scene, morpheus_submit_review, morpheus_approve_storyboard).'}:{}),...(out.meta?{_meta:out.meta}:{})};
     const blocks=blocksOf(out.content),images=blocks.filter(b=>b.type==='image');
     const embeddedVideo=blocks.find(b=>b.type==='resource'&&/^video\//.test(b.resource?.mimeType||'')&&typeof b.resource?.blob==='string');
     const deliveries=Array.isArray(out.deliveries)?out.deliveries:[];

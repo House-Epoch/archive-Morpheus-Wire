@@ -6,6 +6,14 @@ plan: PLAN-009 B2 (Rule-Clear-Authority detail 4); B3 (EXP-022) is re-applied he
 ---
 # sa-graphbinding
 
+## Hybrid build (default)
+
+The default `story_atom_pregraph_start` runs the hybrid build (`service/sa/hybrid/`, frozen engine in `hybrid/`), not the steps below. `steps` read `roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write`. In the hybrid, binding is done by the roster and lane pool (Wave 0) and the culture and mop-up bind (Wave 2, `culture_bind`); there is no separate Graph Binding run. `story_atom_pregraph_start` runs the whole chain once. Failed calls are retried by the next start; answered calls are never paid twice. `story_atom_graphbinding_start` is a legacy-build tool.
+
+## Legacy build (STORY_ATOM_BUILD=legacy, one release)
+
+The text below describes the older build. It runs only with the rollback setting `STORY_ATOM_BUILD=legacy` on the service, for one release.
+
 ## PLAN-010 steps
 
 The build runs `PREGRAPH_STEPS` in order: `time_graph` (sa-timegraph), then this skill's two steps (`BINDING_STEPS`, `pregraph/skill/binding.mjs`):

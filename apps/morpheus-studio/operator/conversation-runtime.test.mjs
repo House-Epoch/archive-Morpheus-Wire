@@ -110,6 +110,8 @@ test('workspace tools enforce host scope and drafts never fall back to the proje
 test('4-Pillar deferral spawns a new workspace conversation when any core pillar changes and auto-resumes last workspace', async () => {
   assert.deepEqual(WORKSPACE_PILLARS, ['output', 'aspect_ratio', 'scope', 'media_style']);
   assert.equal(formatWorkspaceTitle({ output: 'music_video', aspect_ratio: '9:16', media_style: 'anime', scope_label: 'Scene 1-3' }), 'Music video · 9:16 · Anime — Scene 1-3');
+  assert.equal(formatWorkspaceTitle({ output: 'product_showcase', aspect_ratio: '9:16', media_style: 'live_action' }), 'Product showcase · 9:16 · Live Action');
+  assert.equal(formatWorkspaceTitle({ output: 'custom', aspect_ratio: '16:9' }), 'Custom · 16:9');
   const f = fixture();
   // Initially no workspace conversation exists: list falls back to legacy
   const initialList = await f.service.list(person, project);

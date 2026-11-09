@@ -183,5 +183,87 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, l
     };
   }
 
-  return { saveMedia, linkNodeMedia, readMedia, asMcpClient };
+  async function deleteProjectMedia(args = {}) {
+    const project = projectOf(args);
+    const confirm = text(args.confirm_project_id, 160);
+    if (confirm !== project) throw fail('project_delete_confirmation_required', 409);
+    const mediaRows = await db.select('local_media', { project_id: project });
+    const linkRows = await db.select('node_media_links', { project_id: project });
+    if (args.dry_run === true) {
+      return { project_id: project, dry_run: true, ready: true, media_count: mediaRows.length, link_count: linkRows.length };
+    }
+    for (const r of mediaRows) {
+      if (r.key) await storage.remove(r.key).catch(() => {});
+    }
+    await db.remove('node_media_links', { project_id: project });
+    await db.remove('local_media', { project_id: project });
+    emit('deleted_project_media');
+    return { project_id: project, dry_run: false, deleted: true, media_count: mediaRows.length, link_count: linkRows.length };
+  }
+
+  async function saveTrailerPlan(args = {}) {
+    const project = projectOf(args);
+    const workspace_id = text(args.workspace_id, 200) || 'workspace_trailer';
+    const boards = Array.isArray(args.boards) ? args.boards : [];
+    const row = {
+      project_id: project,
+      workspace_id,
+      target_seconds: Number(args.target_seconds) || 60,
+      spoiler_line: text(args.spoiler_line, 200) || null,
+      boards,
+      updated_at: new Date().toISOString(),
+    };
+    await db.upsert('local_trailer_plans', row, ['project_id', 'workspace_id']);
+    emit('saved_trailer_plan');
+    return { project_id: project, workspace_id, saved: true, board_count: boards.length, boards };
+  }
+
+  async function setWorkspaceCorrections(args = {}) {
+    const project = projectOf(args);
+    const workspace_id = text(args.workspace_id, 200) || 'workspace_default';
+    const raw = args.corrections;
+    let normalized = { cast: {}, locations: {}, props: {}, general: [] };
+    if (Array.isArray(raw)) {
+      normalized.general = raw.map(item => (typeof item === 'string' ? { note: item } : item)).filter(Boolean);
+    } else if (raw && typeof raw === 'object') {
+      normalized = {
+        cast: raw.cast && typeof raw.cast === 'object' ? raw.cast : {},
+        locations: raw.locations && typeof raw.locations === 'object' ? raw.locations : {},
+        props: raw.props && typeof raw.props === 'object' ? raw.props : {},
+        general: Array.isArray(raw.general) ? raw.general : [],
+      };
+    }
+    await db.upsert('local_workspace_corrections', { project_id: project, workspace_id, corrections: normalized, updated_at: new Date().toISOString() }, ['project_id', 'workspace_id']);
+    emit('saved_workspace_corrections');
+    return { project_id: project, workspace_id, saved: true, corrections: normalized };
+  }
+
+  async function planTrailer(args = {}) {
+    const project = projectOf(args);
+    const workspace_id = text(args.workspace_id, 200) || 'workspace_trailer';
+    const target_seconds = Math.max(15, Math.min(180, Number(args.target_seconds) || 60));
+    const tps = Array.isArray(args.time_points) ? args.time_points : [];
+    const boardDur = target_seconds % 20 === 0 ? 20 : 15;
+    const boardCount = Math.max(1, Math.round(target_seconds / boardDur));
+    const perBoard = Math.max(1, Math.ceil(tps.length / boardCount));
+    const boards = [];
+    for (let i = 0; i < boardCount; i++) {
+      const slice = tps.slice(i * perBoard, (i + 1) * perBoard);
+      const ids = slice.map(t => (typeof t === 'string' ? t : t?.time_point ?? t?.id)).filter(Boolean);
+      const first = slice[0] && typeof slice[0] === 'object' ? slice[0] : {};
+      boards.push({
+        id: `board_${String(i + 1).padStart(2, '0')}`,
+        order: i + 1,
+        duration_sec: boardDur,
+        location: first.location || first.parent_location || 'scene',
+        time_points: ids,
+        beat: first.action || first.verbatim || `Trailer board ${i + 1}`,
+      });
+    }
+    const arrangement = boards.flatMap(b => b.time_points);
+    await saveTrailerPlan({ project_id: project, workspace_id, target_seconds, spoiler_line: args.spoiler_line, boards });
+    return { project_id: project, workspace_id, target_seconds, total_seconds: boardCount * boardDur, board_count: boards.length, boards, arrangement };
+  }
+
+  return { saveMedia, linkNodeMedia, deleteProjectMedia, saveTrailerPlan, setWorkspaceCorrections, planTrailer, readMedia, asMcpClient };
 }

@@ -6,8 +6,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRunJournal, findRun } from './run-journal.mjs';
-import { fileStateStore } from './skill/graph-note.mjs';
-import { Investigator } from './skill/investigator.mjs';
+import { fileStateStore } from './graph-edit-mcp.mjs';
+class Investigator { constructor({ project, sink }) { this.project = project; this.sink = sink; this.timeline = []; } _log(e) { const r = { at: new Date().toISOString(), project: this.project, ...e }; this.timeline.push(r); this.sink?.(r); } }
 import { CACHE_BUCKET, TABLES, cachedMediaFile, createSupabaseLogSink, createSupabaseRunJournal, createSupabaseStateStore } from './state-supabase.mjs';
 import { studioBackend } from './db/client.mjs';
 

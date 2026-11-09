@@ -2,7 +2,20 @@
 // check reads the node (same read as graph_node); explore asks ctx.explore for example images (exploration only, never a reference);
 // write sends ONE correction note through ctx.graphNote (the Graph Note path, never a direct form write) with the node's full new text;
 // receipt reads that note's outcome and re-reads the node, so it reports only what is in the story.
-import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
+export const FILL_STEPS = [
+  'How to fill the details a picture needs:',
+  '1. Start with check. Its tell says what is missing; say it in plain words.',
+  '2. Ask about one missing item at a time. The checklist is a prompt, not a form.',
+  '3. Offer 2 or 3 concrete options for it, drawn from the story where you can, plus "something else".',
+  '4. To show how they look, call explore for the character, place or prop (1 single preview image titled with its name and Yes / No buttons).',
+  '5. The person clicks Yes/No or edits a word. Write only what they chose. Each age is its own entry ("8: ...; 30: ..."), even for one age.',
+  '6. Call write once with the chosen details, then call receipt once for the note id.',
+  '7. After receipt, repeat only its tell. Never restate the choices from memory. If it did not land, offer to write it again once.',
+  '8. Call check again. When nothing is missing, say it is ready for its picture. With has_image true, ask only per-age and state items.',
+  'If write says building, do not write again: the detail waits for the build. A look takes style_line, genre and tone.',
+  'The images show on a card by themselves; never write links, image addresses or ids.',
+  'Never say ids, levels or field names. Background work stays silent.',
+].join('\n');
 import { needProject, obj, sa } from '../tool-helpers.mjs';
 
 const ACTIONS = ['check', 'explore', 'write', 'receipt'];

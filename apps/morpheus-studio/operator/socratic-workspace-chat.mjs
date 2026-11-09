@@ -3,9 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pillarsChanged, styleLabel } from './conversation-runtime.mjs';
 import { buildContextualExplorePrompts } from './explore-images.mjs';
-import { SECONDS_PER_TIME_POINT } from './time-math.mjs';
 
-export { SECONDS_PER_TIME_POINT };
+
+
 
 export { buildContextualExplorePrompts };
 
@@ -105,7 +105,7 @@ export function buildExplorePromptsFromContext({
 
 /**
  * Parse runtime duration in seconds from natural phrasing ("2:30", "two and a half minutes", "60 seconds", "90s").
- * Time math law: 1 beat ≈ 25 words ≈ 8 seconds ≈ 1 time point.
+ * Time points in the graph are sequential and laned with zero duration; runtime is mapped to arrangement boards/picks.
  */
 export function parseRuntimeSeconds(text) {
   const src = String(text ?? '');
@@ -131,9 +131,9 @@ export function parseRuntimeSeconds(text) {
   return undefined;
 }
 
-export function timeMathForRuntime(runtimeSeconds) {
+export function timeMathForRuntime(runtimeSeconds, beatSeconds = 8) {
   if (!Number.isInteger(runtimeSeconds) || runtimeSeconds <= 0) return null;
-  const target_time_points = Math.max(1, Math.round(runtimeSeconds / SECONDS_PER_TIME_POINT));
+  const target_time_points = Math.max(1, Math.round(runtimeSeconds / (Number(beatSeconds) > 0 ? Number(beatSeconds) : 8)));
   const target_words = target_time_points * 25;
   return { runtime_seconds: runtimeSeconds, target_time_points, target_beats: target_time_points, target_words };
 }
@@ -153,6 +153,7 @@ export function extractWorkspacePillars(text) {
   else if (/\b(?:trailer|teaser|promo\s+cut)\b/i.test(src)) pillars.output = 'trailer';
   else if (/\b(?:comic\s+book|comic\s+issue|graphic\s+novel|\bcomic\b)(?!\s+style)/i.test(src)) pillars.output = 'comic';
   else if (/\b(?:tiktok|reels?|shorts?|social\s+cut|vertical\s+cut|social\s+video)\b/i.test(src)) pillars.output = 'social';
+  else if (/\b(?:product\s+showcase|product\s+demo|product\s+video|commercial\s+showcase)\b/i.test(src)) pillars.output = 'product_showcase';
   else if (/\b(?:full\s+film|feature\s+film|short\s+film|\bfilm\b|\bmovie\b)\b/i.test(src)) pillars.output = 'film';
 
   // Pillar 2: Aspect Ratio

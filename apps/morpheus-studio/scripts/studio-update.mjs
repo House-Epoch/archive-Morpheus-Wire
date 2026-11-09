@@ -7,11 +7,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeSyncStatus, pullFromUpstream } from './studio-sync.mjs';
+import { computeSyncStatus, pullFromUpstream, DEFAULT_UPSTREAM as SYNC_DEFAULT_UPSTREAM, syncVendorStoryAtom, syncVendorSpatialLang } from './studio-sync.mjs';
 
 const APP_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DEFAULT_REPO_ROOT = path.resolve(APP_ROOT, '../..');
-const DEFAULT_UPSTREAM = path.resolve(APP_ROOT, '../../../_source/morpheuswire-homepage');
+const DEFAULT_UPSTREAM = SYNC_DEFAULT_UPSTREAM;
 
 function git(cwd, args, timeout = 15_000) {
   return execFileSync('git', ['-C', cwd, ...args], {

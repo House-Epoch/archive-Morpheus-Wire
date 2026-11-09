@@ -24,7 +24,7 @@ const normSpeaker = s => String(s ?? '')
   .toLowerCase();
 const normLineKey = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-export const SECONDS_PER_TIME_POINT = 8;
+// Time points are pure sequential narrative beats (zero fixed duration_seconds).
 const PRONOUN_START_RE = /^(?:he|she|they|him|her|his|their|it)\b/i;
 
 /**
@@ -583,6 +583,14 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   // `node.time_points` was populated (even if `tp.location` wasn't) still resolves its place
   const nodeLocByTp = new Map();
   const nodeCastByTp = new Map();
+  const nodeLaneByTp = new Map();
+  const lanes = [];
+  for (const sn of nodes) {
+    if (sn.fields?._retired || sn.kind !== 'story_time') continue;
+    const laneName = clean(sn.name) ?? clean(sn.fields?.name) ?? clean(sn.fields?.kind) ?? sn.id;
+    lanes.push({ id: sn.id, name: laneName, kind: clean(sn.fields?.kind) ?? 'main', ...(clean(sn.fields?.period) ? { period: clean(sn.fields.period) } : {}), ...(Number.isFinite(Number(sn.fields?.order)) ? { order: Number(sn.fields.order) } : {}), time_points: Array.isArray(sn.time_points) ? sn.time_points : [] });
+    for (const tpId of sn.time_points || []) if (!nodeLaneByTp.has(tpId)) nodeLaneByTp.set(tpId, laneName);
+  }
   for (const n of nodes) {
     if (n.fields?._retired) continue;
     if (n.kind === 'locations') {
@@ -645,9 +653,12 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     return false;
   };
 
+  // A place stored on the time point (the build's own answer for that moment) is what the moment is filed under. A heading found in the
+  // text only places a moment that has no stored place: a heading that starts partway through a slice must not pull the slice's earlier words into the next scene.
+  const hasStoredPlace = t => Boolean(t.location);
   const rawPlaces = orderedTps.map(t => {
     const h = headingAtTp.get(t.id);
-    if (h?.location_id) return h.location_id;
+    if (h?.location_id && !hasStoredPlace(t)) return h.location_id;
     const rawLoc = t.location ? canonOf(t.location) : (nodeLocByTp.get(t.id) ?? null);
     return topLocation(rawLoc, byId) ?? rawLoc ?? null;
   });
@@ -658,7 +669,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
   for (let i = 0; i < mentionFilteredPlaces.length; i++) {
     const t = orderedTps[i];
     if (headingAtTp.has(t.id)) {
-      runningPlace = headingAtTp.get(t.id).location_id ?? mentionFilteredPlaces[i] ?? runningPlace;
+      runningPlace = hasStoredPlace(t) ? mentionFilteredPlaces[i] ?? runningPlace : headingAtTp.get(t.id).location_id ?? mentionFilteredPlaces[i] ?? runningPlace;
       mentionFilteredPlaces[i] = runningPlace;
       continue;
     }
@@ -759,6 +770,13 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const sentence_open_end = Boolean(sentMeta ? sentMeta.sentence_open_end : (Boolean(clean(t.text)) && !/[.!?…"”')\]—\-]$/.test(String(t.text ?? '').trim()))) || Boolean(spanContinuesOut);
 
     const statedTod = todByTp.get(t.id) ?? clean(t.time_of_day) ?? null;
+    const tpLane = clean(t.lane) ?? clean(t.story_time) ?? nodeLaneByTp.get(t.id) ?? null;
+    if (tpLane && !lanes.some(l => l.name === tpLane || l.id === tpLane)) {
+      lanes.push({ id: `lane_${tpLane.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, name: tpLane, kind: tpLane.toLowerCase().includes('flash') ? 'flashback' : (tpLane.toLowerCase().includes('parallel') ? 'parallel' : 'main'), time_points: [t.id] });
+    } else if (tpLane) {
+      const existingLane = lanes.find(l => l.name === tpLane || l.id === tpLane);
+      if (existingLane && !existingLane.time_points.includes(t.id)) existingLane.time_points.push(t.id);
+    }
     resolvedTps.push({
       id: t.id,
       order: t.order,
@@ -769,6 +787,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       scene_heading: headingAtTp.get(t.id)?.heading ?? null,
       time_of_day: statedTod ?? headingAtTp.get(t.id)?.time_of_day ?? activeHeading?.time_of_day ?? null,
       _stated_tod: statedTod,
+      ...(tpLane ? { lane: tpLane } : {}),
       cast,
       _all_cast: allCast,
       props,
@@ -939,7 +958,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       time_of_day: timeOfDay,
       time_points: boardIds,
       cell_count: boardIds.length,
-      duration_seconds: boardIds.length * SECONDS_PER_TIME_POINT,
+      time_point_count: boardIds.length,
       full_board: boardIds.length === BOARD_SIZE,
       ...extra,
       complete_beat,
@@ -971,11 +990,14 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     sc.end_time_point = rows.at(-1)?.id ?? null;
     sc.scene_key = `scene_${sc.start_time_point || sc.scene_id}`;
     sc.count = rows.length;
-    sc.duration_seconds = rows.length * SECONDS_PER_TIME_POINT;
+    sc.time_point_count = rows.length;
     sc.cast = [...new Set(rows.flatMap(r => r.cast))];
     sc.cast_names = sc.cast.map(id => clean(byId.get(id)?.name) ?? id);
     sc.props = [...new Set(rows.flatMap(r => r.props))];
     sc.summary = buildSceneSummary(rows, sc.location_name);
+    const sceneLanes = [...new Set(rows.map(r => r.lane).filter(Boolean))];
+    if (sceneLanes.length === 1) sc.lane = sceneLanes[0];
+    if (sceneLanes.length > 0) sc.lanes = sceneLanes;
 
     const sceneCandidates = [];
     const seenKeys = new Set();
@@ -1095,6 +1117,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       location: r.place,
       location_name,
       time_of_day: r.time_of_day,
+      ...(r.lane ? { lane: r.lane } : {}),
       cast: r.cast,
       cast_names,
       speaker,
@@ -1403,7 +1426,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     film: {
       selection_unit: 'all_scenes_in_story_order',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       total_scenes: scenes.length,
       total_boards: board_candidates.filter(b => b.film_cover).length,
       audio_model: 'on_screen_dialogue_plus_scene_vo',
@@ -1411,7 +1434,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     trailer: {
       selection_unit: '4_cell_board_picks',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       default_target_seconds: 60,
       default_board_budget: 4,
       spoiler_line: spoiler_line?.before_time_point ?? null,
@@ -1421,7 +1444,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     social: {
       selection_unit: '1_to_2_contiguous_4_cell_boards',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       default_aspect_ratio: '9:16',
       eligible_full_boards: trailerPool.slice(0, 4).map(b => b.board_id),
       audio_model: 'hook_in_cell_1_tight_on_screen_audio',
@@ -1429,13 +1452,23 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     music_video: {
       selection_unit: '4_cell_boards_on_song_grid',
       board_size: BOARD_SIZE,
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       audio_model: 'master_song_replaces_clip_dialogue',
     },
     comic: {
-      selection_unit: '4_panel_page_beats',
+      selection_unit: '1_to_N_panel_page_beats',
       board_size: BOARD_SIZE,
       audio_model: 'lettered_speech_balloons_and_narration_captions',
+    },
+    product_showcase: {
+      selection_unit: '1_to_N_feature_callout_shots',
+      board_size: BOARD_SIZE,
+      audio_model: 'optional_voiceover_and_music_bed',
+    },
+    custom: {
+      selection_unit: '1_to_N_composable_beats',
+      board_size: BOARD_SIZE,
+      audio_model: 'flexible_per_pick',
     },
   };
 
@@ -1459,7 +1492,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     project_id,
     format: scriptStructure.format,
     total_time_points: totalTps,
-    seconds_per_time_point: SECONDS_PER_TIME_POINT,
+    total_time_points: totalTps,
     board_size: BOARD_SIZE,
     spoiler_line,
     scenes,
@@ -1469,6 +1502,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     cast_roster,
     location_roster,
     story_compass,
+    ...(lanes.length ? { lanes } : {}),
     ...(graph_notes.length ? { graph_notes } : {}),
     indexes,
     output_guides,

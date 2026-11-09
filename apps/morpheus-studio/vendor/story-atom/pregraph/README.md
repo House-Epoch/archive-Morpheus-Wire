@@ -8,6 +8,8 @@
 
 # pregraph: the Story Atom graph engine
 
+> **Legacy build (STORY_ATOM_BUILD=legacy, one release).** The default build is now the hybrid (`service/sa/hybrid/`, engine in `hybrid/`; see `docs/hybrid-wiring.md`). This engine runs only with the rollback setting `STORY_ATOM_BUILD=legacy`. `pregraph.mjs`'s `callModel`, governor and request timeout are still shared by both builds.
+
 Turns a story source into a Story Atom graph: the source is cut into time points, then
 
 1. **Time Graph** (`pregraph.mjs`, prompt `skill/prompts/time_graph.md`): 4 time points per call, every call at once. It extracts cast, wardrobe, locations, props, verbatim dialogue, action, time of day and owners.

@@ -5,7 +5,7 @@ import { isTimePoint } from './ids.mjs';
 import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
-import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, SECONDS_PER_TIME_POINT, flowOf } from './story-map.mjs';
+import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, flowOf } from './story-map.mjs';
 import { foldSameAs, foldedParentEdges } from './same-as.mjs';
 
 export const MAX_NODES = 60;
@@ -32,7 +32,10 @@ function computeGraphFingerprint(nodes = [], tps = [], edges = [], sources = [])
     h = fnv1a(`${e.child_id ?? e.from_id}->${e.parent_id ?? e.to_id}|`, h);
   }
   for (const t of tps) {
-    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).join(',')}:${(t.props || []).join(',')}:${t.action || ''}:${t.text || ''}:${JSON.stringify(t.dialogue || [])}|`, h);
+    h = fnv1a(`${t.id}:${t.location || ''}:${(t.cast || []).join(',')}:${(t.props || []).join(',')}:${t.action || ''}:${t.text || ''}:${JSON.stringify(t.dialogue || [])}:${JSON.stringify([t.order, t.source_id, t.source_span])}|`, h);
+  }
+  for (const s of sources) {
+    h = fnv1a(`${JSON.stringify([s.id, s.order, s.format, s.text])}|`, h);
   }
   return `${nodes.length}:${tps.length}:${edges.length}:${sources.length}:${h.toString(36)}`;
 }
@@ -382,6 +385,17 @@ export async function readNode(store, project_id, id, { include_inbound = false 
       ...(scenes.length ? { scenes } : {}),
       ...(folded?.same_as_members?.length > 1 ? { folded_aliases: folded.same_as_members.filter(m => m !== n.id), folded_names: folded.folded_names || [] } : {}),
       ...(identities ? { identities } : {}),
+      ...(currentLinks(n.media).some(l => !l.stale && l.role !== 'state') ? {
+        thumbnail_media_id: (
+          currentLinks(n.media).find(l => !l.stale && l.role === 'icon') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'reference') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'sheet') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'style_ref') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'frame') ??
+          currentLinks(n.media).find(l => !l.stale && l.role === 'comic_page') ??
+          currentLinks(n.media).find(l => !l.stale && l.role !== 'state')
+        )?.media_id ?? null,
+      } : {}),
     },
     born_from: up.map(e => ({ node: e.parent_id, kind: e.parent_kind, status: e.status })),
     children,
@@ -448,7 +462,7 @@ export async function readWindow(store, project_id, from, to, { snap = false } =
         ...(sc?.cast?.length ? { scene_cast: sc.cast } : {}),
         props: r?.props?.length ? r.props : (t.props || []),
         action: r?.resolved_action ?? t.action,
-        dialogue: r?.dialogue?.length ? r.dialogue : (t.dialogue || []),
+        dialogue: r && Array.isArray(r.dialogue) ? r.dialogue : (t.dialogue || []),
         time_of_day: r?.time_of_day ?? tod.get(t.id),
         source_span: t.source_span,
         ...(c?.card ? { card: c.card } : {}),
@@ -502,7 +516,7 @@ export async function readGraph(store, project_id, { mode, include_cards = false
     const cardsOut = {
       project_id,
       mode: 'cards',
-      seconds_per_time_point: SECONDS_PER_TIME_POINT,
+
       counts,
       parents,
       scenes: map.scenes.map(toSceneTocItem),
@@ -548,7 +562,7 @@ export async function readGraph(store, project_id, { mode, include_cards = false
   };
   Object.defineProperty(out, 'story_map', {
     value: {
-      seconds_per_time_point: map.seconds_per_time_point,
+
       spoiler_line: map.spoiler_line,
       scenes: map.scenes,
       board_candidates: map.board_candidates,
@@ -598,8 +612,8 @@ export async function readStoryMap(store, project_id, { include_details = false,
   const compactOut = {
     project_id: out.project_id,
     total_time_points: out.total_time_points,
-    seconds_per_time_point: out.seconds_per_time_point,
-    estimated_runtime_seconds: out.estimated_runtime_seconds,
+
+
     spoiler_line: compactSpoiler,
     scenes: out.scenes.map(toSceneTocItem),
     cast_roster: out.cast_roster.filter(c => !c.is_extra),
@@ -607,6 +621,7 @@ export async function readStoryMap(store, project_id, { include_details = false,
     board_ids: out.board_candidates.map(b => b.board_id ?? b.candidate_id),
     board_candidates_count: out.board_candidates.length,
     complete_boards_count: out.board_candidates.filter(b => b.complete_beat).length,
+    ...(out.lanes?.length ? { lanes: out.lanes } : {}),
     ...(out.story_compass ? { story_compass: out.story_compass } : {}),
     ...(out.graph_notes?.length ? { graph_notes: out.graph_notes } : {}),
     output_guides: out.output_guides,
@@ -627,10 +642,12 @@ const toSceneTocItem = s => ({
   location_name: s.location_name,
   ...(s.sublocations?.length ? { sublocations: s.sublocations } : {}),
   time_of_day: s.time_of_day,
+  ...(s.lane ? { lane: s.lane } : {}),
+  ...(s.lanes?.length > 1 ? { lanes: s.lanes } : {}),
   start_time_point: s.start_time_point,
   end_time_point: s.end_time_point,
   count: s.count,
-  duration_seconds: s.duration_seconds,
+
   cast: s.cast,
   cast_names: s.cast_names,
   props_count: Array.isArray(s.props) ? s.props.length : 0,
@@ -657,7 +674,7 @@ export async function readScenes(store, project_id, { scene_id = null, include_c
     project_id,
     total_scenes: map.scenes.length,
     total_time_points: map.total_time_points,
-    seconds_per_time_point: map.seconds_per_time_point,
+
     scenes: include_details ? map.scenes : map.scenes.map(toSceneTocItem),
     cast_roster: map.cast_roster.filter(c => !c.is_extra),
     location_roster: map.location_roster,
@@ -741,7 +758,7 @@ export async function overview(store, project_id) {
     : tps.reduce((sum, t) => sum + (typeof t?.text === 'string' ? t.text.trim().split(/\s+/).filter(Boolean).length : 0), 0);
 
   return {
-    project_id, name: project.name, time_points: tps.length, words, seconds_per_time_point: SECONDS_PER_TIME_POINT, nodes: nodes.length, levels, open_flags: flags.length,
+    project_id, name: project.name, time_points: tps.length, words, nodes: nodes.length, levels, open_flags: flags.length,
     workspaces: wss.map(w => ({ workspace_id: w.id, name: w.name, output: w.output, time_points: w.time_points.length })),
     current_workspace_id: project.current_workspace_id ?? null,
     living_stage_complete: Boolean(project.living_stage_completed_at),
@@ -765,10 +782,12 @@ export async function overview(store, project_id) {
         location: s.location,
         location_name: s.location_name,
         time_of_day: s.time_of_day,
+  ...(s.lane ? { lane: s.lane } : {}),
+  ...(s.lanes?.length > 1 ? { lanes: s.lanes } : {}),
         start_time_point: s.start_time_point,
         end_time_point: s.end_time_point,
         count: s.count,
-        duration_seconds: s.duration_seconds,
+      
         cast_names: s.cast_names,
         summary: s.summary,
       })),

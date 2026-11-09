@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, conversationWorkspace, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -665,14 +665,89 @@ test('review submit: automatically calls approveStoryboard when all frames of a 
   assert.equal(approved.length, 1);
 });
 
-test('plan_trailer sends the media service only the time point fields its contract takes, carrying the story text', async () => {
+test('plan_trailer leaves Story Atom hydration to the planner when time_points are omitted, and strips extra fields when time_points are passed', async () => {
   const ctx = stubCtx({ workspaceId: 'ws_1' });
-  const open = ctx.sa;
+  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'plan_trailer' }))).ok, true);
+  const sentDefault = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
+  assert.equal(sentDefault.time_points, undefined);
+  assert.equal(ctx.calls.some(c => c[0] === 'sa' && c[1] === 'story_atom_projects' && c[2]?.action === 'story_map'), false);
+
   const rich = { id: 'time_point_0018', order: 18, text: 'He looks up.', clean_text: 'He looks up', place: 'location_canal', sublocation: null, scene_heading: null, time_of_day: 'morning',
     cast: ['character_lin'], props: [], action: 'He looks.', resolved_action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?', quote: true }], spill_in_words: 1, spill_out_words: 2,
     sentence_open_start: false, sentence_open_end: true, scene_id: 'scene_04', card: 'a card' };
-  ctx.sa = async (name, args) => (name === 'story_atom_projects' && args.action === 'story_map' ? ok({ project_id: P, time_points: [rich] }) : open(name, args));
-  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'plan_trailer' }))).ok, true);
-  const sent = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
-  assert.deepEqual(sent.time_points, [{ time_point: 'time_point_0018', location: 'location_canal', verbatim: 'He looks up.', action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?' }], cast: ['character_lin'] }]);
+  await conversationWorkspace(ctx, { action: 'plan_trailer', time_points: [rich] });
+  const sentRich = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
+  assert.deepEqual(sentRich.time_points, [{ time_point: 'time_point_0018', location: 'location_canal', verbatim: 'He looks up.', action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?' }], cast: ['character_lin'] }]);
+});
+
+test('media custom_world and custom_scene forward structured 3D authoring args, and graph-edit skill accepts direct forms', async () => {
+  const ctx = stubCtx({ workspaceId: 'ws_1', conversationId: 'conv_1' });
+  const w = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_world',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }));
+  assert.equal(w.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_world', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }]);
+
+  const s = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_scene',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }));
+  assert.equal(s.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_scene', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }]);
+
+  const g = await runTool(ctx, 'skill', JSON.stringify({
+    action: 'run',
+    name: 'graph-edit',
+    input: {
+      forms: {
+        time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
+      },
+    },
+  }));
+  assert.equal(g.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_change', {
+    project_id: P,
+    forms: {
+      time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
+    },
+    confirm: undefined,
+  }]);
+});
+// end of tools.test.mjs
+(() => {
+});
+
+
+test('plan_trailer surfaces Story Atom arrangement save failure after planner returns',async()=>{
+  const ctx=stubCtx({workspaceId:'ws_1'});
+  ctx.morpheus=async(name,args)=>{ctx.calls.push(['morpheus',name,args]);return ok({arrangement:{time_points:['time_point_0001']}});};
+  const originalSa=ctx.sa;
+  ctx.sa=async(name,args)=>{
+    if(name==='story_atom_workspace'&&args.action==='arrangement')throw new Error('arrangement_save_failed');
+    return originalSa(name,args);
+  };
+  const result=await runTool(ctx,'workspace',JSON.stringify({action:'plan_trailer'}));
+  assert.deepEqual(result,{ok:false,data:{error:'arrangement_save_failed'}});
+  assert.equal(ctx.calls.filter(c=>c[0]==='morpheus'&&c[1]==='plan_trailer').length,1);
 });

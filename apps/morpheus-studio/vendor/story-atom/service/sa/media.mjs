@@ -205,7 +205,7 @@ export function topLocation(id, byId) {
  * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
-export function boardsOf(order, timePoints, locations, arrangement = null) {
+export function boardsOf(order, timePoints, locations, arrangement = null, nodes = []) {
   const tp = new Map(timePoints.map(t => [t.id, t])), loc = new Map(locations.map(n => [n.id, n]));
   const pickOfTp = new Map();
   if (Array.isArray(arrangement?.picks)) {
@@ -215,21 +215,26 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
     }
   }
   const boards = [];
-  let cur = [], curPlace = null, curPickId = null;
+  const splitOnWardrobe = Boolean(arrangement?.split_on_wardrobe);
+  const wardrobeNodes = splitOnWardrobe && Array.isArray(nodes) ? nodes.filter(n => n?.kind === 'wardrobe') : [];
+  const outfitSigAt = id => { if (!wardrobeNodes.length) return null; const a = wardrobeNodes.filter(w => (w.time_points || []).includes(id)).map(w => w.id).sort(); return a.length ? a.join('|') : null; };
+  let cur = [], curPlace = null, curPickId = null, curOutfitSig = null;
   for (const id of order) {
     const place = topLocation(tp.get(id)?.location || null, loc);
-    const pickId = pickOfTp.get(id) || null;
+    const pickId = pickOfTp.get(id) || null, outfitSig = outfitSigAt(id);
     // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
     const samePick = Boolean(pickId && pickId === curPickId);
-    if (cur.length && (cur.length === BOARD_SIZE || (!samePick && place && curPlace && place !== curPlace) || (pickId && curPickId && pickId !== curPickId))) {
+    if (cur.length && ((!samePick && cur.length === BOARD_SIZE) || (!samePick && place && curPlace && place !== curPlace) || (splitOnWardrobe && !samePick && outfitSig && curOutfitSig && outfitSig !== curOutfitSig) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;
       curPickId = null;
+      curOutfitSig = null;
     }
     cur.push(id);
     curPlace = place || curPlace;
     curPickId = pickId || curPickId;
+    curOutfitSig = outfitSig || curOutfitSig;
   }
   if (cur.length) boards.push(cur);
   return boards;
@@ -237,8 +242,21 @@ export function boardsOf(order, timePoints, locations, arrangement = null) {
 
 // A whole sheet's slot (never one of its crops, cast_turnaround_<piece>) or its label: "turnaround", "character sheet".
 const TURNAROUND = /(?:^|\s)(?:cast_turnaround|turnaround_sheet)(?:\s|$)|\bturnaround\b(?!_)|\bcharacter sheet\b/i;
-const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page' };
+const OUTPUT_SLOT = { film: 'clip', trailer: 'clip', social: 'clip', music_video: 'clip', comic: 'comic_page', product_showcase: 'clip', custom: 'clip' };
 const has = (links, roles, ws, tp = undefined) => links.some(l => roles.includes(l.role) && (!l.workspace_id || l.workspace_id === ws) && (tp === undefined || !l.time_point || l.time_point === tp));
+
+/** The canonical nodes on a workspace's time points, and those time points: where a rebuild looks for work an older process made. */
+export async function workspaceNodes(store, project_id, workspace_id) {
+  const ws = await getWorkspace(store, project_id, workspace_id);
+  const inWs = new Set(ws.time_points);
+  const [rawNodes, rawTps, edges] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id }), store.list('sa_edges', { project_id })]);
+  const { nodes, timePoints } = foldSameAs(rawNodes, rawTps, edges);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const present = new Set();
+  for (const t of timePoints.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
+  for (const id of placesOfRooms(present, byId)) present.add(id);
+  return { nodes: [...present], time_points: ws.time_points };
+}
 
 /**
  * SA → MW required_media(workspace_id) → [{node, slot, kind, time_point?, time_points?}]: every slot the workspace
@@ -291,29 +309,22 @@ export async function requiredMedia(store, project_id, workspace_id) {
   };
   const tpById = new Map(tps.map(t => [t.id, t]));
   const stagedVisible = new Set();
-  const stagedReferenced = new Set();
   for (const n of nodes) {
     if (n.kind !== 'information' || !n.id.startsWith('information_scene_staging_') || !n.fields?.staging) continue;
     for (const [tpId, st] of Object.entries(n.fields.staging)) {
       if (!inWs.has(tpId) || !st || typeof st !== 'object') continue;
       for (const v of (Array.isArray(st.visible_cast) ? st.visible_cast : [])) {
-        if (v?.id) stagedVisible.add(v.id);
-      }
-      for (const r of (Array.isArray(st.referenced_cast) ? st.referenced_cast : [])) {
-        if (typeof r === 'string' && r) stagedReferenced.add(r);
+        if (v?.id) stagedVisible.add(canonOf(v.id));
       }
     }
   }
-  const onCamera = new Set([
-    ...tps.filter(x => inWs.has(x.id)).flatMap(t => t.cast || []),
-    ...stagedVisible,
-  ]);
   const present = new Set();
+  // A place, person or prop is here where a time point names it or the staging shows it. Its own time points also hold every moment it was only talked about.
   for (const n of nodes) {
-    if (!(n.time_points || []).some(t => inWs.has(t))) continue;
-    if (n.kind === 'characters' && stagedReferenced.has(n.id) && !onCamera.has(n.id)) continue;
-    present.add(n.id);
+    if (['locations', 'characters', 'props'].includes(n.kind)) continue;
+    if ((n.time_points || []).some(t => inWs.has(t))) present.add(n.id);
   }
+  for (const id of stagedVisible) if (byId.has(id)) present.add(id);
   for (const t of tps.filter(x => inWs.has(x.id))) for (const id of [t.location, ...(t.cast || []), ...(t.props || [])]) if (id && byId.has(id)) present.add(id);
   // A room gets no item of its own and reuses its top-level place's pictures, so a room on the workspace brings that place.
   for (const id of placesOfRooms(present, byId)) present.add(id);
@@ -330,9 +341,17 @@ export async function requiredMedia(store, project_id, workspace_id) {
   // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
   // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
   // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
-  const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+  const activeWardrobeOf = (s, base) => {
+    if (base?.kind !== 'characters') return null;
+    if (typeof s.fields?.wardrobe_node === 'string' && byId.get(s.fields.wardrobe_node)?.kind === 'wardrobe') return byId.get(s.fields.wardrobe_node);
+    const sTps = new Set(s.time_points || []);
+    if (!sTps.size) return null;
+    const ownerIds = new Set([base.id, ...(base.same_as_members || [])]);
+    return nodes.find(w => w.kind === 'wardrobe' && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : (typeof w.fields?.worn_by === 'string' ? [w.fields.worn_by] : [])).some(id => ownerIds.has(rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id)) || ownerIds.has(id)) && (w.time_points || []).some(t => sTps.has(t))) ?? null;
+  };
+  const stateFields = (s, base) => { const activeWardrobe = activeWardrobeOf(s, base); return ({ of_node: base.id, ...(activeWardrobe ? { parent: activeWardrobe.id, wardrobe_node: activeWardrobe.id } : {}), differences: s.fields?.differences ?? null, time_points: s.time_points || [],
     has_media: has(currentLinks(s.media), ['state', 'reference']), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
-      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference']) })) });
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference']) })) }); };
   // a location step is filled only by a link of that very slot (one draft never fills the final; Morpheus Wire links location_final under slot location_topdown)
   const needSlot = (n, slot) => {
     const matchSlot = l => l.slot === slot || (slot === 'location_final' && l.slot === 'location_topdown');
@@ -368,16 +387,9 @@ export async function requiredMedia(store, project_id, workspace_id) {
       const wornBy = Array.isArray(n.fields?.worn_by) ? n.fields.worn_by : (typeof n.fields?.worn_by === 'string' ? [n.fields.worn_by] : []);
       const wearer = wornBy.find(id => isCast(id));
       const wearerRoot = wearer ? rootOf(isCast(byId.get(wearer)?.fields?.identity_of) ? byId.get(wearer).fields.identity_of : wearer) : null;
-      if (hasLook && wearerRoot && present.has(wearerRoot)) {
-        const allOutfits = nodes.filter(w => w.kind === 'wardrobe'
-          && Boolean((typeof w.fields?.appearance === 'string' && w.fields.appearance.trim()) || (typeof w.description === 'string' && w.description.trim()))
-          && (Array.isArray(w.fields?.worn_by) ? w.fields.worn_by : []).some(id => rootOf(isCast(byId.get(id)?.fields?.identity_of) ? byId.get(id).fields.identity_of : id) === wearerRoot))
-          .sort((a, b) => (b.time_points?.length ?? 0) - (a.time_points?.length ?? 0));
-        const mainId = allOutfits[0]?.id ?? null;
-        if (n.id !== mainId || n.fields?.confirmed === true) {
-          need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
-        }
-      }
+      // Nik 2026-11-06: every outfit gets its own state reference, the main outfit (the one on the turnaround sheet) included:
+      // an edit of the wearer's identity sheet that changes only the outfit, made once that sheet exists (parent).
+      if (hasLook && wearerRoot && present.has(wearerRoot)) need(n, 'wardrobe', ['state', 'reference', 'sheet'], { route: 'wardrobe', parent: wearerRoot });
     }
     else if (n.kind === 'locations' && n.fields?.parent) {
       // Nik 2026-11-03: a room where story happens gets its own top-down and sheet, like a place. Other rooms reuse their building's.
@@ -397,13 +409,13 @@ export async function requiredMedia(store, project_id, workspace_id) {
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));
   const locNodes = nodes.filter(n => n.kind === 'locations');
-  const boards = boardsOf(ws.time_points, tps, locNodes, ws.arrangement ?? null);
+  const boards = boardsOf(ws.time_points, tps, locNodes, ws.arrangement ?? null, nodes);
   const boardsByWs = new Map();
   const getWsBoards = wId => {
     if (!wId) return null;
     if (boardsByWs.has(wId)) return boardsByWs.get(wId);
     const other = wsById.get(wId);
-    const list = other ? boardsOf(other.time_points || [], tps, locNodes, other.arrangement ?? null) : [];
+    const list = other ? boardsOf(other.time_points || [], tps, locNodes, other.arrangement ?? null, nodes) : [];
     boardsByWs.set(wId, list);
     return list;
   };
@@ -423,8 +435,17 @@ export async function requiredMedia(store, project_id, workspace_id) {
     const framed = board.every(id => has(currentLinks(tpRow.get(id)?.media), ['frame', 'board'], id));
     if (!framed) items.push({ node: first, slot: 'storyboard', kind: 'board', time_point: first, time_points: board });
     const slot = OUTPUT_SLOT[ws.output];
-    if (!hasBoardOutput(currentLinks(tpRow.get(first)?.media), slot, board))
-      items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board });
+    if (!hasBoardOutput(currentLinks(tpRow.get(first)?.media), slot, board)) {
+      const pick = Array.isArray(ws.arrangement?.picks)
+        ? ws.arrangement.picks.find(p => Array.isArray(p?.time_points) && p.time_points.some(id => board.includes(id))) ?? null
+        : null;
+      const duration_seconds = Number(pick?.duration_seconds) > 0
+        ? Number(pick.duration_seconds)
+        : (Number(ws.arrangement?.target_seconds) > 0 && boards.length > 0
+          ? Math.max(4, Math.min(30, Math.round(Number(ws.arrangement.target_seconds) / boards.length)))
+          : null);
+      items.push({ node: first, slot, kind: ws.output === 'comic' ? 'comic_page' : 'clip', time_point: first, time_points: board, ...(duration_seconds && ws.output !== 'comic' ? { duration_seconds } : {}), ...(pick ? { pick } : {}) });
+    }
   }
   return items;
 }
