@@ -153,7 +153,123 @@ function bandParagraphs(tp) {
   return [act, ...dlg, src].filter(Boolean);
 }
 
+// CAST TURNAROUND SHEET (168:2247, 2048×1152, 16:9, 3 px guide lines).
+export const GUIDE_LINE = 3;
+export const CAST_GUIDE_LINES = Object.freeze({
+  width: 2048, height: 1152,
+  x: Object.freeze({ front_back: 647, back_right: 1295, e1_e2: 1548, e2_e3: 1799 }),
+  y: Object.freeze({ eyes_icon: 199, icon_strip: 951 }),
+});
+const betweenGuide = (a, b) => ({ start: a + GUIDE_LINE, size: b - a - GUIDE_LINE });
+const guideBox = (x, y) => Object.freeze({ x: x.start, y: y.start, w: x.size, h: y.size });
+export const CAST_CELLS = (() => {
+  const { width: W, height: H, x, y } = CAST_GUIDE_LINES, R = W - GUIDE_LINE, B = H - GUIDE_LINE;
+  const full = betweenGuide(0, B), right = betweenGuide(x.back_right, R);
+  return Object.freeze({
+    front: guideBox(betweenGuide(0, x.front_back), full),
+    back: guideBox(betweenGuide(x.front_back, x.back_right), full),
+    eyes: guideBox(right, betweenGuide(0, y.eyes_icon)),
+    icon: guideBox(right, betweenGuide(y.eyes_icon, y.icon_strip)),
+    strip: guideBox(right, betweenGuide(y.icon_strip, B)),
+    profile_left: guideBox(betweenGuide(x.back_right, x.e1_e2), betweenGuide(y.icon_strip, B)),
+    profile_right: guideBox(betweenGuide(x.e1_e2, x.e2_e3), betweenGuide(y.icon_strip, B)),
+    back_head: guideBox(betweenGuide(x.e2_e3, R), betweenGuide(y.icon_strip, B)),
+  });
+})();
+
+function castLinesSvg(characterName = '') {
+  const { width: W, height: H, x, y } = CAST_GUIDE_LINES;
+  const vline = (vx, y0, y1) => `<rect x="${vx}" y="${y0}" width="${GUIDE_LINE}" height="${y1 - y0}" fill="#000"/>`;
+  const hline = (hy, x0, x1) => `<rect x="${x0}" y="${hy}" width="${x1 - x0}" height="${GUIDE_LINE}" fill="#000"/>`;
+  const badge = (bx, by, label) => {
+    const bw = Math.max(64, label.length * 10 + 18);
+    return `<rect x="${bx}" y="${by}" width="${bw}" height="26" fill="#000" fill-opacity="0.78"/>` +
+      `<text x="${bx + 9}" y="${by + 18}" font-family="${xmlEsc(BOARD_FONT)}" font-size="14" font-weight="bold" fill="#fff">${xmlEsc(label)}</text>`;
+  };
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`;
+  svg += hline(0, 0, W) + hline(H - GUIDE_LINE, 0, W) + vline(0, 0, H) + vline(W - GUIDE_LINE, 0, H);
+  svg += vline(x.front_back, 0, H) + vline(x.back_right, 0, H);
+  svg += hline(y.eyes_icon, x.back_right, W) + hline(y.icon_strip, x.back_right, W);
+  svg += vline(x.e1_e2, y.icon_strip, H) + vline(x.e2_e3, y.icon_strip, H);
+  const titlePrefix = characterName ? `${String(characterName).toUpperCase()} · ` : '';
+  svg += badge(CAST_CELLS.front.x + 8, CAST_CELLS.front.y + 8, `${titlePrefix}A · FRONT`);
+  svg += badge(CAST_CELLS.back.x + 8, CAST_CELLS.back.y + 8, 'B · BACK');
+  svg += badge(CAST_CELLS.eyes.x + 8, CAST_CELLS.eyes.y + 8, 'D · EYES');
+  svg += badge(CAST_CELLS.icon.x + 8, CAST_CELLS.icon.y + 8, 'C · 3/4 PORTRAIT');
+  svg += badge(CAST_CELLS.profile_left.x + 6, CAST_CELLS.profile_left.y + 6, 'E1 · L-PROFILE');
+  svg += badge(CAST_CELLS.profile_right.x + 6, CAST_CELLS.profile_right.y + 6, 'E2 · R-PROFILE');
+  svg += badge(CAST_CELLS.back_head.x + 6, CAST_CELLS.back_head.y + 6, 'E3 · BACK');
+  svg += '</svg>';
+  return svg;
+}
+
+async function dissectCastSheet(bytes) {
+  if (!bytes?.length) return {};
+  try {
+    const buf = Buffer.from(bytes);
+    const meta = await sharp(buf).metadata();
+    if (meta.width === CAST_GUIDE_LINES.width && meta.height === CAST_GUIDE_LINES.height) {
+      const cut = r => sharp(buf).extract({ left: r.x, top: r.y, width: r.w, height: r.h }).png().toBuffer();
+      const [front, back, icon, eyes, strip, profile_left, profile_right, back_head] = await Promise.all([
+        cut(CAST_CELLS.front),
+        cut(CAST_CELLS.back),
+        cut(CAST_CELLS.icon),
+        cut(CAST_CELLS.eyes),
+        cut(CAST_CELLS.strip),
+        cut(CAST_CELLS.profile_left),
+        cut(CAST_CELLS.profile_right),
+        cut(CAST_CELLS.back_head),
+      ]);
+      return { sheet: buf, front, back, icon, eyes, strip, strip_1: profile_left, strip_2: profile_right, strip_3: back_head };
+    }
+    return { sheet: buf, front: buf, back: buf, icon: buf, eyes: buf, strip: buf, strip_1: buf, strip_2: buf, strip_3: buf };
+  } catch {
+    return { sheet: bytes, front: bytes, icon: bytes };
+  }
+}
+
 function castSidebarLayout(n) {
+  const out = [];
+  const put = (cast, piece, rect) => out.push({ cast, piece, ...rect });
+  if (n <= 0) return out;
+  if (n === 1) {
+    put(0, 'front', rectOf(0, 0, 391, 696));
+    put(0, 'back', rectOf(392, 0, 391, 696));
+    put(0, 'icon', rectOf(784, 0, 695, 695));
+    put(0, 'eyes', rectOf(0, 697, 1479, 386));
+    [0, 494, 988].forEach((x, k) => put(0, 'strip_' + (k + 1), rectOf(x, 1084, 490, 190)));
+  } else if (n === 2) {
+    for (let c = 0; c < 2; c++) put(c, 'sheet', rectOf(Math.floor((BOARD.cast.w - 1132) / 2), c * 637, 1132, 637));
+  } else if (n <= 5) {
+    const W = Math.floor((BOARD.cast.w - (n - 1) * BOARD_GAP) / n), fw = Math.floor((W - BOARD_GAP) / 2), fh = Math.round(fw * 16 / 9);
+    const eh = Math.round(W * 386 / 1479), sw = Math.floor((W - 2 * BOARD_GAP) / 3), sh = Math.round(sw * 0.75);
+    const cardH = fh + BOARD_GAP + W + BOARD_GAP + eh + BOARD_GAP + sh;
+    const x0 = Math.floor((BOARD.cast.w - (n * W + (n - 1) * BOARD_GAP)) / 2), y0 = Math.floor((BOARD.cast.h - cardH) / 2);
+    for (let c = 0; c < n; c++) {
+      const x = x0 + c * (W + BOARD_GAP); let y = y0;
+      put(c, 'front', rectOf(x, y, fw, fh)); put(c, 'back', rectOf(x + fw + BOARD_GAP, y, fw, fh)); y += fh + BOARD_GAP;
+      put(c, 'icon', rectOf(x, y, W, W)); y += W + BOARD_GAP;
+      put(c, 'eyes', rectOf(x, y, W, eh)); y += eh + BOARD_GAP;
+      for (let k = 0; k < 3; k++) put(c, 'strip_' + (k + 1), rectOf(x + k * (sw + BOARD_GAP), y, sw, sh));
+    }
+  } else if (n === 6) {
+    const y0 = Math.floor((BOARD.cast.h - (3 * 415 + 2 * BOARD_GAP)) / 2);
+    for (let c = 0; c < n; c++) put(c, 'sheet', rectOf((c % 2) * (738 + BOARD_GAP), y0 + Math.floor(c / 2) * (415 + BOARD_GAP), 738, 415));
+  } else {
+    const x0 = Math.floor((BOARD.cast.w - (6 * 234 + 5 * BOARD_GAP)) / 2), y0 = Math.floor((BOARD.cast.h - (3 * 416 + 2 * BOARD_GAP)) / 2);
+    const slot = s => rectOf(x0 + (s % 6) * (234 + BOARD_GAP), y0 + Math.floor(s / 6) * (416 + BOARD_GAP), 234, 416);
+    const shown = Math.min(n, BOARD.max_cast);
+    for (let c = 0; c < shown; c++) {
+      if (n <= 9) { put(c, 'front', slot(2 * c)); put(c, 'back', slot(2 * c + 1)); } else put(c, 'front', slot(c));
+    }
+  }
+  return out;
+}
+/* function _unusedLegacyLayout(n) {
+    }
+  }
+  return out;
+}
   const out = [];
   const put = (cast, piece, rect) => out.push({ cast, piece, ...rect });
   if (n <= 0) return out;
@@ -177,7 +293,13 @@ function castSidebarLayout(n) {
   }
   return out;
 }
+const _endLegacyComment = () => {
+  const out = [];
+  }
+  return out;
+}
 
+*/
 const fitInto = (bytes, w, h) => sharp(Buffer.from(bytes)).resize(w, h, { fit: 'contain', background: '#fff' }).png().toBuffer();
 
 async function composeDirectorBoardCanvas({ frames, cast = [], location = null }) {
@@ -196,7 +318,29 @@ async function composeDirectorBoardCanvas({ frames, cast = [], location = null }
   const shown = cast.slice(0, BOARD.max_cast);
   const castParts = castSidebarLayout(shown.length);
   let usedCastBottom = BOARD.cast.y;
+  const dissectedCast = await Promise.all(shown.map(async cEntry => {
+    const rawBytes = cEntry?.images?.sheet || cEntry?.bytes || cEntry?.images?.front || cEntry?.images?.icon || null;
+    const pieces = rawBytes ? await dissectCastSheet(rawBytes) : {};
+    return { ...cEntry, pieces: { ...(cEntry?.images || {}), ...pieces } };
+  }));
+  const labeledCast = new Set();
   for (const p of castParts) {
+    const cEntry = dissectedCast[p.cast];
+    const bytes = cEntry?.pieces?.[p.piece] || cEntry?.pieces?.sheet || cEntry?.bytes || null;
+    if (bytes) {
+      const left = BOARD.cast.x + p.x;
+      const top = BOARD.cast.y + p.y;
+      layers.push({ input: await fitInto(bytes, p.width, p.height), left, top });
+      if (cEntry.name && !labeledCast.has(p.cast)) {
+        labeledCast.add(p.cast);
+        const tagW = Math.min(p.width, 420);
+        svg += '<rect x="' + left + '" y="' + top + '" width="' + tagW + '" height="38" fill="#000" fill-opacity="0.82"/>' +
+          svgText(fitText([String(cEntry.name).toUpperCase()], { width: tagW - 16, height: 30, max: 22 }), { x: left + 8, y: top + 4, width: tagW - 16, height: 30, align: 'left', color: '#fff', weight: 'bold' });
+      }
+      usedCastBottom = Math.max(usedCastBottom, top + p.height);
+    }
+  }
+  for (const p of []) {
     const cEntry = shown[p.cast];
     const bytes = cEntry?.images?.sheet || cEntry?.images?.front || cEntry?.images?.icon || cEntry?.bytes || null;
     if (bytes) {
@@ -311,7 +455,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       width: args.width ?? size.width ?? null, height: args.height ?? size.height ?? null,
       duration_ms: args.duration_ms ?? null, idempotency_key: idem, created_at: new Date().toISOString(),
     };
-    try { await db.insert('local_media', [row]); }
+    /* try-start
+      try {
+    */ try { await db.insert('local_media', [row]); }
     catch (error) { await storage.remove(key); throw error; }   // no file without its metadata row
     emit('stored');
     return ready(row);
@@ -568,7 +714,10 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
   async function generateLocalImage({ prompt, aspect_ratio = '16:9', width = 1280, height = 720 } = {}) {
     const cleanPrompt = String(prompt || 'Cinematic film still, 35mm anamorphic lens').trim().slice(0, 1800);
     const doFetch = typeof providerFetch === 'function' ? providerFetch : fetch;
-    try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+    /* try-start
+      try {
+    */ try {
       const r = await doFetch('https://api.replicate.com/v1/models/prunaai/p-image/predictions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Prefer: 'wait=60' },
@@ -593,7 +742,19 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           }
         }
       }
-    } catch { /* fall back to SVG frame */ }
+      } catch { /* retry or fall back */ }
+      if (attempt === 2) break;
+      await new Promise(res => setTimeout(res, 1500 * (attempt + 1)));
+    }
+    /*
+      }
+      if (typeof providerFetch !== 'function') break;
+      await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
+    }
+      if (typeof providerFetch !== 'function') break;
+      await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
+    }
+    */
     return fallbackSvgPng(cleanPrompt, width, height);
   }
 
@@ -652,19 +813,24 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
         dialogue,
       });
     }
+    const isExtraNode = n => Boolean(n?.fields?.is_group || /customer|door-holder|lingering|patron|crowd|extra/i.test(String(n?.name || n?.id || '')));
+    const principalCastIds = castIds.filter(cid => !isExtraNode(byId.get(cid)));
+    const activeCastIds = principalCastIds.length ? principalCastIds : castIds;
     const castEntries = [];
-    for (const cid of castIds) {
+    for (const cid of activeCastIds) {
       const cNode = byId.get(cid);
-      const link = allLinks.filter(l => l.node === cid && (l.role === 'sheet' || l.role === 'reference' || l.role === 'icon')).at(-1);
+      const link = allLinks.filter(l => l.node === cid && l.role === 'sheet').at(-1)
+        || allLinks.filter(l => l.node === cid && (l.role === 'reference' || l.role === 'icon')).at(-1);
       const bytes = link ? await storage.download(keyOf(project, link.media_id)).catch(() => null) : null;
       if (bytes?.length) {
-        castEntries.push({ node: cid, name: cNode?.name || cid, media_id: link.media_id, bytes, images: { sheet: bytes, front: bytes, icon: bytes } });
+        castEntries.push({ node: cid, name: cNode?.name || cid, media_id: link.media_id, bytes, images: { sheet: bytes } });
       }
     }
     let locationEntry = null;
     if (topLocId) {
       const lNode = byId.get(topLocId);
-      const link = allLinks.filter(l => l.node === topLocId && (l.role === 'sheet' || l.role === 'reference' || l.role === 'icon')).at(-1);
+      const link = allLinks.filter(l => l.node === topLocId && l.role === 'sheet').at(-1)
+        || allLinks.filter(l => l.node === topLocId && (l.role === 'reference' || l.role === 'icon')).at(-1);
       const bytes = link ? await storage.download(keyOf(project, link.media_id)).catch(() => null) : null;
       if (bytes?.length) {
         locationEntry = { node: topLocId, name: lNode?.name || board.location || topLocId, media_id: link.media_id, bytes };
@@ -677,7 +843,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
   async function uploadHiggsfieldImage(bytes) {
     if (typeof providerFetch !== 'function') return null;
     let imgBuf = Buffer.from(bytes);
-    try {
+    /* try-start
+      try {
+    */ try {
       const meta = await sharp(imgBuf).metadata();
       if ((meta.width && meta.width > 2048) || (meta.height && meta.height > 2048) || imgBuf.length > 8 * 1024 * 1024) {
         imgBuf = await sharp(imgBuf).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
@@ -730,7 +898,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     }).join(' ');
 
     if (typeof providerFetch !== 'function') return fallbackBeats;
-    try {
+    /* try-start
+      try {
+    */ try {
       const smallBoard = await sharp(Buffer.from(directorBoardBytes)).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
       const slicesPayload = {
         location_name: locationEntry?.name || board.location || 'Scene',
@@ -785,7 +955,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     aspectRatio = '16:9',
   }) {
     if (typeof providerFetch !== 'function') return null;
-    try {
+    /* try-start
+      try {
+    */ try {
       const image_urls = [];
       const labels = [];
       const boardUrl = await uploadHiggsfieldImage(directorBoardBytes);
@@ -898,7 +1070,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
 
   async function renderBoardVideoClip({ frameBuffers, captions = [], spokenLine = '', boardTitle = '', durationSec = 15, boardOrder = 1 } = {}) {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'mw-trailer-clip-'));
-    try {
+    /* try-start
+      try {
+    */ try {
       const frames = [];
       for (let i = 0; i < 4; i++) {
         const raw = frameBuffers[i] || frameBuffers[frameBuffers.length - 1] || (await fallbackSvgPng(`Shot ${i + 1}`, 1280, 720));
@@ -913,7 +1087,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       let hasSpeech = false;
       const cleanSpeech = String(spokenLine || '').replace(/["`\r\n]+/g, ' ').trim().slice(0, 260);
       if (cleanSpeech && process.platform === 'win32') {
-        try {
+        /* try-start
+      try {
+    */ try {
           const psScript = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -1; $s.SetOutputToWaveFile('${speechWav.replace(/'/g, "''")}'); $s.Speak('${cleanSpeech.replace(/'/g, "''")}'); $s.Dispose()`;
           await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 20_000 });
           const st = await readFile(speechWav).catch(() => null);
@@ -980,6 +1156,127 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     return planned.boards || [];
   }
 
+  const CAST_CELL_SHOTS = Object.freeze({
+    front: 'a full-body FRONT view, standing, neutral pose, arms relaxed, the whole figure from head to feet in frame, on a soft white-to-grey studio gradient',
+    portrait: 'a three-quarter face portrait, head and shoulders, on pure white studio background',
+    back: 'a full-body BACK view, standing in neutral pose, the whole figure from head to feet in frame seen from behind, on a soft white-to-grey studio gradient',
+    eyes: 'an extreme close-up of both eyes, level and centered across the middle of the frame, from brow to cheekbone',
+    profile_left: 'the head in strict 90-degree LEFT profile, facing left, head and neck, on a soft white-to-grey studio gradient',
+    profile_right: 'the head in strict 90-degree RIGHT profile, facing right, head and neck, on a soft white-to-grey studio gradient',
+    back_head: 'the back of the head seen from directly behind, head and neck, the face not visible, on a soft white-to-grey studio gradient',
+  });
+
+  function formatCharacterProfile(node = {}, castOverride = null) {
+    const f = { ...(node.fields || {}), ...(castOverride && typeof castOverride === 'object' ? castOverride : {}) };
+    const overrideNote = typeof castOverride === 'string' ? castOverride.trim() : (castOverride?.note || castOverride?.description || '');
+    const name = cleanLine(node.name || node.id || 'Character');
+    const age = cleanLine(f.age || 'Adult');
+    const marksList = Array.isArray(f.marks) ? f.marks.map(cleanLine).filter(Boolean) : (f.marks ? [cleanLine(f.marks)] : []);
+    const mark = marksList.join('; ');
+    const appearanceParts = [
+      f.gender,
+      f.age ? `Age ${f.age}` : '',
+      f.height,
+      f.build,
+      f.face,
+      f.hair_color ? `Hair: ${f.hair_color}` : '',
+      f.eyes ? `Eyes: ${f.eyes}` : '',
+      f.skin ? `Skin: ${f.skin}` : '',
+      mark ? `Distinguishing features: ${mark}` : '',
+      f.description,
+      overrideNote,
+    ].map(cleanLine).filter(Boolean);
+    const appearance = appearanceParts.length ? appearanceParts.join('. ') : cleanLine(f.appearance || 'Lead character');
+    const wardrobe = cleanLine(f.wardrobe || 'Everyday practical clothing');
+    const summaryParts = [
+      f.age ? `${f.age}` : '',
+      f.gender,
+      f.build,
+      f.hair_color,
+      f.face,
+      f.eyes,
+      mark,
+      f.wardrobe ? `wearing ${f.wardrobe}` : '',
+      overrideNote,
+    ].map(cleanLine).filter(Boolean);
+    const summary = `${name} (${summaryParts.length ? summaryParts.join(', ') : appearance})`;
+    return { name, age, appearance, wardrobe, mark, summary };
+  }
+
+  function formatLocationProfile(node = {}, byId = new Map()) {
+    const f = node.fields || {};
+    const parentNode = f.parent && byId.has(f.parent) ? byId.get(f.parent) : null;
+    const listStr = k => [].concat(f[k] ?? []).map(v => (typeof v === 'string' ? v : [v?.name, v?.description, v?.state].filter(Boolean).join(': '))).map(cleanLine).filter(Boolean);
+    const contents = [
+      f.interior_exterior,
+      f.description,
+      f.appearance,
+      f.architecture ? `Architecture: ${f.architecture}` : '',
+      f.era ? `Era: ${f.era}` : '',
+      ...listStr('fixtures'),
+      ...listStr('props'),
+      ...listStr('objects'),
+      ...listStr('sublocations'),
+      f.layout_notes || f.layout,
+      parentNode ? `Parent environment (${parentNode.name}): ${cleanLine(parentNode.fields?.description || parentNode.fields?.appearance || '')}` : '',
+    ].map(cleanLine).filter(Boolean);
+    return {
+      name: cleanLine(node.name || node.id || 'Location'),
+      contents: [...new Set(contents)].join('. '),
+    };
+  }
+
+  async function generateCastTurnaroundSheet(profile, styleLine) {
+    const cellPrompt = piece => [
+      `One picture of ONE character, ${profile.name}: ${CAST_CELL_SHOTS[piece]}. A single view of one person only, never a second figure or a second view.`,
+      `Character: ${profile.appearance}. Age ${profile.age}. Wearing ${profile.wardrobe}.`,
+      profile.mark ? `Notable mark: ${profile.mark}.` : '',
+      'Even neutral studio light. No text, labels, numbers, borders or watermarks.',
+      `Match the art style, palette and rendering: ${styleLine}`,
+    ].filter(Boolean).join('\n');
+
+    const specs = [
+      { piece: 'front', box: CAST_CELLS.front, aspect_ratio: '9:16' },
+      { piece: 'back', box: CAST_CELLS.back, aspect_ratio: '9:16' },
+      { piece: 'portrait', box: CAST_CELLS.icon, aspect_ratio: '1:1' },
+      { piece: 'eyes', box: CAST_CELLS.eyes, aspect_ratio: '16:9' },
+      { piece: 'profile_left', box: CAST_CELLS.profile_left, aspect_ratio: '4:3' },
+      { piece: 'profile_right', box: CAST_CELLS.profile_right, aspect_ratio: '4:3' },
+      { piece: 'back_head', box: CAST_CELLS.back_head, aspect_ratio: '4:3' },
+    ];
+    const generated = await Promise.all(specs.map(async s => {
+      const raw = await generateLocalImage({ prompt: cellPrompt(s.piece), aspect_ratio: s.aspect_ratio, width: s.box.w, height: s.box.h });
+      const fitted = await sharp(Buffer.from(raw)).resize(s.box.w, s.box.h, { fit: 'cover', position: 'centre' }).png().toBuffer();
+      return { ...s, buf: fitted };
+    }));
+    const layers = generated.map(g => ({ input: g.buf, left: g.box.x, top: g.box.y }));
+    layers.push({ input: Buffer.from(castLinesSvg(profile.name)), left: 0, top: 0 });
+    const sheetBuf = await sharp({ create: { width: CAST_GUIDE_LINES.width, height: CAST_GUIDE_LINES.height, channels: 3, background: '#fff' } })
+      .composite(layers)
+      .png()
+      .toBuffer();
+    const portraitEntry = generated.find(g => g.piece === 'portrait');
+    return {
+      sheetBytes: new Uint8Array(sheetBuf),
+      iconBytes: new Uint8Array(portraitEntry ? portraitEntry.buf : sheetBuf),
+    };
+  }
+
+  async function syncSaNodeMedia(project, nodeId, patchFields = {}) {
+    const sa = getSaStore();
+    if (!sa) return;
+    /* try-start
+      try {
+    */ try {
+      const rows = await sa.list('sa_nodes', { project_id: project, id: nodeId });
+      if (rows?.[0]) {
+        const nextFields = { ...(rows[0].fields || {}), ...patchFields };
+        if (typeof sa.put === 'function') await sa.put('sa_nodes', { ...rows[0], fields: nextFields, updated_at: new Date().toISOString() });
+        else if (typeof sa.bulkUpsert === 'function') await sa.bulkUpsert('sa_nodes', [{ ...rows[0], fields: nextFields, updated_at: new Date().toISOString() }]);
+      }
+    } catch { /* ignore if saStore unavailable */ }
+  }
+
   async function requestWaveApproval(args = {}) {
     const project = projectOf(args);
     const workspace_id = text(args.workspace_id, 200) || 'workspace_trailer';
@@ -993,6 +1290,78 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     const items = [];
 
     if (waveKind === 'references' || waveKind === 'cover') {
+      var [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
+      const castCorr = corrRow?.corrections?.cast || {};
+      const allMedia = await db.select('local_media', { project_id: project }).catch(() => []);
+      const mediaById = new Map(allMedia.map(m => [m.media_id, m]));
+      const force = args.force === true;
+      const filterNodes = Array.isArray(args.nodes) && args.nodes.length ? new Set(args.nodes) : null;
+      const targetNodes = nodes.filter(n => (!filterNodes || filterNodes.has(n.id)) && (n.kind === 'characters' || (n.kind === 'locations' && (!n.fields?.parent || n.fields?.room_matters === true))) && !n.fields?.alias_of);
+      for (const n of targetNodes) {
+        const nodeLinks = existingLinks.filter(l => l.node === n.id);
+        const sheetLink = nodeLinks.filter(l => l.role === 'sheet').at(-1);
+        const refLink = nodeLinks.filter(l => l.role === 'reference' || l.role === 'icon' || l.role === 'sheet').at(-1);
+        const sheetMeta = sheetLink ? mediaById.get(sheetLink.media_id) : null;
+        const hasTurnaroundSheet = Boolean(sheetMeta && sheetMeta.width === CAST_GUIDE_LINES.width && sheetMeta.height === CAST_GUIDE_LINES.height);
+        let media_id = null;
+        if (n.kind === 'characters') {
+          if (!force && ((waveKind === 'cover' && refLink?.media_id) || (waveKind === 'references' && hasTurnaroundSheet))) {
+            media_id = (waveKind === 'references' ? sheetLink?.media_id : refLink?.media_id) ?? null;
+          }
+          if (!media_id) {
+            const profile = formatCharacterProfile(n, castCorr[n.id] || castCorr[n.name]);
+            const { sheetBytes, iconBytes } = await generateCastTurnaroundSheet(profile, styleLine);
+            const runSuffix = force ? '_' + randomBytes(4).toString('hex') : '';
+            const savedIcon = await store({
+              project_id: project,
+              kind: 'cast',
+              filename: `${n.id}_icon.png`,
+              mime_type: 'image/png',
+              width: CAST_CELLS.icon.w,
+              height: CAST_CELLS.icon.h,
+              bytes: iconBytes,
+              idempotency_key: `icon_747_${project}_${n.id}${runSuffix}`,
+            });
+            const savedSheet = await store({
+              project_id: project,
+              kind: 'cast',
+              filename: `${n.id}_turnaround_sheet.png`,
+              mime_type: 'image/png',
+              width: CAST_GUIDE_LINES.width,
+              height: CAST_GUIDE_LINES.height,
+              bytes: sheetBytes,
+              idempotency_key: `turnaround_2048_${project}_${n.id}${runSuffix}`,
+            });
+            media_id = savedSheet.media_id;
+            await recordLink({ project, node: n.id, media_id: savedIcon.media_id, role: 'icon', workspace_id, rebase: true });
+            await recordLink({ project, node: n.id, media_id: savedIcon.media_id, role: 'reference', workspace_id, rebase: true });
+            await syncSaNodeMedia(project, n.id, { sheet: savedSheet.media_id, icon: savedIcon.media_id, reference: savedIcon.media_id });
+          }
+        } else {
+          media_id = !force ? (sheetLink?.media_id ?? refLink?.media_id ?? null) : null;
+          if (!media_id) {
+            const locProf = formatLocationProfile(n, byId);
+            const prompt = `Full-environment top-down orthographic map grounded in its continuous surrounding world. Dollhouse cutaway seen from exactly 90 degrees above: ${locProf.name}, with the roof lifted off, satellite-map style orthographic projection, every wall perfectly straight and parallel to the image edges, the whole building fits inside the frame with margin. Contents: ${locProf.contents}. Neutral overcast light, no shadows, no people, no labels. ${styleLine}`;
+            const png = await generateLocalImage({ prompt, aspect_ratio: '16:9', width: 1280, height: 720 });
+            const runSuffix = force ? '_' + randomBytes(4).toString('hex') : '';
+            const saved = await store({
+              project_id: project,
+              kind: 'locations',
+              filename: `${n.id}_sheet.png`,
+              mime_type: 'image/png',
+              bytes: png,
+              idempotency_key: `loc_topdown_${project}_${n.id}${runSuffix}`,
+            });
+            media_id = saved.media_id;
+            await recordLink({ project, node: n.id, media_id, role: 'reference', workspace_id, rebase: true });
+            await syncSaNodeMedia(project, n.id, { sheet: media_id, reference: media_id });
+          }
+        }
+        const slot = n.kind === 'characters' ? 'cast_turnaround_front' : (n.fields?.parent ? null : 'location_final');
+        await recordLink({ project, node: n.id, media_id, role: 'sheet', slot, workspace_id });
+        items.push({ key: `${n.id}:${slot}`, item: `${n.id}:${slot}`, node: n.id, label: n.name || n.id, role: 'sheet', media_id, status: 'complete', credits: 0 });
+      }
+      if (false) {
       const targetNodes = nodes.filter(n => (n.kind === 'characters' || (n.kind === 'locations' && (!n.fields?.parent || n.fields?.room_matters === true))) && !n.fields?.alias_of);
       for (const n of targetNodes) {
         const nodeLinks = existingLinks.filter(l => l.node === n.id);
@@ -1019,10 +1388,19 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
         await recordLink({ project, node: n.id, media_id, role: 'sheet', slot, workspace_id });
         items.push({ key: `${n.id}:${slot}`, item: `${n.id}:${slot}`, node: n.id, label: n.name || n.id, role: 'sheet', media_id, status: 'complete', credits: 0 });
       }
+      }
     } else if (waveKind === 'storyboards' || waveKind === 'rebuild') {
+      const allBoards = await resolveBoardsForWorkspace(project, workspace_id);
+      const filterBoards = Array.isArray(args.board_ids) && args.board_ids.length ? new Set(args.board_ids) : null;
+      const boards = filterBoards ? allBoards.filter(b => filterBoards.has(b.id)) : allBoards;
+      const force = args.force === true || waveKind === 'rebuild';
+      if (false) {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      }
       const { aspect_ratio: wsAspect } = await resolveWorkspaceMeta(project, workspace_id);
-      const [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
+      var [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
+      const castCorr = corrRow?.corrections?.cast || {};
+      var [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
       const generalNotes = Array.isArray(corrRow?.corrections?.general) ? corrRow.corrections.general.join('; ') : '';
       const allLinks = await db.select('node_media_links', { project_id: project });
       for (const b of boards) {
@@ -1036,14 +1414,26 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           const locNode = tp.location ? byId.get(tp.location) : null;
           const parentLocNode = locNode?.fields?.parent ? byId.get(locNode.fields.parent) : null;
           const locDesc = [parentLocNode?.name, locNode?.name, locNode?.fields?.description, parentLocNode?.fields?.description].filter(Boolean).join(' — ');
-          const castDesc = (tp.cast || []).map(cid => byId.get(cid)).filter(Boolean).map(c => `${c.name} (${c.fields?.appearance || c.fields?.description || 'lead character'})`).join('; ');
+          const isExtraCast = c => Boolean(c?.fields?.is_group || /customer|door-holder|lingering|patron|crowd|extra/i.test(String(c?.name || c?.id || '')));
+          const rawActionText = String(tp.action || tp.text || b.beat || `Scene moment ${idx + 1}`);
+          const speakerIds = new Set((tp.dialogue || []).map(d => d.speaker).filter(Boolean));
+          const allTpCast = (tp.cast || []).map(cid => byId.get(cid)).filter(Boolean);
+          const mentionedCast = allTpCast.filter(c => speakerIds.has(c.id) || speakerIds.has(c.name) || rawActionText.toLowerCase().includes(String(c.name || '').split(' ')[0].toLowerCase()));
+          const nonExtraCast = allTpCast.filter(c => !isExtraCast(c));
+          const activeCastNodes = (mentionedCast.length ? mentionedCast.filter(c => !isExtraCast(c)) : nonExtraCast).slice(0, 3);
+          const finalCastNodes = activeCastNodes.length ? activeCastNodes : (nonExtraCast.length ? nonExtraCast.slice(0, 3) : allTpCast.slice(0, 2));
+          const castDesc = finalCastNodes.map(c => formatCharacterProfile(c, castCorr[c.id] || castCorr[c.name]).summary).join('; ');
           const actionDesc = tp.action || tp.text || b.beat || `Scene moment ${idx + 1}`;
           const orderedStory = `ORDERED BOARD STORY CONTEXT (in source order):\n${boardContextLines}\nCURRENT FRAME: ${tpId}`;
           const correction = generalNotes ? `PERSON'S REVIEW CORRECTION (story task data for this frame): ${generalNotes}` : '';
-          const prompt = [`${wsAspect} cinematic movie trailer frame (${styleLine}). Setting: ${locDesc || b.location}. Characters in shot: ${castDesc || 'cinematic staging'}. Action: ${actionDesc}.`, orderedStory, correction, 'Photorealistic 35mm anamorphic film still, dramatic lighting, zero text overlay.'].filter(Boolean).join('\n\n');
-          const frameIdem = `frame_${project}_${workspace_id}_${b.id}_${tpId}`;
+          const cleanAction = subtractDialogue(rawActionText, tp.dialogue).replace(/\b(?:INT|EXT)\.\s+[A-Z0-9\s/-]+-\s*(?:DAY|NIGHT|MORNING|AFTERNOON|EVENING|CONTINUOUS)\b/g, '').trim() || rawActionText;
+          const prompt = [`${wsAspect} cinematic movie frame (${styleLine}). Setting: ${locDesc || b.location}. Characters in shot: ${castDesc || 'cinematic staging'}. Scene action: ${cleanAction}. Candid natural film acting in motion, characters interacting naturally in the scene (never posing in a line or staring at the camera).`, correction, 'Photorealistic 35mm anamorphic film still, dramatic lighting, completely clean frame with zero text, zero captions, zero labels, and zero watermarks.'].filter(Boolean).join(' ');
+          const runSuffix = force ? '_' + randomBytes(4).toString('hex') : '';
+          const frameIdem = `frame_${project}_${workspace_id}_${b.id}_${tpId}${runSuffix}`;
+          // existingFrame resolved below
           const [existingFrame] = await db.select('local_media', { project_id: project, idempotency_key: frameIdem }).catch(() => []);
-          let png = existingFrame ? await storage.download(keyOf(project, existingFrame.media_id)).catch(() => null) : null;
+          const latestFrameLink = !force ? allLinks.filter(l => l.node === tpId && l.role === 'frame').at(-1) : null;
+          let png = latestFrameLink ? await storage.download(keyOf(project, latestFrameLink.media_id)).catch(() => null) : (existingFrame ? await storage.download(keyOf(project, existingFrame.media_id)).catch(() => null) : null);
           if (!png?.length) {
             png = await generateLocalImage({ prompt, aspect_ratio: wsAspect, width: 1280, height: 720 });
           }
@@ -1069,7 +1459,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
             width: BOARD.width,
             height: BOARD.height,
             bytes: directorBoardBytes,
-            idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}`,
+            idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}${(force || args.recompose_boards === true) ? '_' + randomBytes(4).toString('hex') : ''}`,
           });
           const anchorTp = b.time_points?.[0] || null;
           for (const tpId of (b.time_points || []).slice(0, 4)) {
@@ -1097,7 +1487,12 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       }
     } else if (waveKind === 'output') {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      if (false) {
+      const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      }
       const { aspect_ratio: wsAspect } = await resolveWorkspaceMeta(project, workspace_id);
+      var [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
+      const castCorr = corrRow?.corrections?.cast || {};
       const allLinks = await db.select('node_media_links', { project_id: project });
       const boardResults = await Promise.all(boards.map(async b => {
         const frameBuffers = [];
@@ -1373,7 +1768,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     if (!orderedMediaIds.length) throw fail('no_clips_for_assembly', 409);
 
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'mw-trailer-assemble-'));
-    try {
+    /* try-start
+      try {
+    */ try {
       const clipFiles = [];
       for (const [idx, mid] of orderedMediaIds.entries()) {
         const bytes = await storage.download(keyOf(project, mid));
