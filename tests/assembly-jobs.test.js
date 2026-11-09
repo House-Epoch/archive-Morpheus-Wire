@@ -32,7 +32,8 @@ test('real native render has a durable receipt, frozen audio, safe replay and do
   let runs = 0, release;
   const paused = new Promise(r => { release = r; });
   const run = ffmpegRunner({});
-  const ctx = { repo, owner: users[0], storyAtom: { requiredMedia: async () => ({}), linkMedia: async () => ({ held: false }), raiseFlag: async () => ({}) },
+  const ctx = { repo, owner: users[0], storyAtom: { requiredMedia: async () => ({}), workspaceNodes: async () => ({ time_points: ['time_point_0001'] }),
+    boardInputs: async () => ({ workspace_arrangement_present: false }), linkMedia: async () => ({ held: false }), raiseFlag: async () => ({}) },
     runFfmpeg: async (...args) => { if (!args[0].includes('-frames:v')) runs++; await paused; return run(...args); } }; // the inline poster-frame cut is not a render
   await callNativeMedia(ctx, { owner: users[0], scopes }, 'set_master_audio', { ...scope, media_id: song, duration_sec: 1 });
   const request = { ...scope, clips: [clip,clip] };
@@ -53,6 +54,10 @@ test('real native render has a durable receipt, frozen audio, safe replay and do
   const delivered = await callNativeMedia(ctx, { owner: users[0], scopes }, 'get_media_delivery', { project_id: PROJECT, media_id: ready.data.media_id });
   assert.ok(delivered.data.url); assert.equal(delivered.data.mime_type,'video/mp4');
   assert.equal((await startAssembly(ctx,request)).data.media_id,ready.data.media_id); assert.equal(runs,1);
+  const offlineReady = { ...ctx, storyAtom: { requiredMedia: async () => { throw Object.assign(Error('story_atom_unavailable'), { status: 503 }); } } };
+  assert.equal((await readAssembly(offlineReady, scope)).data.state, 'ready', 'stored receipt is readable without Story Atom');
+  assert.equal((await startAssembly(offlineReady, request)).data.state, 'ready', 'same-key replay does not need Story or rerender');
+  assert.equal(runs,1);
   assert.equal((await repo.assembly(users[1], 'read',scope)).state,'not_found');
   const flags = (await db.query("select relrowsecurity,has_table_privilege('anon','public.mwcp_assemblies','SELECT') anon_read,has_function_privilege('authenticated','public.mwcp_assembly_gateway(text,text,jsonb)','EXECUTE') auth_rpc from pg_class where relname='mwcp_assemblies'")).rows[0];
   assert.deepEqual(flags,{relrowsecurity:true,anon_read:false,auth_rpc:false});
@@ -60,13 +65,42 @@ test('real native render has a durable receipt, frozen audio, safe replay and do
   assert.ok(catalog.includes('start_assembly') && catalog.includes('read_assembly'));
   assert.ok(!catalog.includes('assemble_workspace'), 'long synchronous legacy handler stays out of Chat');
   // A renderer failure is a saved failure, not a completed cut or lost host session.
-  const broken = { ...ctx, runFfmpeg: async () => { throw Error('assembly_unavailable'); } };
+  await repo.media(users[0], 'clip_mute_set', { project_id: PROJECT, workspace_id, muted: [], idempotency_key: 'unmute-before-failure' });
+  assert.deepEqual((await repo.media(users[0], 'audio_get', { project_id: PROJECT, workspace_id })).muted, [],
+    'the new failed receipt freezes the unmuted state');
+  let failedRuns = 0;
+  const broken = { ...ctx, runFfmpeg: async () => { failedRuns++; throw Error('assembly_unavailable'); } };
   const failureScope = { ...scope, idempotency_key: 'failed-render-key' };
-  await startAssembly(broken,{ ...failureScope, clips:[clip] });
+  const failedRequest = { ...failureScope, clips:[clip] };
+  await startAssembly(broken, failedRequest);
   const failed = await finished(broken,failureScope); assert.equal(failed.data.state,'failed'); assert.equal(failed.data.error_code,'assembly_unavailable');
-  assert.equal(failed.data.next_action.tool,'start_assembly');
-  await startAssembly(ctx,failed.data.next_action.arguments);
-  assert.equal((await finished(ctx,failureScope)).data.state,'ready');
+  assert.equal(failed.data.next_action.tool, 'start_assembly');
+  const offlineBroken = { ...broken, storyAtom: { requiredMedia: async () => { throw Object.assign(Error('story_atom_unavailable'), { status: 503 }); } } };
+  assert.equal((await readAssembly(offlineBroken, failureScope)).data.state, 'failed');
+  assert.equal((await startAssembly(offlineBroken, failedRequest)).data.state, 'failed', 'Story outage leaves the frozen receipt readable without rerender');
+  assert.equal(failedRuns, 1);
+  await repo.media(users[0], 'clip_mute_set', { project_id: PROJECT, workspace_id, muted: [clip], idempotency_key: 'edit-before-retry' });
+  assert.deepEqual((await repo.media(users[0], 'audio_get', { project_id: PROJECT, workspace_id })).muted, [clip],
+    'current workspace audio differs from the saved receipt');
+  let retryAudioReads = 0;
+  const retryRepo = new Proxy(repo, { get(target, property) {
+    const value = Reflect.get(target, property, target);
+    if (property === 'media') return async (...args) => {
+      if (args[1] === 'audio_get') retryAudioReads++;
+      return value.apply(target, args);
+    };
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  const retryRenderArgs = [];
+  const retryCtx = { ...ctx, repo: retryRepo, runFfmpeg: async (args, options) => {
+    if (!args.includes('-frames:v')) retryRenderArgs.push(args);
+    return ctx.runFfmpeg(args, options);
+  } };
+  assert.equal((await startAssembly(retryCtx, failedRequest)).data.state, 'running', 'a versioned same-key retry resumes its frozen request');
+  assert.equal((await finished(retryCtx, failureScope)).data.state, 'ready');
+  assert.equal(retryAudioReads, 0, 'retry must not replace the saved audio snapshot with current workspace audio');
+  const retryFilter = retryRenderArgs[0][retryRenderArgs[0].indexOf('-filter_complex') + 1];
+  assert.match(retryFilter, /\[1:a\]anull,/, 'retry uses the original unmuted audio snapshot despite later workspace edits');
 });
 test('database lease prevents duplicate claims, detects interrupted renders and rejects stale completion', async t => {
   const db = await fixture(); t.after(() => db.close()); const repo = makeRepo(db);

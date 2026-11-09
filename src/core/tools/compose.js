@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { assembleWorkspace, composeBoardSheets, directorBoard, splitBoards } from '../compose/service.js';
+import { isDeepStrictEqual } from 'node:util';
+import { assembleWorkspace, composeBoardSheets, directorBoard, resolveWorkspaceAssemblyPlan, splitBoards } from '../compose/service.js';
 import { renderAssembly } from '../compose/assembly.js';
 import { styleTransferRequests } from '../compose/style-transfer.js';
 import { styleSheetTool } from '../compose/style-sheet.js';
@@ -126,7 +127,34 @@ export const composeTools = [
       frame: z.enum(['16:9', '9:16', '1:1']).default('16:9'), idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
       const size = { '16:9': { width: 854, height: 480 }, '9:16': { width: 480, height: 854 }, '1:1': { width: 480, height: 480 } }[p.frame];
-      const data = await assembleWorkspace(ctx, { ...p, size }, input => renderAssembly(ctx.runFfmpeg, input));
+      const baseRequest = { clips: p.clips, size, voiceovers: p.voiceovers ?? [] };
+      const existing = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.workspace_id, role: 'assembly', history: true })).links
+        .find(link => link.association_meta?.idempotency_key === p.idempotency_key);
+      let arrangement_plan;
+      if (existing) {
+        const savedBase = existing.association_meta?.assembly_base_request;
+        if (savedBase && !isDeepStrictEqual(savedBase, baseRequest)) throw Object.assign(Error('idempotency_conflict'), { status: 409 });
+        if (!savedBase) {
+          const details = (await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: existing.media_id })).metadata.details;
+          const data = { project_id: p.project_id, media_id: existing.media_id, ...details, held: false, repeated: true };
+          return { data, summary: 'The existing assembly receipt is available.' };
+        }
+        try { arrangement_plan = await resolveWorkspaceAssemblyPlan(ctx, p); }
+        catch (error) {
+          if (error.status === 503 || error.message === 'story_atom_unavailable') {
+            const details = (await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: existing.media_id })).metadata.details;
+            const data = { project_id: p.project_id, media_id: existing.media_id, ...details, held: false, repeated: true };
+            return { data, summary: 'The existing assembly receipt is available.' };
+          }
+          throw error;
+        }
+        const details = (await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: existing.media_id })).metadata.details;
+        const savedPlan = details.arrangement_plan ?? null;
+        if (!isDeepStrictEqual(savedPlan, arrangement_plan ?? null)) throw Object.assign(Error('idempotency_conflict'), { status: 409 });
+        const data = { project_id: p.project_id, media_id: existing.media_id, ...details, held: false, repeated: true };
+        return { data, summary: 'The existing assembly receipt is available.' };
+      } else arrangement_plan = await resolveWorkspaceAssemblyPlan(ctx, p);
+      const data = await assembleWorkspace(ctx, { ...p, size, arrangement_plan }, input => renderAssembly(ctx.runFfmpeg, input));
       return { data: { project_id: p.project_id, ...data }, summary: 'Assembled ' + plural(data.clips.length, 'clip') + (data.a1 ? ' with A1' : '') +
         (data.voiceovers.length ? ' and ' + plural(data.voiceovers.length, 'voiceover line') : '') + '.' };
     },

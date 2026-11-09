@@ -34,20 +34,25 @@ export function mp4Info(bytes) {
 }
 
 // clips: [{ path, muted, has_audio = true, seconds }] in cut order · a1: { path } | null · voiceovers: [{ path, at_seconds, duration_s, seconds }].
-export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size = DEFAULT_SIZE }) {
+export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size = DEFAULT_SIZE, arrangement_plan = null }) {
   if (!Array.isArray(clips) || !clips.length) throw Object.assign(Error('no_clips'), { status: 400 });
   const { width, height } = size;
   const inputs = [], f = [];
   const add = (...a) => { inputs.push(a); return inputs.length - 1; };
+  if (arrangement_plan && arrangement_plan.clips?.length !== clips.length) throw Object.assign(Error('assembly_arrangement_mismatch'), { status: 409 });
   clips.forEach((c, i) => {
     const v = add('-i', c.path);
     let a = v;
+    const targetSeconds = c.target_seconds ?? null;
     if (c.has_audio === false) {
-      if (!(c.seconds > 0)) throw Object.assign(Error('clip_duration_unknown'), { status: 422 });
-      a = add('-f', 'lavfi', '-t', String(c.seconds), '-i', 'anullsrc=r=48000:cl=stereo');
+      const silenceSeconds = targetSeconds ?? c.seconds;
+      if (!(silenceSeconds > 0)) throw Object.assign(Error('clip_duration_unknown'), { status: 422 });
+      a = add('-f', 'lavfi', '-t', String(silenceSeconds), '-i', 'anullsrc=r=48000:cl=stereo');
     }
-    f.push('[' + v + ':v]scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease,pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v' + i + ']');
-    f.push('[' + a + ':a]' + (c.muted ? 'volume=0' : 'anull') + ',aresample=48000[a' + i + ']');
+    const trimVideo = Number.isInteger(c.target_frames) ? ',trim=end_frame=' + c.target_frames + ',setpts=PTS-STARTPTS' : '';
+    f.push('[' + v + ':v]scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease,pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24' + trimVideo + '[v' + i + ']');
+    const trimAudio = targetSeconds ? 'atrim=duration=' + targetSeconds + ',asetpts=PTS-STARTPTS,' : '';
+    f.push('[' + a + ':a]' + trimAudio + (c.muted ? 'volume=0' : 'anull') + ',aresample=48000[a' + i + ']');
   });
   const hasVo = Array.isArray(voiceovers) && voiceovers.length > 0;
   const acutRaw = hasVo ? '[acut_raw]' : '[acut]';
@@ -69,8 +74,10 @@ export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size =
     mix.push('[vo' + k + ']');
   });
   f.push(mix.length > 1 ? mix.join('') + 'amix=inputs=' + mix.length + ':duration=first:dropout_transition=0:normalize=0[aout]' : '[acut]anull[aout]');
+  const totalSeconds = arrangement_plan ? arrangement_plan.total_frames / arrangement_plan.frame_rate : null;
   const args = ['-hide_banner', '-loglevel', 'error', ...inputs.flat(), '-filter_complex', f.join(';'), '-map', '[vcut]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-y', output];
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
+    ...(totalSeconds ? ['-t', String(totalSeconds)] : []), '-y', output];
   return { args, inputs: inputs.length };
 }
 
@@ -84,23 +91,110 @@ export function ffmpegRunner(env) {
   });
 }
 
+function streamSeconds(stream) {
+  if (Number.isFinite(Number(stream?.duration_ts)) && /^\d+\/\d+$/.test(stream?.time_base ?? '')) {
+    const [n, d] = stream.time_base.split('/').map(Number);
+    if (n > 0 && d > 0) return Number(stream.duration_ts) * n / d;
+  }
+  const value = Number(stream?.duration);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+function probeFile(path, env = process.env) {
+  const bin = env.FFPROBE_PATH || 'ffprobe';
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['-v', 'error', '-show_entries', 'stream=codec_type,duration,duration_ts,time_base,nb_frames,avg_frame_rate', '-show_entries', 'format=duration', '-of', 'json', path],
+      { stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 });
+    let stdout = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; if (stdout.length > 128 * 1024) child.kill('SIGKILL'); });
+    child.on('error', () => reject(Object.assign(Error('assembly_probe_unavailable'), { status: 503 })));
+    child.on('close', code => {
+      if (code !== 0) return reject(Object.assign(Error('assembly_probe_failed'), { status: 422 }));
+      try {
+        const parsed = JSON.parse(stdout);
+        resolve({ streams: parsed.streams ?? [], duration: Number(parsed.format?.duration) || null });
+      } catch { reject(Object.assign(Error('assembly_probe_failed'), { status: 422 })); }
+    });
+  });
+}
+async function validateArrangedClip(path, clip) {
+  const measured = await probeFile(path);
+  const video = measured.streams.find(stream => stream.codec_type === 'video');
+  const targetFrames = clip.target_frames;
+  if (!video || !Number.isInteger(targetFrames) || targetFrames <= 0) throw Object.assign(Error('assembly_source_invalid'), { status: 422 });
+  const [rateNumerator, rateDenominator] = /^\d+\/\d+$/.test(video.avg_frame_rate ?? '') ? video.avg_frame_rate.split('/').map(Number) : [0, 0];
+  if (rateNumerator <= 0 || rateDenominator <= 0 || rateNumerator !== 24 * rateDenominator) throw Object.assign(Error('assembly_source_frame_rate_invalid'), { status: 422 });
+  const frameCount = Number(video.nb_frames);
+  const measuredSeconds = streamSeconds(video);
+  const measuredFrames = Number.isInteger(frameCount) && frameCount > 0 ? frameCount : measuredSeconds * 24;
+  const durationFrames = measuredSeconds * 24;
+  // A 24fps encoder may add at most one frame; both count and rational duration must fit that single-frame window.
+  if (!Number.isFinite(measuredFrames) || !Number.isFinite(durationFrames) ||
+      measuredFrames < targetFrames - 1e-6 || measuredFrames > targetFrames + 1 + 1e-6 ||
+      durationFrames < targetFrames - 1e-6 || durationFrames > targetFrames + 1 + 1e-6) {
+    throw Object.assign(Error('assembly_source_duration_out_of_bounds'), { status: 422 });
+  }
+  const audio = measured.streams.find(stream => stream.codec_type === 'audio');
+  if (audio) {
+    const seconds = streamSeconds(audio);
+    const targetSeconds = clip.target_seconds;
+    if (!Number.isFinite(seconds) || seconds < targetSeconds - 1e-6 || seconds > targetSeconds + 0.064 + 1e-6) {
+      throw Object.assign(Error('assembly_source_duration_out_of_bounds'), { status: 422 });
+    }
+  }
+  return measured;
+}
+
 // Files in, one MP4 out, in a private temporary folder removed afterwards.
-export async function renderAssembly(run, { clips, a1, voiceovers, size, signal }) {
+export async function renderAssembly(run, { clips, a1, voiceovers, size, signal, arrangement_plan = null }) {
   const dir = await mkdtemp(join(tmpdir(), 'mw-assembly-'));
   try {
     const put = async (name, bytes) => { const path = join(dir, name); await writeFile(path, bytes); return path; };
+    const clipFiles = await Promise.all(clips.map(async (c, i) => ({
+      ...c, path: await put('clip_' + i + '.mp4', c.bytes),
+    })));
+    if (arrangement_plan) {
+      if (arrangement_plan.frame_rate !== 24 || arrangement_plan.total_frames !== arrangement_plan.clips.reduce((sum, c) => sum + c.frames, 0) ||
+          arrangement_plan.clips.length !== clipFiles.length) throw Object.assign(Error('assembly_arrangement_mismatch'), { status: 409 });
+      for (let i = 0; i < clipFiles.length; i++) {
+        const c = clipFiles[i], pick = arrangement_plan.clips[i];
+        if (c.media_id !== pick.media_id || c.target_frames !== pick.frames || c.target_seconds !== pick.duration_seconds) {
+          throw Object.assign(Error('assembly_arrangement_mismatch'), { status: 409 });
+        }
+        await validateArrangedClip(c.path, c);
+      }
+    }
+    const output = join(dir, 'assembly.mp4');
     const plan = assemblyPlan({
-      clips: await Promise.all(clips.map(async (c, i) => ({ path: await put('clip_' + i + '.mp4', c.bytes), muted: c.muted, has_audio: c.has_audio, seconds: c.seconds }))),
+      clips: clipFiles.map(c => ({ path: c.path, muted: c.muted, has_audio: c.has_audio, seconds: c.seconds,
+        target_frames: c.target_frames, target_seconds: c.target_seconds })),
       a1: a1 ? { path: await put('a1.audio', a1.bytes) } : null,
       voiceovers: await Promise.all((voiceovers || []).map(async (v, k) => {
         const info = v.bytes ? mp4Info(v.bytes) : { duration_s: null };
         const duration_s = v.duration_s ?? v.seconds ?? info.duration_s ?? DEFAULT_VO_DURATION_S;
         return { path: await put('vo_' + k + '.audio', v.bytes), at_seconds: v.at_seconds, duration_s };
       })),
-      output: join(dir, 'assembly.mp4'), size,
+      output, size, arrangement_plan,
     });
     signal?.throwIfAborted();
     await run(plan.args, { signal });
-    return await readFile(join(dir, 'assembly.mp4'));
+    const bytes = await readFile(output);
+    if (arrangement_plan) {
+      const measured = await probeFile(output);
+      const targetSeconds = arrangement_plan.total_frames / arrangement_plan.frame_rate;
+      const video = measured.streams.find(stream => stream.codec_type === 'video');
+      const audio = measured.streams.find(stream => stream.codec_type === 'audio');
+      const audioSeconds = streamSeconds(audio);
+      const count = Number(video?.nb_frames);
+      const videoSeconds = streamSeconds(video);
+      const [rateNumerator, rateDenominator] = /^\d+\/\d+$/.test(video?.avg_frame_rate ?? '') ? video.avg_frame_rate.split('/').map(Number) : [0, 0];
+      if (!video || count !== arrangement_plan.total_frames || rateNumerator <= 0 || rateDenominator <= 0 || rateNumerator !== 24 * rateDenominator ||
+          !Number.isFinite(videoSeconds) || Math.abs(videoSeconds * 24 - arrangement_plan.total_frames) > 1e-6 ||
+          !audio || !Number.isFinite(audioSeconds) || audioSeconds < targetSeconds - 1e-6 || audioSeconds > targetSeconds + 0.064 + 1e-6 ||
+          !Number.isFinite(measured.duration) || measured.duration < targetSeconds - 1e-6 || measured.duration > targetSeconds + 0.064 + 1e-6) {
+        throw Object.assign(Error('assembly_output_duration_out_of_bounds'), { status: 502 });
+      }
+    }
+    return bytes;
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

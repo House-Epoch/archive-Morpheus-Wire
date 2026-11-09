@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { media, users, PROJECT } from './helpers.js';
 import { mcpService, stack } from './stack.js';
+import { storyAtom as createStoryAtom } from '../src/core/story-atom.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
-import { composeBoardSheets, dissectAfterIngest, splitBoards } from '../src/core/compose/service.js';
+import { assembleWorkspace, composeBoardSheets, dissectAfterIngest, resolveWorkspaceAssemblyPlan, splitBoards } from '../src/core/compose/service.js';
+import { canonicalJson } from '../src/core/press.js';
 import { STYLE_TRANSFER_PROMPT, styleTransferRequests } from '../src/core/compose/style-transfer.js';
 import { assemblyPlan, mp4Info } from '../src/core/compose/assembly.js';
 import { TURNAROUND } from '../src/core/compose/dissect.js';
@@ -25,7 +28,12 @@ const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); retu
 
 async function wired(t, extra = {}) {
   const sa = await fakeStoryAtom(); t.after(sa.close);
-  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token }, ...extra }); t.after(s.close);
+  const storyAtom = extra.storyAtom ?? (repo => {
+    const base = createStoryAtom({ url: sa.url, serviceToken: sa.token, repo, log: () => {} });
+    return { ...base, workspaceNodes: async () => ({ time_points: ['time_point_0001'] }),
+      boardInputs: async () => ({ workspace_arrangement_present: false }) };
+  });
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token }, ...extra, storyAtom }); t.after(s.close);
   sa.state.tokens.set(s.token, { user_id: users[0] });
   const ctx = { repo: s.repo, owner: users[0], storyAtom: { raiseFlag: async () => ({ delivered: true }), linkMedia: async () => ({ delivered: true, held: false }) } };
   let n = 0;
@@ -203,6 +211,70 @@ test('style transfer: each core reference edited with the workspace style ref as
   for (const [k, v] of Object.entries(item.params)) if (k !== 'model') assert.deepEqual(a.arguments.params[k], v, k);
 });
 
+test('arrangement resolver uses the actual stored three-pick sequence and refuses reordered, partial, or unverifiable plans', async () => {
+  const workspace_id = 'workspace_julie_clean_romance_trailer_test_9_16_60s';
+  const tps = ['time_point_0121','time_point_0122','time_point_0123','time_point_0124',
+    'time_point_0253','time_point_0254','time_point_0255','time_point_0256',
+    'time_point_0427','time_point_0428','time_point_0429','time_point_0430'];
+  const picks = [
+    { pick_id: 'pick_1_hook', role: 'hook', board_index: 1, time_points: tps.slice(0, 4), duration_seconds: 20 },
+    { pick_id: 'pick_2_setup', role: 'setup', board_index: 2, time_points: tps.slice(4, 8), duration_seconds: 20 },
+    { pick_id: 'pick_3_button', role: 'button', board_index: 3, time_points: tps.slice(8, 12), duration_seconds: 20 },
+  ];
+  const mediaIds = ['media_99bdfcbf8aa74c68b6ee755eb7392499','media_98fbbee5c4384ab088ba924f2a73e1a8','media_2e57e25343c240758244614aad55c2ff'];
+  const jobIds = ['job_b3999967f7f94f76a3529b85f3636940','job_2fe86ba59388448d95516740c5555f99','job_1153ec8602cb4e3597b9451821dda2ca'];
+  const makeCtx = ({ presence = true, rawDuration = 20, jobDuration = 20, badBoard = false, noRows = false,
+    missingPickAt = null, reverseBoardIndex = false } = {}) => {
+    const links = picks.map((pick, index) => ({ node: pick.time_points[0], media_id: mediaIds[index], role: 'clip', slot: 'clip',
+      workspace_id, time_point: pick.time_points[0], is_current: true, is_stale: false, created_by_job_id: jobIds[index] }));
+    const jobs = Object.fromEntries(jobIds.map((job_id, index) => [job_id, {
+      state: 'ingested', spec: { route: 'clip', association: { node: picks[index].time_points[0], time_point: picks[index].time_points[0],
+        role: 'clip', slot: 'clip', workspace_id }, arguments: { params: { duration: jobDuration } } },
+      outputs: [{ media_id: mediaIds[index], status: 'ready' }],
+    }]));
+    const mediaRows = Object.fromEntries(mediaIds.map((media_id, index) => [media_id, {
+      media_id, job_id: jobIds[index], status: 'ready', variant: 'clean', mime_type: 'video/mp4',
+    }]));
+    const storyAtom = {
+      workspaceNodes: async () => ({ time_points: noRows ? [] : tps }),
+      boardInputs: async (_owner, request) => {
+        const pick = picks.find(item => item.time_points.includes(request.time_point));
+        const node = pick?.time_points[0] ?? request.time_point;
+        const points = pick?.time_points.map(time_point => ({ time_point })) ?? [{ time_point: request.time_point }];
+        const stored = pick && { ...pick, duration_seconds: rawDuration,
+          ...(reverseBoardIndex ? { board_index: picks.length + 1 - pick.board_index } : {}) };
+        return { workspace_arrangement_present: presence, node, pick: request.time_point === missingPickAt ? null : stored,
+          time_points: badBoard && pick ? [] : points };
+      },
+    };
+    const repo = {
+      media: async (_owner, action, p) => action === 'node_links' ? { links: links.filter(link => link.node === p.node) } :
+        action === 'media_capability' ? mediaRows[p.media_id] : null,
+      execution: async (_owner, _action, p) => jobs[p.job_id],
+    };
+    return { owner: 'user_nikoles_7770ae', storyAtom, repo };
+  };
+  const p = { project_id: 'project_9e52316482094dec84a1d050800165b3', workspace_id, clips: mediaIds };
+  const resolved = await resolveWorkspaceAssemblyPlan(makeCtx(), p);
+  assert.deepEqual(resolved.clips.map(item => [item.pick_id, item.media_id, item.frames]), [
+    ['pick_1_hook', mediaIds[0], 480], ['pick_2_setup', mediaIds[1], 480], ['pick_3_button', mediaIds[2], 480],
+  ]);
+  assert.equal(resolved.total_frames, 1440);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx(), { ...p, clips: [...mediaIds].reverse() }), /assembly_arrangement_mismatch/);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx(), { ...p, clips: mediaIds.slice(0, 2) }), /assembly_arrangement_mismatch/);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ rawDuration: '20' }), p), /assembly_pick_provenance_unavailable/);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ jobDuration: null }), p), /assembly_pick_duration_unverifiable/);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ badBoard: true }), p), /assembly_arrangement_mismatch/);
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ missingPickAt: 'time_point_0430' }), p), /assembly_arrangement_mismatch/,
+    'every selected workspace time point must have a pick assignment');
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ reverseBoardIndex: true }), p), /workspace_arrangement_inconsistent/,
+    'board indexes may not reverse the stored workspace order');
+  assert.equal(await resolveWorkspaceAssemblyPlan(makeCtx({ presence: false }), p), null, 'explicitly absent arrangement preserves legacy full-clip path');
+  assert.equal(await resolveWorkspaceAssemblyPlan(makeCtx({ noRows: true, presence: false }), p), null,
+    'an empty graph reaches the explicit false capability through the clip job time point');
+  await assert.rejects(resolveWorkspaceAssemblyPlan(makeCtx({ noRows: true }), p), /workspace_time_points_invalid/);
+});
+
 test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent; stored and linked to the workspace', async t => {
   const plan = assemblyPlan({ clips: [{ path: 'c0.mp4' }, { path: 'c1.mp4', muted: true }], a1: { path: 'song.mp3' }, voiceovers: [{ path: 'vo.mp3', at_seconds: 2.5, duration_s: 3.5 }], output: 'out.mp4' });
   const fc = plan.args[plan.args.indexOf('-filter_complex') + 1];
@@ -250,3 +322,31 @@ test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent
   assert.ok(broken.sa.state.flags.some(f => f.kind === 'assembly_failed'));
 });
 
+
+test('assembly retry fingerprint ignores object key order in persisted JSON plans and audio', async () => {
+  const baseRequest = { clips: ['media_clip'], size: { width: 480, height: 854 }, voiceovers: [] };
+  const savedAudio = { a1: null, muted: ['media_muted'] };
+  const savedPlan = { version: 1, workspace_id: 'workspace_test', frame_rate: 24, total_frames: 480,
+    clips: [{ pick_id: 'pick_1', media_id: 'media_clip', node: 'node_clip', time_points: ['time_point_0001'],
+      duration_seconds: 20, frames: 480, frozen_source_duration_seconds: 20 }] };
+  const requestHash = createHash('sha256').update(canonicalJson({
+    ...baseRequest, arrangement_plan: savedPlan, audio: savedAudio,
+  })).digest('hex');
+  const ctx = { owner: 'owner_test', repo: { media: async (_owner, action) => {
+    if (action === 'node_links') return { links: [{ media_id: 'media_assembled', association_meta: {
+      idempotency_key: 'assembly-key-order', assembly_request_hash: requestHash,
+    } }] };
+    if (action === 'media_capability') return { metadata: { details: { arrangement_plan: savedPlan } } };
+    throw new Error('unexpected_media_action:' + action);
+  } } };
+  const reorderedPlan = { clips: [{ frozen_source_duration_seconds: 20, frames: 480, duration_seconds: 20,
+    time_points: ['time_point_0001'], node: 'node_clip', media_id: 'media_clip', pick_id: 'pick_1' }],
+    total_frames: 480, frame_rate: 24, workspace_id: 'workspace_test', version: 1 };
+  const reorderedAudio = { muted: ['media_muted'], a1: null };
+  const result = await assembleWorkspace(ctx, {
+    project_id: PROJECT, workspace_id: 'workspace_test', clips: ['media_clip'], size: { height: 854, width: 480 },
+    voiceovers: [], idempotency_key: 'assembly-key-order', arrangement_plan: reorderedPlan, audio_snapshot: reorderedAudio,
+  }, async () => { throw new Error('renderer_must_not_run'); });
+  assert.equal(result.media_id, 'media_assembled');
+  assert.equal(result.repeated, true);
+});

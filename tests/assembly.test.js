@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { assemblyPlan, renderAssembly, mp4Info, CLIP_DUCK_VOLUME } from '../src/core/compose/assembly.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assemblyPlan, renderAssembly, mp4Info, CLIP_DUCK_VOLUME, ffmpegRunner } from '../src/core/compose/assembly.js';
+const exec = promisify(execFile);
 
 const fakeMp4 = ({ seconds = 5, audio = true } = {}) => {
   const mvhd = Buffer.alloc(32); mvhd.write('mvhd', 0, 'latin1'); mvhd.writeUInt32BE(1000, 16); mvhd.writeUInt32BE(seconds * 1000, 20);
@@ -66,4 +71,58 @@ test('renderAssembly: inspects WAV/MP4 voiceover duration for automatic clip-aud
   const fc = capturedArgs[capturedArgs.indexOf('-filter_complex') + 1];
   assert.match(fc, /between\(t,2,5\.5\)/);
   assert.match(fc, /0\.25,1\)':eval=frame\[acut\]/);
+});
+
+test('arranged native assembly trims three padded sources to exactly 1440 frames and keeps audio mix', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'mw-arranged-qa-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const video = join(dir, 'video.mp4'), audio = join(dir, 'audio.m4a'), source = join(dir, 'source.mp4'), song = join(dir, 'song.wav');
+  await exec('ffmpeg', ['-v','error','-f','lavfi','-i','color=c=red:s=64x96:r=24','-frames:v','481','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-y',video]);
+  await exec('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','20.064','-c:a','aac','-b:a','160k','-y',audio]);
+  await exec('ffmpeg', ['-v','error','-i',video,'-i',audio,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','copy','-y',source]);
+  await exec('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=220:sample_rate=48000','-t','3','-y',song]);
+  const bytes = await readFile(source), songBytes = await readFile(song);
+  const before = (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
+  const clips = [0, 1, 2].map(i => ({ media_id: 'media_clip_' + i, bytes, muted: i === 1, has_audio: true, seconds: 20,
+    target_frames: 480, target_seconds: 20 }));
+  const arrangement_plan = { version: 1, workspace_id: 'workspace_arranged', frame_rate: 24, total_frames: 1440,
+    clips: clips.map((c, i) => ({ pick_id: 'pick_' + (i + 1), media_id: c.media_id, duration_seconds: 20, frames: 480 })) };
+  const command = assemblyPlan({ clips: clips.map((c, i) => ({ path: 'clip' + i + '.mp4', target_frames: 480, target_seconds: 20 })),
+    arrangement_plan, output: 'out.mp4' });
+  const filter = command.args[command.args.indexOf('-filter_complex') + 1];
+  assert.match(filter, /fps=24,trim=end_frame=480,setpts=PTS-STARTPTS/);
+  assert.match(filter, /atrim=duration=20,asetpts=PTS-STARTPTS/);
+  assert.equal(command.args[command.args.indexOf('-t') + 1], '60');
+  const rendered = await renderAssembly(ffmpegRunner({}), {
+    clips, a1: { bytes: songBytes }, voiceovers: [{ bytes: songBytes, at_seconds: 2, duration_s: 1 }],
+    size: { width: 64, height: 96 }, arrangement_plan,
+  });
+  const output = join(dir, 'verified.mp4');
+  await writeFile(output, rendered);
+  const { stdout } = await exec('ffprobe', ['-v','error','-count_frames','-show_entries','stream=codec_type,nb_read_frames','-show_entries','format=duration','-of','json',output]);
+  const observed = JSON.parse(stdout);
+  assert.equal(observed.streams.find(s => s.codec_type === 'video').nb_read_frames, '1440');
+  assert.ok(Number(observed.format.duration) <= 60.064001, 'AAC output padding stays within 64ms');
+  assert.ok(observed.streams.some(s => s.codec_type === 'audio'));
+  assert.equal((await import('node:crypto')).createHash('sha256').update(await readFile(source)).digest('hex'), before, 'source clip bytes stay unchanged');
+});
+
+test('arranged assembly refuses short and over-padded sources before running FFmpeg', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'mw-arranged-bounds-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const makeSource = async (name, frames, rate = 24) => {
+    const path = join(dir, name);
+    await exec('ffmpeg', ['-v','error','-f','lavfi','-i','color=c=blue:s=64x96:r=' + rate,'-frames:v',String(frames),'-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-y',path]);
+    return readFile(path);
+  };
+  const setup = bytes => ({
+    clips: [{ media_id: 'media_clip', bytes, has_audio: false, seconds: 20, target_frames: 480, target_seconds: 20 }],
+    arrangement_plan: { version: 1, workspace_id: 'workspace_arranged', frame_rate: 24, total_frames: 480,
+      clips: [{ pick_id: 'pick_1', media_id: 'media_clip', duration_seconds: 20, frames: 480 }] },
+  });
+  for (const [frames, rate, code] of [[479, 24, 'assembly_source_duration_out_of_bounds'], [482, 24, 'assembly_source_duration_out_of_bounds'], [480, 30, 'assembly_source_frame_rate_invalid']]) {
+    let runs = 0;
+    await assert.rejects(renderAssembly(async () => { runs++; }, { ...setup(await makeSource(frames + '-' + rate + '.mp4', frames, rate)), size: { width: 64, height: 96 } }), new RegExp(code));
+    assert.equal(runs, 0, 'invalid sources are rejected before render');
+  }
 });
