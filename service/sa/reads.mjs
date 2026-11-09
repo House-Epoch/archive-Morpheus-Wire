@@ -462,7 +462,7 @@ export async function readWindow(store, project_id, from, to, { snap = false } =
         ...(sc?.cast?.length ? { scene_cast: sc.cast } : {}),
         props: r?.props?.length ? r.props : (t.props || []),
         action: r?.resolved_action ?? t.action,
-        dialogue: r?.dialogue?.length ? r.dialogue : (t.dialogue || []),
+        dialogue: r && Array.isArray(r.dialogue) ? r.dialogue : (t.dialogue || []),
         time_of_day: r?.time_of_day ?? tod.get(t.id),
         source_span: t.source_span,
         ...(c?.card ? { card: c.card } : {}),

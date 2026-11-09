@@ -476,3 +476,44 @@ test('scene summaries skip front matter and mid-sentence fragments, extras appea
   const loaded = await getReservedSource(reserved.upload_token, { fetchImpl: mockFetch, env: mockEnv });
   assert.equal(loaded.text, 'INT. BRIDGE - DAY\nLyra crosses.');
 });
+
+test('readWindow keeps an authoritative empty resolved dialogue instead of restoring a split source fragment', async () => {
+  const store = createMemoryStore();
+  const project_id = 'project_window_source_precedence';
+  await store.insert('sa_projects', { id: project_id, owner_id: 'user_window', name: 'Window source precedence' });
+
+  const sourceText = "EVAN (V.O.)\nNo, I'd probably panic and give you Milo's name the second time.\nMilo watches this from the far end of the bar.";
+  const splitAt = sourceText.indexOf("d probably");
+  const line = "No, I'd probably panic and give you Milo's name the second time.";
+  const timePoints = [
+    {
+      id: 'time_point_0001', order: 1, text: sourceText.slice(0, splitAt).trim(),
+      source_span: { source_id: 'source_1', char_start: 0, char_end: splitAt },
+      dialogue: [line], cast: [], props: [],
+    },
+    {
+      id: 'time_point_0002', order: 2, text: sourceText.slice(splitAt).trim(),
+      source_span: { source_id: 'source_1', char_start: splitAt, char_end: sourceText.length },
+      dialogue: ["d probably panic and give you Milo's name the second time."], cast: [], props: [],
+    },
+  ];
+  await store.insert('sa_sources', { project_id, id: 'source_1', order: 1, format: 'script', text: sourceText });
+  for (const tp of timePoints) await store.insert('sa_time_points', { project_id, ...tp });
+
+  const window = await readWindow(store, project_id, 'time_point_0001', 'time_point_0002');
+  assert.deepEqual(window.time_points[0].dialogue.map(d => d.line), [line]);
+  assert.deepEqual(window.time_points[1].dialogue, []);
+});
+
+test('readWindow still returns time-point dialogue through the source-free resolver path', async () => {
+  const store = createMemoryStore();
+  const project_id = 'project_window_without_sources';
+  await store.insert('sa_projects', { id: project_id, owner_id: 'user_window', name: 'Window without sources' });
+  await store.insert('sa_time_points', {
+    project_id, id: 'time_point_0001', order: 1, text: 'Evan enters.',
+    dialogue: [{ speaker: 'EVAN', line: 'I am here.' }], cast: [], props: [],
+  });
+
+  const window = await readWindow(store, project_id, 'time_point_0001', 'time_point_0001');
+  assert.deepEqual(window.time_points[0].dialogue.map(d => d.line), ['I am here.']);
+});
