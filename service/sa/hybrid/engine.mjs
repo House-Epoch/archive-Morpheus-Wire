@@ -74,7 +74,7 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
     const nShards = Math.min(24, Math.ceil(TPS.length / 30));
     const jobs = [...TPS.slice(0, nShards).map(tp => ({ tp })), ...grouped.map(([task, schema]) => ({ task, schema })), ...TPS.slice(nShards).map(tp => ({ tp }))];
     const res = await R.wave('w1', jobs, (j, i) => j.tp
-      ? R.ask({ wave: 'w1_time_graph', front: FRONT, cacheWave: 'w1', job: j.tp.id, snapshot: snapshot0, task: `TASK time_graph\ntime point: ${j.tp.id}`, schema: SC.time_graph, shard: j.tp.n - 1 })
+      ? R.ask({ wave: 'w1_time_graph', front: FRONT, cacheWave: 'w1', job: j.tp.id, snapshot: snapshot0, task: `TASK time_graph\ntime point: ${j.tp.id}`, schema: SC.time_graph, shard: j.tp.n - 1, effort: 'low' })
       : R.ask({ wave: 'w1_grouped', front: FRONT, cacheWave: 'w1_grouped', job: j.task, snapshot: snapshot0, task: `TASK ${j.task}`, schema: j.schema, shard: i }), { shards: nShards });
     const at = new Map(jobs.map((j, i) => [j.tp ?? j.task, res[i]]));
     state.tg = TPS.map(tp => ({ tp: tp.id, answer: at.get(tp) ?? null }));
@@ -113,7 +113,7 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
     const sameLines = sameName.map(v => v.map(p => `${p.h} ${p.name} (room of ${p.parent}; tps ${ranges(used.get(p.h) ?? [])})`).join('  |  '));
     const packs = chunk(entries, 80); if (!packs.length && sameLines.length) packs.push([]);
     const jobs = [{ task: 'culture', schema: SC.culture, text: 'TASK culture' }, ...packs.map((p, i) => ({ task: 'mopup_bind_' + (i + 1), schema: SC.mopup_bind, text: 'TASK mopup_bind\nnew entries (slug | names | kind | time points | where):\n' + p.map(line).join('\n') + (i === 0 && sameLines.length ? '\n\nroster rooms with the same name under different buildings (decide from the scene headings whether each set is one room; merge into the right handle):\n' + sameLines.join('\n') : '') }))];
-    const res = await R.wave('w2', jobs, (j, i, sh) => R.ask({ wave: 'w2', front: FRONT, job: j.task, snapshot: snapshot2, task: j.text, schema: j.schema, shard: sh }), { shards: 1 });
+    const res = await R.wave('w2', jobs, (j, i, sh) => R.ask({ wave: 'w2', front: FRONT, job: j.task, snapshot: snapshot2, task: j.text, schema: j.schema, shard: sh, effort: j.task.startsWith('mopup_bind') ? 'medium' : 'low' }), { shards: 1 });
     state.w2 = { same_name_rooms: sameLines, culture: res[0], mopup: res.slice(1), new_entries: entries.length, mopup_calls: packs.length };
   }
 
@@ -209,9 +209,9 @@ async function runBack({ R, FRONT, waves, state, back }) {
     const props = [...PROPS.values()];
     // three sub-waves side by side, 16 in flight each (48 total)
     const [ent, prp, bld] = await Promise.all([
-      R.wave('w3_entity', PEOPLE, (p, i, sh) => R.ask({ wave: 'w3_entity', front: FRONT, job: p.id, snapshot: snapG, task: entityTask(p), schema: SB.enrich_entity, shard: sh }), { inFlight: 16 }),
-      R.wave('w3_prop', props, (e, i, sh) => R.ask({ wave: 'w3_prop', front: FRONT, job: e.id, snapshot: snapG, task: propTask(e), schema: SB.enrich_prop, shard: sh }), { inFlight: 16 }),
-      R.wave('w3_building', BUILDINGS, (b, i, sh) => R.ask({ wave: 'w3_building', front: FRONT, job: b.id, snapshot: snapG, task: buildingTask(b), schema: SB.enrich_building, shard: sh }), { inFlight: 16 }),
+      R.wave('w3_entity', PEOPLE, (p, i, sh) => R.ask({ wave: 'w3_entity', front: FRONT, job: p.id, snapshot: snapG, task: entityTask(p), schema: SB.enrich_entity, shard: sh, effort: 'medium' }), { inFlight: 16 }),
+      R.wave('w3_prop', props, (e, i, sh) => R.ask({ wave: 'w3_prop', front: FRONT, job: e.id, snapshot: snapG, task: propTask(e), schema: SB.enrich_prop, shard: sh, effort: 'medium' }), { inFlight: 16 }),
+      R.wave('w3_building', BUILDINGS, (b, i, sh) => R.ask({ wave: 'w3_building', front: FRONT, job: b.id, snapshot: snapG, task: buildingTask(b), schema: SB.enrich_building, shard: sh, effort: 'medium' }), { inFlight: 16 }),
     ]);
     back.w3 = {
       entities: PEOPLE.map((p, i) => ({ id: p.id, name: p.name, on_screen: ranges(TP.filter(t => t.people.includes(p.id)).map(t => t.n)), answer: ent[i] })),
@@ -242,13 +242,13 @@ async function runBack({ R, FRONT, waves, state, back }) {
   const snap4 = snapG + '\n\nWORLDS\n' + (GR.b?.world ?? []).map(w => `${w.name} | ${w.description}`).join('\n') + '\n\nCULTURES\n' + (W2.culture?.cultures ?? []).map(c => `${c.name} | world ${c.world}`).join('\n') + '\n\nEVENTS (name | time points | summary)\n' + eventsLine;
   if (has('w4')) {
     const jobs = ['l5_story', 'l5_frame', 'l5_interior'];
-    const res = await R.wave('w4_l5', jobs, j => R.ask({ wave: 'w4_l5', front: FRONT, job: j, snapshot: snap4, task: `TASK ${j}`, schema: SB.single_back, shard: 0 }), { shards: 1 });
+    const res = await R.wave('w4_l5', jobs, j => R.ask({ wave: 'w4_l5', front: FRONT, job: j, snapshot: snap4, task: `TASK ${j}`, schema: SB.single_back, shard: 0, effort: 'medium' }), { shards: 1 });
     back.w4 = Object.fromEntries(jobs.map((j, i) => [j, res[i]]));
   }
   if (has('w4b')) {
     const s = back.w4?.l5_story ?? {};
     const snap4b = snap4 + '\n\nPLOT\n' + (s.plot ?? []).map(p => `${p.beat} | ${p.spans} | ${p.summary}`).join('\n') + '\n\nARCS\n' + (s.arcs ?? []).map(a => `${a.who} | ${a.start} -> ${a.turn} -> ${a.end}`).join('\n');
-    const res = await R.wave('w4b_l6', ['l6_pre_storyboard'], j => R.ask({ wave: 'w4b_l6', front: FRONT, job: j, snapshot: snap4b, task: `TASK ${j}`, schema: SB.single_back, shard: 0 }), { shards: 1 });
+    const res = await R.wave('w4b_l6', ['l6_pre_storyboard'], j => R.ask({ wave: 'w4b_l6', front: FRONT, job: j, snapshot: snap4b, task: `TASK ${j}`, schema: SB.single_back, shard: 0, effort: 'medium' }), { shards: 1 });
     back.w4b = { l6_pre_storyboard: res[0], media_style: { kind: 'media_style', style_ref: 'media:style_reference (supplied style reference image, role style_ref; not generated here)', text_mirror: null } };
   }
 

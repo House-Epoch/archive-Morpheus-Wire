@@ -93,6 +93,10 @@ test('a 12-time-point input comes out with all 40 kinds, and every node has time
   assert.notEqual(sysOf('hybrid_w0').split('\n\nSOURCE')[0], sysOf('hybrid_w3_entity').split('\n\nSOURCE')[0]);
   assert.equal(log.find(c => c.callType === 'hybrid_w0').effort, 'medium');
   assert.equal(log.find(c => c.callType === 'hybrid_w1_time_graph').effort, 'low');
+  assert.equal(log.find(c => c.callType === 'hybrid_w3_building').effort, 'medium');
+  assert.equal(log.find(c => c.callType === 'hybrid_w3_entity').effort, 'medium');
+  assert.equal(log.find(c => c.callType === 'hybrid_w4_l5').effort, 'medium');
+  assert.equal(log.find(c => c.callType === 'hybrid_w4b_l6').effort, 'medium');
 });
 
 test('the ledger makes a second identical run pay for zero new calls', async () => {
