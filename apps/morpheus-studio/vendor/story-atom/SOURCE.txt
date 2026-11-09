@@ -1,5 +1,5 @@
 Story Atom source vendored into apps/morpheus-studio/vendor/story-atom.
 Repository: House-Epoch/story-atom
-Commit:     9118aa17f97979766b64c09810780b2669a9a096 (2026-11-08)
+Commit:     4397f997bc449f4426b4cd15e2fb2aedf4d94d79 (2026-11-09)
 Included:   service/, config/, skill/, pregraph/, skills/, package.json (tests, docs, display, node_modules omitted)
 Purpose:    Run Story Atom in-process on 127.0.0.1 for Local Studio with zero changes to engine or prompt files.

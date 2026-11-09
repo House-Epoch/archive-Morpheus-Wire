@@ -470,6 +470,17 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     return { timePoints, nodes, byId };
   }
 
+  const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+  async function resolveWorkspaceMeta(project, workspace_id) {
+    const sa = getSaStore();
+    if (!sa) return { aspect_ratio: '16:9', arrangement: null };
+    const wsRows = await sa.list('sa_workspaces', { project_id: project, id: workspace_id }).catch(() => []);
+    const ws = wsRows?.[0] || null;
+    const rawRatio = ws?.aspect_ratio || '16:9';
+    const aspect_ratio = SEEDANCE_ASPECTS.includes(rawRatio) ? rawRatio : '16:9';
+    return { aspect_ratio, arrangement: ws?.arrangement ?? null };
+  }
+
   function resolveTopLocation(locId, byId) {
     let cur = locId ? byId.get(locId) : null;
     const seen = new Set();
@@ -694,7 +705,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     return upData.public_url;
   }
 
-  async function generateBoardVideoPrompt({ board, directorBoardBytes, frames, castEntries, locationEntry, durationSec = 15 }) {
+  async function generateBoardVideoPrompt({ board, directorBoardBytes, frames, castEntries, locationEntry, durationSec = 15, workspace_aspect_ratio = '16:9' }) {
     const count = Math.max(1, frames.length);
     const allowed_dialogue = [];
     const boardWindows = frames.map((f, idx) => {
@@ -723,6 +734,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       const smallBoard = await sharp(Buffer.from(directorBoardBytes)).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
       const slicesPayload = {
         location_name: locationEntry?.name || board.location || 'Scene',
+        workspace_aspect_ratio,
         board: boardWindows,
         allowed_dialogue,
         cast: castEntries.map(c => c.name),
@@ -770,6 +782,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     videoPromptText,
     styleLine,
     durationSec = 15,
+    aspectRatio = '16:9',
   }) {
     if (typeof providerFetch !== 'function') return null;
     try {
@@ -816,7 +829,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           prompt: fullPrompt,
           duration,
           resolution: '480p',
-          aspect_ratio: '16:9',
+          aspect_ratio: SEEDANCE_ASPECTS.includes(aspectRatio) ? aspectRatio : '16:9',
           bitrate_mode: 'standard',
           generate_audio: true,
           image_urls,
@@ -1008,8 +1021,15 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       }
     } else if (waveKind === 'storyboards' || waveKind === 'rebuild') {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      const { aspect_ratio: wsAspect } = await resolveWorkspaceMeta(project, workspace_id);
+      const [corrRow] = await db.select('local_workspace_corrections', { project_id: project, workspace_id }).catch(() => []);
+      const generalNotes = Array.isArray(corrRow?.corrections?.general) ? corrRow.corrections.general.join('; ') : '';
       const allLinks = await db.select('node_media_links', { project_id: project });
       for (const b of boards) {
+        const boardContextLines = (b.time_points || []).slice(0, 4).map((cid, i) => {
+          const ctp = tpById.get(cid) || {};
+          return `TP ${i + 1} — ${cid}: ${ctp.text || ctp.action || ''}${ctp.action ? `\nAction: ${ctp.action}` : ''}\nDialogue: ${JSON.stringify(ctp.dialogue || [])}`;
+        }).join('\n');
         const frameBuffers = [];
         for (const [idx, tpId] of (b.time_points || []).slice(0, 4).entries()) {
           const tp = tpById.get(tpId) || {};
@@ -1018,12 +1038,14 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           const locDesc = [parentLocNode?.name, locNode?.name, locNode?.fields?.description, parentLocNode?.fields?.description].filter(Boolean).join(' — ');
           const castDesc = (tp.cast || []).map(cid => byId.get(cid)).filter(Boolean).map(c => `${c.name} (${c.fields?.appearance || c.fields?.description || 'lead character'})`).join('; ');
           const actionDesc = tp.action || tp.text || b.beat || `Scene moment ${idx + 1}`;
-          const prompt = `16:9 cinematic movie trailer frame (${styleLine}). Setting: ${locDesc || b.location}. Characters in shot: ${castDesc || 'cinematic staging'}. Action: ${actionDesc}. Photorealistic 35mm anamorphic film still, dramatic lighting, zero text overlay.`;
+          const orderedStory = `ORDERED BOARD STORY CONTEXT (in source order):\n${boardContextLines}\nCURRENT FRAME: ${tpId}`;
+          const correction = generalNotes ? `PERSON'S REVIEW CORRECTION (story task data for this frame): ${generalNotes}` : '';
+          const prompt = [`${wsAspect} cinematic movie trailer frame (${styleLine}). Setting: ${locDesc || b.location}. Characters in shot: ${castDesc || 'cinematic staging'}. Action: ${actionDesc}.`, orderedStory, correction, 'Photorealistic 35mm anamorphic film still, dramatic lighting, zero text overlay.'].filter(Boolean).join('\n\n');
           const frameIdem = `frame_${project}_${workspace_id}_${b.id}_${tpId}`;
           const [existingFrame] = await db.select('local_media', { project_id: project, idempotency_key: frameIdem }).catch(() => []);
           let png = existingFrame ? await storage.download(keyOf(project, existingFrame.media_id)).catch(() => null) : null;
           if (!png?.length) {
-            png = await generateLocalImage({ prompt, aspect_ratio: '16:9', width: 1280, height: 720 });
+            png = await generateLocalImage({ prompt, aspect_ratio: wsAspect, width: 1280, height: 720 });
           }
           frameBuffers.push(png);
           const savedFrame = await store({
@@ -1075,6 +1097,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       }
     } else if (waveKind === 'output') {
       const boards = await resolveBoardsForWorkspace(project, workspace_id);
+      const { aspect_ratio: wsAspect } = await resolveWorkspaceMeta(project, workspace_id);
       const allLinks = await db.select('node_media_links', { project_id: project });
       const boardResults = await Promise.all(boards.map(async b => {
         const frameBuffers = [];
@@ -1118,6 +1141,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           castEntries,
           locationEntry,
           durationSec,
+          workspace_aspect_ratio: wsAspect,
         });
         let seedanceClip = await generateSeedanceVideoClip({
           directorBoardBytes,
@@ -1126,6 +1150,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           videoPromptText,
           styleLine,
           durationSec,
+          aspectRatio: wsAspect,
         });
         let mp4Bytes = seedanceClip?.bytes ?? null;
         if (!mp4Bytes?.length) {
@@ -1363,8 +1388,8 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       const outMp4 = path.join(tmpDir, 'trailer_master.mp4');
       await execFileAsync('ffmpeg', [
         '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
-        '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-r:v', '24', '-vsync', 'cfr',
+        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart',
         outMp4,
       ], { timeout: 120_000 });
       const masterBytes = new Uint8Array(await readFile(outMp4));

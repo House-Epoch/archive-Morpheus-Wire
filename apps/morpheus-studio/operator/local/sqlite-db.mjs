@@ -119,7 +119,11 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
     // The newest row's name, else the newest non-null name on any row of the project (a row written before the name was known).
     projectName: async projectId => {
       const rows = candidates('studio_projects', { project_id: projectId });
-      return rows.at(-1)?.name ?? rows.findLast(r => typeof r.name === 'string' && r.name.trim())?.name ?? null;
+      const studioName = rows.at(-1)?.name ?? rows.findLast(r => typeof r.name === 'string' && r.name.trim())?.name ?? null;
+      if (studioName && studioName !== projectId) return studioName;
+      const saRows = candidates('sa_projects', { id: projectId });
+      const saTitle = saRows.at(-1)?.title ?? saRows.at(-1)?.name ?? null;
+      return (typeof saTitle === 'string' && saTitle.trim()) ? saTitle.trim() : studioName;
     },
   });
   const attachmentName = parts => {
