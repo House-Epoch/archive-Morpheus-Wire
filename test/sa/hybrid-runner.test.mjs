@@ -24,13 +24,13 @@ test('ask sends front+snapshot as system, the task as the prompt, a strict schem
   assert.equal(c.system, 'FRONT\n\nSNAP');
   assert.equal(c.prompt, 'TASK t');
   assert.deepEqual(c.responseFormat, { type: 'json_schema', json_schema: { name: 'thing', strict: true, schema: schema.schema } });
-  assert.equal(c.cacheKey, 'hy-p1-g2-w3_entity-0');
+  assert.equal(c.cacheKey, 'hy-g2-w3_entity-0');
   assert.equal(c.config.requestMs, 180000);
   // no snapshot: the system message is the front alone; effort and cacheWave overrides are honoured
   await R.ask({ wave: 'w1_time_graph', cacheWave: 'w1', job: 'j', task: 't', schema, effort: 'medium' });
   assert.equal(seen[1].system, 'FRONT');
   assert.equal(seen[1].effort, 'medium');
-  assert.equal(seen[1].cacheKey, 'hy-p1-g2-w1-0');
+  assert.equal(seen[1].cacheKey, 'hy-g2-w1-0');
 });
 
 test('an unparsed answer is null, logged, counted failed and never asked again', async () => {
