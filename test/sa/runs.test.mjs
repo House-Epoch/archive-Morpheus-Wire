@@ -6,6 +6,9 @@ import { openFlags } from '../../service/sa/flags.mjs';
 import { isId } from '../../service/sa/ids.mjs';
 import { makeDocx } from '../helpers/documents.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+// WP4: these tests check ingest / loop mechanics on counts written for the legacy 25-token cut; they pin it (SA_SLICER=legacy).
+// The boundary cut that new builds use is tested in wp4_reads.test.mjs.
+process.env.SA_SLICER = 'legacy';
 
 test('a long tool returns a run id at once; the work finishes in the background; polling sees progress then done', async () => {
   const { store, project_id } = await projectWithTimePoints(0);

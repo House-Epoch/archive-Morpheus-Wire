@@ -6,6 +6,12 @@ import { timePointId } from './ids.mjs';
 import { placementAnchor, insertPlan, withProjectLock } from './sources.mjs';
 
 export const TIME_POINT_TOKENS = 25;
+// WP4 (spec 2026-11-09): new builds cut on sentence or line boundaries with 25 tokens as a soft target ('boundary'); 'legacy' is the
+// old cut (snap to punctuation inside 20..30 tokens, else a hard cut at 25, which can land inside a word such as I'|ll). Existing
+// time points are never re-cut: segmentation only runs for a source that has none, so existing project ids never change.
+// Switch: option { slicer: 'legacy' } or env SA_SLICER=legacy.
+export const SLICER_MODES = Object.freeze(['boundary', 'legacy']);
+export const slicerMode = (opt = null, env = process.env) => (SLICER_MODES.includes(opt) ? opt : SLICER_MODES.includes(env?.SA_SLICER) ? env.SA_SLICER : 'boundary');
 
 const TOKEN_REGEX = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
 
@@ -147,6 +153,50 @@ function detectSpeakerCueSpans(tokens, normalized) {
   return spans;
 }
 
+
+/**
+ * WP4 boundary slicer: each slice ends at a sentence end (. ! ? … with its closing quote) or a line end, the one nearest 25 tokens
+ * within [minTokens, maxTokens]; failing that a clause mark (, ; : —); failing that the whitespace nearest 25 tokens. It never cuts
+ * inside a word (no cut between two tokens that touch, e.g. I ' ll) and never between a speaker cue and its line: a cue's span
+ * runs to the end of the first sentence or line of its speech.
+ */
+function boundarySlices(tokens, normalized, { targetTokens, minTokens, maxTokens }) {
+  const n = tokens.length;
+  const gap = i => normalized.slice(tokens[i - 1].char_end, tokens[i].char_start);   // text between token i-1 and token i
+  const touching = i => i > 0 && i < n && gap(i) === '';
+  const wordish = t => /^[\p{L}\p{N}_'’]+$/u.test(t);
+  // a cut before token i is inside a word when both sides touch and both are word characters or an apostrophe
+  const insideWord = i => touching(i) && wordish(tokens[i - 1].token) && wordish(tokens[i].token);
+  const sentenceEnd = i => /^[.!?…]$/.test(tokens[i - 1].token) || (/^["”’')\]]$/.test(tokens[i - 1].token) && i >= 2 && /^[.!?…]$/.test(tokens[i - 2].token));
+  const lineEnd = i => i < n && gap(i).includes('\n');
+  const clause = i => /^[,;:—–]$/.test(tokens[i - 1].token) || (/^["”’)\]]$/.test(tokens[i - 1].token) && /^[,;:]$/.test(tokens[i - 2]?.token ?? ''));
+  const spans = detectSpeakerCueSpans(tokens, normalized).map(sp => {
+    let end = sp.minKeepEnd;
+    for (let k = sp.colonIdx + 2; k <= Math.min(n, sp.colonIdx + 1 + maxTokens * 2); k++) { end = k; if (k >= n || sentenceEnd(k) || lineEnd(k)) break; }
+    return { ...sp, minKeepEnd: Math.max(sp.minKeepEnd, end) };
+  });
+  const violates = i => spans.some(sp => i > sp.cueStart && i < sp.minKeepEnd);
+  // a scene heading (INT. / EXT. ...) never ends a slice: it stays with the scene it opens
+  const headingEnd = i => { const end = tokens[i - 1].char_end, start = normalized.lastIndexOf('\n', tokens[i - 1].char_start) + 1; return /^\s*(?:INT|EXT|I\/E|INT\.?\/EXT)[.\s]/.test(normalized.slice(start, end)); };
+  const ok = i => i > 0 && i < n && !insideWord(i) && !violates(i) && !headingEnd(i);
+  const out = [];
+  let cursor = 0;
+  while (cursor < n) {
+    if (n - cursor <= maxTokens && n - cursor < targetTokens + minTokens) { out.push([cursor, n]); break; }
+    const lo = Math.min(n, cursor + Math.max(1, minTokens)), hi = Math.min(n - 1, cursor + maxTokens), want = cursor + targetTokens;
+    const best = test => { let pick = -1; for (let i = lo; i <= hi; i++) if (ok(i) && test(i) && (pick < 0 || Math.abs(i - want) < Math.abs(pick - want))) pick = i; return pick; };
+    let end = best(i => sentenceEnd(i) || lineEnd(i));
+    if (end < 0) end = best(clause);
+    if (end < 0) end = best(i => !touching(i));
+    if (end < 0) {   // no clean cut in the window: the first clean cut after it (a speaker span or a very long word run)
+      end = hi + 1; while (end < n && !ok(end)) end++;
+    }
+    out.push([cursor, Math.min(end, n)]);
+    cursor = Math.min(end, n);
+  }
+  return out;
+}
+
 /**
  * Split source text into ordered slices targeting 25 tokens per slice.
  * When snapToPunctuation is true and a sentence/clause punctuation token occurs within [minTokens, maxTokens],
@@ -161,12 +211,24 @@ export function splitSourceInto25TokenSlices(
     maxTokens = 30,
     snapToPunctuation = true,
     startSequence = 1,
-    source_id = 'source_0001'
+    source_id = 'source_0001',
+    slicer = null
   } = {}
 ) {
   const { normalized, tokens } = tokenizeSource(sourceText);
   if (!tokens.length) {
     throw new Error('EMPTY_SOURCE');
+  }
+  const mode = slicerMode(slicer);
+  if (mode === 'boundary') {
+    const cuts = boundarySlices(tokens, normalized, { targetTokens, minTokens: Math.min(minTokens, 12), maxTokens: Math.max(maxTokens, 45) });
+    const slices = cuts.map(([a, b], k) => {
+      const seq = startSequence + k, span_start = tokens[a].char_start, span_end = tokens[b - 1].char_end;
+      return { id: timePointId(seq), type: 'time_point', level: 1, sequence: seq, order: seq, text: normalized.slice(span_start, span_end), token_count: b - a,
+        token_start: a, token_end: b - 1, span_start, span_end, slicer: mode,
+        source_span: { source_id, token_start: a, token_end: b - 1, word_start: a, word_end: b - 1, char_start: span_start, char_end: span_end, slicer: mode }, born_from: [] };
+    });
+    return { source_hash: crypto.createHash('sha256').update(normalized).digest('hex'), normalized_source: normalized, total_tokens: tokens.length, slicer: mode, slices };
   }
 
   const speakerSpans = detectSpeakerCueSpans(tokens, normalized);
@@ -301,7 +363,8 @@ export function segmentSourceIntoTokenSlices(
     minTokens = 20,
     maxTokens = 30,
     snapToPunctuation = true,
-    after_time_point = null
+    after_time_point = null,
+    slicer = null
   } = {}
 ) {
   return withProjectLock(project_id, async () => {
@@ -318,7 +381,8 @@ export function segmentSourceIntoTokenSlices(
         minTokens,
         maxTokens,
         snapToPunctuation,
-        source_id
+        source_id,
+        slicer
       });
 
       const startOrder = Math.floor(existing.reduce((x, t) => Math.max(x, t.order), 0));

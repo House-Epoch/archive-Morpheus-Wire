@@ -8,6 +8,9 @@ import { projectWithTimePoints } from '../helpers/project.mjs';
 import { readWindow } from '../../service/sa/reads.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
 import { settled } from '../../service/sa/runs.mjs';
+// WP4: these tests check ingest / loop mechanics on counts written for the legacy 25-token cut; they pin it (SA_SLICER=legacy).
+// The boundary cut that new builds use is tested in wp4_reads.test.mjs.
+process.env.SA_SLICER = 'legacy';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
