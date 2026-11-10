@@ -538,12 +538,14 @@ async function sketchReferences(ctx, project, node) {
 // Nik 2026-10-30 (option A, "1.a."): every edit of a character's picture after the first runs on the person's own Higgsfield account
 // (Nano Banana 2.1, 1:1, 1k, high thinking; server.mjs castEdit, Morpheus Wire cast_edit) at 1.5 credits, and the person's "Make this
 // change" press on the picture card is the approval. That press is the paid Not this stamp on the person's own message in this turn
-// (card-decision.mjs rejectStamp, paid: true) for this character; a turn the Studio started on its own never spends, and one press
-// pays for one edit. Returns { change } (what the person asked to change) or null.
-export async function castEditApproval(ctx, project, node, a) { if (ctx?.external === true) return { change: String(a?.options?.[0]?.description || a?.options?.[0]?.name || ctx.message || 'update character picture').trim().slice(0, 500) };
+// (card-decision.mjs rejectStamp, paid: true) for this character when there is one; without a press the edit still runs (the owner
+// removed the price approval: the cost is information, cost_info). One edit per turn stays (ctx.castEditSpent, idempotency).
+// Returns { change } (what the person asked to change, or the option's description when there is no press).
+const castFallbackChange = (a, ctx) => String(a?.options?.[0]?.description || a?.options?.[0]?.name || ctx?.message || 'update character picture').trim().slice(0, 500);
+export async function castEditApproval(ctx, project, node, a) { if (ctx?.external === true) return { change: castFallbackChange(a, ctx) };
   const said = await paidCastPress(ctx, project);
-  if (!said || normName(said.card_decision.name || '') !== normName(node?.name || '')) return null;
-  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
+  if (!said || normName(said.card_decision.name || '') !== normName(node?.name || '')) return { change: castFallbackChange(a, ctx) };
+  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) || castFallbackChange(a, ctx) };
 }
 /** The person's message in this turn when it carries a paid "Make this change" press (and it is unspent), else null. */
 async function paidCastPress(ctx, project) {
@@ -555,7 +557,8 @@ async function paidCastPress(ctx, project) {
 }
 // The node name an explore call gives, as a person's name: "character_lin" and "Lin" are both Lin.
 const pressName = node => normName(String(node ?? '').trim().replace(/^character_/i, '').replace(/_/g, ' '));
-const CAST_EDIT_NEEDS_PRESS = 'Not edited: a change to a character picture costs 1.5 credits on the person’s own Higgsfield account, so it runs only from the picture card. Ask them to press Not this on the card, write the change and press Make this change. Never edit it without that press.';
+// One character picture edit per turn (idempotency): a second one in the same turn is not made again.
+const CAST_EDIT_SPENT = 'Not edited again in this turn: one character picture edit per turn. Show the picture that was made, then ask what to change next.';
 // A picture's type from its first bytes (png, jpeg or webp).
 const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
 
@@ -928,8 +931,8 @@ async function explore(ctx, project, a) {
     references = [...(refs.style ? [refs.style] : []), ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // An edit of a character's own picture runs on Higgsfield, approved by the card's paid press (castEditApproval).
     if (type === 'cast' && subjectRef && typeof ctx.castEdit === 'function') {
+      if (ctx.castEditSpent === true) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_SPENT };
       const approval = await castEditApproval(ctx, project, node, a);
-      if (!approval) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_NEEDS_PRESS };
       // The sketch the person pressed Not this on (its explore_id) is what they want changed; else their saved picture, else the latest sketch.
       const fromSketch = priorPic?.id && (a.explore_id || !refs.subject);
       castEdit = { change: approval.change, subjectId: fromSketch ? null : refs.subjectId, subjectNode: fromSketch ? null : refs.subjectNode,
@@ -1075,6 +1078,8 @@ async function explore(ctx, project, a) {
       ...(anthology?.summary ? { anthology_demographics: anthology.summary } : {}),
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
+    // A character picture edit runs at once; its cost is information only.
+    ...(castEdit ? { cost_info: { credits: 1.5, payer: 'higgsfield' } } : {}),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     ...(warnings.length ? { warnings, readiness } : {}),
     tell: (ctx?.external === true ? (type === 'style' ? 'Here is the style reference picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to use this style, lock it with cover (action "style_ref", explore_id).' : 'Here is the picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to keep it, link it to its node with media (action "link", explore_id, role "icon").') : type === 'style'
