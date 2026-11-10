@@ -113,9 +113,14 @@ const unknownResult = () => ({
   content: [{ type: 'text', text: 'local_mode_unavailable: this Morpheus Wire tool is not allowed in Local Studio (D12).' }],
 });
 
-const localErrorResult = tool => ({
+// A failed generation (image_generation_failed, video_generation_failed) is named as such, so the chat can tell the person what
+// failed; any other local failure stays a storage failure. Only the code is passed on, never the error's message or detail.
+const GENERATION_FAILED = /^[a-z]+_generation_failed$/;
+const localErrorResult = (tool, error) => ({
   isError: true,
-  content: [{ type: 'text', text: 'local_write_failed: ' + tool + ' could not be stored locally.' }],
+  content: [{ type: 'text', text: GENERATION_FAILED.test(String(error?.code ?? ''))
+    ? 'generation_failed: ' + tool + ' (' + error.code + '); nothing was stored.'
+    : 'local_write_failed: ' + tool + ' could not be stored locally.' }],
 });
 
 // A local success in the MCP result shape. The local handler's own fields come first; ok and local are always set.
@@ -145,14 +150,14 @@ export function guardCloudClient({ service, client, local = {}, log = defaultLog
     if (OPTIONAL_LOCAL[tool] && typeof local[OPTIONAL_LOCAL[tool]] === 'function') {
       emit(tool, 'redirected', OPTIONAL_LOCAL[tool]);
       try { return localSuccess(tool, await local[OPTIONAL_LOCAL[tool]](args)); }
-      catch { return localErrorResult(tool); }
+      catch (error) { return localErrorResult(tool, error); }
     }
     if (REDIRECT[tool]) {
       const handler = local[REDIRECT[tool]];
       if (typeof handler !== 'function') { emit(tool, 'blocked', 'no_local_handler'); return blockedResult(tool); }
       emit(tool, 'redirected', REDIRECT[tool]);
       try { return localSuccess(tool, await handler(args)); }
-      catch { return localErrorResult(tool); }
+      catch (error) { return localErrorResult(tool, error); }
     }
     if (MW_WRITE_TOOLS.has(tool)) { emit(tool, 'blocked', 'cloud_write'); return blockedResult(tool); }
     if (MW_READ_TOOLS.has(tool)) {

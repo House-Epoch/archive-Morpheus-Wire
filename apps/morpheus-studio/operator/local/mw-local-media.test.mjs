@@ -283,8 +283,8 @@ test('plan_trailer hydrates from saStore and returns an arrangement object with 
 
     const refWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'references' });
     assert.equal(refWave.isError, true);
-    // guardCloudClient reports every local handler failure as local_write_failed; the code itself comes from the handler.
-    assert.equal(refWave.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    // guardCloudClient names a failed generation by its code; nothing was stored.
+    assert.equal(refWave.content[0].text, 'generation_failed: request_wave_approval (image_generation_failed); nothing was stored.');
     await assertNoMediaWritten(env, db);
 
     await assert.rejects(
@@ -309,7 +309,7 @@ test('a storyboards wave with the image provider offline fails with image_genera
 
     const sbWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'storyboards' });
     assert.equal(sbWave.isError, true);
-    assert.equal(sbWave.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    assert.equal(sbWave.content[0].text, 'generation_failed: request_wave_approval (image_generation_failed); nothing was stored.');
     await assert.rejects(
       mwLocal.requestWaveApproval({ project_id: P, workspace_id: 'workspace_trailer', wave: 'storyboards' }),
       e => e.code === 'image_generation_failed',
@@ -344,7 +344,7 @@ test('an output wave whose Seedance submit fails returns video_generation_failed
 
     const out = await withImageDownloads(png, () => guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'output' }));
     assert.equal(out.isError, true);
-    assert.equal(out.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    assert.equal(out.content[0].text, 'generation_failed: request_wave_approval (video_generation_failed); nothing was stored.');
     await assert.rejects(
       withImageDownloads(png, () => mwLocal.requestWaveApproval({ project_id: P, workspace_id: 'workspace_trailer', wave: 'output' })),
       e => e.code === 'video_generation_failed' && e.status === 502,
@@ -356,5 +356,7 @@ test('an output wave whose Seedance submit fails returns video_generation_failed
     const files = await filesUnder(path.join(localMediaRoot(env), P));
     assert.equal(files.some(f => f.endsWith('.mp4') || f.includes(`${path.sep}video${path.sep}`)), false, 'no clip file');
     assert.equal((await db.select('local_waves', { project_id: P })).some(w => w.wave === 'output'), false, 'no output wave row');
+    // Nothing at all: the director board is stored only once its clip exists.
+    await assertNoMediaWritten(env, db);
   });
 });

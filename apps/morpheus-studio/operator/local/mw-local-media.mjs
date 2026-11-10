@@ -1388,20 +1388,6 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           frameBuffers.push(bytes);
         }
         const { directorBoardBytes, frames, castEntries, locationEntry } = await buildBoardDirectorAssets(project, b, frameBuffers, { tpById, byId, allLinks });
-        const savedDirectorBoard = await store({
-          project_id: project,
-          kind: 'storyboard',
-          filename: `${b.id}_director_board.png`,
-          mime_type: 'image/png',
-          width: BOARD.width,
-          height: BOARD.height,
-          bytes: directorBoardBytes,
-          idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}`,
-        });
-        const anchorTp = b.time_points?.[0] || null;
-        for (const tpId of (b.time_points || []).slice(0, 4)) {
-          await recordLink({ project, node: tpId, media_id: savedDirectorBoard.media_id, role: 'board', slot: 'director_board', time_point: tpId, workspace_id, label: `${b.id} Director Board (5040x2160)` });
-        }
         const durationSec = Number(b.duration_sec) || 15;
         const videoPromptText = await generateBoardVideoPrompt({
           board: b,
@@ -1423,6 +1409,21 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
         });
         // No provider clip, no clip: the wave fails before anything is stored for this clip (no placeholder slideshow).
         if (!seedanceClip?.bytes?.length) throw fail('video_generation_failed', 502);
+        // The director board is stored only once its clip exists, so a failed clip leaves no media behind.
+        const savedDirectorBoard = await store({
+          project_id: project,
+          kind: 'storyboard',
+          filename: `${b.id}_director_board.png`,
+          mime_type: 'image/png',
+          width: BOARD.width,
+          height: BOARD.height,
+          bytes: directorBoardBytes,
+          idempotency_key: `director_board_5040_${project}_${workspace_id}_${b.id}`,
+        });
+        const anchorTp = b.time_points?.[0] || null;
+        for (const tpId of (b.time_points || []).slice(0, 4)) {
+          await recordLink({ project, node: tpId, media_id: savedDirectorBoard.media_id, role: 'board', slot: 'director_board', time_point: tpId, workspace_id, label: `${b.id} Director Board (5040x2160)` });
+        }
         const savedClip = await store({
           project_id: project,
           kind: 'video',
