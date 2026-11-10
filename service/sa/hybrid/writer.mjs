@@ -43,6 +43,31 @@ export function expandTimePoints(s) {
   return uniq(out).sort((a, b) => a - b);
 }
 
+// WP4: a model answer that says there is nothing ("none", "None visible", "not described", "inferred", "unknown") is not a value. It
+// is stored as null: the field stays empty and its provenance keeps what was said (field_provenance[k] = {basis, quote, value: null,
+// stated}). Commentary a model appends to a value ("(inferred)", "its details are not described") is dropped from the value.
+const NON_VALUE = /^(?:none(?: visible| stated| described| given| noted)?|no(?:ne)?\b.*\b(?:visible|described|stated|mentioned)|n\/?a|unknown|unspecified|not (?:described|stated|specified|given|mentioned|visible|shown|known)|inferred|-+)[.!]?$/i;
+const COMMENTARY = /\s*\((?:inferred|assumed|not (?:described|stated|specified))\)|[;,.]?\s*(?:its|the|their|his|her) details are not (?:described|stated|given)\.?|[;,]?\s*\binferred\b\.?$/gi;
+export function scrubValue(x) {
+  if (!isV(x)) return { value: x, dropped: null };
+  const raw = str(x.v);
+  if (!raw) return { value: x, dropped: null };
+  if (NON_VALUE.test(raw)) return { value: { ...x, v: '' }, dropped: raw };
+  const kept = raw.replace(COMMENTARY, '').trim();
+  if (!kept || NON_VALUE.test(kept)) return { value: { ...x, v: '' }, dropped: raw };
+  return { value: kept === raw ? x : { ...x, v: kept }, dropped: kept === raw ? null : raw };
+}
+/** {k: {v,basis,quote}} -> {values (non-values emptied), nulls: {k: provenance with value null}} */
+function scrubAll(o = {}) {
+  const values = {}, nulls = {};
+  for (const [k, x] of Object.entries(o ?? {})) {
+    const r = scrubValue(x);
+    values[k] = r.value;
+    if (r.dropped && !str(r.value?.v)) nulls[k] = { basis: x.basis === 'evidence' ? 'evidence' : 'inferred', quote: str(x.quote), value: null, stated: r.dropped };
+  }
+  return { values, nulls };
+}
+
 /** provenance of a set of {v, basis, quote} values: evidence when every given value is evidence, else inferred. */
 function provenanceOf(values) {
   const given = values.filter(x => isV(x) && str(x.v));
@@ -145,9 +170,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 
   // ------------------------------------------------------------------ plan the nodes
   const add = ({ kind, hid: h = null, key = null, name, description = null, fields = {}, tps = [], refs = [], parents = [], relations = [], pre = null }) => {
-    const k = key ?? `${kind}|${h ?? name}|${norm(name)}`;
-    const id = pre ?? reserve(kind, k, name);       // ids and keys come from the raw name, so a rewrite keeps its rows
-    const text = swap(name);                         // every stored text value: roster handles -> names
+    const k = key ?? `${kind}|${h ?? name}|${norm(name)}`;   // keys come from the raw name, so a rewrite keeps its rows (and ids)
+    // WP4: the id and the name are built from the text with roster handles swapped for names; a handle with no roster name is
+    // dropped from both (it never enters an id or a name). A row an earlier build wrote keeps its id through its key.
+    const text = dropHandles(swap(name));            // every stored text value: roster handles -> names
+    const id = pre ?? reserve(kind, k, text || kind);
     if (h) prodOf.set(h, id);
     nameOfProd.set(id, text);
     planned.push({ key: k, hid: h, kind, id, name: clip(text, 160) || kind, description: swap(description) || null, fields: { ...swap(fields), _hybrid: { key: k, ...NOTE } },
@@ -160,7 +187,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   // --- people -> characters (before everything that points at them)
   const peopleById = new Map(people.map(p => [p.id, p]));
   for (const n of byKind('characters')) {
-    const f = n.fields ?? {}, p = peopleById.get(n.id) ?? {}, idt = f.identity ?? {};
+    const f = n.fields ?? {}, p = peopleById.get(n.id) ?? {}, { values: idt, nulls: idtNull } = scrubAll(f.identity ?? {});
     const out = {};
     put(out, 'hybrid_id', n.id); put(out, 'person_kind', f.person_kind ?? p.kind); put(out, 'aka', arr(f.aka ?? p.aka));
     put(out, 'people', Number.isFinite(f.count) && f.count > 0 ? f.count : undefined);
@@ -169,7 +196,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     if (isV(idt.hair)) { put(out, 'hair_color', str(idt.hair.v)); }
     if (isV(idt.marks) && str(idt.marks.v)) out.marks = [str(idt.marks.v)];
     put(out, 'appearance', [idt.gender, idt.height].filter(isV).map(x => str(x.v)).filter(Boolean).join(', '));
-    if (Object.keys(idt).length) { out.identity = idt; out.field_provenance = fieldProv(idt); Object.assign(out, provenanceOf(IDENTITY.map(k => idt[k]))); }
+    if (Object.keys(idt).length) { out.identity = idt; out.field_provenance = { ...fieldProv(idt), ...idtNull }; Object.assign(out, provenanceOf(IDENTITY.map(k => idt[k]))); }
     const presence = uniq([...expandTimePoints(n.time_points), ...tpsWhere(t => t.people.some(x => x.h === n.id))]);
     add({ kind: 'characters', hid: n.id, name: f.name ?? p.name ?? n.id, fields: out, tps: tpIds(presence), refs: [] });
     // WP1: persona_of is kept, not dropped as a same-kind parent: resolved after every character has its id (below)
@@ -209,9 +236,10 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   for (const pl of planned.filter(x => x.kind === 'locations')) { const p = places.find(x => x.id === pl.hid); if (p?.parent && prodOf.get(p.parent)) pl.fields.parent = prodOf.get(p.parent); }
   // --- props
   for (const n of propNodes) {
-    const f = n.fields ?? {}, out = { hybrid_id: n.id };
+    const f0 = n.fields ?? {}, { values: lk, nulls: lkNull } = scrubAll({ look: f0.look }), f = { ...f0, look: lk.look }, out = { hybrid_id: n.id };
     put(out, 'names', arr(f.names)); put(out, 'appearance', isV(f.look) ? str(f.look.v) : '');
-    if (isV(f.look)) { out.look = f.look; out.field_provenance = { look: fieldProv({ look: f.look }).look }; Object.assign(out, provenanceOf([f.look])); }
+    if (isV(f.look) && str(f.look.v)) { out.look = f.look; out.field_provenance = { look: fieldProv({ look: f.look }).look }; Object.assign(out, provenanceOf([f.look])); }
+    else if (lkNull.look) out.field_provenance = { look: lkNull.look };
     put(out, 'states', arr(f.states));
     const holders = uniq(tpsWhere(t => t.props.some(p => p.h === n.id && p.held_by)).flatMap(x => TP.get(x).props.filter(p => p.h === n.id && p.held_by).map(p => p.held_by)));
     add({ kind: 'props', hid: n.id, name: arr(f.names)[0] ?? n.id, fields: out, tps: tpsOfNode(n), refs: [f.owner, ...holders], pre: null,
@@ -231,10 +259,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const wardrobeAt = new Map();                                               // `${person hid}|${n}` -> wardrobe production id
   for (const n of byKind('wardrobe')) {
     const f = n.fields ?? {}, out = { hybrid_id: n.id };
-    const pieces = Object.fromEntries(PIECES.filter(k => isV(f[k])).map(k => [k, f[k]]));
+    const { values: pv, nulls: pieceNull } = scrubAll(Object.fromEntries(PIECES.filter(k => isV(f[k])).map(k => [k, f[k]])));
+    const pieces = Object.fromEntries(Object.entries(pv).filter(([, x]) => str(x.v)));
     const who = hid(f.who);
     put(out, 'appearance', PIECES.map(k => str(pieces[k]?.v)).filter(Boolean).join('; '));
-    put(out, 'pieces', Object.keys(pieces).length ? pieces : undefined); put(out, 'field_provenance', Object.keys(pieces).length ? fieldProv(pieces) : undefined);
+    put(out, 'pieces', Object.keys(pieces).length ? pieces : undefined); put(out, 'field_provenance', Object.keys(pieces).length || Object.keys(pieceNull).length ? { ...fieldProv(pieces), ...pieceNull } : undefined);
     Object.assign(out, provenanceOf(PIECES.map(k => pieces[k])));
     for (const k of ['state', 'occasion', 'cause', 'condition', 'starts_tp', 'holds', 'spans']) put(out, k, f[k]);
     put(out, 'carried', arr(f.carried));
@@ -482,6 +511,8 @@ const NOT_TEXT = new Set(['id', 'key', 'hybrid_id', '_hybrid', '_semantic_relati
 const notText = k => NOT_TEXT.has(k) || /_(node|id)$/.test(k);
 /** Deterministic word-boundary swap of roster handles inside every string of a value (strings, arrays, nested objects).
  *  Keys in NOT_TEXT and *_node / *_id keys are returned untouched. A handle without a roster name is left as written. */
+/** WP4: a roster handle left after the swap has no roster name: it is removed from names and ids (whitespace tidied). */
+function dropHandles(s) { return typeof s === 'string' ? s.replace(HANDLE_TOKEN, '').replace(/\s+([,.;:!?)])/g, '$1').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim() : s; }
 function swapHandles(v, handleName) {
   if (typeof v === 'string') return v.replace(HANDLE_TOKEN, m => handleName.get(m) ?? m);
   if (Array.isArray(v)) return v.map(x => swapHandles(x, handleName));

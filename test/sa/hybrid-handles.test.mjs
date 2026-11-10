@@ -128,7 +128,9 @@ test('handles: no roster handle remains in any stored text, names appear, ids an
 
   // 3. ids and relations: the id keeps what the Time Graph wrote, references resolve to the production ids
   const goals = rows.find(n => n.kind === 'goals');
-  assert.match(goals.id, /p01/, 'the id is not text: it keeps the handle it was built from');
+  // WP4 (spec 2026-11-09): a roster handle never enters a new id; the id is built from the swapped name (a rewrite keeps its old id by key)
+  assert.doesNotMatch(goals.id, /(^|_)p\d\d(_|$)/, 'no roster handle in a new id');
+  assert.match(goals.id, /julie/, 'the id is built from the name the handle stands for');
   assert.equal(rows.find(n => n.kind === 'arcs').fields.who_node, julie.id);
   assert.equal(rows.find(n => n.kind === 'relationships').fields.a_node, julie.id);
   assert.equal(rows.find(n => n.kind === 'relationships').fields.b_node, milo.id);
