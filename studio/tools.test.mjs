@@ -523,7 +523,7 @@ test('media list: director board rows never reach the person; a frame row is kep
   assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
 });
 
-test('wave: storyboards and output waves are blocked until all cast and location nodes have a locked identity picture', async () => {
+test('wave: storyboards and output waves are advisory until all cast and location nodes have a locked identity picture (WP3)', async () => {
   const nodesByKind = {
     characters: [{ id: 'character_mei', name: 'Mei', kind: 'characters' }],
     locations: [{ id: 'location_hall', name: 'Grand Hall', kind: 'locations' }],
@@ -542,21 +542,61 @@ test('wave: storyboards and output waves are blocked until all cast and location
     },
   });
 
+  // WP3: the identity gap is a warning, and the approval card still goes to the person (request_wave_approval is called).
+  const approvals = () => ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length;
+  const before = approvals();
   const sbBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(sbBlocked.ok, true);
-  assert.equal(sbBlocked.data.ready, false);
-  assert.deepEqual(sbBlocked.data.needs, ["Grand Hall's identity picture"]);
+  assert.equal(sbBlocked.data.ready, undefined, 'no ready:false refusal');
+  assert.equal(sbBlocked.data.warnings[0].code, 'identities_not_locked');
+  assert.deepEqual(sbBlocked.data.readiness.needs, ["Grand Hall's identity picture"]);
+  assert.equal(approvals(), before + 1, 'the storyboards card was requested');
 
   const outBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output', workspace_id: 'ws_1' }));
   assert.equal(outBlocked.ok, true);
-  assert.equal(outBlocked.data.ready, false);
-  assert.deepEqual(outBlocked.data.needs, ["Grand Hall's identity picture"]);
+  assert.equal(outBlocked.data.warnings[0].code, 'identities_not_locked');
+  assert.deepEqual(outBlocked.data.readiness.needs, ["Grand Hall's identity picture"]);
+  assert.equal(approvals(), before + 2, 'the output card was requested');
 
-  // Once Grand Hall has a locked identity picture, storyboards and output waves proceed
+  // Once Grand Hall has a locked identity picture, storyboards proceed with no warning
   mediaByNode.location_hall = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
   const sbOk = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(sbOk.ok, true);
+  assert.equal(sbOk.data.warnings, undefined);
   assert.notEqual(sbOk.data.ready, false);
+});
+
+test('wave request_approval: an unconfirmed story is advisory: story_not_confirmed warning, the references card is still requested', async () => {
+  const ctx = stubCtx({
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_projects' && args.action === 'open') return ok({ project_id: P, story_confirmed: false, living_stage_complete: false, time_points: 4 });
+      return ok({ stub: name });
+    },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.notEqual(r.data.ready, false);
+  assert.equal(r.data.warnings.find(w => w.code === 'story_not_confirmed')?.code, 'story_not_confirmed');
+  assert.equal(r.data.readiness.story_confirmed, false);
+  assert.ok(r.data.readiness.needs.includes('the person confirms the story'));
+  assert.equal(ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length, 1, 'request_wave_approval WAS called');
+});
+
+test('wave request_approval: an include name that does not exist is still a hard stop (not_found), no card is requested', async () => {
+  const ctx = stubCtx({
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_projects' && args.action === 'open') return ok({ project_id: P, story_confirmed: true, time_points: 4 });
+      if (name === 'story_atom_find') return ok({ nodes: [{ id: 'character_ada', name: 'Ada', kind: 'characters' }] });
+      return ok({ stub: name });
+    },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', include: ['Nobody'], workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.not_found, ['Nobody']);
+  assert.equal(r.data.ready, false);
+  assert.equal(ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length, 0, 'no card');
 });
 
 test('wave: workspace-scoped identity gate only requires cast and locations present on the workspace arrangement and satisfies short-name/alias pictures', async () => {

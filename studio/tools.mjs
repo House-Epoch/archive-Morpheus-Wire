@@ -701,6 +701,11 @@ const BASE_TOOLS = [
         const board = String(args.include[0]).replace(/:.*$/, '');
         return mw(ctx, 'compose_director_board', clean({ project_id: args.project_id, workspace_id: args.workspace_id, board, idempotency_key: ctx.idempotencyKey() }));
       }
+      // Workflow order is advisory (WP3): a missing step adds a warning and readiness, the approval card still goes to the person.
+      // Hard stops stay: unknown names (not_found) and the card itself (the person presses Approve).
+      const warnings = [];
+      const readinessNeeds = [];
+      let storyConfirmed = null;
       // Reference pictures come from the graph's words: missing looks are gathered as notes first (EJ loop 8), never priced or sent.
       // A wave with no name is the references wave (loop 8: the chat left it out, so no check below ran and Morpheus refused it).
       if ((args.wave ?? 'references') === 'references' && action !== 'read') {
@@ -710,8 +715,10 @@ const BASE_TOOLS = [
           const confirmed = await sa(ctx, 'story_atom_projects', { action: 'confirm_story', project_id: args.project_id }).catch(() => null);
           if (confirmed?.story_confirmed) opened = { ...opened, story_confirmed: true };
         }
+        if (opened && typeof opened.story_confirmed === 'boolean') storyConfirmed = opened.story_confirmed;
         if (opened && opened.story_confirmed === false) {
-          return { ready: false, needs: ['the person confirms the story'], tell: 'Before the reference pictures, the person confirms the story reads right: ask it once, plainly; on their yes, projects confirm_story, then ask again.' };
+          warnings.push({ code: 'story_not_confirmed', message: 'The person has not confirmed the story yet; recommended to confirm it (projects confirm_story) before reference pictures.' });
+          readinessNeeds.push('the person confirms the story');
         }
         // The chat names what to make the way the person does ("Ada", "the bakery"); the wave selects items by record id (loop 8).
         if (Array.isArray(a.include) && a.include.length) {
@@ -722,17 +729,17 @@ const BASE_TOOLS = [
         const excludedNodes = new Set((args.exclude ?? []).map(k => String(k).replace(/:.*$/, '')).filter(Boolean));
         const nodes = (args.include ?? []).map(k => String(k).replace(/:.*$/, '')).filter(id => id && !excludedNodes.has(id));
         const needs = await referencesNeeds(ctx, args.project_id, [...new Set(nodes)]).catch(() => []);
-        if (needs.length) return { ready: false, needs, tell: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` };
+        if (needs.length) {
+          warnings.push({ code: 'references_needs', message: `Before the reference pictures, the story needs: ${needs.slice(0, 4).join('; ')}. Propose each from the story (and any picture the person gave), save it, then ask again.` });
+          readinessNeeds.push(...needs);
+        }
         if (!args.include?.length && !Array.isArray(args.kinds)) args.kinds = ['cast', 'location', 'state'];
       }
       if ((args.wave === 'storyboards' || args.wave === 'output') && action !== 'read' && ctx.checkIdentities) {
         const idCheck = await allIdentitiesNeeds(ctx, args.project_id, args.workspace_id).catch(() => ({ cast: [], locations: [], needs: [], ready: true }));
         if ((idCheck.cast.length > 0 || idCheck.locations.length > 0) && !idCheck.ready) {
-          return {
-            ready: false,
-            needs: idCheck.needs,
-            tell: `Before moving to storyboards or final output movement, every cast and location node must have a locked identity picture: ${idCheck.needs.slice(0, 5).join(', ')}. Show and lock each identity picture first (fill_fields explore -> media link), then ask again.`,
-          };
+          warnings.push({ code: 'identities_not_locked', message: `Recommended before storyboards or final output movement: every cast and location node has a locked identity picture: ${idCheck.needs.slice(0, 5).join(', ')}. Show and lock each identity picture first (fill_fields explore -> media link).` });
+          readinessNeeds.push(...idCheck.needs);
         }
       }
       if (grounding_video && action !== 'read') {
@@ -740,7 +747,10 @@ const BASE_TOOLS = [
         await groundMedia(ctx, { project_id: args.project_id, node: grounding_video.time_point, slot: 'grounding_media', media_id: grounding_video.media_id });
       }
       const out = action === 'read' ? await mw(ctx, 'read_wave', waveReadArgs(args)) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
-      return waveCard(out);
+      // waveCard always returns a plain object, so the warnings spread is safe.
+      const card = waveCard(out);
+      if (action === 'read' || !warnings.length) return card;
+      return { ...card, warnings, readiness: { ready: false, story_confirmed: storyConfirmed, needs: [...new Set(readinessNeeds)] } };
     },
   },
   {
@@ -819,31 +829,11 @@ const withoutSizes = schema => JSON.parse(JSON.stringify(schema), (k, v) => (v &
   ? Object.fromEntries(Object.entries(v).filter(([key]) => !SIZE_KEYS.has(key))) : v));
 export const modelTools = (tools = TOOLS.filter(t => !MODEL_HIDDEN.has(t.name))) => tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: withoutSizes(t.params) } }));
 
-// The tools each NOW phase can use (N30). A phase sends only its own list plus ANY_PHASE; a phase that is not listed here (or no phase)
-// sends every model tool. The phase keys are the ones chat.mjs phaseKey returns. runTool still runs any tool by name.
-const ANY_PHASE = ['graph_note', 'graph_find', 'projects', 'skill', 'read_skill'];
-// The workspace too (EJ order: what we make, its scope and shape are set first, even while the story builds).
-const GRAPH_TOOLS = ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace'];
-const BUILD_TOOLS = ['build_graph', 'build_graph_status'];
-const PHASE_ONLY = {
-  // build_graph_status too: a build started in this turn is read by the next call of the same turn (the phase is read once per turn).
-  STORY: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields', 'workspace', 'graph_node', 'graph_window'],
-  UNFINISHED: [...GRAPH_TOOLS, 'build_graph'],
-  STOPPED: ['add_source', 'build_graph', 'build_graph_status', 'fill_fields'],
-  GRAPH_WAIT: GRAPH_TOOLS,
-  GRAPH_BUILD: GRAPH_TOOLS,
-};
-// Phases after a finished graph: every tool except the build tools.
-const PHASE_WITHOUT = { FINISHED: BUILD_TOOLS, COVER: BUILD_TOOLS };
-/** The model tools for a NOW phase key (see chat.mjs phaseKey); the same list as modelTools() when the phase is unknown. */
-export function toolsFor(phase, tools = TOOLS) {
-  const visible = tools.filter(t => !MODEL_HIDDEN.has(t.name));
-  if (PHASE_ONLY[phase]) {
-    const names = new Set([...PHASE_ONLY[phase], ...ANY_PHASE]);
-    return visible.filter(t => names.has(t.name));
-  }
-  if (PHASE_WITHOUT[phase]) return visible.filter(t => !PHASE_WITHOUT[phase].includes(t.name));
-  return visible;
+// Phase hiding is gone (WP3): every phase gets every model tool. Workflow order is advisory: a tool called out of order
+// runs and returns warnings/readiness instead of a refusal. The phase argument is kept so chat.mjs callers do not change.
+/** The model tools for any phase key (see chat.mjs phaseKey): the same list as modelTools() for every phase. */
+export function toolsFor(_phase, tools = TOOLS) {
+  return tools.filter(t => !MODEL_HIDDEN.has(t.name));
 }
 
 /** One stderr line for a failed call (argument text is never logged). ctx.logLine injects the sink; tests use it. */

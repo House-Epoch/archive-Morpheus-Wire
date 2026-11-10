@@ -25,24 +25,17 @@ function fixture40() {
   return out;
 }
 
-test('toolsFor: STORY sends the story tools, the build start, and the any-phase tools only', () => {
+test('toolsFor: STORY sends every model tool (phase hiding is gone, WP3: workflow order is advisory)', () => {
   const list = names('STORY');
-  for (const n of ['add_source', 'build_graph', 'build_graph_status', ...ANY]) assert.ok(list.includes(n), n);
-  // TASK-216: fill_fields is in STORY too, for its explore sketches while the story is still an idea (references first, then sketches).
-  assert.ok(list.includes('fill_fields'), 'fill_fields');
-  for (const n of ['cover', 'media', 'wave', 'states', 'generate_image']) assert.ok(!list.includes(n), n);
+  assert.deepEqual(list, modelTools().map(t => t.function.name));
+  for (const n of ['add_source', 'build_graph', 'build_graph_status', 'fill_fields', 'cover', 'media', 'wave', 'states', ...ANY]) assert.ok(list.includes(n), n);
 });
 
-test('toolsFor: GRAPH (waiting or building) sends the graph tools; the build start is not sent', () => {
-  for (const phase of ['GRAPH_WAIT', 'GRAPH_BUILD', 'UNFINISHED']) {
-    const list = names(phase);
-    // EJ order: the workspace (what we make, scope, shape) is set first, even while the story builds.
-    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace', ...ANY]) assert.ok(list.includes(n), phase + ' ' + n);
-    for (const n of ['media', 'wave', 'states', 'add_source']) assert.ok(!list.includes(n), phase + ' ' + n);
+test('toolsFor: GRAPH (waiting or building) sends every model tool too, the build start included', () => {
+  for (const phase of ['GRAPH_WAIT', 'GRAPH_BUILD', 'UNFINISHED', 'STOPPED']) {
+    assert.deepEqual(names(phase), modelTools().map(t => t.function.name), phase);
+    for (const n of ['cover', 'fill_fields', 'graph_node', 'build_graph_status', 'workspace', 'media', 'wave', 'states', 'add_source', 'build_graph', ...ANY]) assert.ok(names(phase).includes(n), phase + ' ' + n);
   }
-  assert.ok(names('UNFINISHED').includes('build_graph'), 'a cut-off graph resumes with build_graph');
-  assert.ok(!names('GRAPH_BUILD').includes('build_graph'));
-  assert.ok(names('STOPPED').includes('build_graph'), 'Try again on a stopped build is build_graph');
 });
 
 test('a chat turn on a project whose build failed with no time points reads STOPPED, not STORY', async () => {
@@ -62,11 +55,11 @@ test('a chat turn on a project whose build failed with no time points reads STOP
   assert.doesNotMatch(system, /Now: STORY/);
 });
 
-test('toolsFor: COVER and a finished graph send every tool except the build tools', () => {
+test('toolsFor: COVER and a finished graph send every tool, the build tools included (WP3: advisory, not hidden)', () => {
   for (const phase of ['COVER', 'FINISHED']) {
     const list = names(phase);
-    for (const n of ['media', 'wave', 'states', 'workspace', 'cover', 'fill_fields', 'graph_window', 'graph_flags']) assert.ok(list.includes(n), phase + ' ' + n);
-    assert.ok(!list.includes('build_graph') && !list.includes('build_graph_status'), phase);
+    assert.deepEqual(list, modelTools().map(t => t.function.name), phase);
+    for (const n of ['media', 'wave', 'states', 'workspace', 'cover', 'fill_fields', 'graph_window', 'graph_flags', 'build_graph', 'build_graph_status']) assert.ok(list.includes(n), phase + ' ' + n);
   }
 });
 
@@ -96,7 +89,7 @@ test('a direct graph_note request in a GRAPH state still has graph_note availabl
   await runChatTurn({ person, project: P, text: 'Note that Julie is 34.', store, ctx, callModel, model: 'm' });
   assert.equal(seen.length, 1);
   assert.ok(seen[0].includes('graph_note'));
-  assert.ok(!seen[0].includes('media'));
+  assert.deepEqual(seen[0], modelTools().map(t => t.function.name));
 });
 
 test('the NOW phase keys match the NOW lines', () => {
@@ -115,9 +108,9 @@ test('the NOW phase keys match the NOW lines', () => {
   assert.match(phaseOf({ ...P1, timePoints: 0 }), /^STORY$/);
 });
 
-test('a tool the phase did not send still runs by name (runTool keeps every tool)', async () => {
+test('a tool outside a phase list still runs by name (runTool keeps every tool)', async () => {
   const cover = toolsFor('COVER');
-  assert.ok(!cover.some(t => t.name === 'build_graph_status'));
+  assert.ok(cover.some(t => t.name === 'build_graph_status'));
   // The bad JSON stops the call before any handler runs; the point is that a name outside the list does not throw.
   const r = await runTool({ person, project: P, store: createMemoryStore() }, 'build_graph_status', '{bad json');
   assert.equal(r.ok, false);

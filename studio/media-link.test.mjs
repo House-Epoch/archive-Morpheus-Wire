@@ -350,14 +350,19 @@ test('wave: a call with no wave name is the references wave, its names become re
     },
     morpheus: async (native, args) => { sent.push([native, args]); return ok({ items: [], estimate_credits: 0 }); },
   };
+  // WP3: an unconfirmed story is advisory: the references card is still requested, with a story_not_confirmed warning.
   const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
-  assert.match(JSON.stringify(first.data), /confirms the story/);
-  assert.equal(sent.length, 0);
-  confirmed = true;
-  await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
+  assert.equal(first.data.warnings[0].code, 'story_not_confirmed');
+  assert.match(first.data.warnings[0].message, /confirm/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].wave, 'references');
   assert.deepEqual(sent[0][1].include, ['character_ada:']);
+  confirmed = true;
+  const second = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
+  assert.equal(second.data.warnings, undefined);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1][1].wave, 'references');
+  assert.deepEqual(sent[1][1].include, ['character_ada:']);
 });
 
 test('link: a reference with no picture named is the record\'s own icon', async () => {
