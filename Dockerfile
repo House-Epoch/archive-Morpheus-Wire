@@ -17,6 +17,7 @@ COPY test ./test
 COPY scripts ./scripts
 COPY docs ./docs
 COPY supabase ./supabase
+COPY eval ./eval
 COPY AGENTS.md README.package.md ./
-RUN npm test && rm -rf test scripts docs supabase AGENTS.md README.package.md && npm prune --omit=dev --workspaces=false
+RUN npm test && rm -rf test scripts docs supabase eval AGENTS.md README.package.md && npm prune --omit=dev --workspaces=false
 CMD ["node","service/server.mjs"]
