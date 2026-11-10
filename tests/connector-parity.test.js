@@ -224,13 +224,14 @@ test('the story-confirmation gate for the references wave is enforced by the ser
   const w = await wired(t);
   w.sa.require(users[0], PROJECT, WS, [{ node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' }]);
   w.sa.state.graph = { style_ref: 'media_style_0001', story_confirmed: false };
-  const refused = await w.native('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'parity-gate-0001' });
-  assert.equal(refused.status, 409);
-  assert.match(JSON.stringify(refused.body), /story_not_confirmed/);
+  // The story confirmation is advisory: the wave is still frozen, and it says what is still open.
+  const advised = await w.native('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'parity-gate-0001' });
+  assert.equal(advised.status, 200);
+  assert.deepEqual(advised.body.data.readiness, { ready: false, codes: ['story_not_confirmed'] });
+  assert.match(JSON.stringify(advised.body), /story_not_confirmed/);
   const all = await w.native('generate_all', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'parity-gate-0002' });
-  assert.equal(all.status, 409);
+  assert.equal(all.status, 200);
   assert.match(JSON.stringify(all.body), /story_not_confirmed/);
-  assert.equal((await w.s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
 });
 
 const SWEEP_TOOLS = ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result'];

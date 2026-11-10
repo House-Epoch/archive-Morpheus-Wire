@@ -191,19 +191,18 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
   assert.ok(planned.brief && typeof planned.brief.spoiler_line === 'string');
   assert.ok(Array.isArray(planned.approval_table) && planned.approval_table.length === planned.picks.length);
 
-  // Underfilled trailer board in a >= 4 TP scene is refused with BOARD_UNDERFILLED unless allow_underfilled: true
-  assert.throws(
-    () => inspectBoardManifest({
-      node: 'time_point_0074',
-      workspace_output: 'trailer',
-      scene_time_points_count: 4,
-      time_points: [
-        { time_point: 'time_point_0074', action: 'Milo bumps the tap.' },
-        { time_point: 'time_point_0076', action: 'Evan shuts the tap.' },
-      ],
-    }),
-    err => err.message === 'BOARD_UNDERFILLED' && err.details?.cells_filled === 2
-  );
+  // Underfilled trailer board in a >= 4 TP scene is advisory: BOARD_UNDERFILLED is a warning unless allow_underfilled: true
+  const underfilled = inspectBoardManifest({
+    node: 'time_point_0074',
+    workspace_output: 'trailer',
+    scene_time_points_count: 4,
+    time_points: [
+      { time_point: 'time_point_0074', action: 'Milo bumps the tap.' },
+      { time_point: 'time_point_0076', action: 'Evan shuts the tap.' },
+    ],
+  });
+  assert.deepEqual(underfilled.warnings.map(w => [w.code, w.cells_filled, w.expected_cells]), [['BOARD_UNDERFILLED', 2, 4]]);
+  assert.deepEqual(underfilled.board_warnings.underfilled_warning, ['time_point_0074 has 2 of 4 cells']);
 
   // With allow_underfilled: true, it passes and reports arrangement_preview + board_warnings for skipped & non-adjacent cells
   const manifest = inspectBoardManifest({

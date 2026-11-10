@@ -137,8 +137,11 @@ test('every row needs a decision; unknown, duplicate and unkeepable items are re
   await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'nope', decision: 'keep' }] }), err => err.message === 'unknown_item');
   await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast', decision: 'keep' }, { item: 'job_cast', decision: 'keep' }] }),
     err => err.message === 'duplicate_item');
-  await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast', decision: 'keep' }] }),
-    err => err.message === 'review_incomplete' && err.details.missing.length === 3);
+  // A review with rows left without a decision is advised (review_incomplete), and only the given decisions are recorded.
+  const partial = fakeCtx({ items: ITEMS, jobs: ALL });
+  const incomplete = await submitReview(partial.ctx, { project_id: PROJECT, wave_id: partial.wave_id, decisions: [{ item: 'job_cast', decision: 'keep' }] });
+  assert.deepEqual(incomplete.warnings, [{ code: 'review_incomplete', missing: ['job_loc', F1, F2] }]);
+  assert.deepEqual(partial.calls.filter(c => c.action === 'review_record').map(c => c.p.decisions.map(d => d.item)), [['job_cast']]);
   await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'job_cast', decision: 'keep' }, { item: 'job_loc', decision: 'keep' }, { item: F1, decision: 'keep' }, { item: F2, decision: 'keep' }] }),
     err => err.message === 'not_keepable' && err.details.item === 'job_loc');
   assert.equal(calls.filter(c => c.action === 'request' || c.action === 'review_record').length, 0);
@@ -240,14 +243,17 @@ test('a board-frame redo carries the complete stored source and only that frameâ
   assert.equal(first.r.redo.state, 'pending_approval');
 });
 
-test('a frame redo refuses when original context is missing or current source changed before the quote', async () => {
+test('a frame redo whose original context is missing goes on the legacy prompt path with a warning; a changed source is still refused', async () => {
   const rowItem = priceSlot(WS, { node: 'board_0001', slot: 'board_frame', route: 'board_frame', time_point: 'tp124' });
   const job = { job_id: 'job_frame_124', item_key: rowItem.key, state: 'ingested', spec: { route: 'board_frame', association: { node: 'board_0001' }, dissect: { time_point: 'tp124', board: { node: 'board_0001', time_points: [] } } } };
   const links = { tp124: [{ media_id: 'media_frame', role: 'frame', is_stale: false, association_meta: { board_node: 'board_0001', problems: [] } }] };
   const { ctx, calls, wave_id } = fakeCtx({ items: [rowItem], jobs: [job], links, boardInputs: async () => ({ time_points: [] }) });
-  await assert.rejects(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'board_0001:tp124', decision: 'redo', note: 'Please correct it.' }] }),
-    err => err.message === 'board_context_unavailable');
-  assert.equal(calls.some(c => c.action === 'request' || c.action === 'review_record'), false);
+  // The current source cannot be read: the redo keeps its note, carries no board context, and says so as a warning.
+  const legacy = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [{ item: 'board_0001:tp124', decision: 'redo', note: 'Please correct it.' }] });
+  assert.deepEqual(legacy.warnings, [{ code: 'board_context_unavailable', item: 'board_0001:tp124' }]);
+  const quoted = calls.find(c => c.action === 'request').p.items[0];
+  assert.equal(quoted.board_context, undefined);
+  assert.equal(quoted.redo_note, 'Please correct it.');
 
   const original = freezeBoardContext([
     { time_point: 'tp121', verbatim: 'A.', action: 'Wait.', dialogue: [] },
@@ -281,11 +287,13 @@ test('a rejected frame is redone alone in a storyboard redo; a mix of waves is o
   assert.equal(r.rejected, 2);
 });
 
-test('a redo for a references item needs a confirmed style reference: without one nothing is requested or recorded', async () => {
+test('a redo for a references item without a confirmed style reference is still requested, with style_not_confirmed as an advisory warning', async () => {
   const { ctx, calls, wave_id } = fakeCtx({ items: ITEMS, jobs: ALL, graph: { style_ref: null } });
-  await reject(submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [
-    { item: 'job_cast', decision: 'keep' }, { item: 'job_loc', decision: 'redo' }, { item: F1, decision: 'keep' }, { item: F2, decision: 'keep' }] }), 'style_not_confirmed');
-  assert.equal(calls.filter(c => c.action === 'request' || c.action === 'review_record').length, 0);
+  const r = await submitReview(ctx, { project_id: PROJECT, wave_id, decisions: [
+    { item: 'job_cast', decision: 'keep' }, { item: 'job_loc', decision: 'redo' }, { item: F1, decision: 'keep' }, { item: F2, decision: 'keep' }] });
+  assert.deepEqual(r.warnings.map(w => w.code), ['style_not_confirmed']);
+  assert.equal(calls.filter(c => c.action === 'request').length, 1, 'the redo wave is requested and waits for its approval');
+  assert.equal(r.redo.state, 'pending_approval');
 });
 
 test('the walk shows the proposed redo and its credits in the one total', async () => {
@@ -305,7 +313,8 @@ test('a clip starts only for an approved board; approval needs every frame kept;
   const board_only = [BOARD];
   const f = fakeCtx({ items: board_only, jobs: [BOARD_JOB] });
   const clip = { project_id: PROJECT, workspace_id: WS, route: 'clip', node: 'board_0001' };
-  await reject(assertStoryboardApproved(f.ctx, clip), 'storyboard_not_approved');
+  assert.deepEqual((await assertStoryboardApproved(f.ctx, clip)).map(w => w.code), ['storyboard_not_approved']);
+  await reject(assertStoryboardApproved(f.ctx, clip, { strict: true }), 'storyboard_not_approved');
   await assert.rejects(approveStoryboard(f.ctx, { project_id: PROJECT, workspace_id: WS, board: 'board_0001' }), err => err.message === 'storyboard_not_found');
 
   await submitReview(f.ctx, { project_id: PROJECT, wave_id: f.wave_id, decisions: [{ item: F1, decision: 'keep' }, { item: F2, decision: 'keep' }] });
@@ -314,8 +323,10 @@ test('a clip starts only for an approved board; approval needs every frame kept;
   await assertStoryboardApproved(f.ctx, clip);
 
   await submitReview(f.ctx, { project_id: PROJECT, wave_id: f.wave_id, decisions: [{ item: F1, decision: 'redo' }, { item: F2, decision: 'keep' }] });
-  await reject(assertStoryboardApproved(f.ctx, clip), 'storyboard_not_approved');
-  await assert.rejects(approveStoryboard(f.ctx, { project_id: PROJECT, workspace_id: WS, board: 'board_0001' }), err => err.message === 'frames_not_approved' && err.details.frames.join() === F1);
+  await reject(assertStoryboardApproved(f.ctx, clip, { strict: true }), 'storyboard_not_approved');
+  // An open frame no longer stops the approval: it is recorded, and the open frame is named as an advisory warning.
+  const withOpen = await approveStoryboard(f.ctx, { project_id: PROJECT, workspace_id: WS, board: 'board_0001' });
+  assert.deepEqual(withOpen.warnings, [{ code: 'frames_not_approved', frames: [F1] }]);
 });
 
 test('the gate is for clips only; other routes do not read the board state', async () => {
@@ -327,14 +338,16 @@ test('the gate is for clips only; other routes do not read the board state', asy
 
 // ---------------------------------------------------------------- style reference gate (row 2.0)
 
-test('the style gate: a confirmed style reference from Story Atom passes; none, or a story that cannot answer, is style_not_confirmed', async () => {
+test('the style gate: a confirmed style reference from Story Atom has no warning; none, or a story that cannot answer, is an advisory style_not_confirmed', async () => {
   const ok = fakeCtx({ graph: { style_ref: 'media_style_0001', story_confirmed: true } });
-  await assertStyleConfirmed(ok.ctx, PROJECT, WS);
+  assert.deepEqual(await assertStyleConfirmed(ok.ctx, PROJECT, WS), []);
   assert.deepEqual(ok.calls.find(c => c.graph).graph, { project_id: PROJECT, workspace_id: WS, node: null });
-  await reject(assertStyleConfirmed(fakeCtx({ graph: { style_ref: null } }).ctx, PROJECT, WS), 'style_not_confirmed');
-  await assert.rejects(assertStyleConfirmed(fakeCtx({ graph: {} }).ctx, PROJECT, WS), err => err.message === 'style_not_confirmed' && err.details.reason === 'style_not_confirmed');
+  assert.deepEqual((await assertStyleConfirmed(fakeCtx({ graph: { style_ref: null } }).ctx, PROJECT, WS)).map(w => w.code), ['style_not_confirmed']);
+  const none = await assertStyleConfirmed(fakeCtx({ graph: {} }).ctx, PROJECT, WS);
+  assert.deepEqual([none[0].code, none[0].reason], ['style_not_confirmed', 'style_not_confirmed']);
   const unreadable = fakeCtx({ error: Object.assign(Error('story_atom_rejected'), { status: 404 }) });
-  await assert.rejects(assertStyleConfirmed(unreadable.ctx, PROJECT, WS), err => err.message === 'style_not_confirmed' && err.details.reason === 'style_unreadable');
+  const unread = await assertStyleConfirmed(unreadable.ctx, PROJECT, WS);
+  assert.deepEqual([unread[0].code, unread[0].reason], ['style_not_confirmed', 'style_unreadable']);
   const down = fakeCtx({ error: Object.assign(Error('story_atom_unavailable'), { status: 503 }) });
   await reject(assertStyleConfirmed(down.ctx, PROJECT, WS), 'story_atom_unavailable');
 });
@@ -368,15 +381,15 @@ test('submitReview with keep_all_clean: true auto-keeps all passed rows not expl
 // Through the service: a references estimate and request without a style reference are refused before anything is priced.
 // The caller sees the refusal as an error; its code reaches the caller once app.js PUBLIC_ERRORS lists the review codes
 // (listed in _media/runs/g5-review.md), so this test asserts the refusal, not the text.
-test('a request for references is refused without a style reference; other waves are not gated', async t => {
+test('a request for references without a style reference is advised, not refused; other waves are not gated', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
   sa.state.tokens.set(s.token, { user_id: users[0] });
   sa.state.graph = { style_ref: null };
   const requested = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-style1' });
-  assert.equal(requested.isError, true);
-  assert.equal(sa.state.calls.some(c => c.path === '/internal/required_media'), false, 'refused before anything is counted or priced');
+  assert.equal(requested.isError, undefined, requested.content?.[0]?.text);
+  assert.match(JSON.stringify(requested), /style_not_confirmed/, 'the open style reference is named as a warning');
   const output = await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'output', idempotency_key: 'wave-req-output1' });
   assert.equal(output.isError, undefined, output.content?.[0]?.text);
   sa.state.graph = { style_ref: 'media_style_0001', story_confirmed: true };

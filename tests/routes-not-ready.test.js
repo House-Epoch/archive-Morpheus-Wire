@@ -29,14 +29,16 @@ test('the default list: the five not-ready routes (clip is ready once the native
   assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('storyboard') && contract.routes.includes('wardrobe') && contract.routes.includes('cast_state') && contract.routes.includes('comic_page'));
 });
 
-test('prepare_provider_job refuses a route not ready, in plain words; a clip still meets the storyboard gate first', async t => {
+test('prepare_provider_job refuses a route not ready, in plain words; a clip with an unapproved board is advised, then meets the provider check', async t => {
   const { s } = await wired(t);
   const r = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'comic_page', tool: 'generate_image', prompt: 'x', idempotency_key: 'not-ready-0001' });
   assert.equal(r.structuredContent.code, 'route_not_ready');
   assert.match(r.content[0].text, /^route_not_ready: Comic pages are not available yet: no tested page engine on the native route\. Nothing was started/);
   assert.deepEqual(r.structuredContent.details, { route: 'comic_page', reason: ROUTE_NOT_READY_REASONS.comic_page });
   const clip = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', node: 'board_0001', tool: 'generate_video', prompt: 'x', idempotency_key: 'not-ready-0002' });
-  assert.equal(clip.structuredContent.code, 'storyboard_not_approved');
+  // The unapproved board is an advisory now (storyboard_not_approved is a warning, not a refusal): the clip gets past the gate
+  // and stops at the provider's own key check, which this harness has no key for.
+  assert.equal(clip.structuredContent.code, 'higgsfield_key_not_configured');
 });
 
 test('a wave leaves a not-ready slot out as unrouted route_not_ready and prices the rest', async t => {

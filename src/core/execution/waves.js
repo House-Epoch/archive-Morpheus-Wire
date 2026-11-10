@@ -205,6 +205,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   return {
     key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: name, stage: stageOf(name),
     ...(entry.parent ? { parent: entry.parent } : {}), ...(entry.wardrobe_node ? { wardrobe_node: entry.wardrobe_node } : {}),
+    ...(entry.redo_note ? { redo_note: entry.redo_note } : {}),
     label: entry.node + ' · ' + name.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
@@ -216,7 +217,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
       board_context: entry.board_context, current_time_point: entry.current_time_point,
       board_context_version: entry.board_context_version, board_context_sha256: entry.board_context_sha256,
       board_source_sha256: entry.board_source_sha256, board_basis_sha256: entry.board_basis_sha256,
-      board_context_origin: entry.board_context_origin, ...(entry.redo_note ? { redo_note: entry.redo_note } : {}),
+      board_context_origin: entry.board_context_origin,
     } : {}),
   };
 }
@@ -232,16 +233,20 @@ export const KINDS = Object.freeze(['cast', 'location', 'prop', 'identity', 'sta
 // kinds (optional): only items of these kinds, e.g. ['cast', 'prop']. Empty or absent = every kind.
 // THE ONE STORYBOARD GATE (EJ 2026-10-26): a cast member in a board either has its full sheet or an explicit skip (Story Atom's sheet
 // field, board_inputs cast[].sheet). Any other is refused, CAST_SHEET_MISSING, naming who and how to fix it. Nothing else holds a board.
+// Returns the advisory warnings ([] when every cast member is filled); the wave is still frozen, and generate_all names it as later.
 export function assertCastSheets(bi) {
   const filled = v => v === 'skip' || /^media_[0-9a-f]{32}$/.test(String(v ?? ''));
   const missing = (bi?.cast ?? []).filter(c => !filled(c.sheet)).map(c => ({ node: c.node, name: c.name ?? null }));
-  if (missing.length) throw coded('CAST_SHEET_MISSING', 409, { cast: missing, board: bi.node ?? null });
+  if (!missing.length) return [];
+  return [{ code: 'CAST_SHEET_MISSING', message: 'Cast without a sheet: ' + missing.map(c => c.name || c.node).join(', ') + '. Make their cast sheet, or write skip in the sheet field if the person says so.',
+    cast: missing, board: bi.node ?? null }];
 }
 
 export function inspectBoardManifest(bi) {
   if (!bi || typeof bi !== 'object') return {};
   const tps = Array.isArray(bi.time_points) ? bi.time_points : [];
   const isTrailerOrPicked = bi.workspace_output === 'trailer' && !bi.pick;
+  const underfilled = [];
   if (
     isTrailerOrPicked &&
     tps.length > 0 &&
@@ -250,12 +255,7 @@ export function inspectBoardManifest(bi) {
     bi.pick?.allow_underfilled !== true &&
     bi.allow_underfilled !== true
   ) {
-    throw coded('BOARD_UNDERFILLED', 409, {
-      board: bi.node ?? null,
-      cells_filled: tps.length,
-      expected_cells: 4,
-      time_points: tps.map(t => t.time_point),
-    });
+    underfilled.push({ code: 'BOARD_UNDERFILLED', board: bi.node ?? null, cells_filled: tps.length, expected_cells: 4, time_points: tps.map(t => t.time_point) });
   }
   const broken_beat = [];
   if (Array.isArray(bi.skipped) && bi.skipped.length > 0) {
@@ -291,12 +291,15 @@ export function inspectBoardManifest(bi) {
       })),
     };
   }
-  if (broken_beat.length > 0 || unexplained_jump.length > 0) {
+  const underfilled_warning = underfilled.length ? [`${bi.node ?? ''} has ${tps.length} of 4 cells`] : [];
+  if (broken_beat.length > 0 || unexplained_jump.length > 0 || underfilled_warning.length > 0) {
     out.board_warnings = {
       ...(broken_beat.length > 0 ? { broken_beat_warning: broken_beat } : {}),
       ...(unexplained_jump.length > 0 ? { unexplained_jump_warning: unexplained_jump } : {}),
+      ...(underfilled_warning.length > 0 ? { underfilled_warning } : {}),
     };
   }
+  if (underfilled.length) out.warnings = underfilled;
   return out;
 }
 
@@ -335,7 +338,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   if (bad.length) throw refused('Kinds are ' + KINDS.join(', '), bad);
   const notReady = notReadyOf(ctx);
   const extendEnabled = !notReady.has('clip_extend');
-  const items = [], unrouted = [];
+  const items = [], unrouted = [], warnings = [];
   let stale = [];
   if (wave === 'rebuild') {
     stale = await ctx.storyAtom.staleSet(ctx.owner, project_id, workspace_id);
@@ -415,14 +418,26 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   if (wave === 'storyboards') {
     for (let i = 0; i < unique.length; i++) {
       const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: unique[i].time_point ?? unique[i].node });
-      assertCastSheets(bi);
-      unique[i] = { ...unique[i], ...inspectBoardManifest(bi) };
+      const itemWarnings = [...assertCastSheets(bi)];
+      const { warnings: manifestWarnings = [], ...manifest } = inspectBoardManifest(bi);
+      itemWarnings.push(...manifestWarnings);
+      unique[i] = { ...unique[i], ...manifest };
       if (unique[i].route === 'board_frame') {
-        unique[i] = { ...unique[i], ...freezeBoardContext(bi.time_points, unique[i].time_point) };
+        // A board the context cannot be frozen for is kept without its board_context fields (the legacy prompt path), and says why.
+        try {
+          unique[i] = { ...unique[i], ...freezeBoardContext(bi.time_points, unique[i].time_point) };
+        } catch (error) {
+          if (error.message !== 'board_context_unavailable') throw error;
+          itemWarnings.push({ code: 'board_context_unavailable', reason: error.details?.reason ?? null });
+        }
+      }
+      if (itemWarnings.length) {
+        unique[i] = { ...unique[i], warnings: itemWarnings };
+        warnings.push(...itemWarnings);
       }
     }
   }
-  return { items: await withVideoPrompts(ctx, project_id, workspace_id, buildOrder(unique)), unrouted, reused: reuse.reused, ...(wave === 'rebuild' ? { stale } : {}) };
+  return { items: await withVideoPrompts(ctx, project_id, workspace_id, buildOrder(unique)), unrouted, reused: reuse.reused, warnings, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
 // The clip's video prompt (Nik 2026-10-31), written once per director board when the wave is frozen and carried on the clip item
@@ -474,15 +489,17 @@ async function withVideoPrompts(ctx, project_id, workspace_id, items) {
 // one Story Atom holds for the project (graph_fields.style_ref), and the story is confirmed when graph_fields.story_confirmed
 // is true. Without either no references wave is estimated, requested or redone.
 // A Story Atom that is down stops the call as it does everywhere; one that cannot answer the question refuses the wave.
+// Returns the advisory warnings ([] when both are confirmed). Story Atom being down or not configured still throws.
 export async function assertStyleConfirmed(ctx, project_id, workspace_id) {
   let answer;
   try { answer = await ctx.storyAtom.graphFields(ctx.owner, { project_id, workspace_id, node: null }); }
   catch (error) {
     if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error;
-    throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_unreadable' });
+    return [{ code: 'style_not_confirmed', message: 'The style reference could not be read from Story Atom yet; references wait for it.', workspace_id, reason: 'style_unreadable' }];
   }
-  if (!answer?.style_ref) throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_not_confirmed' });
-  if (answer.story_confirmed !== true) throw coded('story_not_confirmed', 409, { workspace_id, reason: 'story_not_confirmed' });
+  if (!answer?.style_ref) return [{ code: 'style_not_confirmed', message: 'The project has no confirmed STYLE REFERENCE yet; references wait for it.', workspace_id, reason: 'style_not_confirmed' }];
+  if (answer.story_confirmed !== true) return [{ code: 'story_not_confirmed', message: 'The story is not confirmed in Story Atom yet; confirm it there.', workspace_id, reason: 'story_not_confirmed' }];
+  return [];
 }
 
 // fC (state reuse): the states of one identity (items carrying of_node) are grouped and each group goes through reuseFor. A state
@@ -543,8 +560,9 @@ export async function waveItemRequest(ctx, { project_id, wave_id, item_key }) {
       board_context: item.board_context, current_time_point: item.current_time_point,
       board_context_version: item.board_context_version, board_context_sha256: item.board_context_sha256,
       board_source_sha256: item.board_source_sha256, board_basis_sha256: item.board_basis_sha256,
-      board_context_origin: item.board_context_origin, ...(item.redo_note ? { redo_note: item.redo_note } : {}),
+      board_context_origin: item.board_context_origin,
     } : {}),
+    ...(item.redo_note ? { redo_note: item.redo_note } : {}),
     ...(item.edit ? { edit: item.edit } : {}),
     arguments: { params: { ...(item.params ?? {}) } },
   };

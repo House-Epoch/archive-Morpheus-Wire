@@ -67,11 +67,12 @@ test('an approved storyboard reaches the video gate: kept frames, approveStorybo
   const db = await fixture(); t.after(() => db.close());
   const ctx = { owner: users[0], repo: repoOf(db) };
   const clip = { project_id: PROJECT, workspace_id: WS, route: 'clip', node: BOARD, inputs: [] };
-  await assert.rejects(assertStoryboardApproved(ctx, clip), err => err.message === 'storyboard_not_approved');
+  assert.deepEqual((await assertStoryboardApproved(ctx, clip)).map(w => w.code), ['storyboard_not_approved']);
+  await assert.rejects(assertStoryboardApproved(ctx, clip, { strict: true }), err => err.message === 'storyboard_not_approved');
   const w = await approvedWave(db);
   await waves(db, 'review_record', { project_id: PROJECT, workspace_id: WS, wave_id: w.wave_id,
     decisions: ['time_point_0001', 'time_point_0002'].map(tp => ({ item: BOARD + ':' + tp, decision: 'keep' })) });
-  assert.deepEqual(await approveStoryboard(ctx, { project_id: PROJECT, workspace_id: WS, board: BOARD }), { project_id: PROJECT, workspace_id: WS, board: BOARD, approved: true, frames: 2 });
+  assert.deepEqual(await approveStoryboard(ctx, { project_id: PROJECT, workspace_id: WS, board: BOARD }), { project_id: PROJECT, workspace_id: WS, board: BOARD, approved: true, frames: 2, warnings: [] });
   await assertStoryboardApproved(ctx, clip);
   await assertStoryboardApproved(ctx, { ...clip, route: 'clip_extend' });
 });

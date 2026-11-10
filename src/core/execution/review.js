@@ -91,12 +91,33 @@ export async function reviewRows(ctx, project_id, wave) {
   return rows;
 }
 const publicRow = ({ redo, ...row }) => row;
+const BOARD_CONTEXT_KEYS = ['board_context', 'current_time_point', 'board_context_version', 'board_context_sha256', 'board_source_sha256', 'board_basis_sha256', 'board_context_origin'];
+const withoutBoardContext = entry => Object.fromEntries(Object.entries(entry).filter(([key]) => !BOARD_CONTEXT_KEYS.includes(key)));
+// The board's current canonical source for a frame redo. Null when Story Atom cannot give it: the redo then goes on the legacy prompt path.
+async function currentBoardSource(ctx, project_id, workspace_id, time_point) {
+  if (typeof ctx.storyAtom?.boardInputs !== 'function') return null;
+  try {
+    const current = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
+    return freezeBoardContext(current?.time_points, time_point);
+  } catch (error) {
+    if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error;
+    return null;
+  }
+}
+// The redo item of a row. The decision's note travels with the item on every route; a frame redo also freezes its board context
+// (a context that cannot be frozen falls back to the plain entry).
 const entryOf = (row, decision) => {
   const source = row.redo?._board_context_source;
   const { _board_context_source, ...entry } = row.redo;
-  const priced = { ...entry, slot: entry.route, route: entry.route };
+  const note = typeof decision?.note === 'string' && decision.note.length ? decision.note : undefined;
+  const priced = { ...entry, slot: entry.route, route: entry.route, ...(note ? { redo_note: note } : {}) };
   if (entry.route !== 'board_frame') return priced;
-  return { ...priced, ...freezeBoardContext(source, entry.time_point, { origin: 'redo_original', redo_note: decision?.note }) };
+  try {
+    return { ...priced, ...freezeBoardContext(source, entry.time_point, { origin: 'redo_original', redo_note: note }) };
+  } catch (error) {
+    if (error.message !== 'board_context_unavailable') throw error;
+    return priced;
+  }
 };
 
 // A finished wave: approved (or its approval expired) with every job at a final state. Anything else has nothing to review yet.
@@ -140,6 +161,7 @@ export async function reviewResults(ctx, { project_id, wave_id }) {
 // rows become ONE redo wave (request, not approved): priced from the route table, each item alone.
 export async function submitReview(ctx, { project_id, wave_id, decisions: rawDecisions, keep_all_clean = false }) {
   const wave = await finishedWave(ctx, project_id, wave_id);
+  const warnings = [];
   const rows = await reviewRows(ctx, project_id, wave);
   const explicit = Array.isArray(rawDecisions) ? rawDecisions : [];
   const explicitItems = new Set(explicit.map(d => d.item));
@@ -155,7 +177,7 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
     if (d.decision === 'keep' && rowOf.get(d.item).checks !== 'passed') throw coded('not_keepable', 409, { item: d.item, checks: rowOf.get(d.item).checks });
   }
   const missing = rows.map(r => r.item).filter(item => !given.has(item));
-  if (missing.length) throw coded('review_incomplete', 409, { missing });
+  if (missing.length) warnings.push({ code: 'review_incomplete', missing });
 
   const rejected = decisions.filter(d => d.decision === 'redo').map(d => rowOf.get(d.item));
   let redo = null;
@@ -166,24 +188,22 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
     const decisionOf = new Map(decisions.map(d => [d.item, d]));
     const priced = [];
     for (const row of rejected) {
-      const entry = entryOf(row, decisionOf.get(row.item));
+      let entry = entryOf(row, decisionOf.get(row.item));
       if (entry.route === 'board_frame') {
-        if (typeof ctx.storyAtom?.boardInputs !== 'function') throw coded('board_context_unavailable', 409, { reason: 'current_source_unavailable' });
-        let current;
-        try {
-          current = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id: wave.workspace_id, time_point: entry.time_point });
-        } catch (error) {
-          if (error.message === 'story_atom_unavailable') throw error;
-          throw coded('board_context_unavailable', 409, { reason: 'current_source_unavailable' });
+        const source = entry.board_context ? await currentBoardSource(ctx, project_id, wave.workspace_id, entry.time_point) : null;
+        if (!source) {
+          // The board's source cannot be read now: the redo keeps its note and goes on the legacy prompt path, named as a warning.
+          entry = withoutBoardContext(entry);
+          warnings.push({ code: 'board_context_unavailable', item: row.item });
+        } else {
+          if (!boardContextMatchesProvided(entry.board_context, source.board_context)) {
+            throw coded('board_context_changed', 409, { board: entry.node, time_point: entry.time_point });
+          }
+          // Preserve the exact original prompt snapshot, but bind preparation to the complete current canonical basis.
+          entry.board_context_version = source.board_context_version;
+          entry.board_source_sha256 = source.board_source_sha256;
+          entry.board_basis_sha256 = source.board_basis_sha256;
         }
-        const source = freezeBoardContext(current?.time_points, entry.time_point);
-        if (!boardContextMatchesProvided(entry.board_context, source.board_context)) {
-          throw coded('board_context_changed', 409, { board: entry.node, time_point: entry.time_point });
-        }
-        // Preserve the exact original prompt snapshot, but bind preparation to the complete current canonical basis.
-        entry.board_context_version = source.board_context_version;
-        entry.board_source_sha256 = source.board_source_sha256;
-        entry.board_basis_sha256 = source.board_basis_sha256;
       }
       priced.push(priceSlot(wave.workspace_id, entry));
     }
@@ -191,7 +211,7 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
     // A job retried in the same wave (one cancelled, one ingested) is two rows of ONE item: redone once (a wave's item keys are unique).
     const items = [...new Map(priced.map(i => [i.key, i])).values()];
     const wave_kind = redoWaveOf(items.map(i => i.route));
-    if (wave_kind === 'references') await assertStyleConfirmed(ctx, project_id, wave.workspace_id);
+    if (wave_kind === 'references') warnings.push(...await assertStyleConfirmed(ctx, project_id, wave.workspace_id));
     const sorted = [...decisions].sort(byItem);
     const idempotency_key = 'review-' + createHash('sha256').update(canonicalJson({ wave_id, decisions: sorted })).digest('hex').slice(0, 40);
     redo = await ctx.repo.wave(ctx.owner, 'request', { project_id, workspace_id: wave.workspace_id, wave: wave_kind, items, idempotency_key });
@@ -201,7 +221,7 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
   // A board with a frame or the board itself sent back is approved again only after its redo is reviewed.
   for (const board of new Set(rejected.filter(r => r.role === 'frame' || r.role === 'storyboard').map(r => r.node)))
     await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id: wave.workspace_id, board, approved: false });
-  return { project_id, workspace_id: wave.workspace_id, wave_id, decided: decisions.length, rejected: rejected.length, redo };
+  return { project_id, workspace_id: wave.workspace_id, wave_id, decided: decisions.length, rejected: rejected.length, redo, warnings };
 }
 
 // STORYBOARD APPROVAL: the person approves a board once every frame of it is kept. Records approval only; spends nothing.
@@ -215,7 +235,7 @@ export async function approveStoryboard(ctx, { project_id, workspace_id, board }
     let boardTps = [board];
     if (ctx.storyAtom?.boardInputs) {
       try {
-        const bi = await ctx.storyAtom.boardInputs({ project_id, workspace_id, time_point: board });
+        const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: board });
         if (Array.isArray(bi?.time_points) && bi.time_points.length) {
           boardTps = bi.time_points.map(t => t.time_point ?? t.id).filter(Boolean);
         }
@@ -232,20 +252,21 @@ export async function approveStoryboard(ctx, { project_id, workspace_id, board }
     const badFrames = foundFrames
       .filter(({ frame }) => Array.isArray(frame?.association_meta?.problems) && frame.association_meta.problems.length > 0)
       .map(({ tp }) => `${board}:${tp}`);
-    if (badFrames.length) throw coded('frames_not_approved', 409, { board, frames: badFrames });
+    const warnings = badFrames.length ? [{ code: 'frames_not_approved', frames: badFrames }] : [];
     await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id, board, approved: true });
-    return { project_id, workspace_id, board, approved: true, frames: boardTps.length, shared_pool: true };
+    return { project_id, workspace_id, board, approved: true, frames: boardTps.length, shared_pool: true, warnings };
   }
   const open = frames.filter(d => d.decision !== 'keep').map(d => d.item).sort();
-  if (open.length) throw coded('frames_not_approved', 409, { board, frames: open });
+  const warnings = open.length ? [{ code: 'frames_not_approved', frames: open }] : [];
   await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id, board, approved: true });
-  return { project_id, workspace_id, board, approved: true, frames: frames.length };
+  return { project_id, workspace_id, board, approved: true, frames: frames.length, warnings };
 }
 
 // THE GATE (MEDIA_LOCKED §7): a clip of a board starts only when the board is approved. jobs.js calls it in prepare, before
 // anything is stored or submitted. Routes not in STORYBOARD_GATED_ROUTES are not affected.
-export async function assertStoryboardApproved(ctx, p) {
-  if (!STORYBOARD_GATED_ROUTES.has(p.route)) return;
+// Returns the advisory warnings ([] when clear). With strict, an unapproved board throws storyboard_not_approved instead.
+export async function assertStoryboardApproved(ctx, p, { strict = false } = {}) {
+  if (!STORYBOARD_GATED_ROUTES.has(p.route)) return [];
   const refuse = (reason) => coded('storyboard_not_approved', 409, { board: p.node ?? null, route: p.route, reason });
   // One key on both sides: an approval is stored under (workspace_id, board) and read under the same pair. The clip is linked
   // under its association, so an association that names another workspace or board is refused before anything is read.
@@ -254,7 +275,11 @@ export async function assertStoryboardApproved(ctx, p) {
   if (p.association?.workspace_id != null && p.association.workspace_id !== workspace_id) throw refuse('workspace_mismatch');
   if (p.association?.node != null && p.association.node !== board) throw refuse('board_mismatch');
   const state = await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id: p.project_id, workspace_id, board });
-  if (state?.approved !== true) throw refuse('not_approved');
+  const warnings = [];
+  if (state?.approved !== true) {
+    if (strict) throw refuse('not_approved');
+    warnings.push({ code: 'storyboard_not_approved', message: 'This board is not approved yet; the clip is prepared anyway and still needs its price approved.', board, route: p.route });
+  }
   // The approval covers this board only: every internal board input must be linked under the approved node as its board
   // (a board approved here cannot feed a clip of another board).
   const boardInputs = [];
@@ -262,9 +287,10 @@ export async function assertStoryboardApproved(ctx, p) {
     const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: input.media_id });
     if (isBoardMedia(media)) boardInputs.push(input.media_id);
   }
-  if (!boardInputs.length) return;
+  if (!boardInputs.length) return warnings;
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links;
   for (const media_id of boardInputs) {
     if (!links.some(l => l.media_id === media_id && isBoardLink(l))) throw refuse('board_input_not_of_board');
   }
+  return warnings;
 }

@@ -42,13 +42,13 @@ const prep = (route, extra = {}) => ({ project_id: PROJECT, idempotency_key: 'fi
 // ---------------------------------------------------------------- fD: the story gate (row 2.0) beside the style gate
 const fakeGraph = graph => ({ storyAtom: { graphFields: async () => graph }, owner: OWNER });
 
-test('fD: a references wave needs the story confirmed as well as the style (story_not_confirmed); both set passes', async () => {
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: false }), PROJECT, WS),
-    err => err.message === 'story_not_confirmed' && err.status === 409 && err.details.reason === 'story_not_confirmed');
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: media('s') }), PROJECT, WS), err => err.message === 'story_not_confirmed');
+test('fD: a references wave needs the story confirmed as well as the style (story_not_confirmed, an advisory warning); both set has none', async () => {
+  const unconfirmed = await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: false }), PROJECT, WS);
+  assert.deepEqual(unconfirmed.map(w => [w.code, w.reason]), [['story_not_confirmed', 'story_not_confirmed']]);
+  assert.deepEqual((await assertStyleConfirmed(fakeGraph({ style_ref: media('s') }), PROJECT, WS)).map(w => w.code), ['story_not_confirmed']);
   // The style is checked first: no style means style_not_confirmed, whatever the story says.
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: null, story_confirmed: true }), PROJECT, WS), err => err.message === 'style_not_confirmed');
-  await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: true }), PROJECT, WS);
+  assert.deepEqual((await assertStyleConfirmed(fakeGraph({ style_ref: null, story_confirmed: true }), PROJECT, WS)).map(w => w.code), ['style_not_confirmed']);
+  assert.deepEqual(await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: true }), PROJECT, WS), []);
 });
 
 // ---------------------------------------------------------------- fC: a state served by a twin's media is not priced

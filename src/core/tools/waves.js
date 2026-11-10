@@ -26,15 +26,18 @@ const arrangementPreviewOf = items => (items ?? [])
 const boardWarningsOf = items => (items ?? [])
   .filter(i => i.board_warnings)
   .map(i => ({ item: i.key, node: i.node, ...i.board_warnings }));
+// Advisory warnings of a wave: ready when none is open; codes name what is still open (the wave can be approved anyway).
+const readinessOf = warnings => ({ ready: warnings.length === 0, codes: [...new Set(warnings.map(w => w.code))] });
+const warningSentence = warnings => (warnings.length ? ' Not ready yet: ' + readinessOf(warnings).codes.join(', ') + ', which the person should settle before the clips run.' : '');
 
 async function count(ctx, p) {
-  const { items: rawItems, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
+  const { items: rawItems, unrouted, warnings } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave, { kinds: p.kinds, include: p.include, exclude: p.exclude });
   const propGridNodes = new Set(rawItems.filter(it => it.route === 'prop_grid' || it.slot === 'prop_grid').map(it => it.node));
   const items = (p.wave === 'references' && !p.kinds?.includes('prop') && !p.include?.length)
     ? rawItems.filter(it => !(it.kind === 'reference' && (it.route === 'prop_base' || it.slot === 'prop_base') && !propGridNodes.has(it.node)))
     : rawItems;
   const chosen = selected(items, p);
-  return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
+  return { all: items.length, items: chosen, unrouted, warnings, ...estimate(chosen) };
 }
 // What the APPROVE widget needs to approve exactly this manifest (through Story Atom, which hands it to Morpheus Wire).
 // The press's binding includes the project and workspace (press contract).
@@ -52,7 +55,7 @@ const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, 
 const GENERATE_ALL_WAVES = ['references', 'storyboards', 'output'];
 const LATER = new Set(['CAST_SHEET_MISSING', 'WARDROBE_SHEET_MISSING', 'LOCATION_SHEET_MISSING', 'STATE_SHEET_MISSING', 'STORYBOARD_MISSING']);
 async function generateAll(ctx, p) {
-  const items = [], unrouted = [], later = [], counts = {};
+  const items = [], unrouted = [], later = [], counts = {}, warnings = [];
   let identities = null;
   for (const wave of GENERATE_ALL_WAVES) {
     let found;
@@ -63,12 +66,18 @@ async function generateAll(ctx, p) {
         const propGridNodes = new Set(found.items.filter(it => it.route === 'prop_grid' || it.slot === 'prop_grid').map(it => it.node));
         found = { ...found, items: found.items.filter(it => !(it.kind === 'reference' && (it.route === 'prop_base' || it.slot === 'prop_base') && !propGridNodes.has(it.node))) };
         if (found.items.length) {
-          await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
+          warnings.push(...await assertStyleConfirmed(ctx, p.project_id, p.workspace_id));
           const style_ref = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id, node: null }))?.style_ref;
           identities = await fillRest(ctx, { project_id: p.project_id, workspace_id: p.workspace_id, items: found.items, style_ref });
         }
       } else {
         found = await waveItems(ctx, p.project_id, p.workspace_id, wave);
+        // A storyboards wave with a cast member who has no sheet is not counted yet: the whole wave goes to later, as its refusal did before.
+        const castMissing = (found.warnings ?? []).find(w => w.code === 'CAST_SHEET_MISSING');
+        if (castMissing) {
+          later.push({ wave, reason: 'CAST_SHEET_MISSING', details: { reason: 'CAST_SHEET_MISSING', cast: castMissing.cast, board: castMissing.board } });
+          continue;
+        }
         if (wave === 'output' && found.items.length && later.some(l => l.wave === 'storyboards')) {
           later.push({ wave, reason: 'STORYBOARD_MISSING', details: { boards: found.items.map(i => i.node) } });
           continue;
@@ -82,6 +91,7 @@ async function generateAll(ctx, p) {
     counts[wave] = found.items.length;
     items.push(...found.items.map(it => ({ ...it, wave_kind: wave })));
     unrouted.push(...found.unrouted);
+    warnings.push(...(found.warnings ?? []));
   }
   const ordered = [...new Map(buildOrder(items).map(i => [i.key, i])).values()];
   const unique = [];
@@ -92,21 +102,21 @@ async function generateAll(ctx, p) {
     later.push({ wave: item.wave_kind, item: item.key, node: item.node, route: item.route, ...refusal });
   }
   const laterText = later.map(l => l.item ? l.item + ' (' + l.code + ': ' + l.details.missing.join(', ') + ')' : l.wave + ' (' + l.reason + ')').join(', ');
-  if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted, ...(identities ? { identities } : {}) },
-    summary: (later.length ? 'Nothing can be priced yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' No approval is needed.' };
+  if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted, warnings, readiness: readinessOf(warnings), ...(identities ? { identities } : {}) },
+    summary: (later.length ? 'Nothing can be priced yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' No approval is needed.' + warningSentence(warnings) };
   // The wave is labelled by what it holds: the one kind its items share, else the earliest kind among them (items keep their own stage).
   const kind = GENERATE_ALL_WAVES.find(k => unique.some(i => i.wave_kind === k));
   const frozen = unique.map(({ wave_kind: _kind, ...item }) => item);
   const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: kind, items: frozen, idempotency_key: p.idempotency_key });
   const e = estimate(w.items);
   const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
-  return { data: { ...w, handle: w.wave_id, unit: e.unit, total: { estimate_credits: Number(w.estimate_credits), unit: e.unit, items: w.items.length }, counts, later, unrouted, ...(identities ? { identities } : {}),
+  return { data: { ...w, handle: w.wave_id, unit: e.unit, total: { estimate_credits: Number(w.estimate_credits), unit: e.unit, items: w.items.length }, counts, later, unrouted, warnings, readiness: readinessOf(warnings), ...(identities ? { identities } : {}),
     price_source: e.price_source, list: lines, approve: approve(w) },
   summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
     (identities?.explored.length ? String.fromCharCode(10) + 'First pictures made and linked: ' + identities.explored.map(e => e.node).join(', ') + '.' : '') +
     (identities?.failed.length ? String.fromCharCode(10) + 'First picture not made: ' + identities.failed.map(f => f.node + ' (' + f.code + ')').join(', ') + '.' : '') +
     (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + laterText + '.' : '') +
-    String.fromCharCode(10) + 'Nothing runs until the whole list is approved (handle ' + w.wave_id + ').' };
+    String.fromCharCode(10) + 'Nothing runs until the whole list is approved (handle ' + w.wave_id + ').' + warningSentence(warnings) };
 }
 
 export const waveTools = [
@@ -126,16 +136,17 @@ export const waveTools = [
       'After approval each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
-      if (p.wave === 'references') await assertStyleConfirmed(ctx, p.project_id, p.workspace_id);
+      const warnings = p.wave === 'references' ? await assertStyleConfirmed(ctx, p.project_id, p.workspace_id) : [];
       const e = await count(ctx, p);
-      if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make' },
-        summary: 'Nothing in this wave is missing; no approval is needed.' };
+      warnings.push(...e.warnings);
+      if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make', warnings, readiness: readinessOf(warnings) },
+        summary: 'Nothing in this wave is missing; no approval is needed.' + warningSentence(warnings) };
       const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
       const issues = promptIssuesOf(w.items ?? e.items);
       const arrangement_preview = arrangementPreviewOf(w.items ?? e.items);
       const board_warnings = boardWarningsOf(w.items ?? e.items);
-      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), approve: approve(w) },
-        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' };
+      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, warnings, readiness: readinessOf(warnings), ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), approve: approve(w) },
+        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' + warningSentence(warnings) };
     },
   },
   {
@@ -193,7 +204,8 @@ export const reviewTools = [
     run: async (ctx, p) => {
       const data = await submitReview(ctx, p);
       return { data: { ...data, ...(data.redo ? { approve: approve(data.redo) } : {}) },
-        summary: 'Recorded ' + plural(data.decided, 'decision') + (data.redo ? '; redo of ' + plural(data.rejected, 'item') + ' waiting for approval.' : '; nothing to redo.') };
+        summary: 'Recorded ' + plural(data.decided, 'decision') + (data.redo ? '; redo of ' + plural(data.rejected, 'item') + ' waiting for approval.' : '; nothing to redo.') +
+          (data.warnings.length ? ' Advisory: ' + data.warnings.map(w => w.code).join(', ') + '.' : '') };
     },
   },
   {
@@ -202,7 +214,8 @@ export const reviewTools = [
     input: z.object({ project_id: projectId, workspace_id: workspaceId, board: nodeId }).strict(),
     run: async (ctx, p) => {
       const data = await approveStoryboard(ctx, p);
-      return { data, summary: 'Storyboard ' + p.board + ' approved: ' + plural(data.frames, 'frame') + ' kept.' };
+      return { data, summary: 'Storyboard ' + p.board + ' approved: ' + plural(data.frames, 'frame') + ' kept.' +
+        (data.warnings.length ? ' Advisory: ' + data.warnings.flatMap(w => w.frames).join(', ') + ' not kept yet.' : '') };
     },
   },
 ];
