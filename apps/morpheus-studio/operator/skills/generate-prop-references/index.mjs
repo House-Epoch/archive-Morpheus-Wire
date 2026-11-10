@@ -1,5 +1,5 @@
 // Skill: generate-prop-references (MEDIA_LOCKED §5). LOWEST PRIORITY: cheap and fast, built last. Thin: maps the chosen props onto the chat
-// wave tool, wave "references", as request_approval (the card shows the price). The base is text only (Nano Banana 2.1, preset prop prompt, prop slice,
+// wave tool, wave "references", as request_approval (it runs at once; its cost is cost_info, information only). The base is text only (Nano Banana 2.1, preset prop prompt, prop slice,
 // style line). The state grid is one edit of that base (Nano Banana 2.1, one credit); the program cuts equal cells.
 import { PROJECT, NODE, checkInput, checkList, callTool, waveArgs } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
@@ -7,7 +7,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const PROP_REFERENCES = {
   name: 'generate-prop-references',
-  description: 'Makes the reference pictures of the chosen props: one isolated 1:1 base picture from text, and for props with states one state grid cut into equal cells. The person approves it on the card, which shows the price.',
+  description: 'Makes the reference pictures of the chosen props: one isolated 1:1 base picture from text, and for props with states one state grid cut into equal cells. It runs at once; its cost comes back as cost_info (information only).',
   input_schema: {
     type: 'object',
     properties: {
@@ -17,7 +17,7 @@ export const PROP_REFERENCES = {
     required: ['project_id', 'props'],
     additionalProperties: false,
   },
-  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. The card the person approves shows the price.',
+  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. Its cost comes back as cost_info (information only).',
 };
 
 /**

@@ -4,8 +4,8 @@
 // references wave. The press approves the free pictures it makes (Nik 2026-10-30: "It should just be auto-approved. Auto-approve
 // and go populate the graph"): each first picture (fill_fields explore, no paid press) is linked on its node at once, the way an
 // Approve press links it. Pictures go to the graph, not the chat (Nik: "the media should write directly to the graph and not in
-// chat"): the chat gets one closing list of what was saved. Paid work still waits: the references wave's card shows its
-// price for the person to approve.
+// chat"): the chat gets one closing list of what was saved. Paid work runs at once too: the references wave needs no price
+// approval (its cost comes back as cost_info, information only).
 // Every remaining item in one press (Nik 2026-10-30: "for the auto gen it should do all remaining items").
 //   fillRest({ ctx, store, user, project, runTool }) -> { made: [{ name, ok }], remaining, wave: { ok } | null }
 // The references request is recorded in the conversation the way a card press is (card-decision.mjs), so its card shows.
@@ -91,14 +91,14 @@ export async function fillRest({ ctx, store, user, project, runTool }) {
     await store.appendChat(user, project, [{ role: 'assistant', id: randomUUID().replace(/-/g, '').slice(0, 12), at: new Date().toISOString(),
       content: `Saved ${done.length} picture${done.length === 1 ? '' : 's'} to the story: ${done.join(', ') || 'none'}.` + (missed.length ? ` Not made: ${missed.join(', ')}.` : '') }]);
   }
-  // The references wave follows once every missing picture has a card; its own card shows the price and waits for the person.
+  // The references wave follows once every missing picture has a card; it runs at once (cost is information only).
   let wave = null;
   if (!remaining) {
     const args = { action: 'request_approval', wave: 'references', project_id: project };
     const out = await runTool(ctx, 'wave', JSON.stringify(args));
     const ready = Boolean(out?.ok) && out.data?.ready !== false;
     await record(store, user, project, 'wave', args, out, ready
-      ? 'The reference pictures are ready to make: their card shows the price and waits for your approval.'
+      ? 'The reference pictures are being made.'
       : `The reference pictures are not ready yet: ${String(out?.data?.tell ?? out?.data?.error ?? 'they could not be requested').slice(0, 300)}`);
     wave = { ok: ready };
   }

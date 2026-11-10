@@ -1,5 +1,5 @@
 // Skill: generate-location-references (MEDIA_LOCKED §4). Thin: maps the chosen location nodes onto the chat wave tool, wave "references",
-// as request_approval (the card shows the price). Step 1 (dollhouse, Nano Banana 2.1, text only), step 2 (perspective = icon, Nano Banana 2.1) and step 3
+// as request_approval (it runs at once; its cost is cost_info, information only). Step 1 (dollhouse, Nano Banana 2.1, text only), step 2 (perspective = icon, Nano Banana 2.1) and step 3
 // (final top-down, Nano Banana 2.1) are run by Morpheus Wire's route with the verbatim prompts. No drift check here (Nik, 2026-10-24).
 import { PROJECT, NODE, MEDIA, GROUNDING_NOTE, checkInput, checkList, callTool, waveArgs, linkGrounding, invalid } from '../media-calls.mjs';
 import { runTool } from '../../tools.mjs';
@@ -7,7 +7,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const LOCATION_REFERENCES = {
   name: 'generate-location-references',
-  description: 'Makes the reference pictures of the chosen locations: a top-down dollhouse (16:9), a perspective icon (1:1) and a final top-down (16:9), each from the location and everything it contains. Sub-locations get their own perspective and no top-down of their own. The person approves it on the card, which shows the price.',
+  description: 'Makes the reference pictures of the chosen locations: a top-down dollhouse (16:9), a perspective icon (1:1) and a final top-down (16:9), each from the location and everything it contains. Sub-locations get their own perspective and no top-down of their own. It runs at once; its cost comes back as cost_info (information only).',
   input_schema: {
     type: 'object',
     properties: {
@@ -22,7 +22,7 @@ export const LOCATION_REFERENCES = {
     required: ['project_id', 'locations'],
     additionalProperties: false,
   },
-  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. The card the person approves shows the price.',
+  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. Its cost comes back as cost_info (information only).',
 };
 
 /**

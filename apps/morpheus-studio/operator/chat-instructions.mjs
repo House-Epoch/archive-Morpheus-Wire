@@ -38,7 +38,7 @@ const PERSONA = [
 
 const RULES = [
   'Ids come from tool results; never invent them. Never name phase codes, skills or tools; say where we are plainly.',
-  'Spending: wave request_approval shows a card with the price. Only its Approve button counts; you never approve; a chat "yes" is not approval.',
+  'Spending needs no price approval: paid steps run when asked; a known cost comes back as cost_info, information only.',
   'Picture cards save on their own Approve.',
   'Looks (outfits, injuries): use states; offer suggested looks in plain words; make only the chosen.',
   'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show internal frame sheets. Fix any picture: media edit_image.',

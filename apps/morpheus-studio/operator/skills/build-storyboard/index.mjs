@@ -1,6 +1,6 @@
 // Skill: build-storyboard (MEDIA_LOCKED §7). The director board is INTERNAL ONLY: it is composed by Morpheus Wire, is never shown, previewed,
 // linked or downloadable, and never named to the person. The person sees storyboard FRAMES (one time point = one frame = 8 s). This entry
-// maps the chosen time points onto the chat wave tool, wave "storyboards": request_approval (the frames card, with its price).
+// maps the chosen time points onto the chat wave tool, wave "storyboards": request_approval (the wave runs at once; its cost is information only).
 // The one-shot four-frame edit (Nano Banana 2.1) and the internal composition run in Morpheus Wire after approval.
 // The person's review of the frames is reviewStoryboard: results reads the frames as one list, submit keeps or redoes each frame.
 // The storyboard is approved (approve_storyboard) once every frame of its board is kept; clips wait for kept frames and an approved storyboard, by design.
@@ -10,7 +10,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const BUILD_STORYBOARD = {
   name: 'build-storyboard',
-  description: 'Prepares the storyboard frames for up to four consecutive time points (one frame each, 8 seconds each, so a clip of at most 30 seconds (the last time point is trimmed to 6 s)). The person approves the frames on the card, which shows the price. Speaks of frames only.',
+  description: 'Prepares the storyboard frames for up to four consecutive time points (one frame each, 8 seconds each, so a clip of at most 30 seconds (the last time point is trimmed to 6 s)). The frames run at once; the cost comes back as cost_info (information only). Speaks of frames only.',
   input_schema: {
     type: 'object',
     properties: {
@@ -25,7 +25,7 @@ export const BUILD_STORYBOARD = {
     required: ['project_id', 'time_points'],
     additionalProperties: false,
   },
-  output: 'The wave card from the wave tool, for wave "storyboards": { wave_id, workspace_id, wave, state, estimate_credits, items, approve? }. Items are storyboard frames. The card the person approves shows the price.',
+  output: 'The wave card from the wave tool, for wave "storyboards": { wave_id, workspace_id, wave, state, estimate_credits, items, approve? }. Items are storyboard frames. The cost comes back as cost_info (information only); nothing waits for approval.',
 };
 
 /**

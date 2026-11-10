@@ -77,7 +77,7 @@ export function isQuickSave(name, args) {
   // A graph edit the person asked for (rename, fold, nest, ...): its plan or its change, never skipped for the tool budget (loop 8: a
   // fold the person spelled out was "not run" after two slow model rounds).
   if (name === 'skill') return a.action === 'run' && a.name === 'graph-edit' && (typeof a.input?.op === 'string' || Boolean(a.input?.forms));
-  // The card the person will approve, and their confirmation of the story (loop 8: a wave request was "not run" twice after the
+  // The wave the person asked for (it runs at once), and their confirmation of the story (loop 8: a wave request was "not run" twice after the
   // turn's tool budget went on reading).
   if (name === 'wave') return a.action === 'request_approval';
   if (name === 'review') return a.action === 'submit';

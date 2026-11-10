@@ -1,7 +1,7 @@
 // Skill: make-references (MEDIA_LOCKED §2). The orchestrating pipeline, run after suggest-states. Thin: it runs the steps in the locked order
 // through the chat tools and adds no behaviour of its own:
 //   1. CONFIRM STATES: the person's chosen states (states tool, confirm). Only chosen states are ever made.
-//   2. DIFF, PRICE, APPROVAL: the wave tool, wave "references", request_approval. The service counts only what is missing or changed; the card it returns shows the price, and nothing is made before the person approves it.
+//   2. DIFF, RUN: the wave tool, wave "references", request_approval. The service counts only what is missing or changed; the wave runs at once and its cost comes back as cost_info (information only).
 // Generation, the basic checks, storing unmarked originals, dissection, linking run in Morpheus Wire after approval.
 // The walk of the results is reviewReferences: the chat review tool reads the finished wave as one list, and records keep or redo.
 import { PROJECT, NODE, WAVE_ID, DECISION, checkInput, checkList, checkDecisions, callTool, reviewArgs, waveArgs } from '../media-calls.mjs';
@@ -10,7 +10,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const MAKE_REFERENCES = {
   name: 'make-references',
-  description: 'Makes the reference pictures for a project in one pass: the chosen states are confirmed, the missing or changed references are priced as one wave, and the person approves that wave once. Scope is all references, or the chosen nodes. Rejected pictures are redone alone afterwards.',
+  description: 'Makes the reference pictures for a project in one pass: the chosen states are confirmed, the missing or changed references run as one wave at once (its cost is information only). Scope is all references, or the chosen nodes. Rejected pictures are redone alone afterwards.',
   input_schema: {
     type: 'object',
     properties: {
@@ -23,7 +23,7 @@ export const MAKE_REFERENCES = {
     required: ['project_id', 'scope'],
     additionalProperties: false,
   },
-  output: '{ steps: [the states confirm result, when there were confirmed states], wave: the approval card, which shows the price }. Nothing is generated before the person approves it.',
+  output: '{ steps: [the states confirm result, when there were confirmed states], wave: the wave result with its cost_info }. The wave runs at once.',
 };
 
 /**
@@ -46,7 +46,7 @@ export async function makeReferences({ ctx, run = runTool, ...input } = {}) {
 /** What the chat agent is told about the walk of a finished references wave. */
 export const REVIEW_REFERENCES = {
   name: 'make-references-review',
-  description: 'Walks a finished references wave: results reads every picture as one list with one total; submit records keep or redo for each item. Only the redone pictures are made again, as one wave the person approves. REVIEW ASSIST: review each item against the time point\'s verbatim text, sheets and states, style reference, continuity and final_prompt; tell the person per item what matches and what contradicts and propose keep or redo with a note; advisory, the person decides, never auto-keep or spend on your own.',
+  description: 'Walks a finished references wave: results reads every picture as one list with one total; submit records keep or redo for each item. Only the redone pictures are made again, as one wave that runs at once. REVIEW ASSIST: review each item against the time point\'s verbatim text, sheets and states, style reference, continuity and final_prompt; tell the person per item what matches and what contradicts and propose keep or redo with a note; advisory, the person decides, never auto-keep or spend on your own.',
   input_schema: {
     type: 'object',
     properties: {
@@ -58,7 +58,7 @@ export const REVIEW_REFERENCES = {
     required: ['project_id', 'wave_id', 'action'],
     additionalProperties: false,
   },
-  output: 'results: the wave as the review tool returns it (one list, one total). submit: the decided count, and when anything was redone, the approval card of the redo wave.',
+  output: 'results: the wave as the review tool returns it (one list, one total). submit: the decided count, and when anything was redone, the result of the redo wave.',
 };
 
 /**

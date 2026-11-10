@@ -396,7 +396,7 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.doesNotMatch(s, /story-atom, morpheus-agents/);
   assert.match(SYSTEM(P, []), /read_skill names: none available\./);
   assert.match(s, /verbatim/);
-  assert.match(s, /Only its Approve button counts/);
+  assert.match(s, /Spending needs no price approval: paid steps run when asked; a known cost comes back as cost_info, information only\./);
   // One image path: the low-quality sketches (EJ). The paid single-image tool is gone.
   assert.doesNotMatch(s, /generate_image|image_status/);
   assert.match(SYSTEM(null, []), /No project is open/);
@@ -740,7 +740,8 @@ test('check guard: does not fire for a note that is not a correction', async () 
 
 test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
   const s = SYSTEM(P, []);
-  assert.match(s, /you never approve; a chat "yes" is not approval/i);
+  assert.match(s, /Spending needs no price approval: paid steps run when asked; a known cost comes back as cost_info, information only\./);
+  assert.doesNotMatch(s, /you never approve|a chat "yes" is not approval/i);
 });
 
 test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {

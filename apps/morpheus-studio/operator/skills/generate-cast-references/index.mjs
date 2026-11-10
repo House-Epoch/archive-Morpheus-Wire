@@ -1,5 +1,5 @@
 // Skill: generate-cast-references (MEDIA_LOCKED §3). Thin: maps the chosen cast nodes onto the chat wave tool, wave "references", as
-// request_approval (the person's approval card, which shows the price). The sheet is made by Morpheus Wire's route:
+// request_approval (the wave runs at once; its cost comes back as cost_info, information only). The sheet is made by Morpheus Wire's route:
 // the locked cast template (Figma 168:2247, static asset), the style reference image from the L6 expression node, the cast fields
 // and the verbatim preset prompt. No prompt, route or pixel is built here.
 import { PROJECT, NODE, checkInput, checkList, callTool, waveArgs } from '../media-calls.mjs';
@@ -8,7 +8,7 @@ import { runTool } from '../../tools.mjs';
 /** What the chat agent is told about the skill. */
 export const CAST_REFERENCES = {
   name: 'generate-cast-references',
-  description: 'Makes the base reference sheet of each chosen cast member, cell by cell: seven single pictures (front, back, portrait, eyes, both profiles, back of head) placed into the cast guide and cut into exact pieces; the portrait is the thumbnail. The person approves it on the card, which shows the price.',
+  description: 'Makes the base reference sheet of each chosen cast member, cell by cell: seven single pictures (front, back, portrait, eyes, both profiles, back of head) placed into the cast guide and cut into exact pieces; the portrait is the thumbnail. It runs at once; its cost comes back as cost_info (information only).',
   input_schema: {
     type: 'object',
     properties: {
@@ -18,7 +18,7 @@ export const CAST_REFERENCES = {
     required: ['project_id', 'cast'],
     additionalProperties: false,
   },
-  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. The card the person approves shows the price.',
+  output: 'The wave card from the wave tool: { wave_id, workspace_id, wave: "references", state, estimate_credits, items, approve? }. Its cost comes back as cost_info (information only).',
 };
 
 /**
