@@ -217,7 +217,10 @@ test('with worlds off, or another project, nothing happens', async () => {
 });
 
 test('a place that already has a world is not built again', async () => {
-  const ctx = { spatial: {}, worldWriter: {}, worldProjects: null, owner: 'o', repo: { media: async () => ({ links: [{ slot: WORLD_SLOTS.top, is_stale: false, association_meta: { made_with: WORLD_PROCESS } }] }) } };
+  // The ensure reads the place's graph slice first since Phase 6 (the stored world is checked against it), so the ctx
+  // carries Story Atom; a world stored before graph fingerprints counts as matching its slice.
+  const ctx = { spatial: {}, worldWriter: {}, worldProjects: null, owner: 'o', repo: { media: async () => ({ links: [{ slot: WORLD_SLOTS.top, is_stale: false, association_meta: { made_with: WORLD_PROCESS } }] }) },
+    storyAtom: { graphFields: async () => ({ location: place }), raiseFlag: async () => {} } };
   assert.equal(await ensureLocationWorld(ctx, { project_id: 'p', node: 'n' }), null);
 });
 

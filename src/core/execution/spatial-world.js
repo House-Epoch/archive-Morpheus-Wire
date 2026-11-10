@@ -267,6 +267,36 @@ export function spatialProjects(env) {
   return list.length ? new Set(list) : null;
 }
 
+// The staging loops' round caps are workflow parameters (Phase 6): how many writer rounds a world or a scene build may
+// take before it must stop, set by the deployment, with small defaults — never an open-ended self-judged loop.
+export function spatialRounds(env) {
+  const cap = (v, dflt) => { const n = Number(v); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : dflt; };
+  return { world: cap(env.SPATIAL_WORLD_ROUNDS, 8), scene: cap(env.SPATIAL_SCENE_ROUNDS, 5) };
+}
+
+// A world is a derived cache of its location's graph slice (Phase 6): this fingerprint of the slice it was built from is
+// stamped on the stored world, and a later build whose graph slice fingerprints differently has a stale world. The
+// comparison is over the build inputs only — the graph's words for the place and its picked reference picture — so it
+// judges nothing about the place; it only notices that what the world was made from has changed.
+export function worldGraphBasis({ project_id, workspace_id, location, reference }) {
+  const serialized = stableJson({
+    project_id, workspace_id: workspace_id ?? null, location: location ?? null,
+    reference_sha256: reference?.bytes ? sha256(reference.bytes) : null, world_process: WORLD_PROCESS,
+  });
+  return typeof serialized === 'string' ? sha256(serialized) : null;
+}
+
+// Whether the place's stored world still matches the graph as it now stands, without building anything: a world with
+// no stored fingerprint (stored before fingerprints, or placed by hand) counts as matching, as in ensureLocationWorld.
+export async function worldGraphCurrent(ctx, { project_id, workspace_id, node }) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
+  const storedBasis = links.find((l) => l.slot === WORLD_SLOTS.top && !l.is_stale)?.association_meta?.graph_basis ?? null;
+  if (!storedBasis) return true;
+  const { location, reference } = await worldInputs(ctx, { project_id, workspace_id, node, links });
+  const basis = worldGraphBasis({ project_id, workspace_id, location, reference });
+  return !basis || basis === storedBasis;
+}
+
 // One Luna call on OpenAI's Responses API, continuing from the last answer. Medium effort by default, a setting.
 export function lunaWriter(env, fetchImpl = globalThis.fetch, log = () => {}) {
   if (!env.OPENAI_API_KEY) return null;
@@ -328,7 +358,7 @@ export async function storeWorld(ctx, { project_id, workspace_id, node, made }) 
     bundle: await storeDerived(ctx, project_id, { bytes: await packJson(made.bundle), filename: 'world_bundle.png', mime_type: 'image/png', kind: 'morpheus.spatial_world/v1', internal: true }),
   };
   for (const [part, media_id] of Object.entries(stored)) {
-    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, made_with: WORLD_PROCESS, ...(part === 'view' && made.camera ? { camera: made.camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
+    await linkMedia(ctx, project_id, { node, media_id, role: 'board', slot: WORLD_SLOTS[part], workspace_id: workspace_id ?? null, association_meta: { legend: made.legends?.[part] ?? made.legend, made_with: WORLD_PROCESS, ...(made.graph_basis ? { graph_basis: made.graph_basis } : {}), ...(part === 'view' && made.camera ? { camera: made.camera } : {}) } }, { idempotency_key: ('world-' + part + '-' + media_id).slice(0, 100) });
   }
   ctx.log?.({ event: 'spatial_world_made', node, rounds: made.rounds, lookRounds: made.lookRounds, finished: made.finished });
   return stored;
@@ -373,7 +403,8 @@ async function reshootOffShape(ctx, { project_id, workspace_id, node, links }) {
 
 // Before a location's first picture: build its world once, store it, and link its two shots as that location's grounding.
 // Does nothing when worlds are off, or the place already has a current world whose shots are 16:9. A world from an older process is
-// built again and the old one retired, so scenes stage again in the new one. A failure is flagged and stops the item, which stays
+// built again and the old one retired, so scenes stage again in the new one. A world whose graph slice has changed since it was
+// built (its stored fingerprint no longer matches the graph) is likewise built again from the new slice and retired. A failure is flagged and stops the item, which stays
 // retryable: it never falls back to the text path. Concurrent items for one place share the one run.
 export async function ensureLocationWorld(ctx, { project_id, workspace_id, node }) {
   if (!ctx.spatial || !ctx.worldWriter || !node) return null;
@@ -384,8 +415,14 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
   let cachedFailure = false;
   const run = (async () => {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links ?? [];
-    if (hasCurrentWorld(links)) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
     const { location, reference } = await worldInputs(ctx, { project_id, workspace_id, node, links });
+    // The world is a derived cache of the graph slice above (Phase 6): a stored world whose slice fingerprint no longer
+    // matches the graph as it now stands is stale, however new its process is, and the place is built again from the new
+    // slice. A world stored before fingerprints were kept counts as matching.
+    const graphBasis = worldGraphBasis({ project_id, workspace_id, location, reference });
+    const storedBasis = links.find((l) => l.slot === WORLD_SLOTS.top && !l.is_stale)?.association_meta?.graph_basis ?? null;
+    const graphStale = Boolean(graphBasis && storedBasis && storedBasis !== graphBasis);
+    if (hasCurrentWorld(links) && !graphStale) return reshootOffShape(ctx, { project_id, workspace_id, node, links });
     const parent = location?.node;
     const revision = links.filter(l => Object.values(WORLD_SLOTS).includes(l.slot)).map(l => ({
       slot: l.slot, media_id: l.media_id ?? null, stale: Boolean(l.is_stale), made_with: l.association_meta?.made_with ?? null,
@@ -411,10 +448,10 @@ export async function ensureLocationWorld(ctx, { project_id, workspace_id, node 
         throw coded(prior.code, prior.message, prior.details);
       }
     }
-    const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, log: (l) => { touchWavePreparation(ctx.wavePreparation); ctx.log?.({ ...l, node }); } });
-    const stored = await storeWorld(ctx, { project_id, workspace_id, node, made });
+    const made = await runWorldLoop({ client: ctx.spatial, luna: ctx.worldWriter, location, scope: '/world/' + node, reference, stopAfterRounds: ctx.worldRounds ?? WORLD_ROUNDS, log: (l) => { touchWavePreparation(ctx.wavePreparation); ctx.log?.({ ...l, node }); } });
+    const stored = await storeWorld(ctx, { project_id, workspace_id, node, made: { ...made, ...(graphBasis ? { graph_basis: graphBasis } : {}) } });
     const older = links.filter((l) => Object.values(WORLD_SLOTS).includes(l.slot) && !l.is_stale && l.media_id);
-    if (older.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('rebuilt-' + stored.bundle).slice(0, 100), items: older.map((l) => ({ node, media_id: l.media_id, reason: 'This world was built by an older process. The place was built again.' })) });
+    if (older.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: ('rebuilt-' + stored.bundle).slice(0, 100), items: older.map((l) => ({ node, media_id: l.media_id, reason: graphStale ? 'The place changed in the story graph. Its world was built again from the new graph.' : 'This world was built by an older process. The place was built again.' })) });
     return stored;
   })().catch(async (error) => {
     if (failureKey && terminalWorldFailure(error)) {

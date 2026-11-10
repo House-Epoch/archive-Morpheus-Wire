@@ -3,13 +3,14 @@
 // to the prompt as text. Whether the staging is right is Luna's call, never code's. Blind: story content comes from the graph.
 import { bytesOf, storeDerived } from '../compose/service.js';
 import { linkMedia } from './links.js';
-import { ensureLocationWorld, legendLines, packJson, unpackJson, WORLD_SLOTS } from './spatial-world.js';
+import { ensureLocationWorld, legendLines, packJson, unpackJson, worldGraphCurrent, WORLD_SLOTS } from './spatial-world.js';
 import sharp from 'sharp';
 
 const SCENE = 'scene_1';
 const SECONDS_PER_MOMENT = 4;
 export const SCENE_ROUNDS = 10;
 const GUIDE_SLOT = 'grounding_frame';
+export const OUTLINE_SLOT = 'grounding_outline';
 export const SCENE_SLOT = 'spatial_scene';
 
 const coded = (code, message) => Object.assign(new Error(message), { code });
@@ -46,17 +47,20 @@ export async function openScene(client, jobId, { scope, cast, moments }) {
   return { instructions: instructionsFor(scope, moments.length * SECONDS_PER_MOMENT, guides), content: [textPart(`THE BUILT PLACE\n${place}\n\nTHE CAST\n${JSON.stringify(cast, null, 1)}\n\nTHE MOMENTS, IN ORDER\n${list}`)] };
 }
 
-// The snapshots of the staged scene as they stand in the job, with the legend of each frame.
+// The snapshots of the staged scene as they stand in the job, with the legend of each frame. The render's depth pass of
+// each panel rides along when the engine wrote one: it is the frame's outline, the composition as shapes and edges.
 export async function sceneShots(client, jobId, count) {
   const panels = [];
+  const depths = [];
   for (let i = 1; i <= count; i++) {
     panels.push((await client.file(jobId, `storyboard_${SCENE}/panel_${String(i).padStart(2, '0')}.jpg`)).bytes);
+    depths.push(await client.file(jobId, `storyboard_${SCENE}/panel_${String(i).padStart(2, '0')}_depth.png`).then((f) => f.bytes).catch(() => null));
   }
   const legend = (await client.file(jobId, `video_${SCENE}/legend.txt`)).bytes.toString();
   const tags = await client.file(jobId, `video_${SCENE}/tags.json`).then((f) => JSON.parse(f.bytes.toString())).catch(() => null);
   const frameLegends = panels.map((_, i) => (tags?.frames?.[i]?.codes ? frameLegend(legend, tags.frames[i].codes) : legend));
   const drivingVideo = await client.file(jobId, `video_${SCENE}/${SCENE}_clean.mp4`).catch(() => client.file(jobId, `video_${SCENE}/${SCENE}.mp4`)).then(f => (f?.bytes?.length > 64 && f.bytes.subarray(4, 8).toString() === 'ftyp' ? f.bytes : null)).catch(() => null);
-  return { panels, legend, frameLegends, ...(drivingVideo ? { drivingVideo } : {}) };
+  return { panels, legend, frameLegends, depths, ...(drivingVideo ? { drivingVideo } : {}) };
 }
 
 export const newSceneState = () => ({ looks: 0, looked: false, jsx: null });
@@ -142,6 +146,12 @@ export async function storeScene(ctx, { project_id, workspace_id, bi, made }) {
   for (const [i, t] of (bi.time_points ?? []).entries()) {
     const media_id = await storeDerived(ctx, project_id, { bytes: await sharp(made.panels[i]).png().toBuffer(), filename: `snapshot_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
     await linkMedia(ctx, project_id, { node: t.time_point, media_id, role: 'board', slot: GUIDE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-' + media_id).slice(0, 100) });
+    // The depth pass of the same panel is the frame's outline reference (Phase 6): derived from the render itself, so the
+    // composition it describes can never disagree with the staged shot.
+    if (made.depths?.[i]) {
+      const outline_id = await storeDerived(ctx, project_id, { bytes: made.depths[i], filename: `depth_${i + 1}.png`, mime_type: 'image/png', kind: 'morpheus.spatial_render/v1' });
+      await linkMedia(ctx, project_id, { node: t.time_point, media_id: outline_id, role: 'board', slot: OUTLINE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend: legendLines(made.frameLegends?.[i] ?? legend) } }, { idempotency_key: ('scene-outline-' + outline_id).slice(0, 100) });
+    }
   }
   const stored = await storeDerived(ctx, project_id, { bytes: await packJson({ jsx: made.jsx, legend }), filename: 'scene_data.png', mime_type: 'image/png', kind: 'morpheus.spatial_scene/v1', internal: true });
   await linkMedia(ctx, project_id, { node: bi.node, media_id: stored, role: 'board', slot: SCENE_SLOT, workspace_id: workspace_id ?? null, association_meta: { legend, made_with: SCENE_PROCESS } }, { idempotency_key: ('scene-' + stored).slice(0, 100) });
@@ -166,11 +176,14 @@ export async function ensureBoardScene(ctx, { project_id, workspace_id, bi }) {
   const run = (async () => {
     const own = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: bi.node })).links ?? [];
     const done = own.find((l) => l.slot === SCENE_SLOT && !l.is_stale);
-    if (done && sceneIsCurrent(done, await worldLinkOf(ctx, project_id, place))) return legendLines(done.association_meta?.legend);
+    // A standing scene is kept only while its world still matches the graph (Phase 6): the world is a derived cache of
+    // the graph slice, so a graph change quietly retires the scene's world — and with it the scene — even though neither
+    // link was touched. When the graph has moved, the world is rebuilt first below and the scene staged again in it.
+    if (done && sceneIsCurrent(done, await worldLinkOf(ctx, project_id, place)) && await worldGraphCurrent(ctx, { project_id, workspace_id, node: place })) return legendLines(done.association_meta?.legend);
     await ensureLocationWorld(ctx, { project_id, workspace_id, node: place });
     const bundle = await storedWorldOf(ctx, project_id, place);
     if (!bundle) throw coded('world_missing', `No stored world for ${place}.`);
-    const made = await runSceneLoop({ client: ctx.spatial, luna: ctx.worldWriter, bundle, scope: '/world/' + place, cast: castOf(bi), moments: momentsOf(bi), log: (l) => ctx.log?.({ ...l, board: bi.node }) });
+    const made = await runSceneLoop({ client: ctx.spatial, luna: ctx.worldWriter, bundle, scope: '/world/' + place, cast: castOf(bi), moments: momentsOf(bi), stopAfterRounds: ctx.sceneRounds ?? SCENE_ROUNDS, log: (l) => ctx.log?.({ ...l, board: bi.node }) });
     return storeScene(ctx, { project_id, workspace_id, bi, made });
   })().catch(async (error) => {
     ctx.log?.({ event: 'spatial_scene_failed', board: bi.node, code: error.code ?? error.message });

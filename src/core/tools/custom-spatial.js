@@ -8,8 +8,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { nodeId, projectId, timePoint, workspaceId } from '../ids.js';
-import { hasFreshWorld, newWorldState, openWorld, runningWorlds, storeWorld, unpackJson, WORLD_ROUNDS, WORLD_SLOTS, worldInputs, worldLook, worldShots, worldTurn } from '../execution/spatial-world.js';
-import { boardPlace, castOf, momentsOf, newSceneState, openScene, runningScenes, SCENE_ROUNDS, SCENE_SLOT, sceneIsCurrent, sceneShots, sceneTurn, storeScene, storedWorldOf, worldLinkOf } from '../execution/spatial-scene.js';
+import { hasFreshWorld, newWorldState, openWorld, runningWorlds, storeWorld, unpackJson, WORLD_ROUNDS, WORLD_SLOTS, worldGraphBasis, worldInputs, worldLook, worldShots, worldTurn } from '../execution/spatial-world.js';
+import { boardPlace, castOf, momentsOf, newSceneState, openScene, OUTLINE_SLOT, runningScenes, SCENE_ROUNDS, SCENE_SLOT, sceneIsCurrent, sceneShots, sceneTurn, storeScene, storedWorldOf, worldLinkOf } from '../execution/spatial-scene.js';
 import { bytesOf } from '../compose/service.js';
 import { composePreStoryboardInputs } from './execution.js';
 
@@ -139,7 +139,7 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
       const place = (await ctx.spatial.tool(job, 'spatial_open', { target: scope })).text;
       const state = { ...newWorldState(), looked: true, lookRounds: 1 };
       const content = [...opened.content, { type: 'input_text', text: `THE PLACE AS IT STANDS\n${place}\n\nChange what is needed and send the whole place, move the camera, or answer DONE to leave it as it is.` }, ...worldLook(await worldShots(ctx.spatial, job, scope, null))];
-      const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state, base: links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale)?.media_id, startLooks: 1 };
+      const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: ctx.worldRounds ?? WORLD_ROUNDS, state, base: links.find((l) => l.slot === WORLD_SLOTS.bundle && !l.is_stale)?.media_id, startLooks: 1 };
       const { data, blocks } = reply(ctx, session, { content, shots: true }, { instructions: opened.instructions });
       if (spatial_tool && !turns.length) return customWorld(ctx, { project_id, workspace_id, session: data.session, spatial_tool });
       if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
@@ -147,7 +147,7 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
     }
     const job = await ctx.spatial.create();
     const opened = await openWorld(ctx.spatial, job, { location, scope, reference });
-    const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: WORLD_ROUNDS, state: newWorldState() };
+    const session = { kind: 'world', owner: ctx.owner, project_id, workspace_id, node, scope, job, rounds: 0, limit: ctx.worldRounds ?? WORLD_ROUNDS, state: newWorldState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
     if (spatial_tool && !turns.length) return customWorld(ctx, { project_id, workspace_id, session: data.session, spatial_tool });
     if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customWorld(ctx, { project_id, workspace_id, session: last.data.session, reply: t, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
@@ -189,13 +189,17 @@ export async function customWorld(ctx, { project_id, workspace_id, node, edit, s
   }
   if (session.base && state.lookRounds === session.startLooks) return unchanged(ctx, session, 'world');
   const oldWorld = session.base ? (await linksOf(session.node)).filter((l) => Object.values(WORLD_SLOTS).includes(l.slot) && !l.is_stale) : [];
+  // The stored world carries the fingerprint of the graph slice as it stands at this finish (Phase 6), so a later graph
+  // change to the place marks this world stale at its next ensure, whoever built it.
+  const worldSlice = await worldInputs(ctx, { project_id, workspace_id, node: session.node, links: await linksOf(session.node) });
+  const graphBasis = worldGraphBasis({ project_id, workspace_id, location: worldSlice.location, reference: worldSlice.reference });
   const stored = await finish(ctx, session, {
     running: runningWorlds,
     key: project_id + '|' + session.node,
     exists: session.base
       ? { code: 'world_changed', message: 'This world changed while you worked. Start again from the new version.', now: async () => (await worldLinkOf(ctx, project_id, session.node))?.media_id !== session.base }
       : { code: 'world_exists', message: 'Another writer finished this place first.', now: async () => hasFreshWorld(await linksOf(session.node)) },
-    store: async () => storeWorld(ctx, { project_id, workspace_id, node: session.node, made: { ...await worldShots(ctx.spatial, job, scope, state.camera), camera: state.camera, bundle: await ctx.spatial.bundle(job), rounds: session.rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished: Boolean(turn.finished) } }),
+    store: async () => storeWorld(ctx, { project_id, workspace_id, node: session.node, made: { ...await worldShots(ctx.spatial, job, scope, state.camera), camera: state.camera, bundle: await ctx.spatial.bundle(job), ...(graphBasis ? { graph_basis: graphBasis } : {}), rounds: session.rounds, lintRounds: state.lintRounds, lookRounds: state.lookRounds, finished: Boolean(turn.finished) } }),
   });
   if (session.base) {
     const reason = `The 3D world of ${session.node} was edited.`;
@@ -233,14 +237,14 @@ export async function customScene(ctx, { project_id, workspace_id, time_point: r
       const { jsx } = await unpackJson(await bytesOf(ctx, project_id, stored.media_id, { tagged: false }));
       const state = newSceneState();
       const shown = await sceneTurn({ client: ctx.spatial, jobId: job, count: moments.length, state, text: '```jsx\n' + jsx + '\n```' });
-      const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state, base: stored.media_id, startLooks: state.looks };
+      const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: ctx.sceneRounds ?? SCENE_ROUNDS, state, base: stored.media_id, startLooks: state.looks };
       const content = [...opened.content, { type: 'input_text', text: `THE SCENE AS IT STANDS\n${jsx}\n\nChange what is needed and send the whole scene, or answer DONE to leave it as it is.` }, ...shown.content];
       const { data, blocks } = reply(ctx, session, { content, shots: shown.shots }, { instructions: opened.instructions });
       if (spatial_tool && !turns.length) return customScene(ctx, { project_id, workspace_id, session: data.session, spatial_tool, render_video });
       if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
       return { summary: 'Custom scene opened for editing.', data, blocks };
     }
-    const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: SCENE_ROUNDS, state: newSceneState() };
+    const session = { kind: 'scene', owner: ctx.owner, project_id, workspace_id, time_point, board: bi.node, count: moments.length, job, rounds: 0, limit: ctx.sceneRounds ?? SCENE_ROUNDS, state: newSceneState() };
     const { data, blocks } = reply(ctx, session, { content: opened.content }, { instructions: opened.instructions });
     if (spatial_tool && !turns.length) return customScene(ctx, { project_id, workspace_id, session: data.session, spatial_tool, render_video });
     if (turns.length) { let last = { data }; for (const [idx, t] of turns.entries()) { if (!last.data?.session) break; last = await customScene(ctx, { project_id, workspace_id, session: last.data.session, reply: t, render_video, ...(idx === 0 && spatial_tool ? { spatial_tool } : {}) }); } return last; }
@@ -275,7 +279,7 @@ export async function customScene(ctx, { project_id, workspace_id, time_point: r
   const bi = await boardOf(session.time_point);
   const points = (bi.time_points ?? []).map((t) => t.time_point);
   const linksOn = async (at) => ((await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: at })).links ?? []).map((l) => ({ ...l, node: at }));
-  const oldScene = session.base ? [...(await linksOn(session.board)).filter((l) => l.slot === SCENE_SLOT && !l.is_stale), ...(await Promise.all(points.map(linksOn))).flat().filter((l) => l.slot === 'grounding_frame' && !l.is_stale)] : [];
+  const oldScene = session.base ? [...(await linksOn(session.board)).filter((l) => l.slot === SCENE_SLOT && !l.is_stale), ...(await Promise.all(points.map(linksOn))).flat().filter((l) => (l.slot === 'grounding_frame' || l.slot === OUTLINE_SLOT) && !l.is_stale)] : [];
   const legend = await finish(ctx, session, {
     running: runningScenes,
     key: project_id + '|' + session.board,

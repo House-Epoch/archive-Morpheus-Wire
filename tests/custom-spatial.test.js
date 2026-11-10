@@ -303,8 +303,8 @@ test('a custom scene finishes into the same slots as Luna, and regular runs then
   assert.equal(looked.blocks.length, 2);
   const done = await scene(ctx, looked.data.session, 'DONE');
   assert.equal(done.data.status, 'finished');
-  assert.deepEqual(slots(ctx, 'time_point_0001'), ['grounding_frame']);
-  assert.deepEqual(slots(ctx, 'time_point_0002'), ['grounding_frame']);
+  assert.deepEqual(slots(ctx, 'time_point_0001'), ['grounding_frame', 'grounding_outline']);
+  assert.deepEqual(slots(ctx, 'time_point_0002'), ['grounding_frame', 'grounding_outline']);
   assert.deepEqual(slots(ctx, board.node), [SCENE_SLOT]);
   assert.equal(ctx.links.find((l) => l.slot === SCENE_SLOT).association_meta.legend, 'A001 = Table');
   assert.equal(await ensureBoardScene(ctx, { ...ids, bi: board }), 'A001 = Table');

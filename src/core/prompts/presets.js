@@ -418,17 +418,19 @@ const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
 // castImages / propImages: { name, image } per picture sent, in the order the inputs are sent (image numbers follow that order): each person's
 // crop and each prop's cell, named so the prompt says which of them each image shows.
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, castImages = [], propImages = [], style = false, location = false, set = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, castImages = [], propImages = [], style = false, location = false, set = false, outline = false, previous = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l)) || castImages.length > 0;
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
   const setting = [clean(where), clean(time_of_day)].filter(Boolean).join(', ');
   let image = 1;
+  const outlineImage = outline ? ++image : 0;
   const personImages = castImages.map(() => ++image);
   const castImage = cast ? ++image : 0;
   const styleImage = style ? ++image : 0;
   const placeImage = location ? ++image : 0;
   const propNumbers = propImages.map(() => ++image);
+  const previousImage = previous ? ++image : 0;
   const setImage = set ? ++image : 0;
   // Only the frame's own time point: its text, nothing of the other cells of the board.
   const current = Array.isArray(board_context) ? board_context.find(cell => cell?.time_point === current_time_point) : null;
@@ -451,11 +453,13 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
   return join(
     `Edit image 1. Maintain the original geometry and shot angle to create a new scene${people ? ' with the actors' : ''}, as a new cinematic still, from the pre-conceptual placement and imaging in image 1${setting ? ', ' + setting : ''}.`,
     'Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure.',
+    outlineImage && `Image ${outlineImage} is the depth outline of image 1, the same shot drawn as shapes and edges: it fixes where each figure, wall and object sits and how large it is. Paint inside it.`,
     ...personImages.map((n, i) => `Image ${n} shows ${clean(castImages[i]?.name) || 'this person'}: their face, hair and clothes.`),
     castImage && `Image ${castImage} shows the actors: their faces, hair and clothes.`,
     styleImage && `Image ${styleImage} shows the film look.`,
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
     ...propNumbers.map((n, i) => `Image ${n} shows ${clean(propImages[i]?.name) || 'this prop'}: its shape, material and colour.`),
+    previousImage && `Image ${previousImage} is the accepted frame just before this one: continue from it. The same people, the same light, the same place, one moment later; what it shows as settled stays settled.`,
     // Frames 2 to 4 of a board: its painted frame 1, for the look of the set only (Nik 2026-11-05, benched in evidence/quick-wins/3-set-carry).
     setImage && `Image ${setImage} is an earlier frame of this same set, seen from another camera: take only the look of its walls, furniture, materials and light. It changes no position, size or framing in image 1.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',

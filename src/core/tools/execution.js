@@ -288,12 +288,14 @@ export async function storyboardPlan(bi, slotsOf) {
   // A cell's people and props are its frame manifest's visible ones, when every time point has one.
   const shown = manifests ? t => visibleOf(frameManifestOf(bi, t.time_point)) : null;
   for (const t of bi.time_points) {
-    const grounding = (await slotsOf(t.time_point)).slot('grounding_frame');
+    const tpSlots = await slotsOf(t.time_point);
+    const grounding = tpSlots.slot('grounding_frame');
+    const outline = tpSlots.slot('grounding_outline');
     const cleanSource = t.source ? subtractDialogue(t.source, t.dialogue) : '';
     const cleanAction = t.action ? (subtractDialogue(t.action, t.dialogue) || t.action) : '';
     time_points.push({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
       ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(cleanSource ? { source: cleanSource } : {}), ...(t.dialogue?.length ? { dialogue: t.dialogue } : {}),
-      cast: shown ? shown(t).cast : t.cast ?? [], props: shown ? shown(t).props : t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}), ...(grounding ? { grounding_media: grounding } : {}) });
+      cast: shown ? shown(t).cast : t.cast ?? [], props: shown ? shown(t).props : t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}), ...(grounding ? { grounding_media: grounding } : {}), ...(outline ? { outline_media: outline } : {}) });
   }
   const compose = {
     node: bi.node,
@@ -371,16 +373,16 @@ async function fillStyleRef(ctx, { project_id, workspace_id }, compose) {
 // Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only. A later frame whose
 // predecessor was kept also carries that accepted previous frame itself (previous): the sequential loop's continuity.
 // castRefs / propRefs: { name, media_id } per visible person (their front crop) and per visible prop (its cell), in the order they are sent.
-// Input order: render (when staged), each cast crop, the cast overflow sheet (sheets.cast), style, location sheet,
-// each prop cell, the accepted previous frame (when chained), set.
-export function boardFrameJob({ time_point, render, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, previous = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
+// Input order: render (when staged), its depth outline (when the render has one), each cast crop, the cast overflow
+// sheet (sheets.cast), style, location sheet, each prop cell, the accepted previous frame (when chained), set.
+export function boardFrameJob({ time_point, render, outline = null, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, previous = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   const named = refs => refs.map(({ name, media_id }) => ({ name, image: media_id }));
   return {
-    inputs: [...(render ? [{ media_id: render }] : []), ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(previous ? { previous_frame: true } : {}), ...(groups.length ? { groups } : {}),
+    inputs: [...(render ? [{ media_id: render }] : []), ...(outline ? [{ media_id: outline }] : []), ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(outline ? { outline: true } : {}), ...(set ? { set: true } : {}), ...(previous ? { previous_frame: true } : {}), ...(groups.length ? { groups } : {}),
       ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}),
       ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
@@ -487,9 +489,9 @@ async function prepareBoardFrameItem(ctx, p, request) {
     if (!media_id) media_id = (await currentSlots(ctx, project_id, c.node, workspace_id, (bi.cast ?? []).find(x => x.node === c.node)?.same_as_members)).slot('cast_turnaround') ?? null;
     refs.push({ node: c.node, name: c.name || c.node, media_id });
   }
-  // The frame takes at most FRAME_INPUT_CAP pictures: the render, the style, the location sheet, the set and the
-  // chained previous frame count too; people, then props, take the rest.
-  let room = FRAME_INPUT_CAP - (tp.grounding_media ? 1 : 0) - (style ? 1 : 0) - (compose.location ? 1 : 0) - (set ? 1 : 0) - (previous ? 1 : 0);
+  // The frame takes at most FRAME_INPUT_CAP pictures: the render, its outline, the style, the location sheet, the set
+  // and the chained previous frame count too; people, then props, take the rest.
+  let room = FRAME_INPUT_CAP - (tp.grounding_media ? 1 : 0) - (tp.outline_media ? 1 : 0) - (style ? 1 : 0) - (compose.location ? 1 : 0) - (set ? 1 : 0) - (previous ? 1 : 0);
   const withRef = refs.filter(r => r.media_id);
   const allFit = withRef.length === refs.length && refs.length <= room;
   const castRefs = allFit ? withRef : withRef.slice(0, Math.max(0, room - 1));
@@ -511,7 +513,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
     ? legendShowing(legend, { people: billed.map(c => c.name), props: (shown.props).map(n => compose.props.find(x => x.node === n)?.name).filter(Boolean) })
     : legend;
   const job = boardFrameJob({
-    time_point, render: tp.grounding_media, legend: frameLegend, sheets, castRefs, propRefs, style, set, previous, dissect: promptDissect, workspace_id,
+    time_point, render: tp.grounding_media, outline: tp.outline_media ?? null, legend: frameLegend, sheets, castRefs, propRefs, style, set, previous, dissect: promptDissect, workspace_id,
     groups: frameGroups(frameLegend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
   });
   const frameWarnings = [

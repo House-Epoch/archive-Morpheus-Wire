@@ -25,7 +25,7 @@ import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { openaiImages } from './execution/openai-images.js';
 import { replicateImages } from './execution/replicate-images.js';
 import { spatialClient } from './execution/spatial-client.js';
-import { lunaWriter, spatialProjects } from './execution/spatial-world.js';
+import { lunaWriter, spatialProjects, spatialRounds } from './execution/spatial-world.js';
 import { openaiVideoPrompter } from './execution/video-prompt.js';
 import { openaiTrailerPlanner } from './execution/trailer.js';
 import { nativeHiggsfield } from './execution/native-higgsfield.js';
@@ -111,6 +111,8 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   const spatial = spatialClient(env, globalThis.fetch, log);
   const worldWriter = spatial ? lunaWriter(env, globalThis.fetch, log) : null;
   const worldProjects = spatialProjects(env);
+  // The staging loops' round caps (Phase 6): workflow parameters from the deployment, small defaults.
+  const { world: worldRounds, scene: sceneRounds } = spatialRounds(env);
   // The clip's video prompt, one OpenAI vision call per director board (execution/video-prompt.js, Nik 2026-10-31); null when OPENAI_API_KEY is not set.
   videoPrompter ??= openaiVideoPrompter(env);
   trailerPlanner ??= openaiTrailerPlanner(env);
@@ -168,7 +170,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { env, spatial, worldWriter, worldProjects, repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, trailerPlanner, higgsfield, log };
+  const deps = { env, spatial, worldWriter, worldProjects, worldRounds, sceneRounds, repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, trailerPlanner, higgsfield, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;
