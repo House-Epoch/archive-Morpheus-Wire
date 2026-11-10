@@ -57,6 +57,9 @@ test('WP5 audit: presence lists Marilyn Monroe and the mention-only places; plac
   assert.deepEqual(state.candidates.map(c => c.nodes[0].node), ['state_julie_nervous'], 'a feeling, not the soaked hair');
   const identity = await call({ lens: 'identity' });
   assert.ok(identity.candidates.some(c => c.nodes.map(n => n.node).sort().join() === 'character_evan,character_evan_mercer' && c.suggested_op.args.op === 'alias'));
+  const cont = await call({ lens: 'continuity' });
+  assert.ok(cont.candidates.some(c => c.nodes.map(n => n.node).includes('wardrobe_shirt') && c.nodes.map(n => n.node).includes('wardrobe_three_shirts')), 'two outfits on Evan at time point 4');
+  for (const c of [...presence.candidates, ...place.candidates, ...cont.candidates]) assert.ok(typeof c.reason === 'string' && c.reason.length > 10);
   const all = await call({});
   assert.ok(all.count >= presence.count + place.count);
   assert.equal(await versions(), before, 'the audit wrote nothing');

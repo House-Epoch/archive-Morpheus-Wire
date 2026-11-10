@@ -69,6 +69,10 @@ test('WP2: the agent edits a frame through the time point form (source agent); u
   assert.equal(tpRow.frame_manifest.source, 'agent');
   const notes = (await x.store.list('sa_nodes', { project_id: x.P })).map(n => n.fields?.notes ?? '').join('\n');
   assert.match(notes, /character_nobody/, 'the unknown entry is kept as text, not refused');
+  // a spatial render's manifest is stored the same way with source spatial and replaces the staging for that frame
+  await change({ time_point: [{ time_point: tp(2), frame_manifest: { source: 'spatial', visible: [{ node: 'character_evan_mercer', screen_position: 'center', occluded: 0.1 }] } }] });
+  const sp = (await callTool({ store: x.store }, x.user.id, 'story_atom_projects', { action: 'frame_manifest', project_id: x.P, time_point: tp(2) })).frame_manifests[0];
+  assert.equal(sp.source, 'spatial'); assert.equal(sp.visible[0].occluded, 0.1);
   await change({ time_point: [{ time_point: tp(1), frame_manifest: null }] });
   assert.equal((await read()).source, 'staging', 'clearing it goes back to the staging');
 });
@@ -77,6 +81,7 @@ test('WP2: the MCP read serves a span of manifests (at most 12)', async () => {
   const x = await fixture();
   const r = await callTool({ store: x.store }, x.user.id, 'story_atom_projects', { action: 'frame_manifest', project_id: x.P, from: tp(1), to: tp(4) });
   assert.deepEqual(r.frame_manifests.map(m => m.time_point), [1, 2, 3, 4].map(tp));
+  await assert.rejects(callTool({ store: x.store }, x.user.id, 'story_atom_projects', { action: 'frame_manifest', project_id: x.P, from: 'time_point_0001', to: 'time_point_0099' }), /NO_SUCH_TIME_POINT/);
   const m4 = r.frame_manifests[3];
   assert.deepEqual(m4.visible.map(v => v.node).sort(), ['character_evan_mercer', 'character_julie_hart']);
 });

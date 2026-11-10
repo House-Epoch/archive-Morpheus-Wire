@@ -112,6 +112,9 @@ test('WP4 budgets on a Julie-scale graph: brief <= 2K tokens, cards <= 8K, one c
   const lead = await callTool({ store }, user.id, 'story_atom_node', { project_id: P, node: 'character_person_0' });
   assert.ok(tokensOf(lead) <= READ_BUDGETS.node, `cast node ${tokensOf(lead)} tokens`);
   assert.equal(lead.node.time_point_ids, undefined);
+  assert.equal(lead.children, undefined, 'children are counts, not a list');
+  assert.equal(typeof lead.children_count, 'number');
+  assert.equal(Object.values(lead.children_by_kind).reduce((a, b) => a + b, 0), lead.children_count);
   assert.ok(lead.node.time_point_count > 500 && lead.time_point_ranges.length > 0 && lead.page.time_point_ranges.total >= lead.time_point_ranges.length);
   const fullNode = await callTool({ store }, user.id, 'story_atom_node', { project_id: P, node: 'character_person_0', full: true });
   assert.equal(fullNode.node.time_point_ids.length, lead.node.time_point_count, 'full: true gives every time point id');
@@ -147,6 +150,19 @@ test('WP4 flags: a clean build has under 100 open flags; empty optional fields a
   assert.equal(read.total_open, open.length);
   assert.deepEqual(read.readiness, counts);
   for (const g of read.groups) assert.ok(g.items.length <= 5 && g.count >= g.items.length);
+  assert.equal(new Set(read.groups.map(g => g.kind)).size, read.groups.length, 'one group per kind');
+  for (const g of read.groups) assert.ok(open.filter(f => f.kind === g.kind).length === g.count);
+  // paging one kind with its cursor reaches every flag of that kind once
+  const big = read.groups.find(g => g.next_cursor !== undefined);
+  if (big) {
+    const seen = [...big.items.map(i => i.flag)];
+    let cursor = big.next_cursor;
+    while (cursor !== undefined) {
+      const pg = await callTool({ store: x.store }, x.user.id, 'story_atom_flags', { project_id: x.project_id, kind: big.kind, cursor, page_size: 5 });
+      seen.push(...pg.groups[0].items.map(i => i.flag)); cursor = pg.groups[0].next_cursor;
+    }
+    assert.equal(new Set(seen).size, big.count);
+  }
   const readiness = await callTool({ store: x.store }, x.user.id, 'story_atom_projects', { action: 'readiness', project_id: x.project_id });
   assert.deepEqual(readiness.notices, counts);
 });
