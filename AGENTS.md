@@ -1,6 +1,6 @@
 # Story Atom agent instructions
 
-OPERATOR FLOW (read first; every project, in this order)
+OPERATOR FLOW (read first; the recommended flow for every project: a default order the agent may adapt, not a gate; out-of-order steps get warnings, the person decides)
 0. STORY: build or edit the story graph via Lane A (direct agent authoring with story_atom_change for sequential beats, staging, lane, cast, wardrobe, locations, states, and high-level ops rename/fold/nest/link/unlink/retire/move/place/alias/unalias at any time in conversation) or Lane B (add the source with story_atom_start, graph it with one story_atom_pregraph_start call, let enrichment run with story_atom_enrich_start), then the person confirms the story (story_atom_projects confirm_story). Then set the workspace (output, scope, aspect).
 1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (morpheus_generate_style_reference). Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
 2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with story_atom_projects action cover. There is no cover wave.

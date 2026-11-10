@@ -8,7 +8,7 @@
 import { createSdkBridge } from './sdk/bridge.mjs';
 import { navigatorModule, NAVIGATOR_PATH } from './sdk/navigator-module.mjs';
 import { randomUUID } from 'node:crypto';
-import { TOOLS, callTool, SKILL, REINFORCEMENT, hostTools, hostRefuses } from './sa/tools.mjs';
+import { TOOLS, callTool, CONNECT, hostTools, hostRefuses } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
@@ -104,7 +104,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       const c = m.params?.clientInfo;
       if (c?.name) hostOf.set(sid, String(c.name).toLowerCase().slice(0, 40));
       return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.3.0' },
-        instructions: 'You are connected to Story Atom. Follow the OPERATOR FLOW below exactly: style reference first, then cover, cast images, storyboards, director board, clips, assembly. Ingest with story_atom_start, begin with story_atom_projects, graph with story_atom_pregraph_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
+        // WP3: at most 1.5 KB at connect; the full skill (forms, review assist, rules) is served on demand by story_atom_skill
+        instructions: CONNECT };
     }
     if (m.method === 'tools/list') return { tools: hostTools(hostOf.get(sid)) };
     if (m.method === 'ping') return {};
@@ -127,7 +128,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
         const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
         const text = typeof out === 'string' ? out : out?.content_text || JSON.stringify(r);
-        return { content: [{ type: 'text', text }, { type: 'text', text: REINFORCEMENT }], ...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
+        // WP3: no reminder appended to each result (it was service/app.mjs:130); the result is the tool's own text
+        return { content: [{ type: 'text', text }],...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
       } catch (e) {
         const c = code(e);
         await observe({ ...base, ok: false, latency_ms: Date.now() - t0, error_code: c });

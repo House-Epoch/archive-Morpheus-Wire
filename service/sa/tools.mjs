@@ -36,6 +36,9 @@ import { completeAnnotations } from './annotations.mjs';
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
 export const REINFORCEMENT = read('../../skill/prompts/reinforcement.md');
+// WP3 (spec 2026-11-09): the connect payload (MCP initialize instructions) is this short text, at most 1.5 KB; the full skill is served
+// on demand by story_atom_skill. The per-result reminder is gone: REINFORCEMENT is no longer appended to tool results.
+export const CONNECT = read('../../skill/CONNECT.md');
 const ADD_SOURCE_PROMPT = read('../../skill/ADD-SOURCE.md');
 const fail = code => { throw new Error(code); };
 
@@ -289,7 +292,7 @@ async function callToolCore(ctx, user, name, a = {}) {
     return startIngest(store, { project_id, created_by: user, after_time_point, ...input }, { getDocument: deps.getDocument });
   };
   switch (name) {
-    case 'story_atom_skill': return SKILL();
+    case 'story_atom_skill': return SKILL() + '\n\n' + REINFORCEMENT;
     case 'story_atom_pregraph_start': {
       await owned();
       return { project_id: a.project_id, ...(await startBuild()) };

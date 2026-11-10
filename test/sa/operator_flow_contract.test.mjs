@@ -34,8 +34,16 @@ test('surface A: initialize instructions, served skill and reinforcement', async
     const init = await sa.mcp(null, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'ChatGPT' } });
     assertFlow(init.instructions, 'surface A');
     assert.ok(init.instructions.indexOf('OPERATOR FLOW (read first') < init.instructions.indexOf('0. STORY'));
-    assertReviewAssist(init.instructions, 'surface A');
+    // WP3: the connect payload is at most 1.5 KB; review assist and the rest are served on demand (story_atom_skill)
+    assert.ok(Buffer.byteLength(init.instructions) <= 1536, `connect payload ${Buffer.byteLength(init.instructions)} bytes`);
+    assert.match(init.instructions, /story_atom_skill/);
     assertClean(init.instructions, 'surface A initialize');
+    const nik = await sa.signIn('Flow reader');
+    const served = await sa.mcp(nik.token, 'tools/call', { name: 'story_atom_skill', arguments: {} });
+    assertReviewAssist(served.content[0].text, 'served skill');
+    // WP3: the per-result reminder (service/app.mjs:130) is gone: one text item, the tool's own
+    assert.equal(served.content.length, 1);
+    assert.ok(!served.content.some(c => c.text === REINFORCEMENT));
   } finally { await sa.close(); }
   assertFlow(SKILL(), 'skill');
   assertReviewAssist(SKILL(), 'skill');
@@ -74,4 +82,20 @@ test('story_atom_frame_review served description carries REVIEW ASSIST', async (
     const served = list.tools.find(x => x.name === 'story_atom_frame_review');
     assert.ok(served.description.includes('REVIEW ASSIST:'), 'served tools/list description');
   } finally { await sa.close(); }
+});
+
+test('WP3: one recommended-flow wording; no instruction text says "exactly" or "in this order" about the flow', async () => {
+  const { readFileSync } = await import('node:fs');
+  const texts = {
+    connect: readFileSync(new URL('../../skill/CONNECT.md', import.meta.url), 'utf8'),
+    operator_flow: readFileSync(new URL('../../skill/OPERATOR-FLOW.md', import.meta.url), 'utf8'),
+    skill: SKILL(), agents: readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8'),
+    app: readFileSync(new URL('../../service/app.mjs', import.meta.url), 'utf8'),
+    host: (await createHostInstructions().compose({ skill: SKILL(), tools: TOOLS.map(t => ({ name: t.name })) })).text,
+  };
+  for (const [label, t] of Object.entries(texts)) {
+    assert.doesNotMatch(t, /in this order/i, label);
+    assert.doesNotMatch(t, /(?:flow|order)[^.\n]{0,40}\bexactly\b|\bexactly\b[^.\n]{0,40}(?:flow|order)/i, label);
+  }
+  for (const label of ['operator_flow', 'skill', 'agents']) assert.match(texts[label], /OPERATOR FLOW \(read first; the recommended flow/, label);
 });
