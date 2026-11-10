@@ -151,11 +151,22 @@ export function frameManifestOf(bi, time_point) {
   return (bi?.frame_manifests ?? []).find(m => m?.time_point === time_point) ?? null;
 }
 // What a manifest shows: the cast nodes of its visible people, and the prop nodes of props_visible (each a string or { node }).
+// A visible persona's performer (the person behind it, Story Atom's persona_of) counts as shown too: these lists only filter the
+// board's own cast, so the performer's reference is kept exactly when Story Atom put that person on the board (a reveal frame),
+// and never added otherwise. A prop Story Atom could not match to a node arrives as { name }: it has no reference, so it is
+// returned in prop_names and named in a warning rather than dropped without a word.
 export function visibleOf(manifest) {
   const nodeOf = v => (typeof v === 'string' ? v : v?.node) || null;
   const unique = list => [...new Set(list.map(nodeOf).filter(Boolean))];
-  return { cast: unique(manifest?.visible ?? []), props: unique(manifest?.props_visible ?? []) };
+  const visible = manifest?.visible ?? [], props = manifest?.props_visible ?? [];
+  const performers = [...new Set(visible.map(v => (v && typeof v.performer === 'string' ? v.performer : null)).filter(Boolean))];
+  const prop_names = [...new Set(props.map(v => (v && typeof v === 'object' && !v.node && typeof v.name === 'string' ? v.name.trim() : null)).filter(Boolean))];
+  return { cast: [...new Set([...unique(visible), ...performers])], performers, props: unique(props), prop_names };
 }
+export const unresolvedPropsWarning = manifests => {
+  const names = [...new Set((manifests ?? []).flatMap(m => visibleOf(m).prop_names))];
+  return names.length ? [{ code: 'props_unresolved', message: 'These props are in the frame manifest but match no prop node, so they have no reference and are drawn from the words only: ' + names.join(', ') + '.', props: names }] : [];
+};
 // The grid reads the manifests only when every time point of the board has one; a partial set is no basis for a cut, so the board keeps
 // today's plan and says which time points lack a manifest.
 const manifestsOf = bi => {
@@ -183,6 +194,7 @@ export async function storyboardPlan(bi, slotsOf) {
       ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
       : []),
     ...(noManifest.length ? [noManifestWarning(noManifest)] : []),
+    ...unresolvedPropsWarning(manifests),
   ];
   const cast = [], sidebar = [], omitted = [];
   for (const c of bi.cast ?? []) {

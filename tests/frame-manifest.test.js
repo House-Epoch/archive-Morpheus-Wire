@@ -258,6 +258,6 @@ test('the manifest helpers read a time point’s own manifest, or the board’s 
   assert.equal(frameManifestOf({ time_points: [{ time_point: T2, frame_manifest: m }] }, T2), m);
   assert.equal(frameManifestOf({ time_points: [{ time_point: T2 }], frame_manifests: [m] }, T2), m);
   assert.equal(frameManifestOf({ time_points: [{ time_point: T1 }] }, T1), null);
-  assert.deepEqual(visibleOf(m), { cast: ['character_bo', 'character_cy'], props: ['prop_table', 'prop_lamp'] });
-  assert.deepEqual(visibleOf(null), { cast: [], props: [] });
+  assert.deepEqual(visibleOf(m), { cast: ['character_bo', 'character_cy'], performers: [], props: ['prop_table', 'prop_lamp'], prop_names: [] });
+  assert.deepEqual(visibleOf(null), { cast: [], performers: [], props: [], prop_names: [] });
 });
