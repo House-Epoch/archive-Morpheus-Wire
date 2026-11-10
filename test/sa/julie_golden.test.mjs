@@ -7,6 +7,7 @@ import { compileStoryMap } from '../../service/sa/story-map.mjs';
 import { changeGraph } from '../../service/sa/pass.mjs';
 import { readGraph, find } from '../../service/sa/reads.mjs';
 import { graphReadback } from '../../service/sa/graph_readback.mjs';
+import { migrateHeuristicSameAs } from '../../service/sa/migrations/same-as-heuristic.mjs';
 
 const JULIE_PATH = new URL('../fixtures/theres_something_about_julie.txt', import.meta.url);
 
@@ -110,6 +111,11 @@ test('Julie Golden Test: deterministic screenplay structure, unified dialogue, s
     },
   ];
   for (const n of seedNodes) await store.insert('sa_nodes', { project_id, ...n });
+  // WP1: reads no longer guess identity. An existing project keeps its folds through the one-off migration, which stores each fold
+  // the old heuristics made as an explicit same_as (basis: migrated_heuristic); everything below then reads exactly as before.
+  const migrated = await migrateHeuristicSameAs(store, project_id);
+  assert.ok(migrated.planned.length > 0 && migrated.planned.every(p => p.relation === 'same_as' && p.basis === 'migrated_heuristic'));
+  assert.equal((await migrateHeuristicSameAs(store, project_id, { dryRun: true })).planned.length, 0, 'the migration is idempotent');
 
   // Simulate the noisy time_point tags from Stage 1 around 0064..0100 (including the spurious "Second Chance Records" island on 0078..0080)
   for (let n = 64; n <= 100; n++) {
@@ -221,7 +227,8 @@ test('Julie Golden Test: deterministic screenplay structure, unified dialogue, s
       node_retire: [
         {
           node: 'character_the_stylist',
-          expected_version: 1,
+          // the migration wrote its stored same_as as version 2
+          expected_version: (await store.get('sa_nodes', { project_id, id: 'character_the_stylist' })).version,
           reason: 'Role mention of Julie Hart, not a separate character',
           time_points: ['time_point_0201'],
           replacement: 'character_julie_hart',
@@ -371,6 +378,7 @@ test('Unstructured Prose Golden Test: works with zero INT./EXT. sluglines or scr
   for (const n of proseNodes) {
     await store.insert('sa_nodes', { project_id, ...n });
   }
+  await migrateHeuristicSameAs(store, project_id);   // WP1: the legacy short-name folds, stored as same_as
 
   const map = await compileStoryMap(store, project_id);
 

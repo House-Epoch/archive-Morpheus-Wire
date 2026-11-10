@@ -20,6 +20,7 @@ export const FLAG_KINDS = Object.freeze([
   'press_failed',             // a person's press (APPROVE, frame regenerate, REBASE) could not be handed to Morpheus Wire
   'press_refused',            // Morpheus Wire refused a paid action: no press, or verify_press said invalid (nothing paid)
   'state_evidence',           // possible state found (state hints >= 50%) or state evidence from a pass
+  'ambiguous_name',           // a name the build met points at two nodes; it was left unresolved (WP1)
   // Morpheus Wire system flags (raise_flag handoff)
   'provider_failure', 'link_failed', 'tagging_failed', 'story_atom_unreachable', 'dialogue_incomplete',
   'review_finding',           // an agent review found something the person should see

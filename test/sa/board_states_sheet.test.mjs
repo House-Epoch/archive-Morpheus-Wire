@@ -112,19 +112,23 @@ test('Nik 2026-10-30: one cast_turnaround per base identity (an age variant gets
   assert.deepEqual(await own('workspace_later'), ['character_ivo cast_turnaround']);
 });
 
-test('Nik 2026-10-30: one sheet per person; Chou born_from Madame Chou gives one cast_turnaround, for Madame Chou', async () => {
+test('Nik 2026-10-30 + WP1: one sheet per person; Chou same_as Madame Chou (stored) gives one cast_turnaround, for Madame Chou; a born_from edge alone no longer folds', async () => {
   const sheet = { link_id: 'l_chou_front', media_id: 'media_' + 'c'.repeat(32), role: 'reference', slot: 'cast_turnaround_front' };
   const store = await seed([
     { id: 'character_madame_chou', kind: 'characters', name: 'Madame Chou', fields: {} },
-    { id: 'character_chou', kind: 'characters', name: 'Chou', fields: {}, time_points: [tp(1)], media: [sheet] },
+    { id: 'character_chou', kind: 'characters', name: 'Chou', fields: {}, time_points: [tp(1)] },
   ], ['character_chou']);
-  await store.insert('sa_edges', { project_id: P, child_id: 'character_chou', parent_id: 'character_madame_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
   const cast = async () => (await requiredMedia(store, P, W)).filter(i => i.slot === 'cast_turnaround').map(i => i.node).sort();
-  assert.deepEqual(await cast(), ['character_ivo', 'character_madame_chou'],
-    'the alias on the workspace brings its root; the alias asks for nothing, and its own sheet does not fill the root');
-  // a cycle folds into its earliest-listed member (nodes are listed by id)
-  await store.insert('sa_edges', { project_id: P, child_id: 'character_madame_chou', parent_id: 'character_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
-  assert.deepEqual(await cast(), ['character_ivo'], 'character_chou is listed first and already has its sheet');
+  // a legacy character-to-character born_from edge is not an identity: two people, two sheets asked (only Chou is on the workspace)
+  await store.insert('sa_edges', { project_id: P, child_id: 'character_chou', parent_id: 'character_madame_chou', parent_kind: 'characters', relation: 'born_from', status: 'resolved' });
+  assert.deepEqual(await cast(), ['character_chou', 'character_ivo'], 'born_from between two characters is not read as one person');
+  // the stored same_as makes them one person: the alias on the workspace brings its canonical, which asks for the one sheet
+  const chou = await store.get('sa_nodes', { project_id: P, id: 'character_chou' });
+  await store.update('sa_nodes', { project_id: P, id: 'character_chou' }, { fields: { ...chou.fields, _semantic_relations: [{ relation: 'same_as', target: 'character_madame_chou', time_points: [tp(1)], basis: 'agent' }] } });
+  assert.deepEqual(await cast(), ['character_ivo', 'character_madame_chou'], 'the alias asks for nothing; its canonical asks once');
+  // the group shares its media: a sheet on the alias is the person's sheet
+  await store.update('sa_nodes', { project_id: P, id: 'character_chou' }, { media: [sheet] });
+  assert.deepEqual(await cast(), ['character_ivo'], 'one sheet per person, wherever in the same_as group it is linked');
 });
 
 test('every outfit, the main one included, gets a wardrobe item; sublocation when room_matters is true, and referenced_cast exclusion', async () => {

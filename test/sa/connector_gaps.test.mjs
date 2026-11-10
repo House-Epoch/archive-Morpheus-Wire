@@ -91,7 +91,7 @@ test('story_atom_change accepts rename, merge, unmerge, semantic_relation, time_
   const ret = await change({ node_retire: [{ node: spare.id, expected_version: spare.version, reason: 'duplicate', time_points: [timePointId(2)] }] });
   assert.deepEqual(ret.rejected, [], JSON.stringify(ret.rejected));
   const d = tool('story_atom_change').description;
-  for (const k of ['RENAME', 'MERGE', 'UNMERGE', 'RETIRE', 'node_retire', 'semantic_relation', 'time_point', 'born_from']) assert.match(d, new RegExp(k));
+  for (const k of ['RENAME', 'MERGE', 'UNMERGE', 'RETIRE', 'node_retire', 'semantic_relation', 'time_point', 'same_as', 'persona']) assert.match(d, new RegExp(k));
 });
 
 test('story_atom_workspace submit_form creates and changes workspaces; style_ref stays refused', async () => {

@@ -48,7 +48,8 @@ test('board inputs: 3-beat context radius (stopping at location boundary), skipp
     { id: 'location_diner', kind: 'locations', name: 'Diner', fields: {} },
     { id: 'location_alley', kind: 'locations', name: 'Alley', fields: {} },
     { id: 'character_julie_miller', kind: 'characters', name: 'Julie Miller', fields: { sheet: 'media_' + '1'.repeat(32) } },
-    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: {} },
+    // WP1: the fold is a STORED same_as (as the migration writes it), no longer a read-time first-name guess
+    { id: 'character_julie', kind: 'characters', name: 'Julie', fields: { _semantic_relations: [{ relation: 'same_as', target: 'character_julie_miller', time_points: [], basis: 'migrated_heuristic' }] } },
   ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], ...n });
   const allTps = [
     { id: 'time_point_0071', order: 71, text: 'Street outside.', location: 'location_street', cast: ['character_julie'], props: [], action: 'Julie walks down the street.', dialogue: [] },
@@ -103,13 +104,13 @@ test('board inputs: scoped semantic actors resolve once, alias targets canonical
   await store.insert('sa_projects', { id: P, name: 'semantic actors' });
   for (const n of [
     { id: 'character_julie_hart', kind: 'characters', name: 'Julie Hart', fields: {} },
-    { id: 'character_julie_alias', kind: 'characters', name: 'Julie', fields: {} },
+    { id: 'character_julie_alias', kind: 'characters', name: 'Julie', fields: { _semantic_relations: [{ relation: 'same_as', target: 'character_julie_hart', time_points: [], basis: 'agent' }] } },
     { id: 'character_evan_mercer', kind: 'characters', name: 'Evan Mercer', fields: {} },
     { id: 'dialogue_morning', kind: 'dialogue', name: 'Morning.', fields: { line: 'Morning.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie_alias', time_points: [ids[0]] }] }, time_points: [ids[0]] },
     { id: 'dialogue_agree', kind: 'dialogue', name: 'I agree.', fields: { line: 'I agree.', _semantic_relations: [{ relation: 'spoken_by', target: 'character_julie_hart', time_points: [ids[1]] }] }, time_points: [ids[1]] },
     { id: 'action_fan', kind: 'action', name: 'He tightens the fan.', fields: { _semantic_relations: [{ relation: 'done_by', target: 'character_evan_mercer', time_points: [ids[2]] }] }, time_points: [ids[2]] },
   ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], ...n });
-  await store.insert('sa_edges', { project_id: P, child_id: 'character_julie_alias', parent_id: 'character_julie_hart', edge_type: 'born_from', relation: 'same_as' });
+  // WP1: the alias is the stored same_as relation above; a born_from edge between two characters no longer folds them
   const rows = [
     { id: ids[0], order: 1, text: 'Morning.', cast: ['character_julie_hart', 'character_evan_mercer'], action: null, dialogue: [{ line: 'Morning.' }] },
     { id: ids[1], order: 2, text: 'I agree.', cast: ['character_julie_hart', 'character_evan_mercer'], action: null, dialogue: [{ line: 'I agree.' }] },

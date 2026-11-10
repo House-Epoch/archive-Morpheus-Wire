@@ -4,6 +4,7 @@ import { createStore } from '../../service/sa/store/index.mjs';
 import { boardInputs, graphFields } from '../../service/sa/media-inputs.mjs';
 import { requiredMedia, workspaceNodes } from '../../service/sa/media.mjs';
 import { foldSameAs } from '../../service/sa/same-as.mjs';
+import { planHeuristicSameAs } from '../../service/sa/migrations/same-as-heuristic.mjs';
 
 const same = target => ({ _semantic_relations: [{ relation: 'same_as', target, time_points: [] }] });
 
@@ -66,12 +67,16 @@ test('same_as media reads: the twin a time point names carries the canonical not
   assert.deepEqual(tops.map(i => i.node), ['location_mill'], 'the canonical takes its member parent, so it is never a top-level place');
 });
 
-test('same_as fold: unambiguous short-name character folds into full-name character and preserves sheet and same_as_members', () => {
+test('same_as fold (WP1): a short-name character no longer folds on read; the migration stores the fold as same_as and then it preserves sheet and same_as_members', () => {
   const sheetId = 'media_' + 'a'.repeat(32);
-  const nodes = [
+  const raw = [
     { id: 'character_julie_miller', kind: 'characters', name: 'Julie Miller', fields: { appearance: 'Dark bob, trench coat.' }, media: [] },
     { id: 'character_julie', kind: 'characters', name: 'Julie', fields: { sheet: sheetId }, media: [{ link_id: 'l_julie', media_id: sheetId, slot: 'cast_turnaround_front' }] },
   ];
+  assert.equal(foldSameAs(raw, []).canonOf('character_julie'), 'character_julie', 'no read-time name heuristic');
+  const plan = planHeuristicSameAs(raw, []);
+  assert.deepEqual(plan.map(p => [p.node, p.relation, p.target, p.basis]), [['character_julie', 'same_as', 'character_julie_miller', 'migrated_heuristic']]);
+  const nodes = raw.map(n => (n.id === 'character_julie' ? { ...n, fields: { ...n.fields, _semantic_relations: [{ relation: 'same_as', target: plan[0].target, time_points: [], basis: plan[0].basis }] } } : n));
   const { nodes: out, timePoints, canonOf } = foldSameAs(nodes, [
     { id: 'tp_1', cast: ['character_julie', 'character_julie_miller'], props: [] },
   ]);

@@ -6,7 +6,7 @@ import { currentLinks } from './stale.mjs';
 import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, flowOf } from './story-map.mjs';
-import { foldSameAs, foldedParentEdges } from './same-as.mjs';
+import { foldSameAs, foldedParentEdges, personaOf } from './same-as.mjs';
 
 export const MAX_NODES = 60;
 export const MAX_SLICES = 24;
@@ -688,7 +688,37 @@ export async function readStateAt(store, project_id, { node, scene_id = null, ti
   const map = await fullStoryMap(store, project_id);
   const res = queryStateAt(map, { node, scene_id, time_point });
   if (!res) fail('NO_SUCH_NODE');
-  return { project_id, ...res };
+  return { project_id, ...res, identity_at: await identityAt(store, project_id, res.node, time_point ? [time_point] : (res.scene?.time_points ?? map.scenes?.find(s => s.scene_id === res.query?.scene_id)?.time_points ?? [])) };
+}
+
+/**
+ * WP1 state_at layers for one character at the given time points: identity (who the audience sees), performer (the body behind it,
+ * from persona_of, with physical and whether the reveal has happened by then), wardrobe (outfits worn_by it covering those time
+ * points) and states (confirmed, not dropped states of it covering them). Stored values only.
+ */
+async function identityAt(store, project_id, nodeId, tps) {
+  const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id })]);
+  const { nodes, canonOf } = foldSameAs(rawNodes.filter(n => !n.fields?._retired), []);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const n = byId.get(canonOf(nodeId));
+  if (!n || n.kind !== 'characters') return null;
+  const at = new Set(tps);
+  const order = new Map(rawTps.map(t => [t.id, Number(t.order) || 0]));
+  const covers = x => (x.time_points || []).some(t => at.has(t));
+  const ids = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []);
+  const p = personaOf(n, canonOf);
+  const perf = p ? byId.get(p.performer) : null;
+  const revealed = p?.revealed_at ? (order.get(p.revealed_at) ?? Infinity) <= Math.max(...[...at].map(t => order.get(t) ?? -Infinity)) : false;
+  const states = nodes.filter(s => s.kind === 'state' && s.fields?.confirmed === true && s.fields?.dropped !== true && canonOf(s.fields?.of_node) === n.id && covers(s))
+    .map(s => ({ node: s.id, differences: s.fields?.differences ?? null, time_points: (s.time_points || []).filter(t => at.has(t)) }));
+  const wardrobe = nodes.filter(w => w.kind === 'wardrobe' && ids(w.fields?.worn_by).some(x => canonOf(x) === n.id) && covers(w))
+    .map(w => ({ node: w.id, name: w.name ?? null, appearance: w.fields?.appearance ?? w.description ?? null, time_points: (w.time_points || []).filter(t => at.has(t)) }));
+  return {
+    time_points: [...at],
+    identity: { node: n.id, name: n.name ?? null },
+    performer: perf ? { node: perf.id, name: perf.name ?? null, physical: p.physical, revealed_at: p.revealed_at, revealed } : null,
+    wardrobe, states,
+  };
 }
 
 /** readiness: pre-generation readiness report across characters, locations, and states. */

@@ -15,7 +15,7 @@ import { getProject } from './projects.mjs';
 import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } from './stale.mjs';
 import { STATE_KIND } from './validator.mjs';
 import { stateConfirmed } from './states.mjs';
-import { foldSameAs } from './same-as.mjs';
+import { foldSameAs, personaOf } from './same-as.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
 /** The top-level place of every room in the list, following parents. A room that matters has its own sheets and brings nothing. */
@@ -290,16 +290,11 @@ export async function requiredMedia(store, project_id, workspace_id) {
   // one item per same_as group (same-as.mjs): a place written twice is made once, on its canonical node
   const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
-  // Nik 2026-10-30: one sheet per person; a born_from alias folds into its root. Graph Binding writes an alias as a born_from edge from one
-  // character to another (the Studio's foldCharacters reads the same): follow it to the root; a cycle folds into its earliest-listed member.
+  // One sheet per person. WP1 (spec 2026-11-09): only a STORED same_as makes two character nodes one person (foldSameAs above); a
+  // character-to-character born_from edge no longer folds here. aliasOf stays empty so rootOf is the identity: kept for the callers below.
   const isCast = id => byId.get(id)?.kind === 'characters';
   const order = new Map(nodes.map((n, i) => [n.id, i]));
   const aliasOf = new Map();
-  for (const e of edges) {
-    if (e.relation && e.relation !== 'born_from') continue;
-    const child = canonOf(e.child_id), parent = canonOf(e.parent_id);
-    if (child !== parent && isCast(child) && isCast(parent) && !aliasOf.has(child)) aliasOf.set(child, parent);
-  }
   const rootOf = id => {
     const path = [], at = new Map();
     let cur = id;
@@ -334,6 +329,11 @@ export async function requiredMedia(store, project_id, workspace_id) {
     if (!isCast(id)) continue;
     const base = byId.get(id).fields?.identity_of;
     present.add(rootOf(isCast(base) ? base : id));
+  }
+  // WP1: a same_body persona's sheet is chained from its performer's sheet, so a same_body persona on the workspace brings its performer
+  for (const id of [...present]) {
+    const p = isCast(id) ? personaOf(byId.get(id), canonOf) : null;
+    if (p?.physical === 'same_body' && isCast(p.performer)) present.add(rootOf(p.performer));
   }
 
   const items = [];
@@ -379,7 +379,13 @@ export async function requiredMedia(store, project_id, workspace_id) {
       // The sheet field decides first: a sheet made or a skip the person chose (castSheet); then the links, for sheets made before it.
       const sheetDone = Boolean(castSheet(n)) || currentLinks(n.media).some(l => (l.slot === 'cast_turnaround_front' || l.role === 'sheet' || (l.role === 'reference' && TURNAROUND.test(`${l.slot ?? ''} ${l.label ?? ''}`)))
         && inStylePool(l));
-      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference' });
+      // WP1 persona: same_body (costume, disguise) = its own sheet generated FROM the performer's sheet (parent, chain); transformed =
+      // an independent sheet (a different face and body on screen), which only names its performer.
+      const persona = personaOf(n, canonOf);
+      const personaExtra = !persona || !isCast(persona.performer) ? {} : persona.physical === 'same_body'
+        ? { parent: rootOf(persona.performer), chain: 'same_body', performer: persona.performer }
+        : { performer: persona.performer, ...(persona.physical ? { physical: persona.physical } : {}) };
+      if (!sheetDone) items.push({ node: n.id, slot: 'cast_turnaround', kind: 'reference', ...personaExtra });
     }
     else if (n.kind === 'props') propItems(n);
     else if (n.kind === 'wardrobe') {

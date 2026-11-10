@@ -15,6 +15,8 @@ import { levelOf, kindOf, kindFromId, isAllowedEdge, isKind } from '../level_dag
 import { nodeId, slug } from '../ids.mjs';
 import { stableStringify } from '../cache-assembly.mjs';
 import { TIME_OF_DAY } from '../time_points.mjs';
+import { raiseFlagOnce } from '../flags.mjs';
+import { PERSONA_PHYSICAL } from '../semantics.mjs';
 
 export const HYBRID_WRITER = 'hybrid_build';
 const POOL = 8;
@@ -82,22 +84,35 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   };
 
   // ------------------------------------------------------------------ handle / name resolution
+  // WP1: a node's own name (name, names) always beats another node's aka; a name that still points at two nodes resolves to nobody,
+  // stays as written (speaker_name, owner_name, ...) and raises one ambiguous_name flag after the write.
   const frontId = new Map();                                                  // any handle, slug or roster id -> graph.people|places id
-  const names = new Map();                                                    // normalized name / aka -> graph id
+  const ownNames = new Map(), akaNames = new Map();                           // normalized name -> Set(graph id)
+  const note = (m, x, id) => { const k = norm(x); if (k) (m.get(k) ?? m.set(k, new Set()).get(k)).add(id); };
   for (const n of [...people, ...places]) {
     frontId.set(str(n.id), n.id);
     for (const m of arr(n.members)) frontId.set(str(m), n.id);
-    for (const x of [n.name, ...arr(n.names), ...arr(n.aka)]) if (norm(x) && !names.has(norm(x))) names.set(norm(x), n.id);
+    for (const x of [n.name, ...arr(n.names)]) note(ownNames, x, n.id);
+    for (const x of arr(n.aka)) note(akaNames, x, n.id);
   }
   const propNodes = gnodes.filter(n => n.kind === 'props');
-  for (const p of propNodes) { frontId.set(str(p.id), p.id); for (const x of arr(p.fields?.names)) if (norm(x) && !names.has(norm(x))) names.set(norm(x), p.id); }
+  for (const p of propNodes) { frontId.set(str(p.id), p.id); for (const x of arr(p.fields?.names)) note(ownNames, x, p.id); }
+  const ambiguous = new Map();                                                // normalized name -> {name, candidates}
+  const byName = r => {
+    const k = norm(r); if (!k) return null;
+    const hit = ownNames.get(k) ?? akaNames.get(k);
+    if (!hit) return null;
+    if (hit.size === 1) return [...hit][0];
+    if (!ambiguous.has(k)) ambiguous.set(k, { name: str(r), candidates: [...hit] });
+    return null;
+  };
   // roster handle -> canonical name, for stored text only (ids, keys and relation targets keep the handle)
   const handleName = new Map();
   for (const n of [...people, ...places]) if (ROSTER_HANDLE.test(str(n.id)) && norm(n.name)) handleName.set(str(n.id), n.name);
   for (const n of [...people, ...places]) for (const m of arr(n.members)) if (ROSTER_HANDLE.test(str(m)) && !handleName.has(str(m)) && norm(n.name)) handleName.set(str(m), n.name);
   for (const l of arr(graph.lanes)) if (ROSTER_HANDLE.test(str(l?.h)) && norm(l.name)) handleName.set(str(l.h), str(l.name));
   const swap = v => swapHandles(v, handleName);
-  const hid = ref => { const r = str(ref); return !r ? null : frontId.get(r) ?? names.get(norm(r)) ?? null; };   // -> hybrid graph id | null
+  const hid = ref => { const r = str(ref); return !r ? null : frontId.get(r) ?? byName(r) ?? null; };   // -> hybrid graph id | null
   const prodOf = new Map();                                                   // hybrid graph id -> production node id (filled as nodes are allocated)
   const ref = r => { const h = hid(r); return h ? prodOf.get(h) ?? null : null; };
   const nameOfProd = new Map();                                               // production id -> name
@@ -156,7 +171,20 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     put(out, 'appearance', [idt.gender, idt.height].filter(isV).map(x => str(x.v)).filter(Boolean).join(', '));
     if (Object.keys(idt).length) { out.identity = idt; out.field_provenance = fieldProv(idt); Object.assign(out, provenanceOf(IDENTITY.map(k => idt[k]))); }
     const presence = uniq([...expandTimePoints(n.time_points), ...tpsWhere(t => t.people.some(x => x.h === n.id))]);
-    add({ kind: 'characters', hid: n.id, name: f.name ?? p.name ?? n.id, fields: out, tps: tpIds(presence), refs: [f.persona_of] });
+    add({ kind: 'characters', hid: n.id, name: f.name ?? p.name ?? n.id, fields: out, tps: tpIds(presence), refs: [] });
+    // WP1: persona_of is kept, not dropped as a same-kind parent: resolved after every character has its id (below)
+    const persona = str(f.persona_of ?? p.persona_of);
+    if (persona) planned.at(-1).persona = { ref: persona, physical: f.persona_physical ?? p.persona_physical ?? null, revealed: f.persona_revealed_tp ?? p.persona_revealed_tp ?? null };
+  }
+  // persona_of: the relation (physical, revealed_at, the persona's time points) and fields.persona_of; both character nodes stay
+  for (const c of planned.filter(x => x.kind === 'characters' && x.persona)) {
+    const { ref: r, physical, revealed } = c.persona;
+    const target = ref(r);
+    if (!target || target === c.id) { c.fields.persona_of_name = swap(r); continue; }
+    c.fields.persona_of = target;
+    const rn = expandTimePoints(revealed)[0];
+    c.relations.push({ relation: 'persona_of', target, time_points: [...c.tps], keep_empty: true,
+      ...(PERSONA_PHYSICAL.includes(physical) ? { physical } : {}), revealed_at: rn ? tpOf(rn) : null });
   }
   // --- places -> locations (buildings first so rooms can name their parent)
   const wardrobeOwners = new Map();
@@ -342,7 +370,8 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   // semantic relations must name time points the node holds
   for (const p of planned) {
     const own = new Set(p.tps);
-    const rels = p.relations.map(r => ({ ...r, time_points: r.time_points.filter(t => own.has(t)) })).filter(r => r.time_points.length && byId.has(r.target));
+    const rels = p.relations.map(r => ({ ...r, time_points: r.time_points.filter(t => own.has(t)) })).filter(r => (r.time_points.length || r.keep_empty) && byId.has(r.target))
+      .map(({ keep_empty, ...r }) => r);
     if (rels.length) p.fields._semantic_relations = rels;
   }
 
@@ -390,9 +419,15 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 
   // ------------------------------------------------------------------ the time points (location, cast, props, action, dialogue, time of day)
   for (const [id, patch] of rowPatch) await store.update('sa_time_points', { project_id, id }, patch);
+  // ------------------------------------------------------------------ names that point at two nodes: one flag each, nothing guessed
+  for (const { name, candidates } of ambiguous.values()) {
+    const ids = uniq(candidates.map(h => prodOf.get(h) ?? h));
+    await raiseFlagOnce(store, { project_id, kind: 'ambiguous_name', node: null, message: `"${swap(name)}" names more than one node (${ids.join(', ')}); left unresolved. Fix it with story_atom_change (rename or alias).` });
+  }
 
   return { nodes: stats.nodes, edges: stats.edges, versions: stats.versions, by_kind: stats.by_kind,
-    created: stats.created, updated: stats.updated, unchanged: stats.unchanged, removed: stats.removed, retired: stats.retired, time_points: rowPatch.size };
+    created: stats.created, updated: stats.updated, unchanged: stats.unchanged, removed: stats.removed, retired: stats.retired, time_points: rowPatch.size,
+    ...(ambiguous.size ? { ambiguous_names: [...ambiguous.values()].map(a => a.name) } : {}) };
 
   // ------------------------------------------------------------------ helpers that need the closure
   function stagingOf(f, t) {

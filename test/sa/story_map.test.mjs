@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { buildStoryMap, compileStoryMap } from '../../service/sa/story-map.mjs';
-import { swapMentionsToParent, canonicalSpeakerName } from '../../service/sa/same-as.mjs';
+import * as sameAs from '../../service/sa/same-as.mjs';
+const { canonicalSpeakerName } = sameAs;
 import { find, readWindow } from '../../service/sa/reads.mjs';
 
 test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun actions, and builds 4-cell board candidates', async () => {
@@ -11,7 +12,8 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
     { id: 'location_bar_counter', kind: 'locations', level: 4, name: 'Bar Counter', fields: { parent: 'location_milos_bar' } },
     { id: 'location_parking_lot', kind: 'locations', level: 4, name: 'Parking Lot', fields: {} },
     { id: 'character_julie_miller', kind: 'characters', level: 4, name: 'Julie Miller', fields: {} },
-    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: {} },
+    // WP1: the short-name fold is a STORED same_as (as the migration writes it), not a read-time guess
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: { _semantic_relations: [{ relation: 'same_as', target: 'character_julie_miller', time_points: [], basis: 'migrated_heuristic' }] } },
     { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', fields: {} },
     { id: 'character_milo', kind: 'characters', level: 4, name: 'Milo', fields: {} },
   ];
@@ -172,17 +174,17 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   assert.ok(!win.time_points[0].cast.includes('character_julie'));
   assert.ok(!win.nodes.some(n => n.node === 'character_julie'));
 
-  // 9. Rule 2 & Rule 3: Mentions swapped for parent name in prose/action, but quoted dialogue stays word-for-word
+  // 9. WP1: prose is never rewritten with another name (no swapMentionsToParent on any read); a speaker cue moves to its canonical
+  //    name only through a stored same_as, never through a born_from field or a first-name / surname guess
+  assert.equal(sameAs.swapMentionsToParent, undefined, 'the prose name swap is gone from the read layer');
   const sampleNodes = [
     ...nodes,
     { id: 'character_madame_chou', kind: 'characters', level: 4, name: 'Madame Chou', fields: {} },
     { id: 'character_chou', kind: 'characters', level: 4, name: 'Chou', fields: { born_from: ['character_madame_chou'] } },
   ];
-  const sampleText = 'Julie steps toward Chou and says, "Julie is my name, Chou, tell Evan I waited."';
-  const swapped = swapMentionsToParent(sampleText, sampleNodes);
-  assert.equal(swapped, 'Julie Miller steps toward Madame Chou and says, "Julie is my name, Chou, tell Evan I waited."');
-  assert.equal(canonicalSpeakerName('JULIE (V.O.)', sampleNodes), 'Julie Miller (V.O.)');
-  assert.equal(canonicalSpeakerName('Chou', sampleNodes), 'Madame Chou');
+  assert.equal(canonicalSpeakerName('JULIE (V.O.)', sampleNodes), 'Julie Miller (V.O.)', 'stored same_as');
+  assert.equal(canonicalSpeakerName('Chou', sampleNodes), 'Chou', 'a born_from field is not an identity');
+  assert.equal(canonicalSpeakerName('Miller', sampleNodes), 'Miller', 'a surname is never swapped for a person');
 });
 
 
@@ -200,7 +202,7 @@ test('deterministic indexes, time_point_cards, snapTimePointsToWholeUnits, query
     { id: 'location_milos_bar', kind: 'locations', level: 4, name: "Milo's Bar", description: 'Dim neon dive bar with rain-streaked windows', fields: { setting: 'dive bar' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004'] },
     { id: 'location_parking_lot', kind: 'locations', level: 4, name: 'Parking Lot', description: 'Rain-slicked asphalt behind the bar', fields: {}, time_points: ['time_point_0005', 'time_point_0006'] },
     { id: 'character_julie_miller', kind: 'characters', level: 4, name: 'Julie Miller', description: 'Sharp-eyed courier in her late 20s', fields: { age: '28', hair: 'dark bob', wardrobe: 'emerald trench coat' }, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0005', 'time_point_0006'] },
-    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: {}, time_points: ['time_point_0003', 'time_point_0004'] },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: { _semantic_relations: [{ relation: 'same_as', target: 'character_julie_miller', time_points: [], basis: 'migrated_heuristic' }] }, time_points: ['time_point_0003', 'time_point_0004'] },
     { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', description: 'Weary bartender and former fixer', fields: { age: '35', wardrobe: 'rolled-sleeve flannel' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0004', 'time_point_0005', 'time_point_0006'] },
     { id: 'prop_brass_keys', kind: 'props', level: 4, name: 'Brass Keys', description: 'Heavy ring of brass keys', fields: {}, time_points: ['time_point_0006'] },
     { id: 'state_julie_rain_soaked', kind: 'state', level: 4, name: 'Rain soaked', fields: { of_node: 'character_julie_miller', differences: 'trench coat drenched from rain, wet hair', confirmed: true }, time_points: ['time_point_0005', 'time_point_0006'] },
@@ -299,7 +301,7 @@ test('20-Question Julie Benchmark: deterministic graph index answers 20/20 story
     { id: 'location_bar_counter', kind: 'locations', level: 4, name: 'Bar Counter', fields: { parent: 'location_milos_bar' }, time_points: ['time_point_0004', 'time_point_0005', 'time_point_0006', 'time_point_0007', 'time_point_0008'] },
     { id: 'location_parking_lot', kind: 'locations', level: 4, name: 'Parking Lot', description: 'Wet asphalt lot behind the tavern', fields: {}, time_points: ['time_point_0009', 'time_point_0010'] },
     { id: 'character_julie_miller', kind: 'characters', level: 4, name: 'Julie Miller', description: 'Courier in an emerald trench coat', fields: { age: '28', wardrobe: 'emerald trench coat', hair: 'dark bob' }, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0008', 'time_point_0009', 'time_point_0010'] },
-    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: {}, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0008'] },
+    { id: 'character_julie', kind: 'characters', level: 4, name: 'Julie', fields: { _semantic_relations: [{ relation: 'same_as', target: 'character_julie_miller', time_points: [], basis: 'migrated_heuristic' }] }, time_points: ['time_point_0003', 'time_point_0004', 'time_point_0008'] },
     { id: 'character_evan_mercer', kind: 'characters', level: 4, name: 'Evan Mercer', description: 'Former fixer tending bar', fields: { age: '35', wardrobe: 'flannel shirt' }, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0004', 'time_point_0005', 'time_point_0007', 'time_point_0008', 'time_point_0009', 'time_point_0010'] },
     { id: 'character_milo', kind: 'characters', level: 4, name: 'Milo', description: 'Barback with a stained apron', fields: { age: '22', wardrobe: 'stained apron' }, time_points: ['time_point_0005', 'time_point_0006'] },
     { id: 'prop_brass_keys', kind: 'props', level: 4, name: 'Brass Keys', description: 'Evan car keys', fields: {}, time_points: ['time_point_0010'] },

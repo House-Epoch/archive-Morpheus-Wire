@@ -7,7 +7,7 @@ const mk = (name, props) => ({ name, schema: obj(props) });
 const walls = obj({ '000': S, '060': S, '120': S, '180': S, '240': S, '300': S });
 const item = obj({ name: S, description: S, time_points: S, quote: S });
 
-export const roster_people = mk('roster_people', { people: arr(obj({ name: S, kind: en('person', 'group', 'animal'), aka: arr(S), first_tp: S, persona_of: N })) });
+export const roster_people = mk('roster_people', { people: arr(obj({ name: S, kind: en('person', 'group', 'animal'), aka: arr(S), first_tp: S, persona_of: N, persona_physical: { type: ['string', 'null'], enum: ['same_body', 'transformed', null] }, persona_revealed_tp: N })) });
 export const roster_places = mk('roster_places', { buildings: arr(obj({ building: S, scale: en('region', 'settlement', 'building', 'vehicle', 'open ground'), int_ext: en('INT', 'EXT', 'INT/EXT'), first_tp: S, walls: { anyOf: [walls, { type: 'null' }] },
   rooms: arr(obj({ room: S, int_ext: en('INT', 'EXT', 'INT/EXT'), first_tp: S, walls })) })) });
 export const lane_pool = mk('lane_pool', { lanes: arr(obj({ name: S, period: S, order: I, kind: en('main', 'flashback', 'flashforward', 'dream', 'memory', 'frame', 'parallel', 'other'), first_tp: S })) });

@@ -42,6 +42,7 @@ const KIND_FIELDS = {
     appearance: text('How they look as stated: age, hair, clothing, face, condition, marks.'),
     marks: texts('Lasting marks stated in the source (scar over left eye, tattoo).'),
     identity_of: ref(['characters'], 'The base identity this one is an age variant of; empty if none.'),
+    persona_of: enrich(ref(['characters'], 'The performer behind this on-screen identity (a disguise, costume or alter ego is its own node with persona_of = the person who plays it); empty if none. The persona_of semantic relation carries physical and revealed_at.')),
     species: enrich(text('Species or kind of being (human, android, fox spirit).')),
     skin: enrich(text('Skin tone and surface as stated or implied.')),
     hair_color: enrich(text('Hair color and style.')),
