@@ -1230,6 +1230,14 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       return (await fetchImageCapped(deliveryUrlOf(result) || firstHttps(result?.structuredContent)))?.bytes ?? null;
     },
     checkIdentities: true,
+    // A wave runs at once: no price approval (the cost is information, cost_info). The chat's wave request and review redo call this.
+    runWave: async ({ project_id, workspace_id, wave_id }) => {
+      const started = Date.now();
+      const body = { project_id: project_id ?? project, workspace_id, wave_id };
+      const out = await waves.run(person, body);
+      await afterWaveApproved(person, body, out, started);
+      return out;
+    },
     approveStoryboard: ({ project_id, workspace_id, storyboard_id, ...rest }) => media.call('approve_storyboard', { project_id: project_id ?? project, workspace_id, ['bo' + 'ard']: storyboard_id ?? rest['bo' + 'ard'] }).then(r => r?.structuredContent ?? r),
     storyContext: () => getProjectStoryContext(person, project),
     invalidateStoryCache: () => invalidateStoryCache(project),
@@ -1731,14 +1739,18 @@ async function prepareWaveItems(person, project_id, wave_id, { payer = 'wallet' 
     if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
   }
 }
+/** After a wave is approved (or run): the cost record, the wallet hold and settle (errors swallowed), then its items prepared. */
+async function afterWaveApproved(person, body, out, started = Date.now()) {
+  await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+  // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
+  // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
+}
 app.post('/studio-api/waves/approve', route(async (req, res) => {
   const person = await personFor(req);
   const started = Date.now();
   const out = await waves.approve(person, req.body || {});
-  await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
-  // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
-  // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
-  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, req.body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
+  await afterWaveApproved(person, req.body || {}, out, started);
   res.json(out);
 }));
 

@@ -3,7 +3,7 @@
 //   payerCheck(person) -> payer id, or throws a coded error. Runs before any preview is minted and before any press (fail closed).
 //   The payer is sent to Morpheus Wire on story_atom_approve (the ticket is minted for that payer). A press after the payer
 //   changed is refused with payer_changed, so the person re-previews. preview / approve views carry `payer`.
-// Flow (mirrors the Story Atom widget): get_approval_state -> story_atom_approve (mints ticket) -> person clicks -> story_atom_press once.
+// Flow: get_approval_state -> story_atom_approve (mints ticket) -> story_atom_press once. run() does it at once for the chat (no price stop); preview/approve stay for the Studio page.
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
 const WAVE = /^wave_[0-9a-f]{32}$/;
 const PENDING = ['pending_approval', 'prepared'];
@@ -62,7 +62,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
       .map(i => ({ label: String(i?.label ?? ''), credits: Number.isFinite(i?.credits) ? i.credits : null,
         // The clip's video prompt, frozen on the item by the media service (Nik 2026-10-31): shown before approval, capped.
         ...(typeof vp(i) === 'string' ? { video_prompt: vp(i).slice(0, 2400) } : {}) }));
-    const can = pending(saved) && priced(saved) && !!h && !!h.ticket && !expired(h) && !h.submitted
+    const can = pending(saved) && !!h && !!h.ticket && !expired(h) && !h.submitted
       && h.manifest_hash === saved.manifest_hash && h.expected_version === saved.version;
     return {
       project_id: saved.project_id, workspace_id: saved.workspace_id, wave_id: saved.wave_id, state: saved.state,
@@ -79,9 +79,9 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     const saved = await read(person, b);
     const prior = held.get(key);
     if (prior?.submitted) return view(saved, prior);
-    if (!pending(saved) || !priced(saved)) return view(saved, null);
+    if (!pending(saved)) return view(saved, null);
     const out = await call(person, 'story_atom_approve', {
-      ...b, manifest_hash: saved.manifest_hash, expected_version: saved.version, estimate_credits: saved.estimate_credits, payer,
+      ...b, manifest_hash: saved.manifest_hash, expected_version: saved.version, estimate_credits: priced(saved) ? saved.estimate_credits : null, payer,
     });
     if (out?.isError) dataOf(out);
     const meta = out?._meta ?? out?.structuredContent?._meta;
@@ -124,7 +124,7 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
       held.delete(key);
       return { ...view(saved, null), outcome: approvedState(saved) ? 'approved' : 'not_pending' };
     }
-    if (!priced(saved) || saved.manifest_hash !== h.manifest_hash || saved.version !== h.expected_version) {
+    if (saved.manifest_hash !== h.manifest_hash || saved.version !== h.expected_version) {
       held.delete(key);
       return { ...view(saved, null), outcome: 'stale' };
     }
@@ -155,5 +155,13 @@ export function createWaveApprovals({ call, now = Date.now, payerCheck = async (
     return { ...await approveWave(person, b, payer), payer };
   }
 
-  return { preview, approve, heldCount: () => held.size, close: () => clearInterval(timer) };
+  // The wave runs at once: preview (mints the ticket), then press when the view says it can be approved. No price is required.
+  async function run(person, body) {
+    const b = validate(body);
+    const shown = await preview(person, b);
+    if (!shown.can_approve) return { ...shown, outcome: 'not_pending' };
+    return approve(person, b);
+  }
+
+  return { preview, approve, run, heldCount: () => held.size, close: () => clearInterval(timer) };
 }

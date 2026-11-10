@@ -1,7 +1,7 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
-// to fixed Story Atom / Morpheus calls built here. Nothing that approves, executes or deletes is reachable: the person
-// approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
-// pregraph waits for their Approve button. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
+// to fixed Story Atom / Morpheus calls built here. Approvals are made by the server, never by a model tool call: a wave
+// runs at once (its cost is information, cost_info, never a condition), and a pregraph waits for the person's Approve
+// button (build, not price). The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          idempotencyKey(), graphNote, addSource }
 import { createHash } from 'node:crypto';
@@ -318,9 +318,16 @@ export async function listMerged(ctx) {
   return mergeProjects(list.projects, await ctx.store.getProjects(ctx.person.id));
 }
 
+/** A known cost, returned as information only (cost_info). Never a condition: a wave or job runs whatever it costs. */
+export function costInfo(d) {
+  const a = d?.approve && typeof d.approve === 'object' ? d.approve : null;
+  const estimate_credits = d?.estimate_credits ?? a?.estimate_credits;
+  const payer = d?.payer ?? a?.payer;
+  return { estimate_credits: typeof estimate_credits === 'number' ? estimate_credits : null, ...(payer ? { payer } : {}) };
+}
 /**
- * A wave as the chat sees it: compact (so it is stored with the message and the card survives a reload) with the
- * binding the approval card needs. The ticket that approves it never exists here: the server mints it on the card.
+ * A wave as the chat sees it: compact (so it is stored with the message and the card survives a reload). The binding
+ * fields are kept as information; the wave is not waiting for anyone's price approval.
  */
 export function waveCard(out) {
   const d = out && typeof out === 'object' ? out : { result: out };
@@ -328,11 +335,25 @@ export function waveCard(out) {
   const items = Array.isArray(d.items) ? d.items : null;
   return clean({
     wave_id: d.wave_id ?? a?.wave_id, workspace_id: d.workspace_id ?? a?.workspace_id, wave: d.wave, title: d.title, state: d.state ?? d.status,
-    estimate_credits: d.estimate_credits ?? a?.estimate_credits, unit: d.unit, unrouted: d.unrouted, items: items ? items.length : undefined,
+    cost_info: costInfo(d), unit: d.unit, unrouted: d.unrouted, items: items ? items.length : undefined,
     approve: a ? { project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id, manifest_hash: a.manifest_hash, expected_version: a.expected_version, estimate_credits: a.estimate_credits } : undefined,
     result: d.result,
-    note: a ? 'In Web Studio the person approves on the card; in chat or on external hosts approve via story_atom_approval (action "approve" with delegated_in_chat: true).' : undefined,
+    note: a ? 'The wave runs without a price approval; cost_info is information only.' : undefined,
   });
+}
+/**
+ * A request that came back as a wave (approve.wave_id) runs at once through the server (ctx.runWave): no press.
+ * Returns { outcome, state } or { outcome: 'failed', error }; null when there is no wave or the ctx cannot run one.
+ */
+export async function runWaveNow(ctx, out, project_id) {
+  const a = out?.approve;
+  if (!a || typeof a !== 'object' || !a.wave_id || typeof ctx.runWave !== 'function') return null;
+  try {
+    const r = await ctx.runWave({ project_id: a.project_id ?? project_id, workspace_id: a.workspace_id, wave_id: a.wave_id });
+    return { outcome: r?.outcome ?? null, state: r?.state ?? null };
+  } catch (error) {
+    return { outcome: 'failed', error: String(error?.code ?? error?.message ?? 'run_failed').slice(0, 200) };
+  }
 }
 
 // Roles and id shapes match the live Morpheus Wire schema of link_node_media, less 'board': the composed director board is
@@ -641,7 +662,9 @@ const BASE_TOOLS = [
       if (a.action === 'edit_image') {
         const project_id = needProject(ctx, a), workspace_id = a.workspace_id ?? await activeWorkspaceId(ctx, project_id);
         const ws = await sa(ctx, 'story_atom_workspace', { action: 'read', project_id, workspace_id }).catch(() => null);
-        return mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, time_points: ws?.time_points, idempotency_key: ctx.idempotencyKey() }));
+        const out = await mw(ctx, 'request_image_edit', editImageArgs(a, { project_id, workspace_id, aspect_ratio: ws?.aspect_ratio, media: ws?.media, time_points: ws?.time_points, idempotency_key: ctx.idempotencyKey() }));
+        const run = await runWaveNow(ctx, out, project_id);
+        return run && out && typeof out === 'object' ? { ...out, run, cost_info: costInfo(out) } : out;
       }
       if (a.action === 'ground') return groundMedia(ctx, a);
       if (a.action === 'import_workspace') {
@@ -675,7 +698,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Ask approval (card) or read. Status: read.',
+    description: 'request_approval: makes and runs the wave now. read: status.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
@@ -749,13 +772,15 @@ const BASE_TOOLS = [
       const out = action === 'read' ? await mw(ctx, 'read_wave', waveReadArgs(args)) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       // waveCard always returns a plain object, so the warnings spread is safe.
       const card = waveCard(out);
-      if (action === 'read' || !warnings.length) return card;
-      return { ...card, warnings, readiness: { ready: false, story_confirmed: storyConfirmed, needs: [...new Set(readinessNeeds)] } };
+      const run = action === 'read' ? null : await runWaveNow(ctx, out, args.project_id);
+      const shown = run ? { ...card, run } : card;
+      if (action === 'read' || !warnings.length) return shown;
+      return { ...shown, warnings, readiness: { ready: false, story_confirmed: storyConfirmed, needs: [...new Set(readinessNeeds)] } };
     },
   },
   {
     name: 'review',
-    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave the person Approves. Video only after the storyboard is approved. REVIEW ASSIST: judge each item vs verbatim text, sheets, style reference, continuity, final_prompt; advise keep or redo; the person decides, never auto-keep.',
+    description: 'results: the wave as one list, one total. submit: keep or redo each item; only rejected items are redone, as one wave that runs at once. Video only after the storyboard is approved. REVIEW ASSIST: judge each item vs verbatim text, sheets, style reference, continuity, final_prompt; advise keep or redo; the person decides, never auto-keep.',
     params: obj({ action: { type: 'string', enum: ['results', 'submit'] }, project_id: PID_NOTE,
       wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       keep_all_clean: { type: 'boolean' },
@@ -782,8 +807,12 @@ const BASE_TOOLS = [
         }
         if (approvedBoards.length) return { ...out, storyboard_approved: true, approved_boards: approvedBoards };
       }
-      // A redo wave carries its approval card, like every wave; nothing runs before the person presses Approve.
-      return out && typeof out === 'object' && out.approve ? { ...out, ...waveCard(out) } : out;
+      // A redo wave runs at once, like every wave; its cost is information (cost_info).
+      if (out && typeof out === 'object' && out.approve) {
+        const run = await runWaveNow(ctx, out, project_id);
+        return { ...out, ...waveCard(out), ...(run ? { run } : {}) };
+      }
+      return out;
     },
   },
   {
