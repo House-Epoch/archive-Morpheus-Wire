@@ -48,3 +48,29 @@ test('a staging with no visible list is labelled time_point, not staging', () =>
   assert.equal(m.visible[0].performer, 'character_julie_hart');
   assert.equal(m.camera.shot, 'wide');
 });
+
+// 2026-11-09 Julie build: a retry re-minted ids (character_julie_hart -> character_julie_hart_2) because the row key holds the
+// roster handle, and a fresh roster call numbered the same people differently.
+test('a rerun that hands the same person another roster handle keeps the node id', async () => {
+  const { projectWithTimePoints } = await import('../helpers/project.mjs');
+  const { writeHybridGraph } = await import('../../service/sa/hybrid/writer.mjs');
+  const x = await projectWithTimePoints(1);
+  const P = x.project_id;
+  const input = { source_id: 'source_0001', text: 'x', marked: '', points: [{ n: 1, id: '0001', tp_id: 'time_point_0001', text: 'words', start: 0, end: 1 }] };
+  const person = (id, name) => ({ id, name, roster: true, members: [id], names: [name], tps: '0001', tp_count: 1, kind: 'person', aka: [], persona_of: null });
+  const cnode = (id, name) => ({ kind: 'characters', id, fields: { name, person_kind: 'person', aka: [], persona_of: null, count: 1, identity: null, wardrobe: [] }, time_points: '0001' });
+  const graph = order => ({ people: order.map(([h, n]) => person(h, n)), places: [], lanes: [], time_points: [], nodes: order.map(([h, n]) => cnode(h, n)) });
+  await writeHybridGraph(x.store, P, graph([['P01', 'Julie Hart'], ['P02', 'Evan Mercer']]), { input, run: 'build' });
+  const ids = async () => (await x.store.list('sa_nodes', { project_id: P }, { includeRetired: true })).filter(r => r.kind === 'characters').map(r => r.id).sort();
+  assert.deepEqual(await ids(), ['character_evan_mercer', 'character_julie_hart']);
+  await x.store.update('sa_nodes', { project_id: P, id: 'character_julie_hart' }, { media: [{ media_id: 'media_1', role: 'sheet' }] });
+  // the retry: the same two people, numbered the other way round, plus a newcomer
+  await writeHybridGraph(x.store, P, graph([['P01', 'Evan Mercer'], ['P02', 'Julie Hart'], ['P03', 'Ben Russo']]), { input, run: 'retry' });
+  assert.deepEqual(await ids(), ['character_ben_russo', 'character_evan_mercer', 'character_julie_hart']);
+  const julie = await x.store.get('sa_nodes', { project_id: P, id: 'character_julie_hart' });
+  assert.equal(julie.name, 'Julie Hart');
+  assert.equal(julie.fields._retired, undefined);
+  // the link stays on the same node; the rewrite marks it stale as any changed node does (here only the handle changed)
+  assert.deepEqual(julie.media.map(m => m.media_id), ['media_1'], 'the media link is still on the same node');
+  assert.equal(julie.fields.hybrid_id, 'P02');
+});

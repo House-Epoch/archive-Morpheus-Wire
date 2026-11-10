@@ -90,6 +90,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const mine = new Map();                                                     // _hybrid.key -> row
   const taken = new Set(existing.map(n => n.id));
   for (const n of existing) if (n.fields?._hybrid?.key) mine.set(n.fields._hybrid.key, n);
+  const mineById = new Map([...mine.values()].map(n => [n.id, n]));           // this build's own rows by id (id take-over in reserve)
   // WP5: a row a person or their agent retired (retire, or fold with a replacement) stays retired on a rewrite. Only the build's
   // own retirement (reason 'hybrid rewrite', no written_by) is undone when the graph has the row again. id -> replacement id | null
   const agentRetired = new Map(existing.filter(n => isAgentWriter(n.fields?._retired?.written_by)).map(n => [n.id, typeof n.fields._retired.replacement === 'string' ? n.fields._retired.replacement : null]));
@@ -105,6 +106,18 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const reserve = (kind, key, name, want = null) => {
     const old = mine.get(key);
     if (old && old.kind === kind && !used.has(old.id)) { used.add(old.id); return old.id; }
+    // The key holds the roster handle or slug the model gave (P02, person.L03.customer), and a fresh run can hand the same entity
+    // another one. The entity is then still the row this build wrote under the id its kind and name make (character_julie_hart,
+    // then _2, _3 for namesakes): that row is taken over and rewritten, instead of a new character_julie_hart_2 beside a removed row
+    // (2026-11-09 Julie build: a retry re-minted the ids of 1,062 nodes, which would orphan every media link).
+    if (!want && isKind(kind)) {
+      const base = nodeId(kind, name || kind);
+      for (let i = 1; i <= 50; i++) {
+        const cand = i === 1 ? base : `${base}_${i}`, row = mineById.get(cand);
+        if (!row) { if (taken.has(cand) || used.has(cand)) continue; break; }
+        if (row.kind === kind && !used.has(cand)) { mine.set(key, row); used.add(cand); return cand; }
+      }
+    }
     const free = id => !taken.has(id) && !used.has(id);
     let id = want && free(want) && (!isKind(kind) || kindFromId(want) === kind) ? want : null;
     if (!id && !isKind(kind)) { id = want; for (let i = 2; !free(id); i++) id = `${want}_${i}`; }
