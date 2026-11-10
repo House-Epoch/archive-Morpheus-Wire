@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import sharp from 'sharp';
 import { guardCloudClient } from './cloud-write-guard.mjs';
 import { localMediaRoot } from './media-store.mjs';
 import { createMwLocalMedia } from './mw-local-media.mjs';
@@ -187,33 +188,87 @@ test('asMcpClient + readMedia: list_media, get_media_delivery, list_node_media, 
   });
 });
 
-test('plan_trailer hydrates from saStore and returns an arrangement object with picks, and local waves execute through guardCloudClient', async () => {
-  await withDb(async (_env, db) => {
-    const fakeSaStore = {
-      list: async (table) => {
-        if (table === 'sa_time_points') {
-          return [1, 2, 3, 4].map(i => ({
-            id: `time_point_000${i}`,
-            order: i,
-            location: 'location_bar',
-            action: `Action ${i}`,
-            text: `Moment ${i}`,
-            cast: ['character_evan'],
-            dialogue: [],
-          }));
-        }
-        if (table === 'sa_nodes') {
-          return [
-            { id: 'character_evan', kind: 'characters', name: 'Evan Mercer', fields: { appearance: 'Dark wool coat' } },
-            { id: 'location_bar', kind: 'locations', name: 'The Last Light Bar', fields: { description: 'Amber neon dive bar' } },
-          ];
-        }
-        return [];
-      },
-    };
+// Every file under a folder, recursively. A missing folder holds no files.
+async function filesUnder(dir) {
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); }
+  catch (error) { if (error?.code === 'ENOENT') return []; throw error; }
+  const out = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...await filesUnder(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+// A 64 x 36 PNG made by sharp: a real picture for the fake image download.
+async function samplePng() {
+  return new Uint8Array(await sharp({ create: { width: 64, height: 36, channels: 3, background: '#888' } }).png().toBuffer());
+}
+
+// Runs fn with globalThis.fetch answering every download with png (generateLocalImage downloads its output URL with the global fetch).
+async function withImageDownloads(png, fn) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(png, { status: 200, headers: { 'content-type': 'image/png' } });
+  try { return await fn(); }
+  finally { globalThis.fetch = real; }
+}
+
+// Provider fake for createMwLocalMedia({ providerFetch }). With images: true the Replicate image call succeeds with an output URL;
+// every other provider call (Higgsfield for Seedance and its upload, OpenAI for the video prompt) is offline (503).
+function providerFake({ images }) {
+  const calls = [];
+  const fetchFake = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (images && u.startsWith('https://api.replicate.com/v1/models/')) {
+      return new Response(JSON.stringify({ status: 'succeeded', output: ['https://example.invalid/x.png'] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('offline', { status: 503 });
+  };
+  return { fetchFake, calls };
+}
+
+// A stored story for the wave tests: four time points at one location, one character, one location without a parent.
+function storyFixture() {
+  return {
+    list: async (table) => {
+      if (table === 'sa_time_points') {
+        return [1, 2, 3, 4].map(i => ({
+          id: `time_point_000${i}`,
+          order: i,
+          location: 'location_bar',
+          action: `Action ${i}`,
+          text: `Moment ${i}`,
+          cast: ['character_evan'],
+          dialogue: [],
+        }));
+      }
+      if (table === 'sa_nodes') {
+        return [
+          { id: 'character_evan', kind: 'characters', name: 'Evan Mercer', fields: { appearance: 'Dark wool coat' } },
+          { id: 'location_bar', kind: 'locations', name: 'The Last Light Bar', fields: { description: 'Amber neon dive bar' } },
+        ];
+      }
+      return [];
+    },
+  };
+}
+
+// No picture, no clip and no wave row: the project's media folder is empty, and no local_media or link row exists.
+async function assertNoMediaWritten(env, db) {
+  assert.deepEqual(await db.select('local_media', { project_id: P }), []);
+  assert.deepEqual(await db.select('node_media_links', { project_id: P }), []);
+  assert.deepEqual(await filesUnder(path.join(localMediaRoot(env), P)), []);
+  assert.equal((await db.select('local_waves', { project_id: P })).filter(w => w.status === 'complete' || w.state === 'complete').length, 0);
+}
+
+test('plan_trailer hydrates from saStore and returns an arrangement object with picks; a references wave with the image provider offline fails and writes nothing', async () => {
+  await withDb(async (env, db) => {
     const mwLocal = createMwLocalMedia({
       db,
-      saStore: () => fakeSaStore,
+      saStore: () => storyFixture(),
       providerFetch: async () => new Response('offline', { status: 503 }),
       port: 3116,
       log: quiet,
@@ -227,14 +282,79 @@ test('plan_trailer hydrates from saStore and returns an arrangement object with 
     assert.deepEqual(plan.structuredContent.arrangement.picks[0].time_points, ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004']);
 
     const refWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'references' });
-    assert.equal(refWave.isError, undefined);
-    assert.equal(refWave.structuredContent.state, 'complete');
-    assert.equal(refWave.structuredContent.items.length, 2);
+    assert.equal(refWave.isError, true);
+    // guardCloudClient reports every local handler failure as local_write_failed; the code itself comes from the handler.
+    assert.equal(refWave.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    await assertNoMediaWritten(env, db);
+
+    await assert.rejects(
+      mwLocal.requestWaveApproval({ project_id: P, workspace_id: 'workspace_trailer', wave: 'references' }),
+      e => e.code === 'image_generation_failed' && e.status === 502 && e.detail === 'http_503',
+    );
+    await assertNoMediaWritten(env, db);
+  });
+});
+
+test('a storyboards wave with the image provider offline fails with image_generation_failed and writes no frame, board or row', async () => {
+  await withDb(async (env, db) => {
+    const mwLocal = createMwLocalMedia({
+      db,
+      saStore: () => storyFixture(),
+      providerFetch: async () => new Response('offline', { status: 503 }),
+      port: 3116,
+      log: quiet,
+    });
+    const guarded = guardCloudClient({ service: 'mw', client: mwLocal.asMcpClient({ port: 3116 }), local: mwLocal, log: quiet });
+    await guarded.call('plan_trailer', { project_id: P, workspace_id: 'workspace_trailer', target_seconds: 15 });
 
     const sbWave = await guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'storyboards' });
-    assert.equal(sbWave.isError, undefined);
-    assert.equal(sbWave.structuredContent.state, 'complete');
-    assert.equal(sbWave.structuredContent.items.length, 5); // 4 frames + 1 2x2 board grid
-    assert.equal(sbWave.structuredContent.local, true);
+    assert.equal(sbWave.isError, true);
+    assert.equal(sbWave.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    await assert.rejects(
+      mwLocal.requestWaveApproval({ project_id: P, workspace_id: 'workspace_trailer', wave: 'storyboards' }),
+      e => e.code === 'image_generation_failed',
+    );
+    await assertNoMediaWritten(env, db);
+  });
+});
+
+test('a references wave with the image provider succeeding stores and links its pictures (the success path still writes)', async () => {
+  await withDb(async (env, db) => {
+    const png = await samplePng();
+    const { fetchFake } = providerFake({ images: true });
+    const mwLocal = createMwLocalMedia({ db, saStore: () => storyFixture(), providerFetch: fetchFake, port: 3116, log: quiet });
+    const guarded = guardCloudClient({ service: 'mw', client: mwLocal.asMcpClient({ port: 3116 }), local: mwLocal, log: quiet });
+
+    const wave = await withImageDownloads(png, () => guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'references' }));
+    assert.equal(wave.isError, undefined);
+    assert.equal(wave.structuredContent.state, 'complete');
+    assert.equal(wave.structuredContent.items.length, 2);
+    assert.equal((await db.select('local_media', { project_id: P })).length, 3, 'the character icon and turnaround sheet, and the location sheet');
+    assert.equal((await filesUnder(path.join(localMediaRoot(env), P))).length, 3);
+  });
+});
+
+test('an output wave whose Seedance submit fails returns video_generation_failed and stores no clip, no mp4 and no slideshow', async () => {
+  await withDb(async (env, db) => {
+    const png = await samplePng();
+    const { fetchFake, calls } = providerFake({ images: true });
+    const mwLocal = createMwLocalMedia({ db, saStore: () => storyFixture(), providerFetch: fetchFake, port: 3116, log: quiet });
+    const guarded = guardCloudClient({ service: 'mw', client: mwLocal.asMcpClient({ port: 3116 }), local: mwLocal, log: quiet });
+    await guarded.call('plan_trailer', { project_id: P, workspace_id: 'workspace_trailer', target_seconds: 15 });
+
+    const out = await withImageDownloads(png, () => guarded.call('request_wave_approval', { project_id: P, workspace_id: 'workspace_trailer', wave: 'output' }));
+    assert.equal(out.isError, true);
+    assert.equal(out.content[0].text, 'local_write_failed: request_wave_approval could not be stored locally.');
+    await assert.rejects(
+      withImageDownloads(png, () => mwLocal.requestWaveApproval({ project_id: P, workspace_id: 'workspace_trailer', wave: 'output' })),
+      e => e.code === 'video_generation_failed' && e.status === 502,
+    );
+    assert.ok(calls.some(u => u.includes('higgsfield.ai/files/generate-upload-url')), 'the Seedance path was tried');
+
+    const rows = await db.select('local_media', { project_id: P });
+    assert.equal(rows.some(r => r.kind === 'video' || r.mime_type === 'video/mp4'), false, 'no clip row');
+    const files = await filesUnder(path.join(localMediaRoot(env), P));
+    assert.equal(files.some(f => f.endsWith('.mp4') || f.includes(`${path.sep}video${path.sep}`)), false, 'no clip file');
+    assert.equal((await db.select('local_waves', { project_id: P })).some(w => w.wave === 'output'), false, 'no output wave row');
   });
 });

@@ -40,23 +40,6 @@ const ALL_MW_TOOLS = Object.freeze([...new Set([...MW_WRITE_TOOLS, ...MW_READ_TO
 
 const xmlEsc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-async function fallbackSvgPng(promptText, width = 1280, height = 720) {
-  const clean = xmlEsc(String(promptText || 'Scene Frame').slice(0, 140));
-  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#0f172a"/>
-        <stop offset="50%" stop-color="#1e293b"/>
-        <stop offset="100%" stop-color="#090d16"/>
-      </linearGradient>
-    </defs>
-    <rect width="100%" height="100%" fill="url(#bg)"/>
-    <rect x="40" y="40" width="${width - 80}" height="${height - 80}" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2" rx="12"/>
-    <text x="50%" y="50%" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="600" text-anchor="middle" dominant-baseline="middle">${clean}</text>
-  </svg>`;
-  return new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer());
-}
-
 // DIRECTOR BOARD (04, 12 D3 · DIRECTOR BOARD TEMPLATE 5040×2160, exact px, 21:9).
 export const BOARD = Object.freeze({
   width: 5040, height: 2160,
@@ -711,51 +694,50 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     return { project_id: project, workspace_id, target_seconds, total_seconds: boardCount * boardDur, board_count: boards.length, boards, arrangement };
   }
 
+  // Generates one picture through the image provider. A failed generation throws image_generation_failed (502) and never returns a
+  // placeholder. detail keeps only a status code or an error name (never headers, keys or response bodies).
   async function generateLocalImage({ prompt, aspect_ratio = '16:9', width = 1280, height = 720 } = {}) {
     const cleanPrompt = String(prompt || 'Cinematic film still, 35mm anamorphic lens').trim().slice(0, 1800);
     const doFetch = typeof providerFetch === 'function' ? providerFetch : fetch;
+    let reason = 'no_attempt';
     for (let attempt = 0; attempt < 3; attempt++) {
-    /* try-start
       try {
-    */ try {
-      const r = await doFetch('https://api.replicate.com/v1/models/prunaai/p-image/predictions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Prefer: 'wait=60' },
-        body: JSON.stringify({ input: { prompt: cleanPrompt, aspect_ratio } }),
-      });
-      if (r.ok) {
-        let pred = await r.json();
-        const deadline = Date.now() + 90_000;
-        while ((pred.status === 'starting' || pred.status === 'processing') && Date.now() < deadline && pred.id) {
-          await new Promise(res => setTimeout(res, 1500));
-          const poll = await doFetch(`https://api.replicate.com/v1/predictions/${pred.id}`, { method: 'GET' });
-          if (!poll.ok) break;
-          pred = await poll.json();
-        }
-        const outUrl = Array.isArray(pred.output) ? pred.output[0] : typeof pred.output === 'string' ? pred.output : pred.output?.url;
-        if (typeof outUrl === 'string' && /^https?:\/\//i.test(outUrl)) {
-          const imgRes = await fetch(outUrl, { signal: AbortSignal.timeout(45_000) });
-          if (imgRes.ok) {
-            const rawBuf = Buffer.from(await imgRes.arrayBuffer());
-            const resized = await sharp(rawBuf).resize(width, height, { fit: 'cover' }).png().toBuffer();
-            return new Uint8Array(resized);
+        const r = await doFetch('https://api.replicate.com/v1/models/prunaai/p-image/predictions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'wait=60' },
+          body: JSON.stringify({ input: { prompt: cleanPrompt, aspect_ratio } }),
+        });
+        if (!r.ok) {
+          reason = `http_${r.status}`;
+        } else {
+          let pred = await r.json();
+          const deadline = Date.now() + 90_000;
+          while ((pred.status === 'starting' || pred.status === 'processing') && Date.now() < deadline && pred.id) {
+            await new Promise(res => setTimeout(res, 1500));
+            const poll = await doFetch(`https://api.replicate.com/v1/predictions/${pred.id}`, { method: 'GET' });
+            if (!poll.ok) break;
+            pred = await poll.json();
+          }
+          const outUrl = Array.isArray(pred.output) ? pred.output[0] : typeof pred.output === 'string' ? pred.output : pred.output?.url;
+          if (typeof outUrl !== 'string' || !/^https?:\/\//i.test(outUrl)) {
+            reason = 'no_output';
+          } else {
+            const imgRes = await fetch(outUrl, { signal: AbortSignal.timeout(45_000) });
+            if (!imgRes.ok) {
+              reason = `download_http_${imgRes.status}`;
+            } else {
+              const rawBuf = Buffer.from(await imgRes.arrayBuffer());
+              const resized = await sharp(rawBuf).resize(width, height, { fit: 'cover' }).png().toBuffer();
+              return new Uint8Array(resized);
+            }
           }
         }
+      } catch (error) {
+        reason = `error_${error?.name || 'unknown'}`;
       }
-      } catch { /* retry or fall back */ }
-      if (attempt === 2) break;
-      await new Promise(res => setTimeout(res, 1500 * (attempt + 1)));
+      if (attempt < 2) await new Promise(res => setTimeout(res, 1500 * (attempt + 1)));
     }
-    /*
-      }
-      if (typeof providerFetch !== 'function') break;
-      await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
-    }
-      if (typeof providerFetch !== 'function') break;
-      await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
-    }
-    */
-    return fallbackSvgPng(cleanPrompt, width, height);
+    throw Object.assign(fail('image_generation_failed', 502), { detail: reason });
   }
 
   async function composeBoardGrid(frameBytesList, meta = {}) {
@@ -763,7 +745,9 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     for (let i = 0; i < 4; i++) {
       const item = frameBytesList[i] || frameBytesList[frameBytesList.length - 1];
       const isObj = item && typeof item === 'object' && !(item instanceof Uint8Array) && !Buffer.isBuffer(item);
-      const img = isObj ? item.image : (item || (await fallbackSvgPng(`Frame ${i + 1}`, 1568, 882)));
+      if (!item) throw fail('frame_missing', 409);
+      const img = isObj ? item.image : item;
+      if (!img) throw fail('frame_missing', 409);
       frames.push({
         image: img,
         time_point: isObj ? item.time_point : `tp_${i + 1}`,
@@ -785,7 +769,8 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
     let topLocId = null;
     for (const [idx, tpId] of (board.time_points || []).slice(0, 4).entries()) {
       const tp = tpById.get(tpId) || {};
-      const img = frameBuffers[idx] || frameBuffers[frameBuffers.length - 1] || (await fallbackSvgPng(`Frame ${idx + 1}`, 1568, 882));
+      const img = frameBuffers[idx] || frameBuffers[frameBuffers.length - 1];
+      if (!img) throw fail('frame_missing', 409);
       for (const cid of tp.cast || []) {
         if (cid && !castIds.includes(cid)) castIds.push(cid);
       }
@@ -1043,110 +1028,6 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       }
     } catch { /* fall back to local clip renderer */ }
     return null;
-  }
-
-  async function renderOverlayFrame(frameBytes, { boardTitle = '', caption = '', momentIdx = 0 } = {}) {
-    const width = 1280;
-    const height = 720;
-    const base = await sharp(Buffer.from(frameBytes)).resize(width, height, { fit: 'cover' }).toBuffer();
-    const safeTitle = xmlEsc(String(boardTitle || '').slice(0, 70));
-    const safeCap = xmlEsc(String(caption || '').slice(0, 115));
-    const barSvg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
-          <stop offset="72%" stop-color="#000000" stop-opacity="0.15"/>
-          <stop offset="100%" stop-color="#000000" stop-opacity="0.82"/>
-        </linearGradient>
-      </defs>
-      <rect width="100%" height="100%" fill="url(#grad)"/>
-      <rect x="0" y="0" width="${width}" height="48" fill="#000000" fill-opacity="0.72"/>
-      <rect x="0" y="${height - 48}" width="${width}" height="48" fill="#000000" fill-opacity="0.88"/>
-      ${safeTitle ? `<text x="36" y="31" fill="#94a3b8" font-family="sans-serif" font-size="15" font-weight="600" letter-spacing="1.5">${safeTitle.toUpperCase()} · SHOT ${momentIdx + 1}</text>` : ''}
-      ${safeCap ? `<text x="640" y="${height - 64}" fill="#f8fafc" font-family="sans-serif" font-size="22" font-weight="500" text-anchor="middle">${safeCap}</text>` : ''}
-    </svg>`;
-    return sharp(base).composite([{ input: Buffer.from(barSvg), left: 0, top: 0 }]).png().toBuffer();
-  }
-
-  async function renderBoardVideoClip({ frameBuffers, captions = [], spokenLine = '', boardTitle = '', durationSec = 15, boardOrder = 1 } = {}) {
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'mw-trailer-clip-'));
-    /* try-start
-      try {
-    */ try {
-      const frames = [];
-      for (let i = 0; i < 4; i++) {
-        const raw = frameBuffers[i] || frameBuffers[frameBuffers.length - 1] || (await fallbackSvgPng(`Shot ${i + 1}`, 1280, 720));
-        const decorated = await renderOverlayFrame(raw, { boardTitle, caption: captions[i] || '', momentIdx: i });
-        const fp = path.join(tmpDir, `frame_${i}.png`);
-        await writeFile(fp, decorated);
-        frames.push(fp);
-      }
-
-      // Optional spoken dialogue/narration WAV via Windows SpeechSynthesizer
-      const speechWav = path.join(tmpDir, 'speech.wav');
-      let hasSpeech = false;
-      const cleanSpeech = String(spokenLine || '').replace(/["`\r\n]+/g, ' ').trim().slice(0, 260);
-      if (cleanSpeech && process.platform === 'win32') {
-        /* try-start
-      try {
-    */ try {
-          const psScript = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -1; $s.SetOutputToWaveFile('${speechWav.replace(/'/g, "''")}'); $s.Speak('${cleanSpeech.replace(/'/g, "''")}'); $s.Dispose()`;
-          await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 20_000 });
-          const st = await readFile(speechWav).catch(() => null);
-          if (st && st.length > 1000) hasSpeech = true;
-        } catch { hasSpeech = false; }
-      }
-
-      const segDur = Math.max(3, Number((durationSec / 4).toFixed(2)));
-      const framesPerSeg = Math.round(segDur * 24);
-      const outMp4 = path.join(tmpDir, 'clip.mp4');
-      // Subtle cinematic bass chord frequencies per board so the trailer builds tension across boards 1..4
-      const rootFreq = [55, 65.41, 73.42, 82.41][(boardOrder - 1) % 4];
-      const fifthFreq = Number((rootFreq * 1.5).toFixed(2));
-      const octaveFreq = Number((rootFreq * 2).toFixed(2));
-      const droneExpr = `0.16*sin(2*PI*${rootFreq}*t)+0.10*sin(2*PI*${fifthFreq}*t)+0.06*sin(2*PI*${octaveFreq}*t)*exp(-0.15*mod(t,3.75))`;
-
-      const vFilter = [
-        `[0:v]scale=1440:810,zoompan=z='min(zoom+0.0009,1.10)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${framesPerSeg}:s=1280x720:fps=24,format=yuv420p[v0]`,
-        `[1:v]scale=1440:810,zoompan=z='1.08-0.0007*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${framesPerSeg}:s=1280x720:fps=24,format=yuv420p[v1]`,
-        `[2:v]scale=1440:810,zoompan=z='min(zoom+0.0010,1.12)':x='iw/3-(iw/zoom/3)':y='ih/2-(ih/zoom/2)':d=${framesPerSeg}:s=1280x720:fps=24,format=yuv420p[v2]`,
-        `[3:v]scale=1440:810,zoompan=z='min(zoom+0.0008,1.10)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${framesPerSeg}:s=1280x720:fps=24,format=yuv420p[v3]`,
-        `[v0][v1][v2][v3]concat=n=4:v=1:a=0,fade=t=in:st=0:d=0.4,fade=t=out:st=${Math.max(0.5, durationSec - 0.5)}:d=0.5[vout]`,
-      ].join(';');
-
-      const args = [
-        '-y',
-        '-loop', '1', '-t', String(segDur), '-i', frames[0],
-        '-loop', '1', '-t', String(segDur), '-i', frames[1],
-        '-loop', '1', '-t', String(segDur), '-i', frames[2],
-        '-loop', '1', '-t', String(segDur), '-i', frames[3],
-        '-f', 'lavfi', '-t', String(durationSec), '-i', `aevalsrc='${droneExpr}':s=44100:c=stereo`,
-      ];
-      let fullFilter = vFilter;
-      if (hasSpeech) {
-        args.push('-i', speechWav);
-        fullFilter += `;[4:a]lowpass=f=360,afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0.5, durationSec - 0.6)}:d=0.6[bg];[5:a]adelay=600|600,volume=1.65,apad=whole_dur=${durationSec}[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[aout]`;
-      } else {
-        fullFilter += `;[4:a]lowpass=f=360,afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0.5, durationSec - 0.6)}:d=0.6[aout]`;
-      }
-      args.push(
-        '-filter_complex', fullFilter,
-        '-map', '[vout]',
-        '-map', '[aout]',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac',
-        '-b:a', '160k',
-        '-shortest',
-        '-movflags', '+faststart',
-        outMp4,
-      );
-      await execFileAsync('ffmpeg', args, { timeout: 120_000 });
-      return new Uint8Array(await readFile(outMp4));
-    } finally {
-      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-    }
   }
 
   async function resolveBoardsForWorkspace(project, workspace_id) {
@@ -1496,8 +1377,6 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
       const allLinks = await db.select('node_media_links', { project_id: project });
       const boardResults = await Promise.all(boards.map(async b => {
         const frameBuffers = [];
-        const captions = [];
-        const spokenParts = [];
         for (const tpId of (b.time_points || []).slice(0, 4)) {
           const tp = tpById.get(tpId) || {};
           const frameLink = allLinks.filter(l => l.node === tpId && l.role === 'frame').at(-1);
@@ -1507,11 +1386,6 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
             bytes = await generateLocalImage({ prompt, aspect_ratio: '16:9', width: 1280, height: 720 });
           }
           frameBuffers.push(bytes);
-          const dlg = Array.isArray(tp.dialogue) && tp.dialogue.length
-            ? tp.dialogue.map(d => `${d.speaker ? d.speaker + ': ' : ''}"${d.line}"`).join(' ')
-            : '';
-          if (dlg) spokenParts.push(tp.dialogue.map(d => d.line).filter(Boolean).join('. '));
-          captions.push(dlg || tp.action || tp.text || b.beat || '');
         }
         const { directorBoardBytes, frames, castEntries, locationEntry } = await buildBoardDirectorAssets(project, b, frameBuffers, { tpById, byId, allLinks });
         const savedDirectorBoard = await store({
@@ -1538,7 +1412,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           durationSec,
           workspace_aspect_ratio: wsAspect,
         });
-        let seedanceClip = await generateSeedanceVideoClip({
+        const seedanceClip = await generateSeedanceVideoClip({
           directorBoardBytes,
           locationEntry,
           castEntries,
@@ -1547,20 +1421,8 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           durationSec,
           aspectRatio: wsAspect,
         });
-        let mp4Bytes = seedanceClip?.bytes ?? null;
-        if (!mp4Bytes?.length) {
-          const locNode = b.location && byId.has(b.location) ? byId.get(b.location) : null;
-          const boardTitle = `${b.id.replace('_', ' ')} · ${locNode?.name || b.location || 'Scene'}`;
-          const spokenLine = spokenParts.join(' ') || b.beat || '';
-          mp4Bytes = await renderBoardVideoClip({
-            frameBuffers,
-            captions,
-            spokenLine,
-            boardTitle,
-            durationSec,
-            boardOrder: Number(b.order) || 1,
-          });
-        }
+        // No provider clip, no clip: the wave fails before anything is stored for this clip (no placeholder slideshow).
+        if (!seedanceClip?.bytes?.length) throw fail('video_generation_failed', 502);
         const savedClip = await store({
           project_id: project,
           kind: 'video',
@@ -1569,7 +1431,7 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           width: 1280,
           height: 720,
           duration_ms: durationSec * 1000,
-          bytes: mp4Bytes,
+          bytes: seedanceClip.bytes,
           idempotency_key: `clip_${project}_${workspace_id}_${b.id}_${wave_id}`,
         });
         if (anchorTp) {
@@ -1580,13 +1442,13 @@ export function createMwLocalMedia({ db, storage = db?.storage, onLink = null, s
           item: `${b.id}:clip`,
           board: b.id,
           time_point: anchorTp,
-          label: `${b.id} (${durationSec}s ${seedanceClip ? 'Seedance 2.5 AI' : 'trailer'} clip)`,
+          label: `${b.id} (${durationSec}s Seedance 2.5 AI clip)`,
           role: 'clip',
           media_id: savedClip.media_id,
           director_board_media_id: savedDirectorBoard.media_id,
           video_prompt: videoPromptText,
-          model: seedanceClip?.model || 'ffmpeg_fallback',
-          request_id: seedanceClip?.request_id || null,
+          model: seedanceClip.model,
+          request_id: seedanceClip.request_id || null,
           url: `http://127.0.0.1:${port}/dev-storage/local/${encodeURIComponent(project)}/${encodeURIComponent(savedClip.media_id)}`,
           status: 'complete',
           credits: 0,
