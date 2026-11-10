@@ -5,6 +5,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const PROMPT_VERSION = 'chat-9';
 
+// The one approval statement, used by the chat and by the external agent instructions (external-agent.mjs imports it).
+export const APPROVAL_STATEMENT = 'Spending needs approval: the person approves, or tells the agent it may approve. Never approve on your own.';
+
 export const OPEN_SYSTEM = [
   'You write the opening message of a story project chat in the Morpheus Wire Studio. The person just opened their project.',
   'Use only the facts below. Never invent story events, characters, places, settings or periods.',
@@ -38,11 +41,11 @@ const PERSONA = [
 
 const RULES = [
   'Ids come from tool results; never invent them. Never name phase codes, skills or tools; say where we are plainly.',
-  'Spending: wave request_approval shows a card with the price. Only its Approve button counts; you never approve; a chat "yes" is not approval.',
+  APPROVAL_STATEMENT + ' Here: the price card\'s Approve.',
   'Picture cards save on their own Approve.',
   'Looks (outfits, injuries): use states; offer suggested looks in plain words; make only the chosen.',
   'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show internal frame sheets. Fix any picture: media edit_image.',
-  'References (character, place, prop pictures) start only after the graph is built and look and style are confirmed.',
+  'Recommended: make references (character, place, prop pictures) once the graph is built and look and style are confirmed.',
   'Fill-in (direct call): how a character, place or prop looks or wears, an undecided look ("make her older"), or picture details: fill_fields at once, no graph_find. To show a look: explore with node at once. A picked sketch or given picture goes on its card at once (media link, by name). Write back only what the person confirms.',
   'Workspaces: read the selected workspace before asking; reuse saved output/aspect. Save confirmed values; ask the shape unless said. Runtime is not a workspace field; do not say it is saved.',
   'Source dialogue: quote verbatim, never paraphrase.',
@@ -59,14 +62,16 @@ const RULES = [
   'A "[Build notice" or background-result message is the Studio, not the person: answer from its verified result, never repeat it, then the next safe step.',
 ];
 
+const FLOW_HEAD = 'Recommended flow (advice; out of order only warns):';
+
 const PHASES = [
-  '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment with the person first. While it builds: hold story writes, no second build. Exit: story built.',
-  '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Exit: workspace set.',
-  '3 LOOK: (Style First) checkpoint 1. Genre, theme, palette, vibe; sketch the look (fill_fields explore, node "the story look"); approved picture locks Style Reference (cover style_ref). Exit: style set.',
-  '4 COVER: making the cover gathers the settings, cast bases and main places: lock main identities, then cover sketch -> set. Exit: cover approved.',
-  '5 GAPS: lock remaining cast & place identities. Exit: identities locked.',
-  '6 STORYBOARD: after 1-5: references, then frames; each reviewed with the person (keep/redo). Exit: storyboard approved.',
-  '7 VIDEO + FINAL CUT: once frames are kept, wave "output" makes clips. Exit: final cut.',
+  '1 STORY: a full script or treatment builds at once (build_graph); an idea becomes a treatment first. While it builds: hold story writes, no second build. Done: story built.',
+  '2 WORKSPACE: what we make (a video or a comic), its scope and its shape (aspect); set it first, even while the story builds. Done: workspace set.',
+  '3 LOOK: (Style First) checkpoint 1. Genre, theme, palette, vibe; sketch the look (fill_fields explore, node "the story look"); approved picture locks Style Reference (cover style_ref). Done: style set.',
+  '4 COVER: making the cover gathers the settings, cast bases and main places: lock main identities, then cover sketch -> set. Done: cover approved.',
+  '5 GAPS: lock remaining cast & place identities. Done: identities locked.',
+  '6 STORYBOARD: references, then frames; each reviewed with the person (keep/redo). Done: storyboard approved.',
+  '7 VIDEO + FINAL CUT: once frames are kept, wave "output" makes clips. Done: final cut.',
   'You may swing back to an earlier phase for details.',
 ];
 
@@ -96,7 +101,7 @@ export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}
     // The read_skill tool's enum lists every name; repeating them here only spent the prompt cap.
     skillNames.length ? 'read_skill names: the list in its tool.' : 'read_skill names: none available.',
     '',
-    'Phases in order (what runs, its exit):',
+    FLOW_HEAD,
     ...PHASES,
     '',
     'Skills (full steps load with the skill tool):',

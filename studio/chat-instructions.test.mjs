@@ -2,7 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import express from 'express';
-import { SYSTEM, OPEN_SYSTEM, FINAL_REPLY, PROMPT_VERSION, mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { SYSTEM, OPEN_SYSTEM, FINAL_REPLY, PROMPT_VERSION, APPROVAL_STATEMENT, mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { mountExternalAgent } from './external-agent.mjs';
+
+test('built instructions (chat and external catalog): one approval statement, no "you never approve", a recommended flow with no order mandate', () => {
+  const chat = SYSTEM(null, ['story-atom']);
+  const external = mountExternalAgent(express(), { json: express.json(), serviceToken: 'x'.repeat(32), verifyPerson: async () => null,
+    modelTools: () => [], executeTool: async () => null, publicOrigin: 'https://studio.test', loopbackOrigin: 'http://127.0.0.1:1', sourceCommit: 'test' }).catalog().instructions;
+  for (const text of [chat, external]) {
+    assert.ok(text.includes(APPROVAL_STATEMENT), 'approval statement present');
+    assert.doesNotMatch(text, /you never approve/i);
+    assert.doesNotMatch(text, /a chat "yes" is not approval/i);
+  }
+  const flow = chat.slice(chat.indexOf('Recommended flow'), chat.indexOf('Skills (full steps'));
+  assert.match(flow, /advice; out of order only warns/);
+  assert.doesNotMatch(flow, /exactly|in this order|must .* before|only after/i);
+  assert.doesNotMatch(external, /in this order|must [^.]* before/i);
+  assert.match(external, /Recommended flow \(advice, not a gate/);
+});
 
 test('authenticated export serves the full actual prompts and registered skills; skill reads cannot select execution', async t => {
   const app = express(), loaded = [];

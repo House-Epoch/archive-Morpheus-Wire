@@ -396,7 +396,7 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.doesNotMatch(s, /story-atom, morpheus-agents/);
   assert.match(SYSTEM(P, []), /read_skill names: none available\./);
   assert.match(s, /verbatim/);
-  assert.match(s, /Only its Approve button counts/);
+  assert.match(s, /Spending needs approval: the person approves, or tells the agent it may approve\. Never approve on your own\./);
   // One image path: the low-quality sketches (EJ). The paid single-image tool is gone.
   assert.doesNotMatch(s, /generate_image|image_status/);
   assert.match(SYSTEM(null, []), /No project is open/);
@@ -405,7 +405,7 @@ test('SYSTEM is compact and carries the rules', () => {
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Finished pictures and frames: review results lists them; the person keeps or redoes each \(review submit\)\. Never show internal frame sheets\./);
-  assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
+  assert.match(s, /Recommended: make references \(character, place, prop pictures\) once the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("make her older"\), or picture details: fill_fields at once, no graph_find\./);
   // EJ: a look is shown as a sketch at once (no "ask for references first"); a picked sketch or a given picture goes on its card at once.
   assert.match(s, /To show a look: explore with node at once\. A picked sketch or given picture goes on its card at once \(media link, by name\)\. Write back only what the person confirms\./);
@@ -422,7 +422,7 @@ test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-j
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
   const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
   assert.equal(phaseLines.length, 7);
-  for (const l of phaseLines) assert.match(l, /Exit: /, l);
+  for (const l of phaseLines) assert.match(l, /Done: /, l);
   assert.match(s, /You may swing back to an earlier phase for details\./);
 });
 
@@ -740,7 +740,8 @@ test('check guard: does not fire for a note that is not a correction', async () 
 
 test('SYSTEM: only the person approves spending (done-only-after-ok and storyboard lines wait for room under the 6500 cap)', () => {
   const s = SYSTEM(P, []);
-  assert.match(s, /you never approve; a chat "yes" is not approval/i);
+  assert.match(s, /Spending needs approval: the person approves, or tells the agent it may approve\. Never approve on your own\./);
+  assert.doesNotMatch(s, /you never approve|a chat "yes" is not approval/i);
 });
 
 test('a failed save: the tool result is recorded as failed, the model sees the error, and the transcript shows it failed', async () => {
