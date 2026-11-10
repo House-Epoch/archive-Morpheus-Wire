@@ -68,13 +68,14 @@ for (const [name, make] of Object.entries(backends)) {
     assert.equal(s.balance, 10); assert.equal(s.available, 10); assert.equal(s.held, 0);
   });
 
-  test(`${name}: hold beyond available is refused with 402 and writes no row`, async () => {
+  test(`${name}: hold beyond available succeeds: no balance check, the ledger may go negative`, async () => {
     const w = await make();
     await w.seed('u1', 10);
     await w.hold('u1', 8);
-    await rejects(w.hold('u1', 2.01), 402, 'insufficient_credits');
+    const h = await w.hold('u1', 2.01);
+    assert.ok(h.hold_id);
     const s = await w.summary('u1');
-    assert.equal(s.entries.length, 2); assert.equal(s.available, 2);
+    assert.equal(s.entries.length, 3); assert.equal(s.balance, 10); assert.equal(s.held, 10.01); assert.equal(s.available, -0.01);
   });
 
   test(`${name}: settle twice and release after settle are refused with 409`, async () => {
@@ -111,16 +112,13 @@ for (const [name, make] of Object.entries(backends)) {
     assert.equal((await w.summary('u1')).entries.length, 0);
   });
 
-  test(`${name}: 20 concurrent hold(10) on 100 credits -> exactly 10 succeed`, async () => {
+  test(`${name}: 20 concurrent hold(10) on 100 credits -> all 20 succeed (a hold never refuses for a short balance)`, async () => {
     const w = await make();
     await w.seed('u1', 100);
     const results = await Promise.allSettled(Array.from({ length: 20 }, () => w.hold('u1', 10)));
-    assert.equal(results.filter(r => r.status === 'fulfilled').length, 10);
-    const refused = results.filter(r => r.status === 'rejected');
-    assert.equal(refused.length, 10);
-    assert.ok(refused.every(r => r.reason.status === 402));
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 20);
     const s = await w.summary('u1');
-    assert.equal(s.available, 0); assert.equal(s.held, 100); assert.equal(s.balance, 100);
+    assert.equal(s.available, -100); assert.equal(s.held, 200); assert.equal(s.balance, 100);
   });
 
   test(`${name}: 2-decimal rounding is exact`, async () => {

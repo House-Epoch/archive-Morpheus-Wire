@@ -101,7 +101,7 @@ function createWallet({ readRows, appendRows }) {
       const c = toCents(amount, 1), r = okRef(ref);
       return serial(user, async () => {
         const d = derive(await readRows(user));
-        if (c > d.available) throw fail('insufficient_credits', 402);
+        // No balance check: a hold never refuses for a short balance (the ledger may go negative; that is information).
         const hold_id = 'hold_' + randomUUID().replaceAll('-', '');
         await write(user, [{ type: 'hold', amount_c: c, hold_id, ref: r }], d.seq);
         return { hold_id, amount: credits(c) };

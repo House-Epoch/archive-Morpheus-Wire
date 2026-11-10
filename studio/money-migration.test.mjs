@@ -65,5 +65,18 @@ test('the Studio migrations sort stores, money, runs, after the published homepa
   // TASK-216: the conversation migrations come after the stores, money and runs they change.
   assert.deepEqual(names.filter(n => n.startsWith('20261025')), ['20261025230525_studio_conversations_and_scoped_state.sql', '20261025231536_studio_operation_receipt_legacy_alias.sql']);
   assert.deepEqual(names.filter(n => n.startsWith('20261028')), ['20261028183000_studio_project_cover_and_style_state.sql']);
-  assert.equal(names.at(-1), '20261101065422_editor_transcript_media_cleanup.sql');
+  assert.equal(names.at(-2), '20261101065422_editor_transcript_media_cleanup.sql');
+  assert.equal(names.at(-1), '20261109120000_studio_wallet_no_balance_refusal.sql');
+});
+
+// Owner decision (2026-11-09): no balance stop on a hold. The follow-up migration drops the held <= balance check and the
+// available-amount test in studio_wallet_hold; the function stays SECURITY INVOKER and service_role only.
+test('the no-refusal migration: a hold never tests the balance, and the held amount may exceed it (held >= 0 only)', async () => {
+  const later = await readFile(path.join(ROOT, 'supabase', 'migrations', '20261109120000_studio_wallet_no_balance_refusal.sql'), 'utf8');
+  assert.match(later, /drop constraint if exists studio_wallets_held_range;/);
+  assert.match(later, /add constraint studio_wallets_held_range check \(held_c >= 0\);/);
+  const hold = later.slice(later.indexOf('create or replace function public.studio_wallet_hold'));
+  assert.doesNotMatch(hold, /balance_c - held_c/);
+  assert.doesNotMatch(later, /security definer/i);
+  assert.equal((hold.match(/security invoker/g) || []).length, 1);
 });

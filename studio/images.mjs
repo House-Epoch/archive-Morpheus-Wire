@@ -53,6 +53,9 @@ export function imagePrice({ quality, resolution } = {}) {
   throw bad('unsupported_option');
 }
 
+/** imagePrice where the table has no row: null (information only), never a refusal. */
+const priceOrNull = r => { try { return imagePrice(r); } catch { return null; } };
+
 const MSG = {
   unconfirmed: 'The result could not be confirmed. Nothing more will be charged without you.',
   refs: 'A reference image could not be read.',
@@ -210,7 +213,7 @@ export function createImages({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality, route: r.route || null,
     // The Higgsfield card shows Morpheus Wire's estimate for its frozen job, and the manifest hash the person's press must carry.
-    estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
+    estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : priceOrNull(r),
     manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
     credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
     // The Higgsfield card's real price (Morpheus Wire's estimate for the job that ran), recorded although the Studio charged nothing.
@@ -312,7 +315,7 @@ export function createImages({
     } catch { saved = null; }
     // credits: what the Studio charged (nothing, for now); cost_credits: the job's real price, kept for when charging is switched on.
     const cost_credits = typeof rec.job_estimate === 'number' ? rec.job_estimate : null;
-    const spent = rec.hold_id ? (cost_credits ?? imagePrice(rec)) : null;
+    const spent = rec.hold_id ? (cost_credits ?? priceOrNull(rec) ?? 0) : null;
     if (rec.hold_id) await wallet.settle(rec.user, rec.hold_id, spent);
     await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, cost_credits, payer: 'higgsfield' });
     return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
@@ -361,7 +364,8 @@ export function createImages({
       return finish(rec, 'failed', MSG[result.status] || MSG.failed);
     }
     // f) completed
-    const price = imagePrice(rec);
+    // An unknown price is not charged (the hold is released at 0); it never fails the completed job.
+    const price = priceOrNull(rec) ?? 0;
     let saved = null;
     try {
       const got = await download(result.images?.[0]?.url);
