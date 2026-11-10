@@ -1,5 +1,5 @@
 // Self-contained model transport + governor for the Hybrid W0-W5 engine.
-// Decouples service/sa/hybrid/* from legacy pregraph/pregraph.mjs while sharing the same CONFIG and governor contract.
+// Self-contained model transport + governor for the Hybrid W0-W5 engine: it owns the build CONFIG and the governor contract (the legacy engine it was ported from is archived under docs/legacy-pregraph/).
 import { createHash } from 'node:crypto';
 
 const env = process.env;

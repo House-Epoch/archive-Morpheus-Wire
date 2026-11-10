@@ -5,7 +5,7 @@
 
 // Tools that act on external providers or models (generation, submit, execute, URL fetch).
 const OPEN_WORLD = new Set(['story_atom_start', 'story_atom_add_source', 'story_atom_addsource_build', 'story_atom_pregraph_start', 'story_atom_pregraph_recover',
-  'story_atom_pregraph_retry', 'story_atom_timegraph_start', 'story_atom_graphbinding_start', 'story_atom_enrich_start', 'story_atom_graph_note_inbox',
+  'story_atom_pregraph_retry', 'story_atom_enrich_start', 'story_atom_graph_note_inbox',
   'story_atom_graph_note_investigate', 'story_atom_states', 'story_atom_approval', 'story_atom_press']);
 // Writes that are safe to repeat with the same input (they record an answer or look up a frozen object).
 const IDEMPOTENT = new Set(['story_atom_rebase', 'story_atom_frame_review', 'story_atom_approval']);
