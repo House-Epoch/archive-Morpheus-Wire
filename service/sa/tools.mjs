@@ -8,6 +8,7 @@ import { createProject, deleteProject, projectDeletionPhase, ownedProject, listP
 import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
 import { graphReadback, persistenceError } from './graph_readback.mjs';
 import { startPregraphRecoveryRun } from './pregraph_runs.mjs';
+import { stagePregraphIngest, promoteStagingProject, stagingStatus, trustOf } from './pregraph_staging.mjs';
 import { startHybridRun, startHybridAddSource } from './hybrid/build.mjs';
 import { setCover } from './cover.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
@@ -135,6 +136,15 @@ export const TOOLS = [
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. One call runs the whole build in the background: cast and place roster, Time Graph and grouped calls, culture and bind, enrichment, story levels, staging, compile and write into the project graph. Returns a durable run id. Poll story_atom_run {run}; steps shows the current wave and graph_status is confirmed from Story Atom’s canonical readback. Calling it again after a failure retries only the failed calls and reuses every answered one. Do not flag or manually fix raw nodes while it runs.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_pregraph_stage', annotations: WRITE,
+    description: 'TRUST GATE (principle 5): begin an UNTRUSTED staging ingest for material taken from existing sources. Creates the canonical project empty (or uses canonical_project_id) plus a linked staging project flagged staging_of it. Ingest and build into the STAGING project id (story_atom_start {project_id: staging_project_id}, then story_atom_pregraph_start {project_id: staging_project_id}): the staging graph is not part of the canonical graph in any read. Review the staging graph, then story_atom_pregraph_promote is the only way it becomes story truth.',
+    inputSchema: obj({ name: s('Name for a new canonical project.'), canonical_project_id: project }, []) },
+  { name: 'story_atom_pregraph_staging_status', annotations: READ,
+    description: 'TRUST GATE readback: a project\u2019s trust state (canonical, or staging with its canonical target and promoted stamp) plus graph counts on both sides, so staging content is provably absent from canonical before promotion and present after.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_pregraph_promote', annotations: WRITE,
+    description: 'TRUST GATE: the single promote action. Copies a reviewed staging graph into its canonical project (a deterministic copy of sources, time points, nodes, edges, node versions and flags) and stamps the staging project promoted. Refuses when the canonical target already holds graph content, when either side has a live run, or when the staging project was already promoted. In build-with-me mode the person approves this call; in just-make-it mode the agent promotes after its own review. Returns the copied counts and the canonical graph counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_pregraph_recover', annotations: WRITE,
     description: 'Recover a graph_missing run in the same owned project using only succeeded durable provider-task results. Optional source_text imports the exact owner-held Studio source when Story Atom has no source rows. It never calls a provider and refuses if receipts or empty-graph preconditions are missing. Poll story_atom_run {run}.',
@@ -290,6 +300,11 @@ async function callToolCore(ctx, user, name, a = {}) {
       await owned();
       return { project_id: a.project_id, ...(await startBuild()) };
     }
+    case 'story_atom_pregraph_stage': {
+      return stagePregraphIngest(store, user, { name: a.name ?? null, canonical_project_id: a.canonical_project_id ?? null });
+    }
+    case 'story_atom_pregraph_staging_status': return stagingStatus(store, user, a.project_id);
+    case 'story_atom_pregraph_promote': return promoteStagingProject(store, user, a.project_id);
     case 'story_atom_pregraph_recover': {
       await owned();
       return startPregraphRecoveryRun(store, user, a.project_id, { config: deps.pregraphConfig, source_run_id: a.source_run_id, source_text: a.source_text, source_name: a.source_name });
@@ -386,7 +401,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({
         project_id: publicProjectId(p), identity_id: p.identity_id ?? p.id,
         storage_project_id: p.id, legacy_project_id: p.legacy_id ?? p.id,
-        name: p.name, cover_media_id: p.cover_media_id ?? null,
+        name: p.name, cover_media_id: p.cover_media_id ?? null, ...trustOf(p),
       })) };
       if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
       if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job,
