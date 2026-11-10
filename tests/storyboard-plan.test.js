@@ -37,8 +37,8 @@ test('a cast member with an empty sheet field is left out (omitted, reason sheet
   const noSheet = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_new', name: 'New', billing: 2 }] }, slotsOf);
   assert.deepEqual(noSheet.compose.cast.map(c => c.node), ['character_ada']);
   assert.ok(noSheet.omitted.some(o => o.node === 'character_new' && o.kind === 'cast' && o.reason === 'sheet_missing'));
-  assert.equal(noSheet.warnings.length, 1);
-  assert.equal(noSheet.warnings[0].code, 'CAST_SHEET_MISSING');
+  // The bi here has no frame manifests, so the plan also says so (frame_manifest_missing); the sheet warning is still the one.
+  assert.deepEqual(noSheet.warnings.map(w => w.code), ['CAST_SHEET_MISSING', 'frame_manifest_missing']);
   assert.deepEqual(noSheet.warnings[0].cast, [{ node: 'character_new', name: 'New' }]);
   // Neither 'skip' nor a media id is treated the same way: left out, never thrown.
   const yes = await storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf);
@@ -48,7 +48,7 @@ test('a cast member with an empty sheet field is left out (omitted, reason sheet
   const skipped = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
   assert.deepEqual(skipped.compose.cast.map(c => c.node), ['character_ada']);
   assert.ok(skipped.omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));
-  assert.deepEqual(skipped.warnings, []);
+  assert.deepEqual(skipped.warnings.map(w => w.code), ['frame_manifest_missing'], 'no sheet warning for a skip; no manifest here');
 });
 
 test('a place with no final top-down (a stale one included) never holds the board and is never replaced by the draft: it goes in without its sheet', async () => {

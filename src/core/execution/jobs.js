@@ -485,6 +485,8 @@ export async function prepareProviderJob(ctx, p) {
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
       // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
       ...(p.video_prompt ? { video_prompt: p.video_prompt } : {}),
+      // A board frame's manifest (who and what its picture shows): the vision verdict checks the frame against it.
+      ...(p.frame_manifest ? { frame_manifest: p.frame_manifest } : {}),
       // The board a gated clip was approved under: the automatic extension is gated on the same board later.
       ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
       ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),

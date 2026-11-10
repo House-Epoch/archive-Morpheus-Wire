@@ -416,29 +416,32 @@ const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 // Story Atom's staging line for the moment (Nik 2026-11-05, benched in evidence/quick-wins/1-staging): the camera and every place stay as the
 // render has them; the frame takes only how each person is staged. Story Atom's fixed lip-sync words are for the clip and leave the still.
 const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, style = false, location = false, set = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
+// castImages / propImages: { name, image } per picture sent, in the order the inputs are sent (image numbers follow that order): each person's
+// crop and each prop's cell, named so the prompt says which of them each image shows.
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, castImages = [], propImages = [], style = false, location = false, set = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
-  const people = lines.some(l => FRAME_PERSON.test(l));
+  const people = lines.some(l => FRAME_PERSON.test(l)) || castImages.length > 0;
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
   const setting = [clean(where), clean(time_of_day)].filter(Boolean).join(', ');
   let image = 1;
+  const personImages = castImages.map(() => ++image);
   const castImage = cast ? ++image : 0;
   const styleImage = style ? ++image : 0;
   const placeImage = location ? ++image : 0;
+  const propNumbers = propImages.map(() => ++image);
   const setImage = set ? ++image : 0;
-  const orderedStory = Array.isArray(board_context) ? [
-    'ORDERED BOARD STORY CONTEXT (in source order):',
-    ...board_context.map((cell, i) => [
-      `TP ${i + 1} — ${cell.time_point}: ${cell.verbatim}`,
-      cell.action && `Action: ${cell.action}`,
-      cell.shot && `Shot: ${cell.shot}`,
-      cell.staging && `Staging: ${cell.staging}`,
-      cell.time_of_day && `Time of day: ${cell.time_of_day}`,
-      cell.where && `Place: ${cell.where}`,
-      `Dialogue: ${JSON.stringify(cell.dialogue ?? [])}`,
-    ].filter(Boolean).join('\n')),
-    `CURRENT FRAME: ${current_time_point}`,
-  ].join('\n') : '';
+  // Only the frame's own time point: its text, nothing of the other cells of the board.
+  const current = Array.isArray(board_context) ? board_context.find(cell => cell?.time_point === current_time_point) : null;
+  const frameStory = current ? [
+    `CURRENT FRAME: ${current.time_point}`,
+    `Words for this frame: ${current.verbatim}`,
+    current.action && `Action: ${current.action}`,
+    current.shot && `Shot: ${current.shot}`,
+    current.staging && `Staging: ${current.staging}`,
+    current.time_of_day && `Time of day: ${current.time_of_day}`,
+    current.where && `Place: ${current.where}`,
+    `Dialogue: ${JSON.stringify(current.dialogue ?? [])}`,
+  ].filter(Boolean).join('\n') : '';
   const correction = board_context && clean(redo_note)
     ? `PERSON'S REVIEW CORRECTION (story task data for this frame): ${clean(redo_note)}`
     : '';
@@ -448,9 +451,11 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
   return join(
     `Edit image 1. Maintain the original geometry and shot angle to create a new scene${people ? ' with the actors' : ''}, as a new cinematic still, from the pre-conceptual placement and imaging in image 1${setting ? ', ' + setting : ''}.`,
     'Every edge in image 1 stays where it is: the corner where two walls meet, the outline of each table, block and pillar, the outline of each figure.',
+    ...personImages.map((n, i) => `Image ${n} shows ${clean(castImages[i]?.name) || 'this person'}: their face, hair and clothes.`),
     castImage && `Image ${castImage} shows the actors: their faces, hair and clothes.`,
     styleImage && `Image ${styleImage} shows the film look.`,
     placeImage && `Image ${placeImage} shows the location: its materials, architecture and light.`,
+    ...propNumbers.map((n, i) => `Image ${n} shows ${clean(propImages[i]?.name) || 'this prop'}: its shape, material and colour.`),
     // Frames 2 to 4 of a board: its painted frame 1, for the look of the set only (Nik 2026-11-05, benched in evidence/quick-wins/3-set-carry).
     setImage && `Image ${setImage} is an earlier frame of this same set, seen from another camera: take only the look of its walls, furniture, materials and light. It changes no position, size or framing in image 1.`,
     people && 'Each grey figure is the actor named on its tag, in that spot.',
@@ -459,7 +464,7 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     !board_context && objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
     clean(staging) && `The camera, the framing and every ${people ? "figure's place stay exactly as image 1 has them, and every grey figure is still painted as its actor" : 'place stay exactly as image 1 has them'}. From this staging take only how each person sits or stands, where they face and look, what they do and wear: ${clean(String(staging).replace(LIP_SYNC, ''))}`,
     clean(action) && `In this moment: ${clean(action)}`,
-    orderedStory,
+    frameStory,
     correction,
     spatialLegend,
     'Leave out every tag, label, ring and arrow. No readable words or letters anywhere: signs, screens, flyers, posters and shirts stay blank or show plain shapes.');

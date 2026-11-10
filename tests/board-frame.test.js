@@ -82,13 +82,15 @@ test('new frame prompts carry ordered source and correction separately from the 
     board_context: context, current_time_point: 'tp124',
     redo_note: 'The napkin is for the cheddar at Julie’s chin.',
   });
-  assert.ok(p.indexOf('TP 1 — tp123: Julie has cheddar at her chin.') < p.indexOf('TP 2 — tp124: Julie fixes it with a napkin.'));
+  // Only the current frame's own text goes in (one time point per prompt): the other cells are not listed.
+  assert.doesNotMatch(p, /tp123|tp125|tp126|Julie has cheddar|The room falls quiet|Evan looks up/);
+  assert.match(p, /Julie fixes it with a napkin\./);
   assert.match(p, /CURRENT FRAME: tp124/);
   assert.ok(p.indexOf('PERSON\'S REVIEW CORRECTION') < p.indexOf('SPATIAL SCENE LEGEND'));
   assert.match(p, /The napkin is for the cheddar at Julie’s chin\./);
   assert.ok(p.indexOf('SPATIAL SCENE LEGEND') > p.indexOf('PERSON\'S REVIEW CORRECTION'));
   assert.match(p, /A028 = Warm pendant lamp \(light\)/);
-  assert.match(p, /"delivery":"off_screen"/, 'valid source dialogue metadata remains in the prompt');
+  assert.doesNotMatch(p, /"delivery":"off_screen"/, 'the dialogue of another time point is not in this frame prompt');
 });
 
 test('a frame keeps only the legend lines it shows, a collapsed range when any of it is in view', () => {

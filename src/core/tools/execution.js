@@ -4,7 +4,7 @@ import { toolContractHash } from '../execution/provider-session.js';
 import { CLIP_ASPECT_VERSION, ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_CELLS } from '../execution/routes.js';
 import { assertCastSheets, clipAspectOf, coded, waveItemRequest, validateBoardFrameContext } from '../execution/waves.js';
 import { bytesOf, composeBoardSheets, dissectAfterIngest, storeDerived } from '../compose/service.js';
-import { reuseFor } from '../compose/reference-sheets.js';
+import { resolveAt, reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
@@ -143,20 +143,53 @@ async function statesOf(kind, entity, slotsOf, base, omitted = []) {
   for (const [i, st] of out.entries()) if (served[i].source === null) omitted.push({ node: st.node, kind: 'state' });
   return out.filter((_, i) => served[i].source !== null);
 }
+// A frame's manifest from Story Atom: who and what the frame's picture shows at its time point (t.frame_manifest, or bi.frame_manifests
+// keyed by time_point). Null when Story Atom has sent none.
+export function frameManifestOf(bi, time_point) {
+  const own = (bi?.time_points ?? []).find(t => t.time_point === time_point)?.frame_manifest;
+  if (own && typeof own === 'object') return own;
+  return (bi?.frame_manifests ?? []).find(m => m?.time_point === time_point) ?? null;
+}
+// What a manifest shows: the cast nodes of its visible people, and the prop nodes of props_visible (each a string or { node }).
+export function visibleOf(manifest) {
+  const nodeOf = v => (typeof v === 'string' ? v : v?.node) || null;
+  const unique = list => [...new Set(list.map(nodeOf).filter(Boolean))];
+  return { cast: unique(manifest?.visible ?? []), props: unique(manifest?.props_visible ?? []) };
+}
+// The grid reads the manifests only when every time point of the board has one; a partial set is no basis for a cut, so the board keeps
+// today's plan and says which time points lack a manifest.
+const manifestsOf = bi => {
+  const tps = bi.time_points ?? [];
+  if (!tps.length) return { manifests: null, missing: [] };
+  const found = tps.map(t => frameManifestOf(bi, t.time_point));
+  const missing = tps.filter((_, i) => !found[i]).map(t => t.time_point);
+  return { manifests: missing.length ? null : found, missing };
+};
+const noManifestWarning = time_points => ({ code: 'frame_manifest_missing', message: 'Story Atom sent no frame manifest for these time points, so their cast and props are read from the words: ' + time_points.join(', ') + '.', time_points });
+
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node, also) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
   // A cast member whose sheet is neither 'skip' nor a media id is left out (sheet_missing) and named in warnings, never a refusal (agent steer).
   const sheetFilled = c => c.sheet === 'skip' || /^media_[0-9a-f]{32}$/.test(String(c.sheet ?? ''));
-  const sheetless = (bi.cast ?? []).filter(c => !sheetFilled(c));
+  // With every time point's frame manifest, the board holds only what its frames show (visible people, props_visible); see manifestsOf.
+  const { manifests, missing: noManifest } = manifestsOf(bi);
+  const visibleCast = manifests ? new Set(manifests.flatMap(m => visibleOf(m).cast)) : null;
+  const visibleProps = manifests ? new Set(manifests.flatMap(m => visibleOf(m).props)) : null;
+  const sheetless = (bi.cast ?? []).filter(c => !sheetFilled(c) && (!visibleCast || visibleCast.has(c.node)));
   assertCastSheets({ ...bi, cast: (bi.cast ?? []).filter(sheetFilled) });
-  const warnings = sheetless.length
-    ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
-    : [];
+  const warnings = [
+    ...(sheetless.length
+      ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
+      : []),
+    ...(noManifest.length ? [noManifestWarning(noManifest)] : []),
+  ];
   const cast = [], sidebar = [], omitted = [];
   for (const c of bi.cast ?? []) {
     // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
     if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
+    // On the board but in no frame's visible list: no reference, named as such.
+    if (visibleCast && !visibleCast.has(c.node)) { omitted.push({ node: c.node, kind: 'cast', reason: 'not_visible' }); continue; }
     if (!sheetFilled(c)) { omitted.push({ node: c.node, kind: 'cast', reason: 'sheet_missing' }); continue; }
     const { slot } = await slotsOf(c.node, c.same_as_members);
     const crop = name => slot('cast_turnaround_' + name);
@@ -238,6 +271,7 @@ export async function storyboardPlan(bi, slotsOf) {
   }
   const props = [];
   for (const pr of bi.props ?? []) {
+    if (visibleProps && !visibleProps.has(pr.node)) continue;
     const { links, slot } = await slotsOf(pr.node, pr.same_as_members);
     const cell = links.find(l => !l.is_stale && l.slot === 'prop_grid_cell' && l.role === 'icon')?.media_id ?? slot('prop_base');
     const states = await statesOf('prop', pr, slotsOf, undefined, omitted);
@@ -245,13 +279,15 @@ export async function storyboardPlan(bi, slotsOf) {
     else omitted.push({ node: pr.node, kind: 'prop' });
   }
   const time_points = [];
+  // A cell's people and props are its frame manifest's visible ones, when every time point has one.
+  const shown = manifests ? t => visibleOf(frameManifestOf(bi, t.time_point)) : null;
   for (const t of bi.time_points) {
     const grounding = (await slotsOf(t.time_point)).slot('grounding_frame');
     const cleanSource = t.source ? subtractDialogue(t.source, t.dialogue) : '';
     const cleanAction = t.action ? (subtractDialogue(t.action, t.dialogue) || t.action) : '';
     time_points.push({ time_point: t.time_point, ...(t.location ? { location: t.location } : {}), ...(t.parent_location ? { parent_location: t.parent_location } : {}),
       ...(t.time_of_day ? { time_of_day: t.time_of_day } : {}), ...(cleanSource ? { source: cleanSource } : {}), ...(t.dialogue?.length ? { dialogue: t.dialogue } : {}),
-      cast: t.cast ?? [], props: t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}), ...(grounding ? { grounding_media: grounding } : {}) });
+      cast: shown ? shown(t).cast : t.cast ?? [], props: shown ? shown(t).props : t.props ?? [], ...(cleanAction ? { action: cleanAction } : {}), ...(grounding ? { grounding_media: grounding } : {}) });
   }
   const compose = {
     node: bi.node,
@@ -268,6 +304,7 @@ export async function storyboardPlan(bi, slotsOf) {
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
   return { compose, dissect, omitted, warnings };
 }
+
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
 // graph is refused (board_changed) rather than prepared from a board the person did not approve.
 // One cell of a storyboard's plan: its source, action and dialogue, the composed staging as the shot, and Story Atom's own staging line
@@ -330,7 +367,7 @@ async function prepareStoryboardItem(ctx, p, request) {
   const { compose, dissect, omitted, warnings: planWarnings } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   await fillStyleRef(ctx, { project_id: p.project_id, workspace_id: request.workspace_id }, compose);
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
-  const prepared = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend } : {}) }, inputs: sheets.provider_inputs, dissect,
+  const prepared = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend: boardLegendShowing(bi, compose, board_legend) } : {}) }, inputs: sheets.provider_inputs, dissect,
     association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
   const r = withWarnings(prepared, planWarnings);
   if (!omitted.length || !r?.data) return r;
@@ -342,17 +379,42 @@ async function prepareStoryboardItem(ctx, p, request) {
 // One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
 // Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only.
-export function boardFrameJob({ time_point, render, legend, sheets, style = null, set = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
+// castRefs / propRefs: { name, media_id } per visible person (their front crop) and per visible prop (its cell), in the order they are sent.
+// Input order: render, each cast crop, the cast overflow sheet (sheets.cast), style, location sheet, each prop cell, set.
+export function boardFrameJob({ time_point, render, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
+  const named = refs => refs.map(({ name, media_id }) => ({ name, image: media_id }));
   return {
-    inputs: [{ media_id: render }, sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    inputs: [{ media_id: render }, ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
     graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(groups.length ? { groups } : {}),
+      ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}),
       ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
   };
+}
+
+// The legend lines that show: a person line stays when that person is among `people`, an object line when its label is one of `props`.
+// Anything else (a character not visible in the frame, an object no visible prop names) is left out before it reaches a prompt.
+export function legendShowing(legend, { people = [], props = [] } = {}) {
+  if (!legend) return legend;
+  const names = new Set(people.map(n => String(n ?? '').trim().toLowerCase()));
+  const propNames = new Set(props.map(n => String(n ?? '').trim().toLowerCase()));
+  return String(legend).split('\n').filter(line => {
+    const t = line.trim();
+    const person = /^\S+ = (.+?) \(person\)/.exec(t);
+    if (person) return names.has(person[1].trim().toLowerCase());
+    const label = /^\S+ = (.+)$/.exec(t)?.[1]?.split(' — ')[0].trim().toLowerCase();
+    return Boolean(label) && propNames.has(label);
+  }).join('\n');
+}
+// The grid's board legend (one picture for all four cells): with every time point's manifest, only the board's visible people and props.
+export function boardLegendShowing(bi, compose, board_legend) {
+  const tps = bi.time_points ?? [];
+  if (!tps.length || !tps.every(t => frameManifestOf(bi, t.time_point))) return board_legend;
+  return legendShowing(board_legend, { people: compose.cast.map(c => c.name), props: compose.props.map(p => p.name) });
 }
 
 // The people a frame paints are the people staged in its snapshot, whoever the time point's words name: the legend is what the snapshot shows.
@@ -381,6 +443,8 @@ export async function boardSetPicture(ctx, { project_id, workspace_id, wave_id =
   return { set: slot('storyboard_frame') ?? null, waiting: null };
 }
 
+// The provider takes at most 14 input images (Nano Banana): a frame's render, style, location sheet and set count too.
+const FRAME_INPUT_CAP = 14;
 async function prepareBoardFrameItem(ctx, p, request) {
   const { project_id } = p, { workspace_id, time_point } = request;
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
@@ -395,18 +459,56 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
   const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
   await fillStyleRef(ctx, { project_id, workspace_id }, compose);
-  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: frameCast(legend, compose.cast, tp.cast) }] });
+  // Who and what the frame shows: its manifest's visible people and props when Story Atom sent one, else the legend's people (as before).
+  const manifest = frameManifestOf(bi, time_point);
+  const shown = manifest ? visibleOf(manifest) : null;
+  const castNodes = shown ? shown.cast : frameCast(legend, compose.cast, tp.cast);
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
   const first = dissect.board.time_points[0]?.time_point;
   const { set, waiting } = first && first !== time_point ? await boardSetPicture(ctx, { project_id, workspace_id, wave_id: request.wave_id ?? null, first }) : { set: null, waiting: null };
+  // One reference per visible person, billing order: her front at this time point (her state there, else her identity); else her icon;
+  // else her cast_turnaround sheet. A person with none of them goes in through the stitched cast sheet.
+  const billed = castNodes.map(n => compose.cast.find(c => c.node === n)).filter(Boolean)
+    .sort((a, b) => (a.billing ?? 999) - (b.billing ?? 999) || String(a.node).localeCompare(String(b.node)));
+  const refs = [];
+  for (const c of billed) {
+    const img = resolveAt(c, [time_point]).images ?? {};
+    let media_id = img.front ?? img.icon ?? null;
+    if (!media_id) media_id = (await currentSlots(ctx, project_id, c.node, workspace_id, (bi.cast ?? []).find(x => x.node === c.node)?.same_as_members)).slot('cast_turnaround') ?? null;
+    refs.push({ node: c.node, name: c.name || c.node, media_id });
+  }
+  // The frame takes at most FRAME_INPUT_CAP pictures: the render, the style, the location sheet and the set count too; people, then props, take the rest.
+  let room = FRAME_INPUT_CAP - 1 - (style ? 1 : 0) - (compose.location ? 1 : 0) - (set ? 1 : 0);
+  const withRef = refs.filter(r => r.media_id);
+  const allFit = withRef.length === refs.length && refs.length <= room;
+  const castRefs = allFit ? withRef : withRef.slice(0, Math.max(0, room - 1));
+  const overflowNodes = refs.map(r => r.node).filter(n => !castRefs.some(c => c.node === n));
+  room -= castRefs.length + (overflowNodes.length ? 1 : 0);
+  const propRefs = [], droppedProps = [];
+  for (const n of shown?.props ?? []) {
+    const pr = compose.props.find(x => x.node === n);
+    if (!pr) continue;
+    if (room > 0) { propRefs.push({ name: pr.name || pr.node, media_id: pr.cell }); room -= 1; }
+    else droppedProps.push(pr.name || pr.node);
+  }
+  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: overflowNodes }] });
   const promptDissect = frozenContext
     ? { ...dissect, board: { ...dissect.board, time_points: frozenContext.board_context } }
     : dissect;
+  // With a manifest the frame's legend shows only its visible people and props: a character it does not show is not named to the prompt.
+  const frameLegend = shown
+    ? legendShowing(legend, { people: billed.map(c => c.name), props: (shown.props).map(n => compose.props.find(x => x.node === n)?.name).filter(Boolean) })
+    : legend;
   const job = boardFrameJob({
-    time_point, render: tp.grounding_media, legend, sheets, style, set, dissect: promptDissect, workspace_id,
-    groups: frameGroups(legend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
+    time_point, render: tp.grounding_media, legend: frameLegend, sheets, castRefs, propRefs, style, set, dissect: promptDissect, workspace_id,
+    groups: frameGroups(frameLegend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
   });
-  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
+  const frameWarnings = [
+    ...(manifest ? [] : [noManifestWarning([time_point])]),
+    ...(droppedProps.length ? [{ code: 'references_over_limit', message: 'A frame takes at most ' + FRAME_INPUT_CAP + ' pictures; these props have no picture in this frame: ' + droppedProps.join(', ') + '.', dropped: droppedProps }] : []),
+  ];
+  const prepared = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, ...(manifest ? { frame_manifest: manifest } : {}), provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
+  return withWarnings(prepared, frameWarnings);
 }
 
 // beatWindow lives in routes.js (video-prompt.js needs it without a cycle); kept exported here.
