@@ -51,19 +51,19 @@ const COMMENTARY = /\s*\((?:inferred|assumed|not (?:described|stated|specified))
 export function scrubValue(x) {
   if (!isV(x)) return { value: x, dropped: null };
   const raw = str(x.v);
-  if (!raw) return { value: x, dropped: null };
+  if (!raw) return { value: { ...x, v: '' }, dropped: '' };   // an empty value is no value: null with provenance (stated '')
   if (NON_VALUE.test(raw)) return { value: { ...x, v: '' }, dropped: raw };
   const kept = raw.replace(COMMENTARY, '').trim();
   if (!kept || NON_VALUE.test(kept)) return { value: { ...x, v: '' }, dropped: raw };
   return { value: kept === raw ? x : { ...x, v: kept }, dropped: kept === raw ? null : raw };
 }
-/** {k: {v,basis,quote}} -> {values (non-values emptied), nulls: {k: provenance with value null}} */
+/** {k: {v,basis,quote}} -> {values (non-values left out), nulls: {k: provenance with value null}} */
 function scrubAll(o = {}) {
   const values = {}, nulls = {};
   for (const [k, x] of Object.entries(o ?? {})) {
     const r = scrubValue(x);
-    values[k] = r.value;
-    if (r.dropped && !str(r.value?.v)) nulls[k] = { basis: x.basis === 'evidence' ? 'evidence' : 'inferred', quote: str(x.quote), value: null, stated: r.dropped };
+    if (r.dropped !== null && isV(r.value) && !str(r.value.v)) { nulls[k] = { basis: x.basis === 'evidence' ? 'evidence' : 'inferred', quote: str(x.quote), value: null, stated: r.dropped }; continue; }
+    values[k] = r.value;   // a non-value never stays in the stored identity / look / pieces
   }
   return { values, nulls };
 }

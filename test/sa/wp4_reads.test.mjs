@@ -177,7 +177,7 @@ test('WP4 writer: no unresolved roster handle in any id or name; "none", "not de
     tg: [1, 2, 3, 4].map(n => ({ tp: `000${n}`, answer: null })),
     nodes: [
       node('characters', 'P01', { name: 'Julie Hart', person_kind: 'person', aka: [], persona_of: null, count: 1, wardrobe: ['P01.w1'],
-        identity: { hair: V('chestnut-brown waves'), marks: V('None visible', 'inferred'), face: V('not described', 'inferred'), eyes: V('green (inferred)', 'inferred') } }, '0001-0004'),
+        identity: { hair: V('chestnut-brown waves'), marks: V('None visible', 'inferred'), skin: V('', 'evidence', 'Reed'), face: V('not described', 'inferred'), eyes: V('green (inferred)', 'inferred') } }, '0001-0004'),
       node('wardrobe', 'P01.w1', { id: 'P01.w1', who: 'P01', state: 'work', top: V('white shirt; its details are not described', 'inferred'), bottoms: V('inferred', 'inferred'), footwear: V('none') }, '0001-0004'),
       node('conflicts', 'conflicts.1', { over: 'P13 confines P01 in the van', sides: 'P13 vs P01' }, '0002-0003'),
       node('goals', 'goals.1', { who: 'P13', want: 'to keep P01 quiet' }, '0002'),
@@ -195,6 +195,9 @@ test('WP4 writer: no unresolved roster handle in any id or name; "none", "not de
   assert.equal(julie.fields.eyes, 'green', 'commentary dropped from the value');
   assert.deepEqual(julie.fields.field_provenance.marks, { basis: 'inferred', quote: '', value: null, stated: 'None visible' });
   assert.deepEqual(julie.fields.field_provenance.face, { basis: 'inferred', quote: '', value: null, stated: 'not described' });
+  assert.deepEqual(julie.fields.field_provenance.skin, { basis: 'evidence', quote: 'Reed', value: null, stated: '' }, 'an empty value is null with provenance');
+  assert.equal(julie.fields.skin, undefined);
+  assert.equal(julie.fields.identity.skin, undefined, 'no empty value left in the stored identity');
   const w = rows.find(n => n.kind === 'wardrobe');
   assert.equal(w.fields.appearance, 'white shirt');
   assert.equal(w.fields.field_provenance.bottoms.value, null);
