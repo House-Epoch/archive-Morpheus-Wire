@@ -60,8 +60,8 @@ export function createSupabaseWallet({ rest, newHoldId = () => 'hold_' + randomU
       okUser(user);
       const c = toCents(amount, 1), r = okRef(ref);
       const hold_id = newHoldId();
-      const row = await call('studio_wallet_hold', { p_user: user, p_hold_id: hold_id, p_amount_c: c, p_ref: r ?? null });
-      if (row === null) throw fail('insufficient_credits', 402);
+      await call('studio_wallet_hold', { p_user: user, p_hold_id: hold_id, p_amount_c: c, p_ref: r ?? null });
+      // No balance check: a hold never refuses for a short balance (cloud migration 20261109120000 drops that test in the database).
       return { hold_id, amount: credits(c) };
     },
     async settle(user, hold_id, actual) {

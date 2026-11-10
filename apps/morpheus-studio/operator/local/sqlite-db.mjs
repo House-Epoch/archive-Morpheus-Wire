@@ -198,7 +198,7 @@ export function createSqliteDb(file, { mediaRoot = localMediaRoot() } = {}) {
     }),
     studio_wallet_hold: ({ p_user, p_hold_id, p_amount_c, p_ref }) => tx(() => {
       const w = walletRow(p_user);
-      if (!(Number(w.balance_c) - Number(w.held_c) >= p_amount_c)) return null;
+      // No balance check: a hold never refuses for a short balance (the ledger may go negative; that is information).
       writeRow(w.seq, { ...w, held_c: Number(w.held_c) + p_amount_c });
       insertRow('studio_wallet_holds', normalise({ hold_id: p_hold_id, user_id: p_user, amount_c: p_amount_c, status: 'open', ref: p_ref ?? null }));
       const wallet_seq = nextWalletSeq(p_user);

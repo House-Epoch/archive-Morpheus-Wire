@@ -317,6 +317,19 @@ test('operation receipts over sqlite: claim is exclusive, put follows the transi
   });
 });
 
+test('wallet hold over sqlite: a hold larger than the balance is taken (no balance refusal), and the balance is unchanged', async () => {
+  await tmp(async file => {
+    const db = createSqliteDb(file);
+    await db.rpc('studio_wallet_seed', { p_user: 'u1', p_amount_c: 1000, p_ref: null });
+    const held = await db.rpc('studio_wallet_hold', { p_user: 'u1', p_hold_id: 'hold_over_balance', p_amount_c: 5000, p_ref: null });
+    assert.notEqual(held, null, 'a hold never returns null for a short balance');
+    const [w] = await db.select('studio_wallets', { user_id: 'u1' });
+    assert.equal(Number(w.balance_c), 1000);
+    assert.equal(Number(w.held_c), 5000);
+    db.close();
+  });
+});
+
 test('posix: db dir is 0700 and db, -wal, -shm files are 0600', { skip: process.platform === 'win32' && 'chmod modes do not apply on Windows (user-profile ACL)' }, async () => {
   await tmp(async file => {
     const db = createSqliteDb(file);

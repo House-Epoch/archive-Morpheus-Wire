@@ -33,7 +33,6 @@ export function createFakeRest() {
     },
     studio_wallet_hold({ p_user, p_hold_id, p_amount_c, p_ref }) {
       const w = wallet(p_user);
-      if (!(w.balance_c - w.held_c >= p_amount_c)) return null;
       w.held_c += p_amount_c;
       rows('studio_wallet_holds').push({ hold_id: p_hold_id, user_id: p_user, amount_c: p_amount_c, status: 'open', ref: p_ref ?? null });
       const seq = nextSeq(p_user);
