@@ -35,11 +35,13 @@ function replicateFetch({ create = () => json(201, { id: 'pred0abc123xyz', statu
   return { fetchImpl, calls, posts: () => calls.filter(c => c.url === PREDICT) };
 }
 
-test('nanoBananaInput: the schema names, both search groundings on, resolution per route, inputs as image_input', () => {
+test('nanoBananaInput: the schema names, search OFF by default (identity edits), both groundings on only when params.search is true', () => {
   const input = nanoBananaInput({ model: 'nano_banana_2_1', prompt: 'A lighthouse.', aspect_ratio: '16:9', resolution: '1k', thinking_level: 'high' });
-  assert.deepEqual(input, { prompt: 'A lighthouse.', aspect_ratio: '16:9', resolution: '1K', google_search: true, image_search: true, output_format: 'png' });
+  assert.deepEqual(input, { prompt: 'A lighthouse.', aspect_ratio: '16:9', resolution: '1K', google_search: false, image_search: false, output_format: 'png' });
   const withInputs = nanoBananaInput({ prompt: 'Edit image 1.', resolution: '2k' }, ['https://api.replicate.com/v1/files/a', 'https://api.replicate.com/v1/files/b']);
-  assert.deepEqual([withInputs.image_input.length, withInputs.aspect_ratio, withInputs.resolution, withInputs.google_search, withInputs.image_search], [2, 'match_input_image', '2K', true, true]);
+  assert.deepEqual([withInputs.image_input.length, withInputs.aspect_ratio, withInputs.resolution, withInputs.google_search, withInputs.image_search], [2, 'match_input_image', '2K', false, false]);
+  const grounded = nanoBananaInput({ prompt: 'A lamp.', search: true });
+  assert.deepEqual([grounded.google_search, grounded.image_search], [true, true]);
   assert.throws(() => nanoBananaInput({ prompt: 'x', aspect_ratio: '7:3' }), /aspect_ratio_unsupported/);
   assert.throws(() => nanoBananaInput({ prompt: 'x', resolution: '8k' }), /resolution_unsupported/);
   assert.throws(() => nanoBananaInput({ prompt: ' ' }), /prompt_required/);
@@ -61,11 +63,11 @@ test('replicateImages: null without the token; one prediction per submit on goog
   const receipt = await r.submit({ model: 'nano_banana_2_1', prompt: 'A lighthouse.', aspect_ratio: '16:9', resolution: '1k', medias: [{ role: 'image_references', value: 'f1' }] });
   const [post] = mock.posts();
   assert.equal(post.headers.Authorization, 'Bearer ' + TOKEN);
-  assert.deepEqual(post.body.input, { prompt: 'A lighthouse.', image_input: ['https://api.replicate.com/v1/files/f1'], aspect_ratio: '16:9', resolution: '1K', google_search: true, image_search: true, output_format: 'png' });
+  assert.deepEqual(post.body.input, { prompt: 'A lighthouse.', image_input: ['https://api.replicate.com/v1/files/f1'], aspect_ratio: '16:9', resolution: '1K', google_search: false, image_search: false, output_format: 'png' });
   assert.deepEqual(receipt.structuredContent, { job_id: 'pred0abc123xyz', provider: 'replicate', model: REPLICATE_NANO_MODEL, status: 'starting' });
   // The log shows the request's settings, never the token or the prompt text.
   const sent = logs.find(l => l.event === 'replicate_image_submit');
-  assert.deepEqual([sent.input.resolution, sent.input.google_search, sent.input.image_search, sent.input.image_input], ['1K', true, true, 1]);
+  assert.deepEqual([sent.input.resolution, sent.input.google_search, sent.input.image_search, sent.input.image_input], ['1K', false, false, 1]);
   assert.ok(!JSON.stringify(logs).includes(TOKEN) && !JSON.stringify(logs).includes('A lighthouse.'));
 
   await assert.rejects(r.submit({ prompt: 'x', medias: [{ role: 'image_references', value: 'https://elsewhere.test/a.png' }] }), /input_unavailable/);
@@ -84,7 +86,7 @@ test('replicateImages: null without the token; one prediction per submit on goog
 
 // The whole storyboard path through the real app, SQL, queue and compositors with a Replicate key: the job is still prepared and
 // approved against the Higgsfield tool contract, and only its inputs, its one submission and its polling go to Replicate.
-test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-banana-2.1 prediction at 2K with both searches, no flare call (mocked, no spend)', async t => {
+test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-banana-2.1 prediction at 2K with search off (a storyboard is an identity route), no flare call (mocked, no spend)', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const tokenKey = randomBytes(32).toString('base64');
   const platformToken = randomBytes(24).toString('base64url');
@@ -153,7 +155,7 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-
   const feed = ok(await call('get_execution_updates', { project_id: PROJECT, after_seq: 0, limit: 50 }));
   assert.ok(feed.events.length && feed.events.every(e => e.final_prompt === prompt), 'get_execution_updates events');
   assert.deepEqual(input, { image_input: ['https://api.replicate.com/v1/files/ZmlsZQ1.png', 'https://api.replicate.com/v1/files/ZmlsZQ2.png'], aspect_ratio: '16:9', resolution: '2K',
-    google_search: true, image_search: true, output_format: 'png' });
+    google_search: false, image_search: false, output_format: 'png' });
   assert.deepEqual(higgsfieldCalls, [], 'nothing reached Higgsfield');
   assert.ok(!mock.calls.some(c => c.url.includes(FLARE_ENDPOINT)));
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'response_received');

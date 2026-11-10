@@ -177,7 +177,8 @@ test('a state\'s media never feeds another state: the caller input is used with 
   assert.ok(b.data.warnings.some(w => w.code === 'state_input_not_identity'));
   // The own identity sheet, given by the caller, is accepted with no warning.
   const c = await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', idempotency_key: 'chain-steer-own-sheet', inputs: [{ role: 'image_references', media_id: SHEET }] }));
-  assert.deepEqual(c.data.warnings, []);
+  // cast_state is a preset route, so the caller prompt also carries the preset warnings; no state_* warning is raised.
+  assert.deepEqual(c.data.warnings.filter(w => w.code.startsWith('state_')), []);
   assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: SHEET }]);
 });
 

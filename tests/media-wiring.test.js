@@ -68,8 +68,8 @@ test('item 1: a caller prompt on a preset route replaces the template (warning p
   assert.equal(h.prepared.length, 2);
 });
 
-test('item 1: the preset routes are the twelve that build their prompt in code', () => {
-  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
+test('item 1: the preset routes are the fourteen that build their prompt in code', () => {
+  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_state', 'cast_turnaround', 'frame_regenerate', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
 });
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {
@@ -81,7 +81,8 @@ test('item 1: cast_turnaround prompt is the code template of the graph fields; o
   assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek' }).trim());
   assert.deepEqual([params.model, params.aspect_ratio], ['nano_banana_2_1', '16:9']);
   await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'invalid_request', 'an edit route still needs its caller prompt');
+  // cast_state is a preset route now (its template needs name and state): with neither in the graph and no caller prompt, it is refused.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'preset_field_missing', 'a state route with no graph fields is refused');
   // A state route needs its node and a confirmed state (6.5); its caller prompt stands and its one input is its own identity sheet.
   const st = harness({ sa: { state: { node: 'state_julie_tired', of_node: 'character_julie', confirmed: true, dropped: false } },
     links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('c'), is_stale: false }] } });

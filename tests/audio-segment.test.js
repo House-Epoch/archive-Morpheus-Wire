@@ -28,7 +28,8 @@ test('lipsyncFor: singing in the action with a song is a singing lip-sync; on-ca
   assert.equal(lipsyncFor([{ action: 'She walks', dialogue: [{ speaker: 'Julie (V.O.)', line: 'I remember.' }, { speaker: 'Evan', line: 'Sit.' }] }], false), false, 'mixed V.O. + on-camera uses acting preprompt');
   assert.equal(lipsyncFor([{ action: 'Rain on the window' }], true), null);
   const voPrompt = videoClipPrompt({ action: '0-8s: Julie looks out the window.', lipsync: 'voiceover', style_line: 'Noir' });
-  assert.ok(voPrompt.startsWith(LIPSYNC_VOICEOVER_PREPROMPT), voPrompt);
+  // The style line is first now (budgetable, never cut first); the voiceover preprompt follows it.
+  assert.ok(voPrompt.startsWith('Noir ' + LIPSYNC_VOICEOVER_PREPROMPT), voPrompt);
   assert.ok(voPrompt.includes('lips closed') && !voPrompt.includes('Visible mouth articulation'));
 });
 

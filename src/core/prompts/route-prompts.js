@@ -1,8 +1,8 @@
-import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
+import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castStatePrompt, castTurnaroundPrompt, frameRegeneratePrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
 // below and never a prompt. A prompt sent with one replaces the template (prompt_override first), with a warning (agent steer). The other routes keep caller prompts.
-export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame']));
+export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame', 'frame_regenerate']));
 
 // The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
 // from Story Atom when the caller leaves them out (STYLE LINE, location CONTENTS).
@@ -12,6 +12,10 @@ export const PRESET_FIELDS = Object.freeze({
   identity_variant: { required: ['name', 'appearance', 'age', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
   // wardrobe: an edit of the wearer's base sheet (image 1 only) changing only the outfit.
   wardrobe: { required: ['name', 'wardrobe'], fromStoryAtom: ['style_line', 'wardrobe_slice', 'identity'] },
+  // cast_state: an edit of the identity sheet (image 1, its base via stateInputs in jobs.js) changing only the state.
+  cast_state: { required: ['name', 'state'], fromStoryAtom: ['style_line'] },
+  // frame_regenerate: an edit of one storyboard frame (its input is the caller's or the item's, taken as given). Nothing is required by code.
+  frame_regenerate: { required: [], fromStoryAtom: [] },
   // prop_slice (Story Atom graph field: name, description, material, details) fills name and look when the caller omits them.
   prop_base: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
   // The state grid is an edit of the base: the base is the only image, so the STYLE LINE is not needed here.
@@ -97,6 +101,8 @@ export function presetPrompt(route, f) {
     case 'location_final': if (f.groundingLegend) return worldTopDownPrompt({ ...worldFields(f), perspective: true });
       return locationFinalPrompt();
     case 'location_state': return locationStatePrompt({ name: f.name, state: f.state });
+    case 'cast_state': return castStatePrompt({ style_line: f.style_line, name: f.name, state: f.state, appearance: f.appearance, wardrobe: f.wardrobe });
+    case 'frame_regenerate': return frameRegeneratePrompt({ action: f.action, where: f.where, time_of_day: f.time_of_day, redo_note: f.redo_note });
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).

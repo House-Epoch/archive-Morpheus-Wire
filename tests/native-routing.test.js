@@ -105,7 +105,8 @@ test('a native image job with NO connected provider: prepared on the native rout
   await s.app.locals.queue.tick();
   const posts = mock.calls.filter(c => c.method === 'POST');
   assert.equal(posts.length, 1, 'one paid request');
-  assert.equal(posts[0].body.input.google_search && posts[0].body.input.image_search, true);
+  // studio_image is not a grounded route: Google search is opt-in (replicate-images.js nanoBananaInput), so it is sent off.
+  assert.equal(posts[0].body.input.google_search || posts[0].body.input.image_search, false);
   const read = ok(await call('read_provider_job', { project_id: PROJECT, job_id: job.job_id }));
   // final_prompt: the prepare result, the stored read and the Replicate payload carry the same exact string.
   assert.equal(posts[0].body.input.prompt, 'A lighthouse at dusk.');

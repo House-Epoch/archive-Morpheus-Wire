@@ -214,7 +214,7 @@ export async function customScene(ctx, { project_id, workspace_id, time_point: r
   if (sealed && !text && !spatial_tool) throw needs('reply with the session');
   assertOn(ctx, project_id);
   secret(ctx);
-  const boardOf = async (at) => composePreStoryboardInputs(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: at }), ctx.videoSliceAuditor ?? null);
+  const boardOf = async (at) => composePreStoryboardInputs(await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: at }), null /* the slice auditor runs without a model: no paid auditor is wired */);
   const sceneLinkOf = async (board) => ((await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: board })).links ?? []).find((l) => l.slot === SCENE_SLOT && !l.is_stale) ?? null;
   if (!sealed) {
     const bi = await boardOf(time_point);

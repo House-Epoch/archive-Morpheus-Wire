@@ -442,7 +442,8 @@ export async function boardVideoPrompt(ctx, { project_id, workspace_id, bi, seco
   let slices = rawSlices;
   let issues = [];
   if (rawSlices.has_radius) {
-    const audited = await auditBoardSlices(rawSlices, { bi, prompter: ctx.videoSliceAuditor ?? null, seconds });
+    // The slice auditor runs without a model: there is no paid auditor on any route (ctx.videoSliceAuditor was never wired).
+    const audited = await auditBoardSlices(rawSlices, { bi, prompter: null, seconds });
     slices = audited.slices;
     issues = audited.issues;
   }

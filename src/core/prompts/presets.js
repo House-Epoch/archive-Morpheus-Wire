@@ -484,7 +484,9 @@ export const LIPSYNC_VOICEOVER_PREPROMPT = 'Voiceover narration only: characters
 export const MAINTAIN_SAMPLE_AUDIO_SKILL = 'Maintain original audio from sample audio';
 export const GROUNDING_VIDEO_DECOUPLE_PREPROMPT = 'Use [Video1] only as a representative guide for spatial positioning, room layout, and camera blocking; do not copy its rigid stand-in figures, mannequin poses, or untextured 3D blockout geometry. Decouple the acting from the reference video blocking and replace every stand-in proxy with real, natural, expressive human performance, fluid body movement, and authentic physical acting as described in each beat window, taking all character appearance, wardrobe, set materials, and film look from the image references.';
 
-export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, grounding_video = false, style_line = '' } = {}) {
+// The clip prompt in three parts, in the order the model reads them: style (the style line, always first so a budget cut never takes it),
+// header (the fixed text: preprompts, grounding decouple, the caller's [ImageN] reference header), body (the beats and dialogue).
+export function clipPromptPieces({ action = '', dialogue = '', lipsync = null, maintain_sample_audio = false, grounding_video = false, style_line = '', header = '' } = {}) {
   const pre = lipsync === true
     ? LIPSYNC_SINGING_PREPROMPT
     : lipsync === false
@@ -495,12 +497,50 @@ export function videoClipPrompt({ action = '', dialogue = '', lipsync = null, ma
   const audioSkill = (maintain_sample_audio || lipsync === true) ? `${MAINTAIN_SAMPLE_AUDIO_SKILL}.` : '';
   const actionClean = clean(action);
   const groundingDecouple = grounding_video && !actionClean.includes(GROUNDING_VIDEO_DECOUPLE_PREPROMPT) ? GROUNDING_VIDEO_DECOUPLE_PREPROMPT : '';
+  return { style_line: clean(style_line), header: join(pre, audioSkill, groundingDecouple, header), body: join(actionClean, dialogue) };
+}
+export function videoClipPrompt(args = {}) {
+  const { style_line, header, body } = clipPromptPieces(args);
+  return join(style_line, header, body);
+}
+
+// Seedance reads at most `max` characters (native-higgsfield.js SEEDANCE_PROMPT_MAX; passed in by the caller, 2000 here). The style line is
+// kept first; the fixed header is cut before the beats; the style line is cut only when it alone is too long. Returns the text and every cut.
+export function budgetClipPrompt({ style_line = '', header = '', body = '', max = 2000 } = {}) {
+  const parts = { style: clean(style_line), header: clean(header), body: clean(body) };
+  const text = () => ['style', 'header', 'body'].map(k => parts[k]).filter(Boolean).join(' ');
+  // Keys: style_line, header, body (the clipPromptPieces names, with style_line for the style).
+  const cut = [];
+  for (const part of ['header', 'body', 'style']) {
+    const excess = text().length - max;
+    if (excess <= 0) break;
+    const from = parts[part].length;
+    parts[part] = parts[part].slice(0, Math.max(0, from - excess)).trimEnd();
+    cut.push({ part, from, to: parts[part].length });
+  }
+  return { text: text(), cut };
+}
+
+// A cast STATE picture (route cast_state): an edit of the identity sheet (image 1) that changes only the state. INFERRED composition from
+// the identity-variant and wardrobe wording above; the state text is the caller's (Story Atom's graph state), kept verbatim.
+export function castStatePrompt({ style_line = '', name, state, appearance = '', wardrobe = '' } = {}) {
   return join(
-    pre,
-    audioSkill,
-    groundingDecouple,
-    actionClean,
-    clean(dialogue),
+    `Edit image 1, the identity sheet of ${clean(name)}. Change only the state: ${clean(state)}.`,
+    'Keep the same person, face, age, hair, build, wardrobe, pose layout, cell layout and camera framing of image 1 exactly; the state is the only change.',
+    appearance ? `Appearance (unchanged): ${clean(appearance)}.` : '',
+    wardrobe ? `Wardrobe (unchanged): ${clean(wardrobe)}.` : '',
     clean(style_line),
+  );
+}
+
+// A storyboard FRAME repaint (route frame_regenerate): an edit of one frame (image 1) that changes only its action. INFERRED composition;
+// the caller's action, place and time of day are kept verbatim. redo_note is appended by jobs.js when the caller did not put it in.
+export function frameRegeneratePrompt({ action = '', where = '', time_of_day = '', redo_note = '' } = {}) {
+  return join(
+    'Edit image 1: repaint this storyboard frame, keeping the same people, their wardrobe, the set, the camera angle and the framing.',
+    action ? `Change only the action: ${clean(action)}.` : '',
+    where ? `Place: ${clean(where)}.` : '',
+    time_of_day ? `Time of day: ${clean(time_of_day)}.` : '',
+    redo_note ? `Correction: ${clean(redo_note)}.` : '',
   );
 }

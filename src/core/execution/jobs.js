@@ -1,10 +1,10 @@
 import { providerById } from '../providers.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, WORKSPACE_RATIOS, providerArguments, routeOf, tablePrice } from './routes.js';
+import { GROUNDED_ROUTES, EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, providerArguments, routeOf, tablePrice } from './routes.js';
 export { WORKSPACE_RATIOS };
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
-import { seedancePrompt } from './native-higgsfield.js';
+import { SEEDANCE_PROMPT_MAX, seedancePrompt } from './native-higgsfield.js';
 import { selectRoute, toolsOf, nativeSpec, usageAtSubmit, usageOf, withSession } from './native.js';
 import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
 import { afterLink, generationInput } from './links.js';
@@ -52,6 +52,8 @@ export function jobView(job) {
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
     // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
     provider_reported_amount: providerReportedAmount(job.response),
+    // What the dispatch itself reported (a prompt cut to the model's limit on a job prepared before the prepare-time warning existed).
+    dispatch_warnings: Array.isArray(payloadOf(job.response)?.warnings) ? payloadOf(job.response).warnings : [],
     // A native job (Morpheus Wire's own route, no connected provider): who it was made for, the route, the model and its estimate; null otherwise.
     native: job.spec.native ?? null, usage: usageOf(job),
     inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
@@ -104,17 +106,18 @@ export function routeArguments(name, route, args, promptField) {
 }
 const VIDEO_TOOL = /video/i;
 // Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
-export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {}) {
+// defaultResolution: the configured clip resolution (routes.js clipResolutionOf, CLIP_RESOLUTION; 480p unless configured).
+export function applyVideoDefaults(tool, args, field, { allowAbove = false, defaultResolution = clipResolutionOf() } = {}) {
   const path = field.split('.').slice(0, -1);
   const container = path.reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args);
   const isVideo = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
   if (!isVideo || !container || typeof container !== 'object') return args;
   const at = key => [...path, key].join('.');
-  if (container.resolution != null && container.resolution !== VIDEO_RESOLUTION && !allowAbove) throw fail('video_resolution_above_default');
+  if (container.resolution != null && container.resolution !== defaultResolution && !allowAbove) throw fail('video_resolution_above_default');
   if (container.bitrate_mode === 'high' && !allowAbove) throw fail('video_resolution_above_default');
   const containerSchema = path.reduce((s, k) => (s ? child(s, k) : null), tool.inputSchema);
   if (container.resolution != null || !allowsKey(containerSchema, 'resolution')) return args;
-  return setPath(args, at('resolution'), VIDEO_RESOLUTION);
+  return setPath(args, at('resolution'), defaultResolution);
 }
 
 // The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
@@ -445,6 +448,9 @@ export async function prepareProviderJob(ctx, p) {
   // The redo note and the caller's append follow the template (or the override) and its director note.
   if (typeof p.redo_note === 'string' && p.redo_note.trim() && !prompt.includes(p.redo_note.trim())) prompt = `${prompt.trim()} Redo note: ${p.redo_note.trim()}`;
   if (typeof p.prompt_append === 'string' && p.prompt_append.trim()) prompt = `${prompt.trim()} ${p.prompt_append.trim()}`;
+  // A Seedance job's text is cut to SEEDANCE_PROMPT_MAX at dispatch (native-higgsfield.js seedancePrompt): the cut is reported, never silent.
+  const onSeedance = ['clip', 'clip_extend'].includes(p.route) || (selection.source === 'native' && VIDEO_MODELS.has(base.model));
+  if (onSeedance && prompt.trim().length > SEEDANCE_PROMPT_MAX) warnings.push({ code: 'prompt_truncated', from: prompt.trim().length, to: SEEDANCE_PROMPT_MAX });
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, frozen, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer, warnings);
   const inputs = [];
@@ -492,6 +498,10 @@ export async function prepareProviderJob(ctx, p) {
 
 const CLAIMED_JOB_STATES = new Set(['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed']);
 
+// The params a Replicate (Nano Banana) dispatch sends: the frozen params, with Google search grounding on only for the location and prop
+// routes (routes.js GROUNDED_ROUTES). Search is never a priced argument and is off for identity edits and every other route.
+export const replicateParams = (spec, params) => ({ ...params, search: GROUNDED_ROUTES.has(spec?.route) });
+
 export async function executeProviderJob(ctx, p) {
   enabled(ctx);
   const existing = await execute(ctx, 'read', p);
@@ -526,7 +536,7 @@ export async function executeProviderJob(ctx, p) {
       throw error;
     }
     try {
-      const response = replicate ? await ctx.replicate.submit(args.params) : await session.call(claimed.spec.tool, args);
+      const response = replicate ? await ctx.replicate.submit(replicateParams(claimed.spec, args.params)) : await session.call(claimed.spec.tool, args);
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response: usageAtSubmit(ctx, claimed, response) }));
     } catch {
       // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
@@ -662,6 +672,21 @@ async function failedChecks(ctx, p, job, problems) {
 // then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
 // a slower older job lands in version history, never over a newer one). Then hand the links to Story Atom (held while it
 // is unreachable), and check a clip's dialogue.
+// The vision verdict of a stored result against its references (ctx.visionVerdict). No vision model is wired: app.js does not set the hook,
+// so the verdict is not_run. A hook that throws gives an error verdict; it never fails a stored job. Shape: { status, mismatches: [{ what, expected, found }] }.
+const VERDICT_STATUSES = new Set(['match', 'mismatch', 'not_run', 'error']);
+export async function visionVerdictOf(ctx, job, files) {
+  if (typeof ctx.visionVerdict !== 'function') return { status: 'not_run', reason: 'no_vision_hook', mismatches: [] };
+  try {
+    const v = await ctx.visionVerdict({ job, files, references: job.spec.inputs ?? [], manifest: job.spec.frame_manifest ?? null });
+    if (!VERDICT_STATUSES.has(v?.status)) return { status: 'error', reason: 'invalid_verdict', mismatches: [] };
+    const mismatches = Array.isArray(v.mismatches) ? v.mismatches.map(m => ({ what: String(m?.what ?? ''), expected: m?.expected ?? null, found: m?.found ?? null })) : [];
+    return { status: v.status, ...(v.reason !== undefined ? { reason: String(v.reason) } : {}), mismatches };
+  } catch (error) {
+    return { status: 'error', reason: String(error?.message ?? error), mismatches: [] };
+  }
+}
+
 export async function collectProviderJob(ctx, p) {
   let job = await execute(ctx, 'read', p);
   const link = p.link !== false;
@@ -728,9 +753,12 @@ export async function collectProviderJob(ctx, p) {
       dissected = { error: error.message };
     }
   }
+  // The verdict is data for the reviewer. A redo is only suggested (a positive retry_budget on the job and a mismatch): nothing is spent here.
+  const verdict = files.length ? await visionVerdictOf(ctx, job, files) : null;
+  const redo = verdict?.status === 'mismatch' && Number.isInteger(job.spec.retry_budget) && job.spec.retry_budget > 0;
   const dialogue = ['clip', 'clip_extend'].includes(job.spec.route) && files[0] ? await checkClipDialogue(ctx, job, files[0]) : null;
   const recomposed = job.state === 'ingested' && !associationError ? await recomposeEditedBoard(ctx, job) : null;
-  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected, ...(recomposed ? { recomposed } : {}) }),
+  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected, ...(recomposed ? { recomposed } : {}), verdict, ...(redo ? { redo_suggested: true } : {}) }),
     summary: `Stored ${media.length} verified output${media.length === 1 ? '' : 's'}${links.length ? (after.held ? '; links held until Story Atom is back' : ' and linked them') : ''}.` };
 }
 

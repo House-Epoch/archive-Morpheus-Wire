@@ -8,7 +8,8 @@ import { reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
-import { subtractDialogue, videoClipPrompt, imageEditPrompt, GROUNDING_VIDEO_DECOUPLE_PREPROMPT } from '../prompts/presets.js';
+import { subtractDialogue, clipPromptPieces, budgetClipPrompt, imageEditPrompt, GROUNDING_VIDEO_DECOUPLE_PREPROMPT } from '../prompts/presets.js';
+import { SEEDANCE_PROMPT_MAX } from '../execution/native-higgsfield.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
@@ -321,7 +322,7 @@ async function fillStyleRef(ctx, { project_id, workspace_id }, compose) {
 
 async function prepareStoryboardItem(ctx, p, request) {
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
-  const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
+  const bi = await composePreStoryboardInputs(rawBi, null /* the slice auditor runs without a model: no paid auditor is wired */);
   const now = (bi.time_points ?? []).map(t => t.time_point);
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
   // Before the sheets are built: the board's scene, whose snapshots become its per-cell guide frames.
@@ -384,7 +385,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const { project_id } = p, { workspace_id, time_point } = request;
   const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point });
   const frozenContext = validateBoardFrameContext(request, rawBi?.time_points);
-  const bi = await composePreStoryboardInputs(rawBi, ctx.videoSliceAuditor ?? null);
+  const bi = await composePreStoryboardInputs(rawBi, null /* the slice auditor runs without a model: no paid auditor is wired */);
   if (bi.node !== request.node || !(bi.time_points ?? []).some(t => t.time_point === time_point)) throw coded('board_changed', 409, { board: request.node, time_point });
   await ensureBoardScene(ctx, { project_id, workspace_id, bi });
   const { compose, dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
@@ -494,19 +495,22 @@ async function prepareClipItem(ctx, p, request) {
     return `${t0}–${t1}s: ${act}${lines ? ' ' + lines : ''}`.trim();
   }).join(' ');
   const lipsync = lipsyncFor(bi.time_points ?? [], Boolean(song));
-  const prompt = videoClipPrompt({
-    action: [refHeader, beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
+  // The style line is first; the fixed [ImageN] header is the part cut first when the prompt is over Seedance's limit, then the beats.
+  const pieces = clipPromptPieces({
+    header: refHeader,
+    action: [beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
     lipsync,
     maintain_sample_audio: Boolean(song),
     grounding_video: hasGrounding,
     style_line: bi.style_line ?? '',
   });
+  const { text: prompt, cut } = budgetClipPrompt({ ...pieces, max: SEEDANCE_PROMPT_MAX });
   const dialogue = (bi.time_points ?? []).map(tp => ({
     time_point: tp.time_point,
     lines: (tp.dialogue ?? []).map(d => String(d.line ?? '').trim()).filter(Boolean),
   }));
   const params = { ...(request.arguments?.params ?? {}), duration: seconds };
-  return prepareProviderJob(ctx, {
+  const prepared = await prepareProviderJob(ctx, {
     ...request,
     node: bi.node,
     prompt,
@@ -520,6 +524,10 @@ async function prepareClipItem(ctx, p, request) {
     prompt_field: 'params.prompt',
     ...steerOf(p, request),
   });
+  // Every cut is reported on the job (the final prompt is also returned before any spend): clip_prompt_trimmed with the parts cut.
+  if (!cut.length) return prepared;
+  const warnings = [...(prepared.data.warnings ?? []), { code: 'clip_prompt_trimmed', cut, max: SEEDANCE_PROMPT_MAX }];
+  return { ...prepared, data: { ...prepared.data, warnings, readiness: { ready: warnings.length === 0, codes: warnings.map(w => w.code) } } };
 }
 
 // A stored result that was never linked (its job carried no association, or its cut failed) is linked where its route says and

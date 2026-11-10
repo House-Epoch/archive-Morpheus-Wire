@@ -148,3 +148,24 @@ test('without the key the clip is refused at the door with route_not_ready and n
   assert.equal(r.structuredContent.code, 'route_not_ready');
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_execution_jobs')).rows[0].n, 0);
 });
+
+test('a prompt over the Seedance limit is cut at dispatch with a warning on the receipt and in the job view, never silently', async () => {
+  const { jobView } = await import('../src/core/execution/jobs.js');
+  const { SEEDANCE_PROMPT_MAX } = await import('../src/core/execution/native-higgsfield.js');
+  const p = platform();
+  const logs = [];
+  const session = nativeHiggsfield({ HIGGSFIELD_API_KEY: KEY }, p.fetchImpl, e => logs.push(e)).session();
+  const first = JSON.parse((await session.call('media_import_url', { url: 'https://storage.test/board.png', type: 'image' })).content[0].text);
+  const long = 'Noir. ' + 'x'.repeat(SEEDANCE_PROMPT_MAX + 100);
+  const sent = await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: long, duration: 8, aspect_ratio: '16:9', medias: [{ role: 'image_references', value: first.media_id }] } });
+  const post = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);
+  assert.equal(post.body.prompt.length, SEEDANCE_PROMPT_MAX);
+  const receipt = JSON.parse(sent.content[0].text);
+  assert.deepEqual(receipt.warnings, [{ code: 'prompt_truncated', from: long.length, to: SEEDANCE_PROMPT_MAX }]);
+  assert.ok(logs.some(l => l.event === 'native_higgsfield_prompt_truncated'));
+  const view = jobView({ job_id: 'job_x', project_id: 'project_x', version: 1, state: 'response_received', response: sent, spec: { provider: 'higgsfield', route: 'clip', tool: 'generate_video', arguments: { params: { prompt: long } } } });
+  assert.deepEqual(view.dispatch_warnings, receipt.warnings);
+  // A prompt within the limit carries no warning.
+  const short = await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'Short.', duration: 8, aspect_ratio: '16:9', medias: [{ role: 'image_references', value: first.media_id }] } });
+  assert.equal(JSON.parse(short.content[0].text).warnings, undefined);
+});

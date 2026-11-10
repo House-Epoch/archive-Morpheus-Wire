@@ -41,8 +41,10 @@ export function nanoBananaInput(params, imageUrls = []) {
   const aspect_ratio = params.aspect_ratio ?? (imageUrls.length ? 'match_input_image' : '1:1');
   if (!REPLICATE_ASPECTS.includes(aspect_ratio)) throw fail('aspect_ratio_unsupported', 400, { aspect_ratio });
   if (imageUrls.length > 14) throw fail('too_many_inputs', 400, { inputs: imageUrls.length });
+  // Search grounding is opt-in: on only when the job's params say search: true (location and prop routes, routes.js GROUNDED).
+  const search = params.search === true;
   return { prompt: params.prompt, ...(imageUrls.length ? { image_input: imageUrls } : {}), aspect_ratio, resolution,
-    google_search: true, image_search: true, output_format: 'png' };
+    google_search: search, image_search: search, output_format: 'png' };
 }
 
 // The model's image_input for a job's bound inputs (params.medias[].value, Replicate file ids), in input order.

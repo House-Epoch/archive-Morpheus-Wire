@@ -129,6 +129,10 @@ export function nativeHiggsfield(env, fetchImpl = globalThis.fetch, log = () => 
     const resolution = SEEDANCE_RESOLUTIONS.includes(res) ? res : '480p';
     const br = String(p.bitrate_mode || '').toLowerCase();
     const bitrate_mode = SEEDANCE_BITRATES.includes(br) ? br : 'standard';
+    // A prompt over the model's limit is cut here, never silently: the cut is logged and returned on the receipt (jobs.js jobView dispatch_warnings).
+    const promptLength = String(p.prompt ?? '').length;
+    const warnings = promptLength > SEEDANCE_PROMPT_MAX ? [{ code: 'prompt_truncated', from: promptLength, to: SEEDANCE_PROMPT_MAX }] : [];
+    if (warnings.length) log({ event: 'native_higgsfield_prompt_truncated', from: promptLength, to: SEEDANCE_PROMPT_MAX });
     const body = { prompt: seedancePrompt(p.prompt), duration, resolution, aspect_ratio, bitrate_mode, generate_audio: true,
       ...(image_urls.length ? { image_urls: image_urls.slice(0, 30) } : {}), ...(video_urls.length ? { video_urls: video_urls.slice(0, 10) } : {}), ...(audio_urls.length ? { audio_urls: audio_urls.slice(0, 10) } : {}) };
     log({ event: 'native_higgsfield_video_submit', endpoint: SEEDANCE_ENDPOINT, duration, aspect_ratio, image_urls: body.image_urls?.length ?? 0, video_urls: body.video_urls?.length ?? 0, audio_urls: body.audio_urls?.length ?? 0 });
@@ -139,7 +143,7 @@ export function nativeHiggsfield(env, fetchImpl = globalThis.fetch, log = () => 
     const id = r.data?.request_id;
     if (typeof id !== 'string' || !UUID.test(id)) throw Error('higgsfield_receipt_unrecognized');
     log({ event: 'native_higgsfield_video_submitted', request_id: id });
-    return json({ job_id: id, status: r.data.status || 'queued' });
+    return json({ job_id: id, status: r.data.status || 'queued', ...(warnings.length ? { warnings } : {}) });
   }
 
   async function jobsWait(a) {

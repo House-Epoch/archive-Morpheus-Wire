@@ -14,6 +14,12 @@ export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt
 // GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
 export const OPENAI_GPT = 'gpt_image_2_5_openai';
 export const VIDEO_RESOLUTION = '480p';
+// The clip resolution the configuration chose (config.js CLIP_RESOLUTION, applied at boot by app.js setClipResolution). The clip routes read it
+// through getters, so the wave's route-table price and the prepared arguments follow the same value. A resolution with no PRICE_TABLE entry
+// is refused at the wave ("No route-table price"), as any unpriced clip is. Default: VIDEO_RESOLUTION.
+let clipResolution = VIDEO_RESOLUTION;
+export const clipResolutionOf = () => clipResolution;
+export function setClipResolution(value) { clipResolution = value ?? VIDEO_RESOLUTION; }
 // 1 time point (25-token window) = 8 s; a board is 4 cells (2x2), so a clip is at most 4 x 8 = 32 s (Nik 2026-10-31).
 export const SECONDS_PER_TIME_POINT = 8, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 3;
 // Seedance's documented provider limit is 30 s; raise to 32 when Seedance is verified to accept it. Until then a 4-point board (32 s of story)
@@ -58,7 +64,7 @@ const edit = (ratio, extra = {}, args = {}) => ({ ...IMAGE, model: NANO, args: n
 // Source sizes (Figma 413:2401): cast/location views 16:9 2048×1152, icon and prop 1:1 2048×2048. Recorded as `size` on the
 // route; the provider tool takes aspect_ratio, not a pixel size, so `size` is not sent with the job.
 const LANDSCAPE = '2048x1152', SQUARE = '2048x2048';
-const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true };
+const clipArgs = mode => ({ mode, bitrate_mode: 'standard', generate_audio: true, get resolution() { return clipResolution; } });
 
 // wave: which generation wave counts the slot. max_jobs leaves room for one image retry prepared manually after confirmed failure;
 // the clip's one automatic dialogue extension remains (03 dialogue overrun recovery).
@@ -118,10 +124,10 @@ export const ROUTES = Object.freeze({
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   // video_role: the optional grounding-video slot (slot 6 of the clip inputs; node slot grounding_media, Nik 2026-10-31).
-  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true },
+  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: clipArgs('omni_reference'), aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
-    args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
+    args: clipArgs('video_edit'), fallback: null, max_jobs: 1, per_second: true },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
 // NOT READY YET (EJ 2026-10-27): routes with no built-in prompt that the first end-to-end test (graph, style, cast, one location,
@@ -216,3 +222,7 @@ export const beatWindow = (idx, clipSeconds, count = null, tpRows = null) => {
   }
   return [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
 };
+
+// Location and prop images are grounded with Google web and image search; identity edits and every other image are not. The grounding
+// is never a priced argument: jobs.js executeProviderJob adds search only when it dispatches one of these routes to Replicate.
+export const GROUNDED_ROUTES = Object.freeze(new Set(['prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'place_landmark', 'sublocation']));

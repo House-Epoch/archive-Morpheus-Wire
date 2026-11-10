@@ -7,6 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { SCOPES, loadConfig } from './config.js';
+import { setClipResolution } from './execution/routes.js';
 import { DOMAIN_CODES, database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
@@ -97,6 +98,7 @@ function instructions(profile) {
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
 export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, images, replicate, videoPrompter, trailerPlanner, higgsfield } = {}) {
   const config = loadConfig(env, service);
+  setClipResolution(config.clipResolution);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) logLine(entry); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });

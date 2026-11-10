@@ -16,6 +16,7 @@ test('round 2: location step 1 is a Nano Banana 2.1 draft (1.5 credits), text on
   assert.equal(draft.fallback, null);
   assert.equal(draft.media_role, 'image_references', 'an optional image 1: the picked exploration picture');
   assert.equal(draft.tool, 'generate_image');
+  // Grounding is not a priced argument: location and prop routes get search only at the Replicate dispatch (jobs.js replicateParams).
   assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
   assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
 
