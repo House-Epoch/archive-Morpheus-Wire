@@ -132,7 +132,7 @@ test('a board becomes one priced item per time point', () => {
 const required = [{ node: 'board_0001', slot: 'storyboard', kind: 'board', time_point: 'board_0001', time_points: ['t1', 't2', 't3', 't4'] }];
 const waveCtx = extra => ({ owner: 'o', config: {}, storyAtom: { requiredMedia: async () => required, boardInputs: async () => ({ node: 'board_0001', cast: [], time_points: BOARD_SOURCE }) }, ...extra });
 
-test('a storyboards wave has one item per time point with a world, and the grid without one', async () => {
+test('a storyboards wave has one item per time point, with a world and without one', async () => {
   const on = await waveItems(waveCtx({ spatial: {}, worldWriter: {}, worldProjects: new Set(['p']) }), 'p', WS, 'storyboards');
   assert.deepEqual(on.items.map(i => i.route), ['board_frame', 'board_frame', 'board_frame', 'board_frame']);
   assert.deepEqual(on.items.map(i => [i.current_time_point, i.board_context.map(c => c.time_point), i.board_context_sha256.length, i.board_source_sha256.length]),
@@ -142,7 +142,8 @@ test('a storyboards wave has one item per time point with a world, and the grid 
   assert.equal(on.items[0].board_context[1].staging, 'Staging 2.');
   assert.deepEqual([on.items[0].credits, on.items[0].model], [1.5, 'nano_banana_2_1']);
   const off = await waveItems(waveCtx({}), 'p', WS, 'storyboards');
-  assert.deepEqual(off.items.map(i => i.route), ['storyboard']);
+  assert.deepEqual(off.items.map(i => i.route), ['board_frame', 'board_frame', 'board_frame', 'board_frame']);
+  assert.deepEqual(off.items.map(i => i.current_time_point), ['t1', 't2', 't3', 't4']);
 });
 
 test('frame context refuses changed source, retains redo source, and leaves legacy items on their old path', () => {

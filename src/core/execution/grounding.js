@@ -8,20 +8,20 @@ import { coded } from './waves.js';
 // Grounding media (optional): pictures or a video that pin a place, a frame or a clip to a real layout. Stored as node media links with the
 // role board (visible like any media, never name-tagged) in new slots, then read by the normal path of each route:
 //   location_draft -> the location node's grounding_top_down / grounding_left / grounding_right (images after the exploration picture)
-//   storyboard     -> each time point node's grounding_frame (drawn into that time point's cell of the layout sheet, image 1)
+//   board_frame    -> each time point node's grounding_frame (that frame's staged render, image 1 of its job)
 //   clip           -> the board node's grounding_media (slot 6 of the clip inputs, video_references)
 export const GROUNDING_SENTENCE = 'Grounding media, e.g. from SpatialLang, if applicable.';
 export const LOCATION_KEYS = Object.freeze({ top_down: 'grounding_top_down', left: 'grounding_left', right: 'grounding_right' });
 export const FRAME_SLOT = 'grounding_frame';
 export const VIDEO_SLOT = 'grounding_media';
-const KEY_ROUTE = Object.freeze({ top_down: 'location_draft', left: 'location_draft', right: 'location_draft', cells: 'storyboard', video: 'clip' });
+const KEY_ROUTE = Object.freeze({ top_down: 'location_draft', left: 'location_draft', right: 'location_draft', cells: 'board_frame', video: 'clip' });
 
 export const groundingMedia = z.object({
   top_down: mediaId.optional().describe('location_draft only: a top-down grounding picture of the place. Lands in the location node slot grounding_top_down and goes to the provider as an untagged image reference after the exploration picture (if any). ' + GROUNDING_SENTENCE),
   left: mediaId.optional().describe('location_draft only: a left perspective grounding picture of the place (slot grounding_left, after the top-down one). ' + GROUNDING_SENTENCE),
   right: mediaId.optional().describe('location_draft only: a right perspective grounding picture of the place (slot grounding_right, after the left one). ' + GROUNDING_SENTENCE),
   cells: z.array(z.object({ time_point: timePoint, media_id: mediaId }).strict()).min(1).max(BOARD_CELLS).optional()
-    .describe('storyboard only: one grounding picture per time point of the board. Lands in that time point node slot grounding_frame and is drawn into its cell of the 2x2 layout sheet (image 1). ' + GROUNDING_SENTENCE),
+    .describe('board_frame only: one grounding picture per time point of the board. Lands in that time point node slot grounding_frame and becomes the staged render of that frame (image 1 of its job). ' + GROUNDING_SENTENCE),
   video: mediaId.optional().describe('clip only: a grounding video. Lands in the board node slot grounding_media and goes to the provider as the sixth clip input (video_references, "Grounding Video"). ' + GROUNDING_SENTENCE),
 }).strict().optional().describe('Optional grounding media for this route; every key must fit the route or the call is refused (grounding_media_route_mismatch). When absent nothing changes. ' + GROUNDING_SENTENCE);
 
@@ -45,7 +45,7 @@ async function link(ctx, project_id, workspace_id, node, slot, media_id) {
 // board's time point ids (storyboard cells must be among them).
 export async function linkGrounding(ctx, { project_id, workspace_id, route, node, grounding, boardTimePoints = [] }) {
   if (!assertGroundingFits(route, grounding)) return [];
-  if (!node && route !== 'storyboard') throw coded('node_required', 400, { reason: 'grounding_media_node_required' });
+  if (!node && route !== 'board_frame') throw coded('node_required', 400, { reason: 'grounding_media_node_required' });
   const linked = [];
   for (const [key, slot] of Object.entries(LOCATION_KEYS)) {
     if (grounding[key]) { await link(ctx, project_id, workspace_id, node, slot, grounding[key]); linked.push({ node, slot, media_id: grounding[key] }); }

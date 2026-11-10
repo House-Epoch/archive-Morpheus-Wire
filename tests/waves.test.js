@@ -26,7 +26,7 @@ test('one time point is 8 s; a clip is at most 4 time points capped at the Seeda
   assert.deepEqual([clipSeconds(1), clipSeconds(2), clipSeconds(3), clipSeconds(4), clipSeconds(9), clipSeconds(0), clipSeconds(undefined)], [8, 16, 24, 30, 30, 30, 30]);
 });
 
-test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points (extension added only when clip_extend is enabled)', () => {
+test('route table prices: Nano Banana 1k at 1.5, character sheets 2k at 2, board frames 1k at 1.5, a clip by its time points (extension added only when clip_extend is enabled)', () => {
   // The table prices Seedance at 480p only: this test reads those prices with the clip resolution set to 480p (the default is 720p, unpriced).
   const resolution = clipResolutionOf();
   setClipResolution('480p');
@@ -36,8 +36,8 @@ test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboard
   assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['nano_banana_2_1', 1.5]);
   assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 2, 'gpt_image_2_5']);
   assert.equal(price('cast_state').fallback_params.quality, 'high');
-  assert.equal(price('storyboard').credits, 2);
-  assert.deepEqual([price('storyboard').params.resolution, price('storyboard').params.thinking_level], ['2k', 'high']);
+  assert.equal(price('storyboard'), null, 'the grid route is deleted (Phase 5): a board is never priced as a board');
+  assert.deepEqual([price('board_frame').model, price('board_frame').credits], ['nano_banana_2_1', 1.5]);
   assert.deepEqual([price('comic_page').model, price('comic_page').params.resolution, price('comic_page').params.aspect_ratio, price('comic_page').credits, price('comic_page').fallback], ['nano_banana_2_1', '1k', '2:3', 1.5, 'gpt_image_2_5']);
   const clip = price('clip', { node: 'board_0001', time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] });
   assert.deepEqual([clip.model, clip.params.mode, clip.params.resolution, clip.params.generate_audio, clip.seconds, clip.extension_credits, clip.credits], ['seedance_2_5', 'omni_reference', '480p', true, 24, undefined, 72]);
@@ -101,7 +101,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
     { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' },
     { node: 'location_kitchen', slot: 'location_draft', kind: 'location' },
     { node: 'prop_locket', slot: 'prop_grid', kind: 'prop' },
-    { node: 'board_0001', slot: 'storyboard', kind: 'board' },
+    { node: 'board_0001', slot: 'storyboard', kind: 'board', time_points: ['time_point_0001'] },
     { node: 'character_julie', slot: 'mystery_slot', kind: 'cast' },
   ]);
   const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-cnt-0001' })));
@@ -111,7 +111,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   assert.deepEqual(est.unrouted, [{ node: 'character_julie', slot: 'mystery_slot', reason: 'no_route' }]);
   assert.equal(est.ceiling_credits, undefined, 'no ceiling (01 rule 5)');
   const sbs = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'wave-cnt-0002' })));
-  assert.deepEqual(sbs.items.map(i => i.key), ['board_0001:storyboard']);
+  assert.deepEqual(sbs.items.map(i => i.key), ['board_0001:board_frame:time_point_0001']);
   const only = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', include: ['character_julie:'], idempotency_key: 'wave-cnt-0003' })));
   assert.deepEqual(only.items.map(i => i.key), ['character_julie:cast_turnaround']);
   // Story Atom was asked with the person's id and the shared service token.
@@ -175,13 +175,13 @@ test('rebuild: the stale_set from Story Atom, priced by the route that made each
   const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-cnt-0005' })));
   assert.deepEqual(est.items.map(i => [i.key, i.route, i.credits, i.stale_media_id]), [
     ['character_julie:cast_turnaround', 'cast_turnaround', 2, old.media_id],
-    ['time_point_0001:storyboard:time_point_0001', 'storyboard', 2, frame.media_id]]);
+    ['time_point_0001:board_frame:time_point_0001', 'board_frame', 1.5, frame.media_id]]);
   assert.equal(est.unrouted.length, 1);
   const links = await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_julie' });
   assert.deepEqual([links.links[0].is_stale, links.links[0].stale_reason], [true, 'hair changed']);
 });
 
-test('rebuild: stale storyboard frames (slot storyboard_frame) rebuild their board once, as one storyboard item', async t => {
+test('rebuild: stale storyboard frames (slot storyboard_frame) rebuild as their own frame items, one per stale frame', async t => {
   const { sa, s } = await wired(t);
   const TPS = ['time_point_0001', 'time_point_0002'];
   sa.state.boards = new Map([['time_point_0001', { node: 'time_point_0001', time_points: TPS.map(time_point => ({ time_point })), cast: [], props: [], location: null }]]);
@@ -194,7 +194,7 @@ test('rebuild: stale storyboard frames (slot storyboard_frame) rebuild their boa
   }
   sa.staleFor(users[0], PROJECT, WS, stale);
   const est = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'rebuild', idempotency_key: 'wave-sbf-0001' })));
-  assert.deepEqual(est.items.map(i => [i.key, i.route, i.time_points]), [['time_point_0001:storyboard:time_point_0001', 'storyboard', TPS]]);
+  assert.deepEqual(est.items.map(i => [i.key, i.route, i.time_points]), [['time_point_0001:board_frame:time_point_0001', 'board_frame', ['time_point_0001']], ['time_point_0001:board_frame:time_point_0002', 'board_frame', ['time_point_0002']]]);
   assert.equal(est.unrouted.length, 0);
 });
 

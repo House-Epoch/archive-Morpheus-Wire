@@ -193,7 +193,7 @@ test('platform MCP endpoint: only the dev grant bearer may call it; the SDK clie
 // The whole storyboard path through the real app, SQL, queue and compositors, with the adapter as the provider and every
 // Higgsfield call mocked: estimate → request → (the APPROVE press's effect) → prepare under the wave → queue submit →
 // collect → ingest → dissect into frames.
-test('storyboard wave through the platform path: one flare submission per board, polled, stored and dissected into frames (mocked, no spend)', async t => {
+test('storyboards wave through the platform path: one flare submission per frame, polled and stored whole on its time point (mocked, no spend)', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const tokenKey = randomBytes(32).toString('base64');
   const platformToken = randomBytes(24).toString('base64url');
@@ -227,7 +227,7 @@ test('storyboard wave through the platform path: one flare submission per board,
   const tps = [1, 2, 3].map(n => 'time_point_000' + n);
   sa.state.required.set(users[0] + ':' + PROJECT + ':' + WS, [{ node: tps[0], slot: 'storyboard', kind: 'board', time_point: tps[0], time_points: tps }]);
   const req = ok(await call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'storyboards', idempotency_key: 'dev-platform-wave-01' }));
-  assert.deepEqual(req.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), [[tps[0] + ':storyboard:' + tps[0], 'storyboard', 'nano_banana_2_1', 3, 2]]);
+  assert.deepEqual(req.items.map(i => [i.key, i.route, i.model, i.frames, i.credits]), tps.map(tp => [tps[0] + ':board_frame:' + tp, 'board_frame', 'nano_banana_2_1', 1, 1.5]));
   assert.equal(req.state, 'pending_approval');
   assert.equal(mock.calls.length, 0, 'freezing the wave reaches no provider');
 
@@ -242,28 +242,31 @@ test('storyboard wave through the platform path: one flare submission per board,
     await media(s.db, 'finalize_media_upload', { project_id: PROJECT, media_id: m.media_id, idempotency_key: 'fin-' + randomUUID() });
     return m.media_id;
   };
-  const sheets = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: tps[0],
-    time_points: tps.map(time_point => ({ time_point, location: 'location_lighthouse', cast: [], props: [] })),
-    location: { node: 'location_lighthouse', name: 'Lighthouse', topdown: await put(2048, 1152, '#ccc'), icon: await put(1024, 1024, '#999') } }));
+  // The location's pictures are linked where the frame prepare reads them (its top-down and its icon).
+  const topdown = await put(2048, 1152, '#ccc'), icon = await put(1024, 1024, '#999');
+  await media(s.db, 'node_link', { project_id: PROJECT, media_id: topdown, node: 'location_lighthouse', role: 'reference', slot: 'location_topdown', workspace_id: WS, idempotency_key: 'dev-platform-loc-top' });
+  await media(s.db, 'node_link', { project_id: PROJECT, media_id: icon, node: 'location_lighthouse', role: 'icon', slot: 'location_icon', workspace_id: WS, idempotency_key: 'dev-platform-loc-icon' });
+  // The board as Story Atom reads it, under every time point's key (its board_inputs answers by time point).
+  const boardObj = { node: tps[0], style_line: 'Ink and watercolour, storm light.', cast: [], props: [],
+    location: { node: 'location_lighthouse', name: 'Lighthouse' },
+    time_points: tps.map(time_point => ({ time_point, source: 'The keeper climbs.', action: 'The keeper climbs.', dialogue: [] })) };
+  sa.state.boards = new Map(tps.map(tp => [tp, boardObj]));
   const item = req.items[0];
-  const job = ok(await call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',
-    arguments: { params: { ...item.params } }, inputs: sheets.provider_inputs, graph: { style_line: 'Ink and watercolour, storm light.' },
-    association: { node: tps[0], role: 'board', workspace_id: WS }, output_key: item.output_key, wave_id: req.wave_id, item_key: item.key,
-    dissect: { kind: 'storyboard', board: { time_points: tps.map(time_point => ({ time_point, verbatim: 'The keeper climbs.' })) } }, idempotency_key: 'dev-platform-board-01' }));
+  const job = ok(await call('prepare_wave_item', { project_id: PROJECT, wave_id: req.wave_id, item: item.key, provider: 'higgsfield', idempotency_key: 'dev-platform-frame-01' }));
   assert.equal(job.state, 'approved', 'the wave approval admits the job');
   assert.equal(mock.calls.length, 0, 'preparing reaches no provider');
 
   // The queue submits it: inputs uploaded, then exactly one flare call, the only paid request.
   await s.app.locals.queue.tick();
-  assert.equal(mock.count('/files/generate-upload-url'), 2, 'layout sheet and location sheet');
+  assert.equal(mock.count('/files/generate-upload-url'), 1, 'the one frame input: its location sheet');
   const flare = mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT);
   assert.equal(flare.length, 1);
   assert.equal(flare[0].body.aspect_ratio, '16:9');
-  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['2k', 'high', 2], 'a 2k Nano storyboard is 2k on the dev flare stand-in (no Replicate key here)');
-  assert.match(flare[0].body.prompt, /^Ink and watercolour, storm light\./);
+  assert.deepEqual([flare[0].body.resolution, flare[0].body.quality, flare[0].body.image_urls.length], ['1k', 'high', 1], 'a board frame is 1k on the dev flare stand-in (no Replicate key here)');
+  assert.match(flare[0].body.prompt, /keeper climbs/);
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).state, 'response_received');
 
-  // Polling while it runs stores nothing; once completed the result is vetted, stored and cut into its three frames.
+  // Polling while it runs stores nothing; once completed the result is vetted and stored whole on its own time point.
   await s.app.locals.queue.tick();
   assert.equal(fetched.length, 0);
   state = 'completed';
@@ -272,9 +275,11 @@ test('storyboard wave through the platform path: one flare submission per board,
   const done = await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id });
   assert.equal(done.state, 'ingested');
   assert.equal(done.outputs[0].provider_job_id, requestId);
-  for (const tp of tps) {
-    const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: tp })).links;
-    assert.deepEqual(links.filter(l => l.role === 'frame').map(l => [l.slot, l.time_point, l.workspace_id]), [['storyboard_frame', tp, WS]], tp);
+  const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: tps[0] })).links;
+  assert.deepEqual(links.filter(l => l.role === 'frame').map(l => [l.slot, l.time_point, l.workspace_id]), [['storyboard_frame', tps[0], WS]], 'the frame lands on its own time point');
+  for (const tp of tps.slice(1)) {
+    const later = (await media(s.db, 'node_links', { project_id: PROJECT, node: tp })).links;
+    assert.equal(later.filter(l => l.role === 'frame').length, 0, tp + ': no frame exists for a time point that was not prepared');
   }
   assert.equal(mock.calls.filter(c => c.path === '/' + FLARE_ENDPOINT).length, 1, 'never resubmitted');
 });

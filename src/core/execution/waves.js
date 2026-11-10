@@ -226,7 +226,7 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   };
 }
 
-// A board staged in a world has no grid: one item per time point, each priced and kept or redone on its own.
+// Phase 5: a board is never one grid generation — one item per time point, each priced, generated, kept or redone on its own.
 export const boardFrameEntries = entry => (Array.isArray(entry.time_points) && entry.time_points.length
   ? entry.time_points.map(time_point => ({ ...entry, route: 'board_frame', slot: 'board_frame', time_point, time_points: [time_point] }))
   : [entry]);
@@ -349,16 +349,21 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
     for (const s of [...stale, ...await olderWork(ctx, project_id, workspace_id, stale)]) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
-      // A stale storyboard frame has no route of its own: it is rebuilt by its board's storyboard (one item per board).
+      // A stale storyboard frame is rebuilt as its own frame (Phase 5: one board_frame item for its own time point).
       if (link?.role === 'frame' && link.slot === 'storyboard_frame') {
         const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: link.association_meta?.board_node ?? link.time_point ?? s.node });
         const board = bi?.node, time_points = (bi?.time_points ?? []).map(t => t.time_point).filter(Boolean);
         const whole = { node: board, slot: 'storyboard', kind: 'board', time_point: board, time_points, media_id: s.media_id, reason: s.reason };
         const own = link.time_point ?? link.association_meta?.time_point;
-        const entry = worldsOn(ctx, project_id) && time_points.includes(own) ? { ...whole, route: 'board_frame', slot: 'board_frame', time_point: own, time_points: [own] } : whole;
-        const item = board && time_points.length ? priceSlot(workspace_id, entry, { extendEnabled }) : null;
-        if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
-        else item ? items.push(item) : unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
+        // The frame's own time point rebuilds alone; if it is no longer on the board, the board's frames rebuild instead.
+        const entries = time_points.includes(own) ? [{ ...whole, route: 'board_frame', slot: 'board_frame', time_point: own, time_points: [own] }] : boardFrameEntries(whole);
+        let placed = false;
+        for (const entry of entries) {
+          const item = board ? priceSlot(workspace_id, entry, { extendEnabled }) : null;
+          if (item && notReady.has(item.route)) { unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) }); placed = true; }
+          else if (item && !items.some(i => i.key === item.key)) { items.push(item); placed = true; }
+        }
+        if (!placed) unrouted.push({ node: s.node, media_id: s.media_id, reason: 'no_route' });
         continue;
       }
       // A location's top-down is stored under location_topdown and made by location_final.
@@ -373,7 +378,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
             ? 'cast_state'
             : null;
       if (sheetRoute && items.some(i => i.node === s.node && i.route === sheetRoute)) continue;
-      const slot = link?.slot === 'location_topdown' ? 'location_final' : sheetRoute ?? link?.slot;
+      // Phase 5: a frame made by the deleted grid route (slot storyboard) rebuilds as a board_frame of its time point.
+      const slot = link?.slot === 'location_topdown' ? 'location_final' : link?.slot === 'storyboard' ? 'board_frame' : sheetRoute ?? link?.slot;
       const priced = slot ? priceSlot(workspace_id, { node: s.node, slot, time_point: link.time_point, kind: s.kind ?? null, media_id: s.media_id, reason: s.reason }, { extendEnabled }) : null;
       const item = priced?.route === 'location_icon' && worldsOn(ctx, project_id) ? worldIcon(priced) : priced;
       if (item && notReady.has(item.route)) unrouted.push({ node: s.node, media_id: s.media_id, ...notReadyEntry(item.route) });
@@ -383,6 +389,15 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
       // A person's base sheet was made cell by cell on OpenAI (cast_cells, EJ 2026-10-26). Nik 2026-10-29: every image but exploration
       // is Nano Banana 2.1, so the base sheet is the cast_turnaround route again (one edit of the cast guide); an age variant keeps its own route.
+      // Phase 5: a storyboard requirement expands to one board_frame item per time point BEFORE route resolution — there
+      // is no 'storyboard' route anymore (the 2x2 grid generation is deleted), in every project, with or without a world.
+      if (routeName(r) === 'storyboard') {
+        if (wave !== 'storyboards') continue;
+        if (notReady.has('board_frame')) { unrouted.push({ node: r.node, slot: r.slot, ...notReadyEntry('board_frame') }); continue; }
+        // A board requirement with no time points has no frames to price: it is reported unrouted, never a null item.
+        for (const e of boardFrameEntries(r)) { const item = priceSlot(workspace_id, e, { extendEnabled }); item ? items.push(item) : unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); }
+        continue;
+      }
       const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       // A route not ready yet (routes.js ROUTES_NOT_READY) is reported, never priced into a wave.
@@ -393,7 +408,6 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
         items.push(worldIcon(priceSlot(workspace_id, r, { extendEnabled })));
         continue;
       }
-      if (route.wave === wave && routeName(r) === 'storyboard' && worldsOn(ctx, project_id)) { for (const e of boardFrameEntries(r)) items.push(priceSlot(workspace_id, e, { extendEnabled })); continue; }
       if (route.wave === wave) items.push({ ...priceSlot(workspace_id, r, { extendEnabled }), ...(r.of_node ? { of_node: r.of_node, differences: r.differences ?? null, has_media: r.has_media === true } : {}) });
     }
   }

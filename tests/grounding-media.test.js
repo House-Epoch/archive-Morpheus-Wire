@@ -179,10 +179,10 @@ test('prepare_provider_job on location_draft links the given grounding as board 
   assert.ok(sent(h).arguments.params.prompt.includes('Images 1–2 are grounding renders of this place:'));
 });
 
-test('storyboard cells must be time points of the board', async () => {
+test('frame grounding cells must be time points of the board', async () => {
   const h = harness();
-  const dissect = { kind: 'storyboard', board: { time_points: [1, 2].map(n => ({ time_point: tpNode(n), verbatim: 'x' })) } };
-  const run = cells => prepareJob.run(h.ctx, prepareJob.input.parse(job({ route: 'storyboard', node: tpNode(1), dissect, grounding_media: { cells } })));
+  h.ctx.storyAtom.boardInputs = async () => ({ node: tpNode(1), time_points: [1, 2].map(n => ({ time_point: tpNode(n) })) });
+  const run = cells => prepareJob.run(h.ctx, prepareJob.input.parse(job({ route: 'board_frame', node: tpNode(1), grounding_media: { cells } })));
   await assert.rejects(run([{ time_point: tpNode(3), media_id: media('4') }]), err => err.message === 'grounding_media_time_point_not_on_board' && err.status === 400);
   assert.equal(h.linked.length, 0);
   await run([{ time_point: tpNode(2), media_id: media('4') }]);

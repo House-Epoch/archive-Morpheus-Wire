@@ -26,7 +26,7 @@ test('the default list: the five not-ready routes (clip is ready once the native
   assert.ok(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test' }, svc).routesNotReady.has('clip'), 'no native video key: clip is not ready (native-clip.test.js)');
   assert.equal(loadConfig({ PUBLIC_ORIGIN: 'https://plugin.test', ROUTES_NOT_READY: '' }, svc).routesNotReady.size, 0);
   const contract = workflowContract({ routesNotReady: ROUTES_NOT_READY });
-  assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('storyboard') && contract.routes.includes('wardrobe') && contract.routes.includes('cast_state') && contract.routes.includes('comic_page'));
+  assert.ok(contract.routes.includes('clip') && !contract.routes.includes('clip_extend') && contract.routes.includes('board_frame') && contract.routes.includes('wardrobe') && contract.routes.includes('cast_state') && contract.routes.includes('comic_page'));
 });
 
 test('prepare_provider_job refuses a route not ready, in plain words; a clip with an unapproved board is advised, then meets the provider check', async t => {

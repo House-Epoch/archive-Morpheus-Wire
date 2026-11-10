@@ -103,13 +103,12 @@ test('props and sub-locations with no picture are named as omitted, never droppe
   assert.deepEqual(omitted, [{ node: 'location_cellar', kind: 'sublocation' }, { node: 'prop_bare', kind: 'prop' }]);
 });
 
-test('a priced storyboard item freezes its time points, and the item request carries them to the prepare', async () => {
+test('a priced frame item freezes its time point, and the item request carries it to the prepare', async () => {
   const { priceSlot, waveItemRequest } = await import('../src/core/execution/waves.js');
-  const tps = ['time_point_0001', 'time_point_0002'];
-  const item = priceSlot('workspace_main', { node: 'time_point_0001', slot: 'storyboard', kind: 'board', time_point: 'time_point_0001', time_points: tps });
-  assert.deepEqual(item.time_points, tps);
+  const item = priceSlot('workspace_main', { node: 'time_point_0001', slot: 'board_frame', route: 'board_frame', kind: 'board', time_point: 'time_point_0001', time_points: ['time_point_0001'] });
+  assert.deepEqual(item.time_points, ['time_point_0001']);
   const ctx = { owner: 'user_x', repo: { wave: async () => ({ workspace_id: 'workspace_main', items: [item] }) } };
-  assert.deepEqual((await waveItemRequest(ctx, { project_id: 'project_x', wave_id: 'wave_x', item_key: item.key })).time_points, tps);
+  assert.deepEqual((await waveItemRequest(ctx, { project_id: 'project_x', wave_id: 'wave_x', item_key: item.key })).time_points, ['time_point_0001']);
 });
 
 test('a wave item takes the appearance, age, wardrobe and mark of a person from the Story Atom identity answer', async () => {

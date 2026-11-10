@@ -11,7 +11,9 @@ const WS = 'workspace_trailer';
 const CAST = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'cast' });
 const LOC = priceSlot(WS, { node: 'location_kitchen', slot: 'location_draft', kind: 'location' });
 const TP = ['time_point_0001_01', 'time_point_0002_01'];
-const BOARD = priceSlot(WS, { node: 'board_0001', slot: 'storyboard', kind: 'board', time_points: TP });
+// Phase 5: a board's wave items are its frames now; BOARD is the first frame's priced item (BOARD_JOB keys off it).
+// BOARD_JOB below stays a legacy grid job on purpose: review must still read waves frozen before the frame path.
+const BOARD = priceSlot(WS, { node: 'board_0001', slot: 'board_frame', route: 'board_frame', kind: 'board', time_point: TP[0] });
 const F1 = 'board_0001:' + TP[0], F2 = 'board_0001:' + TP[1];
 const FRAME_REDO = priceSlot(WS, { node: 'board_0001', slot: 'frame_regenerate', route: 'frame_regenerate', time_point: TP[0] });
 

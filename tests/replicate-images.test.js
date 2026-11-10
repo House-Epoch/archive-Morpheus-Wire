@@ -47,11 +47,11 @@ test('nanoBananaInput: the schema names, search OFF by default (identity edits),
   assert.throws(() => nanoBananaInput({ prompt: ' ' }), /prompt_required/);
 });
 
-test('route resolutions on Replicate (Nik 2026-10-31): character sheets 2K, storyboards 2K, locations 1K, every other image 1K', () => {
+test('route resolutions on Replicate (Nik 2026-10-31): character sheets 2K, locations 1K, board frames 1K, every other image 1K', () => {
   const resolutionOf = route => nanoBananaInput({ ...providerArguments(route).arguments.params, prompt: 'x' }).resolution;
-  for (const route of ['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'storyboard']) assert.equal(resolutionOf(route), '2K', route);
+  for (const route of ['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']) assert.equal(resolutionOf(route), '2K', route);
   for (const route of ['location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation']) assert.equal(resolutionOf(route), '1K', route);
-  for (const route of ['prop_base', 'style_transfer', 'studio_image', 'cast_edit', 'tour', 'place_landmark', 'comic_page', 'frame_edit']) assert.equal(resolutionOf(route), '1K', route);
+  for (const route of ['prop_base', 'style_transfer', 'studio_image', 'cast_edit', 'tour', 'place_landmark', 'comic_page', 'frame_edit', 'board_frame']) assert.equal(resolutionOf(route), '1K', route);
   for (const [name, r] of Object.entries(ROUTES).filter(([, r]) => r.tool === 'generate_image')) assert.ok(['1k', '2k'].includes(r.args.resolution), name);
 });
 
@@ -128,33 +128,36 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-
     await media(s.db, 'finalize_media_upload', { project_id: PROJECT, media_id: m.media_id, idempotency_key: 'fin-' + randomBytes(6).toString('hex') });
     return m.media_id;
   };
-  const sheets = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: tps[0],
-    time_points: tps.map(time_point => ({ time_point, location: 'location_lighthouse', cast: [], props: [] })),
-    location: { node: 'location_lighthouse', name: 'Lighthouse', topdown: await put(2048, 1152, '#ccc'), icon: await put(1024, 1024, '#999') } }));
+  // The location pictures are linked where the frame prepare reads them (its top-down and its icon).
+  const topdown = await put(2048, 1152, '#ccc'), icon = await put(1024, 1024, '#999');
+  await media(s.db, 'node_link', { project_id: PROJECT, media_id: topdown, node: 'location_lighthouse', role: 'reference', slot: 'location_topdown', workspace_id: WS, idempotency_key: 'replicate-loc-top' });
+  await media(s.db, 'node_link', { project_id: PROJECT, media_id: icon, node: 'location_lighthouse', role: 'icon', slot: 'location_icon', workspace_id: WS, idempotency_key: 'replicate-loc-icon' });
+  // The board as Story Atom reads it, under every time point key (its board_inputs answers by time point).
+  const boardObj = { node: tps[0], style_line: 'Ink and watercolour, storm light.', cast: [], props: [],
+    location: { node: 'location_lighthouse', name: 'Lighthouse' },
+    time_points: tps.map(time_point => ({ time_point, source: 'The keeper climbs.', action: 'The keeper climbs.', dialogue: [] })) };
+  sa.state.boards = new Map(tps.map(tp => [tp, boardObj]));
   const item = req.items[0];
-  const job = ok(await call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',
-    arguments: { params: { ...item.params } }, inputs: sheets.provider_inputs, graph: { style_line: 'Ink and watercolour, storm light.' },
-    association: { node: tps[0], role: 'board', workspace_id: WS }, output_key: item.output_key, wave_id: req.wave_id, item_key: item.key,
-    dissect: { kind: 'storyboard', board: { time_points: tps.map(time_point => ({ time_point, verbatim: 'The keeper climbs.' })) } }, idempotency_key: 'replicate-board-01' }));
+  const job = ok(await call('prepare_wave_item', { project_id: PROJECT, wave_id: req.wave_id, item: item.key, provider: 'higgsfield', idempotency_key: 'replicate-frame-01' }));
   assert.equal(job.state, 'approved');
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).spec.dispatch, 'replicate', 'frozen for Replicate at prepare');
   assert.equal(mock.calls.length, 0, 'preparing reaches no provider');
 
   await s.app.locals.queue.tick();
-  assert.equal(mock.calls.filter(c => c.url === 'https://api.replicate.com/v1/files').length, 2, 'layout sheet and location sheet go to Replicate files');
+  assert.equal(mock.calls.filter(c => c.url === 'https://api.replicate.com/v1/files').length, 1, 'the one frame input (its location sheet) goes to Replicate files');
   const posts = mock.posts();
   assert.equal(posts.length, 1, 'one paid request');
   const { prompt, ...input } = posts[0].body.input;
-  assert.match(prompt, /^Ink and watercolour, storm light\./);
+  assert.match(prompt, /keeper climbs/);
   // final_prompt (owner steer): the prepared job, a fresh read, the wave and the event feed all show the exact string sent to Replicate.
-  assert.equal(job.final_prompt, prompt, 'prepare_provider_job result');
+  assert.equal(job.final_prompt, prompt, 'prepare_wave_item result');
   assert.equal(ok(await call('read_provider_job', { project_id: PROJECT, job_id: job.job_id })).final_prompt, prompt, 'read_provider_job');
   const waveRead = ok(await call('read_wave', { project_id: PROJECT, wave_id: req.wave_id }));
   assert.equal(waveRead.jobs[0].final_prompt, prompt, 'read_wave job');
   assert.equal(waveRead.items.find(i => i.key === item.key).final_prompt, prompt, 'read_wave item');
   const feed = ok(await call('get_execution_updates', { project_id: PROJECT, after_seq: 0, limit: 50 }));
   assert.ok(feed.events.length && feed.events.every(e => e.final_prompt === prompt), 'get_execution_updates events');
-  assert.deepEqual(input, { image_input: ['https://api.replicate.com/v1/files/ZmlsZQ1.png', 'https://api.replicate.com/v1/files/ZmlsZQ2.png'], aspect_ratio: '16:9', resolution: '2K',
+  assert.deepEqual(input, { image_input: ['https://api.replicate.com/v1/files/ZmlsZQ1.png'], aspect_ratio: '16:9', resolution: '1K',
     google_search: false, image_search: false, output_format: 'png' });
   assert.deepEqual(higgsfieldCalls, [], 'nothing reached Higgsfield');
   assert.ok(!mock.calls.some(c => c.url.includes(FLARE_ENDPOINT)));
@@ -168,6 +171,7 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one nano-
   const done = await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id });
   assert.equal(done.state, 'ingested');
   assert.equal(done.outputs[0].provider_job_id, 'pred0abc123xyz');
-  for (const tp of tps) assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: tp })).links.filter(l => l.role === 'frame').length, 1, tp);
+  assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: tps[0] })).links.filter(l => l.role === 'frame').length, 1, 'the frame lands on its own time point');
+  for (const tp of tps.slice(1)) assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: tp })).links.filter(l => l.role === 'frame').length, 0, tp + ': nothing is stored for an unprepared time point');
   assert.equal(mock.posts().length, 1, 'never resubmitted');
 });

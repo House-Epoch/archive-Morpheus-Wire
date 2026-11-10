@@ -5,7 +5,7 @@ import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import * as compose from '../src/core/compose/service.js';
 import { BOARD_TAIL as P_BOARD_TAIL, LOCATION_FINAL_PROMPT, boardEditPrompt, boardInputOrder, castTurnaroundPrompt, locationPerspectivePrompt, propBasePrompt, propGridEditPrompt } from '../src/core/prompts/presets.js';
-import { PRESET_ROUTES, missingPresetFields, orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+import { PRESET_ROUTES, missingPresetFields, orderPresetInputs, presetPrompt } from '../src/core/prompts/route-prompts.js';
 import { keepDraftAsTopdown, presetAssociation } from '../src/core/execution/preset-links.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
 
@@ -151,7 +151,7 @@ test('item 2: unset STYLE LINE is read from Story Atom; a caller value wins and 
 
 test('item 2: a Story Atom that cannot answer leaves the field missing (refused); unreachable is passed on', async () => {
   const missing = harness({ saError: Object.assign(new Error('story_atom_rejected'), { status: 404 }) });
-  await assert.rejects(prepareProviderJob(missing.ctx, prep('storyboard', { dissect: { kind: 'storyboard', board: { time_points: [{ time_point: 'time_point_0001', verbatim: 'Hi.' }] } } })),
+  await assert.rejects(prepareProviderJob(missing.ctx, prep('prop_base', { node: 'prop_locket', graph: { name: 'Locket', look: 'gold' } })),
     err => err.message === 'preset_field_missing' && err.details.missing.join() === 'style_line');
   assert.equal(missing.prepared.length, 0);
   const down = harness({ saError: Object.assign(new Error('story_atom_unavailable'), { status: 503 }) });
@@ -201,16 +201,11 @@ test('item 4: board inputs are the cell guide (grid input png), location, cast, 
   assert.throws(() => boardInputOrder({ cast: ['C'] }), /board_template_required/);
 });
 
-test('item 4: the storyboard prompt is the style sentence, then the scene edit built from the frames\' verbatim and dialogue', async () => {
-  const dissect = { kind: 'storyboard', board: { time_points: [
-    { time_point: 'time_point_0001', verbatim: 'Julie waits.', dialogue: [{ speaker: 'JULIE', line: 'Where is he?' }] },
-    { time_point: 'time_point_0002', verbatim: 'Evan sits.', dialogue: [] }] } };
-  const h = harness();
-  await prepareProviderJob(h.ctx, prep('storyboard', { dissect, graph: { style_line: 'Hand-inked noir.' } }));
-  assert.equal(h.spec().arguments.params.prompt, 'Hand-inked noir. ' + boardEditPrompt({ frames: [
-    { action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
-  assert.equal(h.spec().arguments.params.aspect_ratio, '16:9');
-  assert.equal(h.spec().inputs, undefined, 'the inputs come from compose_board_sheets, not the prompt');
+test('item 4: the board edit prompt is the style sentence, then the scene edit built from the frames\' verbatim and dialogue', () => {
+  // Phase 5: the storyboard route is deleted, so no job reaches this builder in production; it is exercised directly
+  // as a library builder (the style sentence, then the scene edit built from the frames' verbatim and dialogue).
+  assert.equal(presetPrompt('storyboard', { style_line: 'Hand-inked noir.', frames: [{ action: 'Julie waits.' }, { action: 'Evan sits.' }] }),
+    'Hand-inked noir. ' + boardEditPrompt({ frames: [{ action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
   assert.equal(boardEditPrompt({ frames: [{ action: 'Evan waits', speaker: 'EVAN', line: 'Hi.' }] }),
     'Edit image, maintain guided cells, paint all 1 scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order. Scene 1 — Cell 1 (top-left): Evan waits. Leave Cell 2 (top-right), Cell 3 (bottom-left), Cell 4 (bottom-right) of the 2×2 grid completely blank pure white; never stretch 1 scene across the full canvas or into a 1×2 layout. ' + P_BOARD_TAIL);
 });

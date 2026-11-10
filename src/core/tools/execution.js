@@ -52,19 +52,11 @@ const association = z.object({ role, node: nodeId.optional(), targets: z.array(t
   workspace_id: workspaceId.optional(), time_point: timePoint.optional(), rebase: z.boolean().optional(), label: z.string().max(100).optional(),
   association_meta: z.record(z.string(), z.unknown()).optional() }).strict().refine(a => Boolean(a.node) !== Boolean(a.targets), 'node or targets is required');
 // A clip's time points and their dialogue lines, in clip order: what the Whisper check compares (03).
-// What a generation is cut into after it is stored (04 OUTPUT + DISSECT). A storyboard freezes its board: the time points
-// in cell order with their verbatim source and dialogue (the director board's text bands), the sidebar cast in billing order
-// (media ids of their crops) and the location top-down.
-const crop = mediaId.optional();
+// What a generation is cut into after it is stored (04 OUTPUT + DISSECT): a cast turnaround into its crops, a prop grid
+// into its cells. (Phase 5: the storyboard grid dissect is gone with its route — a frame is stored whole, never cut.)
 const dissect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turnaround'), mark: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
-  z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
-    time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
-      action: z.string().max(4000).optional(), shot: z.string().max(2000).optional(), time_of_day: z.string().max(200).optional(), where: z.string().max(200).optional(),
-      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(BOARD_CELLS),
-    cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
-    location_topdown: crop }).strict() }).strict(),
 ]);
 const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(BOARD_CELLS);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
@@ -92,7 +84,9 @@ export async function prepareWaveItem(ctx, p) {
   assertGroundingFits(request.route, p.grounding_media);
   if (['location_draft', 'location_icon', 'location_final'].includes(request.route)) await ensureLocationWorld(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node });
   if (request.route === 'location_draft') await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: request.route, node: request.node, grounding: p.grounding_media });
-  if (request.route === 'storyboard') return prepareStoryboardItem(ctx, p, request);
+  // Phase 5: grounding cells given with a frame item are that frame's staged render: link them before the prepare reads
+  // the time point's grounding_frame slot, so the render is image 1 of this frame's job.
+  if (request.route === 'board_frame' && p.grounding_media?.cells) await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'board_frame', node: request.node, grounding: p.grounding_media, boardTimePoints: await boardTimePointsOf(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node, dissect: request.dissect }) });
   if (request.route === 'board_frame') return prepareBoardFrameItem(ctx, p, request);
   if (request.route === 'image_edit') {
     const { edit: { change, media_id, association }, ...job } = request;
@@ -369,38 +363,24 @@ async function fillStyleRef(ctx, { project_id, workspace_id }, compose) {
   }
 }
 
-async function prepareStoryboardItem(ctx, p, request) {
-  const rawBi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, time_point: request.time_point ?? request.node });
-  const bi = await composePreStoryboardInputs(rawBi, null /* the slice auditor runs without a model: no paid auditor is wired */);
-  const now = (bi.time_points ?? []).map(t => t.time_point);
-  await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
-  // Before the sheets are built: the board's scene, whose snapshots become its per-cell guide frames.
-  const board_legend = await ensureBoardScene(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, bi });
-  const { compose, dissect, omitted, warnings: planWarnings } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
-  await fillStyleRef(ctx, { project_id: p.project_id, workspace_id: request.workspace_id }, compose);
-  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
-  const prepared = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend: boardLegendShowing(bi, compose, board_legend) } : {}) }, inputs: sheets.provider_inputs, dissect,
-    association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
-  const r = withWarnings(prepared, planWarnings);
-  if (!omitted.length || !r?.data) return r;
-  const count = kind => omitted.filter(o => o.kind === kind).length;
-  const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)', count('state') && count('state') + ' state(s)'].filter(Boolean).join(', ');
-  return { ...r, data: { ...r.data, omitted }, summary: ((r.summary ?? '') + ' Left out with no picture yet: ' + said + '.').trim() };
-}
+// Phase 5 (2026-11-10): prepareStoryboardItem is deleted with the 'storyboard' route — the 2x2 grid generation no
+// longer exists. Every frame of a board is prepared on its own by prepareBoardFrameItem below.
 
 // One frame's job: its render, the cast sheet, the style reference, then the location sheet last. The whole board is frozen on it, so the frame that
 // completes the board can compose the director board.
-// Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only.
+// Frames 2 to 4 of a board add its painted frame 1 (set) last, for the look of the set only. A later frame whose
+// predecessor was kept also carries that accepted previous frame itself (previous): the sequential loop's continuity.
 // castRefs / propRefs: { name, media_id } per visible person (their front crop) and per visible prop (its cell), in the order they are sent.
-// Input order: render, each cast crop, the cast overflow sheet (sheets.cast), style, location sheet, each prop cell, set.
-export function boardFrameJob({ time_point, render, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
+// Input order: render (when staged), each cast crop, the cast overflow sheet (sheets.cast), style, location sheet,
+// each prop cell, the accepted previous frame (when chained), set.
+export function boardFrameJob({ time_point, render, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, previous = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
   const named = refs => refs.map(({ name, media_id }) => ({ name, image: media_id }));
   return {
-    inputs: [{ media_id: render }, ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
-    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(groups.length ? { groups } : {}),
+    inputs: [...(render ? [{ media_id: render }] : []), ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(set ? { set: true } : {}), ...(previous ? { previous_frame: true } : {}), ...(groups.length ? { groups } : {}),
       ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}),
       ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
@@ -467,7 +447,9 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const { compose, dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
   const tp = compose.time_points.find(t => t.time_point === time_point);
   if (!tp) throw coded('board_changed', 409, { board: bi.node, time_point });
-  if (!tp.grounding_media) throw coded('scene_missing', 409, { board: bi.node, time_point });
+  // Phase 5: the staged render is the frame's previs reference when the board has one. Without one the frame is
+  // prepared from its sheets, its manifest staging text and the accepted previous frame — a missing render is a
+  // missing reference, not a refusal (the frame path no longer depends on a spatial world existing).
   const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
   const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
   await fillStyleRef(ctx, { project_id, workspace_id }, compose);
@@ -478,6 +460,22 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
   const first = dissect.board.time_points[0]?.time_point;
   const { set, waiting } = first && first !== time_point ? await boardSetPicture(ctx, { project_id, workspace_id, wave_id: request.wave_id ?? null, first }) : { set: null, waiting: null };
+  // Phase 5 sequential chaining: the frame before this one in the board's order, when the person KEPT it (a recorded
+  // keep decision for board:previous in this workspace), rides in this frame's inputs as its continuity reference.
+  // An undecided or redone predecessor chains nothing; when the predecessor is frame 1 its picture already rides as
+  // the set, so it is not sent twice.
+  const cells = dissect.board.time_points ?? [];
+  const cellIndex = cells.findIndex(t => t.time_point === time_point);
+  const prevTp = cellIndex > 0 ? cells[cellIndex - 1].time_point : null;
+  let previous = null;
+  if (prevTp) {
+    const { decisions } = await ctx.repo.wave(ctx.owner, 'review_read', { project_id, workspace_id });
+    const kept = (decisions ?? []).some(d => d.item === bi.node + ':' + prevTp && d.decision === 'keep');
+    if (kept) {
+      const prevMedia = (await currentSlots(ctx, project_id, prevTp, workspace_id)).slot('storyboard_frame');
+      if (prevMedia && prevMedia !== set) previous = prevMedia;
+    }
+  }
   // One reference per visible person, billing order: her front at this time point (her state there, else her identity); else her icon;
   // else her cast_turnaround sheet. A person with none of them goes in through the stitched cast sheet.
   const billed = castNodes.map(n => compose.cast.find(c => c.node === n)).filter(Boolean)
@@ -489,8 +487,9 @@ async function prepareBoardFrameItem(ctx, p, request) {
     if (!media_id) media_id = (await currentSlots(ctx, project_id, c.node, workspace_id, (bi.cast ?? []).find(x => x.node === c.node)?.same_as_members)).slot('cast_turnaround') ?? null;
     refs.push({ node: c.node, name: c.name || c.node, media_id });
   }
-  // The frame takes at most FRAME_INPUT_CAP pictures: the render, the style, the location sheet and the set count too; people, then props, take the rest.
-  let room = FRAME_INPUT_CAP - 1 - (style ? 1 : 0) - (compose.location ? 1 : 0) - (set ? 1 : 0);
+  // The frame takes at most FRAME_INPUT_CAP pictures: the render, the style, the location sheet, the set and the
+  // chained previous frame count too; people, then props, take the rest.
+  let room = FRAME_INPUT_CAP - (tp.grounding_media ? 1 : 0) - (style ? 1 : 0) - (compose.location ? 1 : 0) - (set ? 1 : 0) - (previous ? 1 : 0);
   const withRef = refs.filter(r => r.media_id);
   const allFit = withRef.length === refs.length && refs.length <= room;
   const castRefs = allFit ? withRef : withRef.slice(0, Math.max(0, room - 1));
@@ -512,7 +511,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
     ? legendShowing(legend, { people: billed.map(c => c.name), props: (shown.props).map(n => compose.props.find(x => x.node === n)?.name).filter(Boolean) })
     : legend;
   const job = boardFrameJob({
-    time_point, render: tp.grounding_media, legend: frameLegend, sheets, castRefs, propRefs, style, set, dissect: promptDissect, workspace_id,
+    time_point, render: tp.grounding_media, legend: frameLegend, sheets, castRefs, propRefs, style, set, previous, dissect: promptDissect, workspace_id,
     groups: frameGroups(frameLegend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
   });
   const frameWarnings = [

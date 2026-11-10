@@ -389,7 +389,7 @@ export async function prepareProviderJob(ctx, p) {
   if (!preset && p.prompt_override !== undefined && p.prompt !== undefined) warnings.push({ code: 'prompt_overridden', message: 'prompt_override replaced the route prompt.', route: p.route });
   if (!preset && !prompt) throw fail('invalid_request');
   const dissect = dissectFor(p);
-  if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
+  if (p.route === 'prop_grid' && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
   // THE route choice (native.js): the connected provider when the person has it and the agent named it, else the route's native engine.
   const selection = await selectRoute(ctx, { route: p.route, provider: p.provider });
   const toolName = p.tool ?? base.tool;

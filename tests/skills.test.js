@@ -28,8 +28,8 @@ test('the provider skill route table is exactly the code routes', () => {
 
 test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high thinking, GPT flare high the edit fallback, Seedance clips at the configured resolution (720p by default)', () => {
   // Every provider image route: Higgsfield nano_banana_2_1 with thinking_level high, and no quality/thinking keys (not Nano fields);
-  // 1k, except character reference sheets and storyboards at 2k (Nik 2026-10-31).
-  const SHEETS = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'storyboard']);
+  // 1k, except character reference sheets at 2k (Nik 2026-10-31).
+  const SHEETS = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']);
   for (const [name, r] of Object.entries(ROUTES).filter(([, r]) => r.tool === 'generate_image')) {
     assert.equal(r.model, 'nano_banana_2_1', name);
     assert.deepEqual([r.args.thinking_level, r.args.resolution], ['high', SHEETS.has(name) ? '2k' : '1k'], name);
@@ -37,10 +37,10 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
   }
   for (const name of ['cast_turnaround', 'prop_base', 'prop_grid', 'location_draft']) assert.equal(ROUTES[name].fallback, null, name);
   for (const name of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'prop_mode', 'location_icon', 'location_final', 'location_state',
-    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'storyboard', 'frame_edit', 'frame_regenerate', 'comic_page']) {
+    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'board_frame', 'frame_edit', 'frame_regenerate', 'comic_page']) {
     assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'high'], name);
   }
-  assert.deepEqual([ROUTES.storyboard.args.aspect_ratio, ROUTES.storyboard.args.resolution], ['16:9', '2k']);
+  assert.deepEqual([ROUTES.board_frame.args.aspect_ratio, ROUTES.board_frame.args.resolution], ['16:9', '1k']);
   assert.deepEqual([ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.args.resolution, ROUTES.comic_page.fallback_args.resolution], ['2:3', '1k', '2k']);
   for (const name of ['clip', 'clip_extend']) {
     assert.equal(ROUTES[name].model, 'seedance_2_5');

@@ -6,7 +6,7 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { bytesOf, dissectAfterIngest } from '../src/core/compose/service.js';
 import { isBoardLink, isBoardMedia } from '../src/core/board-policy.js';
-import { priceSlot } from '../src/core/execution/waves.js';
+import { boardFrameEntries, priceSlot } from '../src/core/execution/waves.js';
 import { linkMedia } from '../src/core/execution/links.js';
 import { MEDIA_LINK_TTL_SECONDS } from '../src/core/chat-preview.js';
 
@@ -146,15 +146,19 @@ test('a storyboard frame that fails its checks keeps its problems on its frame l
   }
 });
 
-test('a storyboard is priced as its frames: count and price per frame, never as a board', () => {
+test('a board is priced as its frames: one priced frame item per time point, never as a board', () => {
   const six = ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004'];
-  const item = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six });
-  assert.equal(item.frames, 4);
-  assert.equal(item.credits_per_frame, round2(item.credits / 4));
-  assert.equal(item.credits, 2, 'one 16:9 2k generation per board (Nik 2026-10-31: storyboards 2k)');
-  assert.match(item.label, / · storyboard/, 'the label names a storyboard');
-  const unknown = priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board' });
-  assert.equal(unknown.frames, undefined, 'no frame count is invented when the board does not say');
+  // Phase 5: there is no board price anymore — the grid route is deleted, and a board requirement prices per frame.
+  assert.equal(priceSlot(WS, { node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six }), null, 'a board is never priced as a board');
+  const items = boardFrameEntries({ node: BOARD_NODE, slot: 'storyboard', kind: 'board', time_points: six }).map(e => priceSlot(WS, e));
+  assert.equal(items.length, 4);
+  for (const item of items) {
+    assert.equal(item.route, 'board_frame');
+    assert.equal(item.frames, 1, 'each frame item is exactly one frame');
+    assert.equal(item.credits, 1.5, 'one 16:9 1k generation per frame');
+    assert.match(item.label, / · board frame/, 'the label names a board frame');
+  }
+  assert.equal(items.reduce((s, i) => s + i.credits, 0), 6, 'the board costs the sum of its frames');
   assert.equal(priceSlot(WS, { node: BOARD_NODE, slot: 'clip', time_points: six.slice(0, 3) }).frames, undefined, 'clips keep their seconds, not frames');
 });
 

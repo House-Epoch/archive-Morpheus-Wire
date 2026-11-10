@@ -88,9 +88,9 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   assert.deepEqual(rWithStyle.provider_inputs[4], { media_id: styleRefId, role: 'image_references', node: 'media_style' });
   // The served compositor output must be usable by the real strict provider tool schema without caller conversion.
   const prepare = executionTools.find(tool => tool.name === 'prepare_provider_job');
-  const request = { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',
+  const request = { project_id: PROJECT, workspace_id: WS, route: 'cast_turnaround', provider: 'higgsfield', tool: 'generate_image',
     association: { node: 'board_0001', role: 'board', workspace_id: WS }, graph: { style_line: 'Hand-inked noir, rain-soaked streets.' },
-    dissect: { kind: 'storyboard', board: { time_points: tps.map(tp => ({ time_point: tp.time_point, verbatim: 'Source.' })) } },
+    dissect: { kind: 'turnaround' },
     idempotency_key: 'compose-handoff-0001' };
   const parsed = prepare.input.parse({ ...request, inputs: r.provider_inputs });
   assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop]);
@@ -191,9 +191,10 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   assert.deepEqual(cells.media.map(c => [c.cell_index, c.node]), [[0, 'prop_locket'], [1, 'state_locket_open'], [2, 'state_locket_broken']]);
   assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'state_locket_broken' })).links.map(l => [l.role, l.association_meta.cell_index]), [['state', 2]]);
   assert.deepEqual(await dims(await bytes(cells.media[0].media_id)), [512, 512]);
-  // A storyboard or prop grid cannot be prepared without saying what its cells are.
+  // A prop grid cannot be prepared without saying what its cells are; the deleted storyboard route is refused outright.
   const { prepareProviderJob } = await import('../src/core/execution/jobs.js');
-  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image', graph: { style_line: 'Noir.' } }), /storyboard_dissect_required/);
+  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'prop_grid', provider: 'higgsfield', tool: 'generate_image', graph: { name: 'Locket', states: [] } }), /prop_grid_dissect_required/);
+  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image', graph: { style_line: 'Noir.' } }), /invalid_request/);
 });
 
 test('style transfer: each core reference edited with the workspace style ref as image 2, on the style_transfer route of the wave', () => {
