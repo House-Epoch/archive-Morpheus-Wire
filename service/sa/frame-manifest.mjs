@@ -26,7 +26,12 @@ export const stagingIndex = nodes => new Map(nodes.filter(n => n.fields?.staging
 export function frameManifest(t, { nodes, byId = new Map(nodes.map(n => [n.id, n])), canonOf = x => x, staging = stagingIndex(nodes) }) {
   if (!t) return null;
   const stored = t.frame_manifest && typeof t.frame_manifest === 'object' && Array.isArray(t.frame_manifest.visible) ? t.frame_manifest : null;
-  if (stored) return { ...stored, time_point: t.id, source: MANIFEST_SOURCES.includes(stored.source) ? stored.source : 'agent' };
+  // a stored manifest (agent or spatial) is returned as stored, except that a visible person with no performer given gets the one
+  // the graph's persona_of states, so a reveal frame still knows who is behind the persona
+  if (stored) {
+    const visible = stored.visible.map(v => (v && typeof v.node === 'string' && v.performer == null ? { ...v, performer: personaOf(byId.get(canonOf(v.node)), canonOf)?.performer ?? null } : v));
+    return { ...stored, visible, time_point: t.id, source: MANIFEST_SOURCES.includes(stored.source) ? stored.source : 'agent' };
+  }
   const st = staging.get(t.id) && typeof staging.get(t.id) === 'object' ? staging.get(t.id) : null;
   const statesAt = id => nodes.filter(s => s.kind === 'state' && stateConfirmed(s) && canonOf(s.fields?.of_node) === id && (s.time_points || []).includes(t.id)).map(s => s.id);
   const outfitAt = id => nodes.find(w => w.kind === 'wardrobe' && asIds(w.fields?.worn_by).some(x => canonOf(x) === id) && (w.time_points || []).includes(t.id))?.id ?? null;
@@ -57,7 +62,9 @@ export function frameManifest(t, { nodes, byId = new Map(nodes.map(n => [n.id, n
     return hit ?? { name: p };
   };
   const props_visible = st && Array.isArray(st.props) ? st.props.map(propOf).filter(Boolean) : tpProps;
-  return { time_point: t.id, place, camera: { shot: clean(st?.shot), angle: clean(st?.angle), pose: null }, visible, props_visible, present_not_visible, source: st ? 'staging' : 'time_point' };
+  return { time_point: t.id, place, camera: { shot: clean(st?.shot), angle: clean(st?.angle), pose: null }, visible, props_visible, present_not_visible,
+    // 'staging' only when the staging really says who is in the picture; a staging with no visible list knows no more than the cast list
+    source: st && Array.isArray(st.visible_cast) ? 'staging' : 'time_point' };
 }
 
 /** The MCP read: manifests for one time point or a span (at most 12). */

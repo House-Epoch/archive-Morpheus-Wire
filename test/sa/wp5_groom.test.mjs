@@ -116,3 +116,27 @@ test('WP5 pinned edits: after the agent renames a node and links a persona, a fo
   const j = await x.store.get('sa_nodes', { project_id: x.project_id, id: julie.id });
   assert.equal(j.fields._pinned, undefined);
 });
+
+// Review fix (2026-11-10): a retire or fold by the person or their agent survives a rebuild. The marker is the one node-repair
+// writes ({at, reason, time_points, written_by, replacement}); here it is set directly, so this proves the writer, not the op.
+test('review fix: a row the agent retired stays retired on a rebuild, and a folded row hands its time points to its replacement', async () => {
+  const x = await projectWithTimePoints(4);
+  const P = x.project_id;
+  const input = { source_id: 'source_0001', text: 'x', marked: '', points: [1, 2, 3, 4].map(n => ({ n, id: String(n).padStart(4, '0'), tp_id: tp(n), text: `words ${n}`, start: 0, end: 1 })) };
+  await writeHybridGraph(x.store, P, graph(), { input, run: 'build' });
+  const all = await x.store.list('sa_nodes', { project_id: P }, { includeRetired: true });
+  const reed = all.find(r => r.kind === 'characters' && r.name === 'Officer Reed'), julie = all.find(r => r.kind === 'characters' && r.name === 'Julie Hart');
+  assert.ok(reed && julie);
+  await x.store.update('sa_nodes', { project_id: P, id: reed.id }, { fields: { ...reed.fields, _retired: { at: new Date().toISOString(), reason: 'folded into Julie Hart', time_points: reed.time_points ?? [], written_by: x.user.id, replacement: julie.id } } });
+  await writeHybridGraph(x.store, P, graph(), { input, run: 'rebuild' });
+  const after = await x.store.get('sa_nodes', { project_id: P, id: reed.id }, { includeRetired: true });
+  assert.equal(after.fields._retired?.replacement, julie.id, 'the rebuild does not bring the folded row back');
+  const j = await x.store.get('sa_nodes', { project_id: P, id: julie.id });
+  for (const t of reed.time_points ?? []) assert.ok((j.time_points ?? []).includes(t), `the replacement holds ${t}`);
+  const tps = await x.store.list('sa_time_points', { project_id: P });
+  assert.ok(!tps.some(t => (t.cast ?? []).includes(reed.id)), 'no time point lists the retired row');
+  // the build's own retirement is still undone when the graph has the row again (unchanged behaviour)
+  await x.store.update('sa_nodes', { project_id: P, id: julie.id }, { fields: { ...j.fields, _retired: { reason: 'hybrid rewrite', at: new Date().toISOString() } } });
+  await writeHybridGraph(x.store, P, graph(), { input, run: 'rebuild2' });
+  assert.equal((await x.store.get('sa_nodes', { project_id: P, id: julie.id }, { includeRetired: true })).fields._retired, undefined);
+});
