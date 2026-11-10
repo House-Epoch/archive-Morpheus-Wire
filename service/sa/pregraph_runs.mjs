@@ -91,8 +91,13 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
         result = await work({ client, report, run, config: runConfig, providerTaskLedger });
       } catch (error) {
         const misses = await providerTaskLedger.failures();
-        if (!recoveryOnly || !misses.length) throw error;
-        result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
+        if (!recoveryOnly && error?.buildAbort) {
+          // A governor abort (auth_failed, quota, budget): the provider refused and the build stopped at once, by
+          // design. The run reads as blocked with the abort code, never as a finished graph (incident 2026-10-29;
+          // the legacy engine shaped this same result, and the one hybrid engine keeps the contract).
+          result = { done: false, blocked: true, abort: error.code, stage: `${stage}_governor_abort` };
+        } else if (!recoveryOnly || !misses.length) throw error;
+        else result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
       }
       const provider_task_failures = await providerTaskLedger.failures();
       const reclaimed = providerTaskLedger.reclaimed();
