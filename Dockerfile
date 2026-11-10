@@ -11,7 +11,6 @@ RUN npm ci --workspaces=false
 COPY service ./service
 COPY config ./config
 COPY skill ./skill
-COPY pregraph ./pregraph
 COPY skills ./skills
 COPY --from=widget /build/dist ./dist
 COPY test ./test

@@ -2,7 +2,7 @@
 
 ## Flow
 
-The hybrid is the default graph build. `story_atom_pregraph_start {project_id}` runs the whole chain in one background run (`kind: pregraph_build`): it reads the project's stored source and time points (the production slicer, ids unchanged), runs the waves, compiles, and writes the result into the store. The frozen engine is in `hybrid/`; the adapter is in `service/sa/hybrid/`.
+The hybrid is the one graph build. `story_atom_pregraph_start {project_id}` runs the whole chain in one background run (`kind: pregraph_build`): it reads the project's stored source and time points (the production slicer, ids unchanged), runs the waves, compiles, and writes the result into the store. The engine is `service/sa/hybrid/`, hosted by `service/sa/pregraph_runs.mjs`.
 
 | Step (`steps` in `story_atom_run`) | Wave | What it does |
 |---|---|---|
@@ -23,22 +23,16 @@ The hybrid is the default graph build. `story_atom_pregraph_start {project_id}` 
 - `story_atom_enrich_start {project_id, force?}` reruns only the enrichment waves (W3 to compile) and rewrites the hybrid's own rows. One live run per project; `force: true` starts a new one after a finished run.
 - A strict JSON schema fixes the shape of each answer only. Nothing in code checks, gates or repairs model output.
 
-## Rollback
+## The retired legacy engine
 
-The legacy engine (`pregraph/`, Time Graph plus Graph Binding, steps `time_graph`, `inverted_collision_binding`, `parallel_2_wave_micro`) stays for one release.
-
-- Set `STORY_ATOM_BUILD=legacy` in the service environment, or `config.build = 'legacy'`. `config.build` wins over the environment; the default is `hybrid`.
-- The mode is read from the run config (`deps.pregraphConfig.build`) and then the service environment. With `legacy`, `story_atom_pregraph_start` and `story_atom_enrich_start` use the legacy engine. The stage-only tools `story_atom_timegraph_start` and `story_atom_graphbinding_start` work only in legacy mode; in hybrid mode they are refused with `HYBRID_BUILD_IS_ONE_RUN_USE_PREGRAPH_START`.
-- `story_atom_addsource_build`: in hybrid mode it adds the source, then rebuilds the whole story through the hybrid (the hybrid reads the story as one piece). In legacy mode it builds only the new time points with the legacy engine.
-- Unset the variable (or set `hybrid`) to return to the default. No data migration is needed: each build writes the same node kinds to the same store tables.
-- After the release the legacy engine and this setting are removed.
+The legacy engine (Time Graph plus Graph Binding as separate stages) was retired in the Phase 3 engine consolidation (2026-11-10). Its code is archived as documentation under `docs/legacy-pregraph/`; it is not executed, and there is no build-mode setting or rollback switch. The stage-only tools `story_atom_timegraph_start` and `story_atom_graphbinding_start` no longer exist. `story_atom_addsource_build` adds the source, then rebuilds the whole story through the one build (the hybrid reads the story as one piece).
 
 ## Operator notes
 
 - Start the build once per project after ingest is done. Do not start a second one while a run is live: the call returns the same run (`already_running`).
 - A build ends with failed calls only when the model provider failed them. Call `story_atom_pregraph_start` again; it pays only for the failed calls.
 - `RUN_INTERRUPTED` (service restart): wait about 30 seconds and start again. Answered calls are replayed from their receipts.
-- Confirm the mode of a run from `steps` in `story_atom_run`: hybrid steps start with `roster`, legacy steps start with `time_graph` and include `inverted_collision_binding`.
+- A run's `steps` in `story_atom_run` start with `roster`; there is only one build.
 - The model is `config.hybridModel` (default `gpt-6-luna`); concurrency is `config.hybridConcurrency` (default 48). Cost and wall time per wave are in the run's metrics.
 - Hosts read the same text from `skill/SKILL.md`, the tool descriptions and `service/sdk/host-instructions.mjs`; the per-skill notes are in `skills/sa-*/SKILL.md`.
 

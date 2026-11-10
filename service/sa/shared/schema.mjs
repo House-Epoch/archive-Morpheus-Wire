@@ -330,7 +330,7 @@ export const efficiencyLine = upTo => 'EFFICIENCY: Be efficient. Spend only what
   'keep each quote to the few words that show it and each reason to one line. This call has room for up to about ' + upTo.toLocaleString('en-US') +
   ' tokens, thinking included; most answers need far less.';
 const promptCache = new Map();
-/** The call type's instructions: pregraph/skill/prompts/<name>.md, LF line endings (checkout-independent Tier 1), trimmed, read once. */
+/** The call type's instructions: ./prompts/<name>.md beside this module, LF line endings, trimmed, read once. No live module calls this today; the legacy prompt tree is archived under docs/legacy-pregraph/skill/prompts/. */
 export function loadPrompt(name) {
   if (!promptCache.has(name)) promptCache.set(name, readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8').replace(/\r\n/g, '\n').trim());
   return promptCache.get(name);
