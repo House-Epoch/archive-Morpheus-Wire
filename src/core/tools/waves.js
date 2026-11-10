@@ -28,6 +28,8 @@ const boardWarningsOf = items => (items ?? [])
   .map(i => ({ item: i.key, node: i.node, ...i.board_warnings }));
 // Advisory warnings of a wave: ready when none is open; codes name what is still open (the wave can be approved anyway).
 const readinessOf = warnings => ({ ready: warnings.length === 0, codes: [...new Set(warnings.map(w => w.code))] });
+// No price blocking (owner decision 2026-11-09): items with no table price are counted at 0 and named here; the cost is information only.
+const unknownCostSentence = items => { const n = (items ?? []).filter(i => i.cost_info?.known === false).length; return n ? ' ' + plural(n, 'item') + ' with no known cost (not counted in the total; nothing is refused for it).' : ''; };
 const warningSentence = warnings => (warnings.length ? ' Not ready yet: ' + readinessOf(warnings).codes.join(', ') + ', which the person should settle before the clips run.' : '');
 
 async function count(ctx, p) {
@@ -112,7 +114,7 @@ async function generateAll(ctx, p) {
   const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
   return { data: { ...w, handle: w.wave_id, unit: e.unit, total: { estimate_credits: Number(w.estimate_credits), unit: e.unit, items: w.items.length }, counts, later, unrouted, warnings, readiness: readinessOf(warnings), ...(identities ? { identities } : {}),
     price_source: e.price_source, list: lines, approve: approve(w) },
-  summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
+  summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + unknownCostSentence(w.items) + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
     (identities?.explored.length ? String.fromCharCode(10) + 'First pictures made and linked: ' + identities.explored.map(e => e.node).join(', ') + '.' : '') +
     (identities?.failed.length ? String.fromCharCode(10) + 'First picture not made: ' + identities.failed.map(f => f.node + ' (' + f.code + ')').join(', ') + '.' : '') +
     (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + laterText + '.' : '') +
@@ -146,7 +148,7 @@ export const waveTools = [
       const arrangement_preview = arrangementPreviewOf(w.items ?? e.items);
       const board_warnings = boardWarningsOf(w.items ?? e.items);
       return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, warnings, readiness: readinessOf(warnings), ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), approve: approve(w) },
-        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' + warningSentence(warnings) };
+        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits.' + unknownCostSentence(w.items) + ' Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' + warningSentence(warnings) };
     },
   },
   {

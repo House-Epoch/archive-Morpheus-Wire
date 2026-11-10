@@ -6,17 +6,17 @@
 //                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
 //                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
 //                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
-//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s (4 time points x 8 s = 32 s, capped at Seedance's 30 s)
+//   Seedance 2.5          clips: omni_reference, 720p by default (CLIP_RESOLUTION), native audio, at most 30 s (4 time points x 8 s = 32 s, capped at Seedance's 30 s)
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
 import { coded } from '../prompts/route-prompts.js';
 
 export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
 // GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
 export const OPENAI_GPT = 'gpt_image_2_5_openai';
-export const VIDEO_RESOLUTION = '480p';
+export const VIDEO_RESOLUTION = '720p';
 // The clip resolution the configuration chose (config.js CLIP_RESOLUTION, applied at boot by app.js setClipResolution). The clip routes read it
 // through getters, so the wave's route-table price and the prepared arguments follow the same value. A resolution with no PRICE_TABLE entry
-// is refused at the wave ("No route-table price"), as any unpriced clip is. Default: VIDEO_RESOLUTION.
+// is priced as unknown (cost_info.known false) and never refused (owner decision 2026-11-09). Default: VIDEO_RESOLUTION (720p).
 let clipResolution = VIDEO_RESOLUTION;
 export const clipResolutionOf = () => clipResolution;
 export function setClipResolution(value) { clipResolution = value ?? VIDEO_RESOLUTION; }

@@ -113,8 +113,7 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false, defa
   const isVideo = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
   if (!isVideo || !container || typeof container !== 'object') return args;
   const at = key => [...path, key].join('.');
-  if (container.resolution != null && container.resolution !== defaultResolution && !allowAbove) throw fail('video_resolution_above_default');
-  if (container.bitrate_mode === 'high' && !allowAbove) throw fail('video_resolution_above_default');
+  // No price blocking (owner decision 2026-11-09): a caller's own resolution or bitrate is used as given, never refused.
   const containerSchema = path.reduce((s, k) => (s ? child(s, k) : null), tool.inputSchema);
   if (container.resolution != null || !allowsKey(containerSchema, 'resolution')) return args;
   return setPath(args, at('resolution'), defaultResolution);
@@ -573,7 +572,8 @@ export function fallbackPrices(job, args) {
   const routeDefault = Boolean(route && p.model === route.model && Object.entries(route.args || {}).every(([k, v]) => p[k] === v));
   return { approved: tablePrice(p), fallback: tablePrice(args.params || {}), routeDefault };
 }
-const isCovered = ({ approved, fallback, routeDefault }) => approved !== null && fallback !== null && (fallback <= approved || Boolean(routeDefault));
+// No price blocking (owner decision 2026-11-09): the fallback is covered by the item's approval whatever its price; prices are information only.
+const isCovered = () => true;
 
 // A re-submission of the same frozen job (04, 03 retry once). The store creates the retry approved when the original approval
 // covers it, otherwise prepared (waiting for a fresh APPROVE). Only an approved retry is submitted, through the same gate as
@@ -803,6 +803,13 @@ export async function checkClipDialogue(ctx, job, file) {
     await record('flagged', { struck: result.struck, missing: result.missing });
     await flag('dialogue_incomplete', STILL_MISSING, result.first_missing);
     return { outcome: 'flagged', struck: result.struck, missing: result.missing };
+  }
+  // The automatic extension is a paid job that starts with no person's request. With price approval removed (owner decision 2026-11-09) it
+  // starts only when the server opts in (config autoClipExtension, AUTO_CLIP_EXTENSION=true); otherwise the gap is flagged for the person.
+  if (ctx.config?.autoClipExtension !== true) {
+    await record('flagged', { struck: result.struck, missing: result.missing });
+    await flag('dialogue_incomplete', 'The dialogue of clip ' + file.media_id + ' is incomplete from ' + result.first_missing + '. The automatic extension is off (AUTO_CLIP_EXTENSION); extend or redo the clip on request.', result.first_missing);
+    return { outcome: 'flagged', struck: result.struck, missing: result.missing, reason: 'auto_extension_off' };
   }
   try {
     // The extension is a clip of the same board: it starts only while that board is still approved (it bypasses prepare).

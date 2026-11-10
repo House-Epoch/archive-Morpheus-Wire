@@ -37,7 +37,7 @@ function outputHosts(text) {
   return out;
 }
 
-// CLIP_RESOLUTION: unset is 480p (VIDEO_RESOLUTION); 480p, 720p or 1080p otherwise. Anything else is a boot error.
+// CLIP_RESOLUTION: unset is 720p (VIDEO_RESOLUTION); 480p, 720p or 1080p otherwise. Anything else is a boot error.
 export const CLIP_RESOLUTIONS = Object.freeze(['480p', '720p', '1080p']);
 function clipResolutionOf(value) {
   if (value === undefined || value === '') return VIDEO_RESOLUTION;
@@ -76,9 +76,12 @@ export function loadConfig(env, service) {
     // Routes the agent cannot start yet (routes.js ROUTES_NOT_READY): that default (plus clip while HIGGSFIELD_API_KEY is unset), or the comma list ROUTES_NOT_READY names ('' = none).
     routesNotReady: env.ROUTES_NOT_READY === undefined ? (env.HIGGSFIELD_API_KEY ? ROUTES_NOT_READY : new Set([...ROUTES_NOT_READY, CLIP_NEEDS_NATIVE_KEY])) : new Set(env.ROUTES_NOT_READY.split(',').map(s => s.trim()).filter(Boolean)),
     outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
-    // The clip resolution (routes.js setClipResolution, applied by app.js). 480p is the default: the route table prices only 480p. A value
-    // with no PRICE_TABLE entry is accepted here and refused at the wave, so it can never be priced at another resolution.
+    // The clip resolution (routes.js setClipResolution, applied by app.js). 720p is the default. A resolution with no PRICE_TABLE entry is
+    // never refused: its cost is reported as not known (no price blocking, owner decision 2026-11-09).
     clipResolution: clipResolutionOf(env.CLIP_RESOLUTION),
+    // The automatic dialogue extension of a clip starts on its own only when AUTO_CLIP_EXTENSION is 'true'. Off by default: with price
+    // approval gone, nothing may start a paid extension without this explicit opt-in.
+    autoClipExtension: env.AUTO_CLIP_EXTENSION === 'true',
     issuer,
     resource: issuer + '/mcp',
     homepage,

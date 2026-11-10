@@ -5,7 +5,7 @@ import { users, PROJECT, readyMedia } from './helpers.js';
 import { stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { loadConfig } from '../src/core/config.js';
-import { ROUTES, ROUTES_NOT_READY, SEEDANCE, tablePrice, routeNotReady, routeNotReadyReason, assertRouteReady } from '../src/core/execution/routes.js';
+import { ROUTES, ROUTES_NOT_READY, SEEDANCE, tablePrice, clipResolutionOf, setClipResolution, routeNotReady, routeNotReadyReason, assertRouteReady } from '../src/core/execution/routes.js';
 import { nativeHiggsfield, SEEDANCE_ENDPOINT } from '../src/core/execution/native-higgsfield.js';
 import { verifyOutput } from '../src/core/execution/provider-output.js';
 import { sealer } from '../src/core/providers.js';
@@ -31,9 +31,15 @@ test('readiness: clip follows the native video key; clip_extend stays not ready;
 });
 
 test('pricing: a native clip is priced per second at the 480p Seedance rate (3 credits a second)', () => {
-  const args = { model: ROUTES.clip.model, ...ROUTES.clip.args };
-  assert.equal(ROUTES.clip.model, SEEDANCE);
-  assert.deepEqual([tablePrice(args, 8), tablePrice(args, 30), tablePrice(args, null)], [24, 90, null]);
+  // The table prices the 480p rate only; the 720p default has no table price (cost not known, never refused).
+  const before = clipResolutionOf();
+  try {
+    setClipResolution('480p');
+    const args = { model: ROUTES.clip.model, ...ROUTES.clip.args };
+    assert.equal(ROUTES.clip.model, SEEDANCE);
+    assert.deepEqual([tablePrice(args, 8), tablePrice(args, 30), tablePrice(args, null)], [24, 90, null]);
+  } finally { setClipResolution(before); }
+  assert.equal(tablePrice({ model: ROUTES.clip.model, ...ROUTES.clip.args }, 8), null);
 });
 
 function platform() {
@@ -69,7 +75,7 @@ test('payload shape: the images, the per-board prompt, duration and aspect go to
   const portrait = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);
   assert.deepEqual([portrait.body.duration, portrait.body.resolution, portrait.body.aspect_ratio, portrait.body.bitrate_mode, portrait.body.generate_audio, portrait.body.image_urls],
     [20, '480p', '9:16', 'standard', true, ['https://cdn.test/in2.png']]);
-  assert.equal(tablePrice({ model: ROUTES.clip.model, ...ROUTES.clip.args }, 20), 60, '20 seconds retains the native three-credit-per-second estimate');
+  assert.equal(tablePrice({ model: ROUTES.clip.model, mode: 'omni_reference', resolution: '480p' }, 20), 60, '20 seconds at 480p retains the native three-credit-per-second estimate');
   assert.ok(!JSON.stringify(sent).includes(KEY));
   await session.call('generate_video', { params: { model: 'seedance_2_5', prompt: 'HD master clip.', duration: 8, aspect_ratio: '16:9', resolution: '1080p', bitrate_mode: 'high', medias: [{ role: 'image_references', value: first.media_id }] } });
   const hdPost = p.calls.filter(c => c.path === SEEDANCE_ENDPOINT).at(-1);

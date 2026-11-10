@@ -5,7 +5,7 @@ import { fakeStoryAtom } from './fake-story-atom.js';
 import { media, readyMedia, users, PROJECT } from './helpers.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { beginWavePreparation, startWavePreparationItem, finishWavePreparationItem, completeWavePreparation, readWavePreparation } from '../src/core/execution/wave-preparation-status.js';
-import { CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds } from '../src/core/execution/routes.js';
+import { CLIP_MAX_SECONDS, PRICE_TABLE, ROUTES, SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS, clipSeconds, clipResolutionOf, setClipResolution } from '../src/core/execution/routes.js';
 
 const WS = 'workspace_trailer';
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r; };
@@ -27,6 +27,10 @@ test('one time point is 8 s; a clip is at most 4 time points capped at the Seeda
 });
 
 test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboards 2k at 2, a clip by its time points (extension added only when clip_extend is enabled)', () => {
+  // The table prices Seedance at 480p only: this test reads those prices with the clip resolution set to 480p (the default is 720p, unpriced).
+  const resolution = clipResolutionOf();
+  setClipResolution('480p');
+  try {
   const price = (slot, extra = {}, opts = {}) => priceSlot(WS, { node: 'character_julie', slot, kind: 'cast', ...extra }, opts);
   assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits, price('cast_turnaround').params.thinking_level], ['nano_banana_2_1', 2, 'high']);
   assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['nano_banana_2_1', 1.5]);
@@ -51,6 +55,14 @@ test('route table prices: Nano Banana 1k at 1.5, character sheets and storyboard
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
   assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'gpt_image_2_5_openai', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
   assert.deepEqual([price('cast_cells').model, price('cast_cells').credits], ['gpt_image_2_5_openai', 0.7]);
+  assert.deepEqual(price('cast_turnaround').cost_info, { known: true, credits: 2, source: 'route_table' });
+  } finally { setClipResolution(resolution); }
+});
+
+test('no price blocking: a clip at the default 720p has no table price and is priced as unknown information, never refused', () => {
+  assert.equal(clipResolutionOf(), '720p');
+  const clip = priceSlot(WS, { node: 'board_0001', slot: 'clip', kind: 'board', time_points: ['time_point_0001', 'time_point_0002'] }, { extendEnabled: true });
+  assert.deepEqual([clip.params.resolution, clip.credits, clip.cost_info, clip.extension_credits], ['720p', 0, { known: false, reason: 'no_route_table_price', model: 'seedance_2_5' }, undefined]);
 });
 
 test('read_wave reports transient preparation for the exact owner and wave without changing the frozen manifest', async t => {
@@ -206,7 +218,7 @@ test('Story Atom unreachable: wave requests fail plainly, nothing is invented; a
   assert.equal(unknown.status, 401); assert.match(unknown.headers.get('www-authenticate'), /invalid_token/);
 });
 
-test('a wave job is bound to what was priced: tool, a named model and every priced argument', async t => {
+test('a wave job is bound to the approved model, route and tool; a different priced argument is no longer refused (no price blocking)', async t => {
   const { sa, s, internal } = await wired(t);
   sa.state.boards = new Map([['board_0001', { node: 'board_0001', time_points: [], cast: [], props: [], location: null, workspace_aspect_ratio_supported: true, workspace_aspect_ratio: '16:9' }]]);
   sa.require(users[0], PROJECT, WS, [{ node: 'board_0001', slot: 'clip', kind: 'board' }]);
@@ -215,7 +227,7 @@ test('a wave job is bound to what was priced: tool, a named model and every pric
   const params = { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', aspect_ratio: '16:9', bitrate_mode: 'standard', generate_audio: true, prompt: 'x' };
   const prepare = (k, spec) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: w.wave_id, item_key: 'board_0001:clip',
     spec: { provider: 'higgsfield', route: 'clip', tool: 'generate_video', schema_hash: 'a'.repeat(64), arguments: { params }, ...spec } });
-  await assert.rejects(prepare('bind-0001', { arguments: { params: { ...params, resolution: '1080p' } } }), /WAVE_ITEM_MISMATCH/);
+  assert.equal((await prepare('bind-0001', { arguments: { params: { ...params, resolution: '1080p' } } })).state, 'approved', 'a resolution other than the priced one proceeds');
   const { model, ...noModel } = params;
   await assert.rejects(prepare('bind-0002', { arguments: { params: noModel } }), /WAVE_ITEM_MISMATCH/);
   await assert.rejects(prepare('bind-0003', { tool: 'generate_image' }), /WAVE_ITEM_MISMATCH/);

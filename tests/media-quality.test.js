@@ -78,24 +78,24 @@ test('prepareProviderJob: a Seedance prompt over the limit is reported as prompt
 });
 
 // 2. The clip resolution is configuration (CLIP_RESOLUTION), default 480p, and the price table decides what can be priced.
-test('clip resolution: unset is 480p; the configured value reaches applyVideoDefaults; 720p has no route-table price and is refused as unpriced', () => {
+test('clip resolution: unset is 720p; the configured value reaches applyVideoDefaults; an unpriced resolution is used, never refused', () => {
   const svc = { role: 'mcp', name: 'morpheus', version: '1', defaultOrigin: 'https://morpheus.example', ui: null, redirectPolicy: 'open' };
-  assert.equal(loadConfig({}, svc).clipResolution, '480p');
+  assert.equal(loadConfig({}, svc).clipResolution, '720p');
   assert.equal(loadConfig({ CLIP_RESOLUTION: '720p' }, svc).clipResolution, '720p');
   assert.throws(() => loadConfig({ CLIP_RESOLUTION: '4k' }, svc), /Invalid CLIP_RESOLUTION/);
   assert.deepEqual([...new Set(PRICE_TABLE.entries.filter(e => e.model === SEEDANCE).map(e => e.match.resolution))], ['480p'], 'only 480p has a price');
   const video = { name: 'generate_video', inputSchema: NATIVE_VIDEO_TOOLS[0].inputSchema };
   const before = clipResolutionOf();
   try {
-    assert.equal(clipResolutionOf(), '480p');
-    setClipResolution('720p');
-    assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '720p');
-    assert.throws(() => applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '480p' } }, 'params.prompt'), /video_resolution_above_default/);
-    assert.equal(tablePrice({ model: SEEDANCE, mode: 'omni_reference', resolution: clipResolutionOf() }, 10), null, 'an unpriced resolution has no price, so the wave refuses it');
+    assert.equal(clipResolutionOf(), '720p');
+    setClipResolution('1080p');
+    assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '1080p');
+    assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '480p' } }, 'params.prompt').params.resolution, '480p', 'a caller resolution is used as given');
+    assert.equal(tablePrice({ model: SEEDANCE, mode: 'omni_reference', resolution: clipResolutionOf() }, 10), null, 'an unpriced resolution has no table price; the wave reports its cost as not known');
   } finally {
     setClipResolution(before);
   }
-  assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '480p');
+  assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '720p');
 });
 
 // 3. Search is opt-in.
@@ -200,4 +200,23 @@ test('search grounding is added only at the Replicate dispatch, on for location 
   for (const route of ['cast_turnaround', 'identity_variant', 'wardrobe', 'cast_state', 'board_frame', 'storyboard', 'image_edit']) {
     assert.equal(replicateParams({ route }, { prompt: 'x', search: true }).search, false, route);
   }
+});
+
+test('the automatic clip extension is off unless the server opts in: an incomplete clip is flagged and no extension job is prepared', async () => {
+  const { checkClipDialogue } = await import('../src/core/execution/jobs.js');
+  const calls = [], flags = [];
+  const ctx = {
+    owner: 'user_julie_writer', config: {},
+    repo: { execution: async (owner, action, p) => { calls.push(action); return { job_id: 'job_ext' }; }, media: async () => { throw new Error('nothing is stored'); }, wave: async () => ({ approved: true }) },
+    storyAtom: { raiseFlag: async (owner, f) => { flags.push(f); } },
+    transcribe: async () => 'Where were you?',
+    trimTail: async () => Buffer.from('tail'),
+  };
+  const job = { job_id: 'job_clip', project_id: 'project_julie', workspace_id: 'workspace_0001', spec: { route: 'clip', board: 'time_block_x',
+    dialogue: [{ time_point: 'time_point_0001', lines: ['Where were you?'] }, { time_point: 'time_point_0002', lines: ['I waited all night by the pier for you.'] }] } };
+  const out = await checkClipDialogue(ctx, job, { media_id: 'media_clip', bytes: Buffer.from('x'), mime: 'video/mp4' });
+  assert.equal(out.outcome, 'flagged');
+  assert.equal(out.reason, 'auto_extension_off');
+  assert.ok(!calls.includes('prepare_extension'), 'no extension job is prepared');
+  assert.ok(flags.some(f => f.kind === 'dialogue_incomplete' && /AUTO_CLIP_EXTENSION/.test(f.message)));
 });

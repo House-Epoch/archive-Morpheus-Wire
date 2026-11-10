@@ -201,7 +201,8 @@ test('an output wave puts video_prompt on the clip item with ONE call: preset as
   assert.deepEqual([clip.params.aspect_ratio, clip.workspace_aspect_version, clip.workspace_aspect_ratio], ['16:9', 1, '16:9']);
   const portrait = harness({ videoPrompter: null, bi: { ...BI, duration_seconds: 20, workspace_aspect_ratio: '9:16' } });
   const portraitClip = (await output(portrait)).items.find(i => i.route === 'clip');
-  assert.deepEqual([portraitClip.seconds, portraitClip.credits, portraitClip.params.aspect_ratio], [20, 60, '9:16']);
+  // The 720p default has no table price: its cost is information only (cost_info.known false), never a refusal.
+  assert.deepEqual([portraitClip.seconds, portraitClip.credits, portraitClip.cost_info.known, portraitClip.params.aspect_ratio], [20, 0, false, '9:16']);
 });
 
 test('new clip quotes freeze only validated Seedance-compatible workspace ratios and reject unavailable or invalid API data', async () => {
@@ -316,7 +317,7 @@ test('waveItemRequest carries the frozen video_prompt and aspect contract', asyn
 
 test('a portrait 20-second quote keeps its prompt basis and workspace aspect through prepare', async () => {
   const h = await prepareHarness({ bi: { ...BI, duration_seconds: 20, workspace_aspect_ratio: '9:16' }, links: LINKS });
-  assert.deepEqual([h.item.params.aspect_ratio, h.item.workspace_aspect_version, h.item.workspace_aspect_ratio, h.item.credits], ['9:16', 1, '9:16', 60]);
+  assert.deepEqual([h.item.params.aspect_ratio, h.item.workspace_aspect_version, h.item.workspace_aspect_ratio, h.item.credits], ['9:16', 1, '9:16', 0]);
   const request = await waveItemRequest(h.ctx, { project_id: PROJECT, wave_id: WAVE, item_key: h.item.key });
   assert.deepEqual([request.workspace_aspect_version, request.workspace_aspect_ratio, request.arguments.params.aspect_ratio], [1, '9:16', '9:16']);
   await prepare(h);

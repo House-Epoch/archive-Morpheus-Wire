@@ -196,7 +196,11 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
   const seconds = route.per_second ? clipSeconds(entry.time_points?.length, entry.duration_seconds ?? entry.pick?.duration_seconds) : null;
   // A code route made of several pictures (cast_cells) is priced per picture.
   const main = tablePrice(params, seconds) == null ? null : round2(tablePrice(params, seconds) * (route.cells ?? 1));
-  if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
+  // No price blocking (owner decision 2026-11-09): an unpriced item is never refused. Its credits stay 0 (the store needs a number) and
+  // cost_info says the cost is not known; a known table price is information only, never a condition.
+  const cost_info = main == null
+    ? { known: false, reason: 'no_route_table_price', model: route.model }
+    : { known: true, credits: main, source: 'route_table' };
   // A storyboard is one generation per board, shown to the person as its frames: count × price per frame (round 2). Its time
   // points are frozen on the item, so the prepare builds exactly the board that was approved.
   const frames = route.wave === 'storyboards' ? (entry.time_points?.length ?? null) : null;
@@ -208,9 +212,9 @@ export function priceSlot(workspace_id, entry, { extendEnabled = false } = {}) {
     ...(entry.redo_note ? { redo_note: entry.redo_note } : {}),
     label: entry.node + ' · ' + name.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
-    credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
+    credits: round2((main ?? 0) + (extend ?? 0)), cost_info, fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
     ...(seconds ? { seconds } : {}), ...(extend ? { extension_credits: extend } : {}),
-    ...(frames ? { frames, credits_per_frame: round2(main / frames), time_points: [...entry.time_points] } : {}),
+    ...(frames ? { frames, credits_per_frame: round2((main ?? 0) / frames), time_points: [...entry.time_points] } : {}),
     max_jobs: route.max_jobs, output_key: [workspace_id, key.replace(/:/g, '_')].join(':'),
     ...(entry.media_id ? { stale_media_id: entry.media_id, reason: entry.reason ?? null } : {}),
     ...(name === 'board_frame' && entry.board_context ? {

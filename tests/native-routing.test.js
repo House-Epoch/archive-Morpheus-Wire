@@ -203,7 +203,8 @@ test('generate_all: one list, one total, one handle (a wave id); review_wave and
   const { canonicalJson } = await import('../src/core/press.js');
   const items_hash = createHash('sha256').update(canonicalJson(g.items)).digest('hex');
   const body = { project_id: PROJECT, workspace_id: WS, wave_id: g.handle, manifest_hash: g.manifest_hash, expected_version: g.version, estimate_credits: Number(g.estimate_credits), items_hash };
-  for (const bad of [{ expected_version: g.version + 1 }, { manifest_hash: 'a'.repeat(64) }, { estimate_credits: Number(g.estimate_credits) + 1 }, { items_hash: 'b'.repeat(64) }]) {
+  // No price blocking (owner decision 2026-11-09): a different estimate is not a stale binding; the version, manifest and items still are.
+  for (const bad of [{ expected_version: g.version + 1 }, { manifest_hash: 'a'.repeat(64) }, { items_hash: 'b'.repeat(64) }]) {
     assert.equal((await post('/internal/approve_wave', { ...body, ...bad })).status, 409, JSON.stringify(bad));
   }
   assert.equal((await post('/internal/approve_wave', { ...body, workspace_id: 'workspace_other' })).status, 403, 'another workspace');
