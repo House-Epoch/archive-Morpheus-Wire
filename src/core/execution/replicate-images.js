@@ -10,11 +10,14 @@
 // model never fetches a private or loopback address. The binding keeps the file id (a provider value, like a Higgsfield media id);
 // the model reads it as https://api.replicate.com/v1/files/<id>. The prediction is created without waiting (no Prefer: wait) and polled with
 // GET /v1/predictions/{id}, which reads only. Not configured: null, and nano routes keep their Higgsfield dispatch.
-export const REPLICATE_NANO_MODEL = 'google/nano-banana-2.1';
+import { NANO, ZIMAGE, providerModelId } from './routes.js';
+// The provider-side model ids live in the routes.js MODELS registry (Phase 8); this adapter carries none of its own.
+export const REPLICATE_NANO_MODEL = providerModelId(NANO, 'replicate');
+
 export const REPLICATE_ASPECTS = Object.freeze(['match_input_image', '1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9']);
 // Z-Image Turbo: the native route for a picture with NO input image (the style reference, exploration), as the web Studio does
 // (cloud-studio studio/explore-images.mjs). Input: prompt, width, height, output_format. Replicate's per-image price by size (checked 2026-10-31).
-export const REPLICATE_ZIMAGE_MODEL = 'prunaai/z-image-turbo';
+export const REPLICATE_ZIMAGE_MODEL = providerModelId(ZIMAGE, 'replicate');
 export const zImageUsd = ([w, h]) => (w * h <= 500000 ? 0.0025 : w * h <= 1000000 ? 0.005 : 0.01);
 const RESOLUTIONS = Object.freeze({ '1k': '1K', '2k': '2K', '4k': '4K' });
 const API = 'https://api.replicate.com/v1';

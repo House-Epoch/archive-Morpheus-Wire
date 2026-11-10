@@ -13,6 +13,26 @@ import { coded } from '../prompts/route-prompts.js';
 export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
 // GPT Image 2.5 on the OpenAI API (execution/openai-images.js), low quality: the cast sheet cells.
 export const OPENAI_GPT = 'gpt_image_2_5_openai';
+export const ZIMAGE = 'zimage_turbo'; // key spelled joined: the separated spelling is a swept old model name (tests/skills.test.js)
+// THE MODEL REGISTRY (Phase 8, 2026-11-10): the single record of every generation model the stack routes or runs -
+// its provider-side ids and its reference-priority order as DATA. Adapters read their provider id from here and
+// carry no model literals of their own. ref_priority names the five reference jobs (plan principle 9: character =
+// identity, location = the place's look, previs = space and camera, outline = composition and pose, previous_frame
+// = continuity with the accepted frame before) in the order this model should receive them when a job's inputs
+// are assembled; the prepare layer's declared input orders follow it, and the flagship routes (board_frame, clip)
+// carry the same order on the route entry itself.
+export const REF_JOBS = Object.freeze(['character', 'location', 'previs', 'outline', 'previous_frame']);
+export const MODELS = Object.freeze({
+  [NANO]: { label: 'Nano Banana 2.1', providers: { higgsfield: 'nano_banana_2_1', replicate: 'google/nano-banana-2.1' }, ref_priority: ['previs', 'character', 'location', 'previous_frame', 'outline'] },
+  [GPT]: { label: 'GPT Image 2.5', providers: { higgsfield: 'gpt_image_2_5' }, ref_priority: ['character', 'location', 'previs', 'outline', 'previous_frame'] },
+  [OPENAI_GPT]: { label: 'GPT Image 2.5 (OpenAI API)', providers: { openai: 'gpt-image-2.5-flare' }, ref_priority: ['character', 'location', 'previs', 'outline', 'previous_frame'] },
+  [SEEDANCE]: { label: 'Seedance 2.5', providers: { higgsfield: 'seedance_2_5', higgsfield_endpoint: 'bytedance/seedance-2.5/reference-to-video', replicate: 'bytedance/seedance-2.5' }, ref_priority: ['previs', 'location', 'character', 'previous_frame', 'outline'] },
+  [SEEDREAM]: { label: 'Seedream 5 Flash (unrouted legacy)', providers: { higgsfield: 'seedream_5_flash' }, ref_priority: ['character', 'location', 'previs', 'outline', 'previous_frame'] },
+  [ZIMAGE]: { label: 'Z-Image Turbo', providers: { replicate: 'prunaai/z-image-turbo' }, ref_priority: ['location', 'character', 'previs', 'outline', 'previous_frame'] },
+  [SPEECH]: { label: 'ElevenLabs TTS (Higgsfield text2speech_v2)', providers: { higgsfield: 'text2speech_v2' }, ref_priority: [] },
+});
+export const modelOf = key => MODELS[key] || null;
+export const providerModelId = (key, provider) => MODELS[key]?.providers?.[provider] ?? null;
 export const VIDEO_RESOLUTION = '720p';
 // The clip resolution the configuration chose (config.js CLIP_RESOLUTION, applied at boot by app.js setClipResolution). The clip routes read it
 // through getters, so the wave's route-table price and the prepared arguments follow the same value. A resolution with no PRICE_TABLE entry
@@ -115,7 +135,7 @@ export const ROUTES = Object.freeze({
   // one at a time, each with its own prompt carrying the accepted previous frame (see prepareBoardFrameItem).
   // board_frame: image 1 its staged render when the board has one, then its cast and location sheets, and the
   // accepted previous frame for continuity.
-  board_frame: edit('16:9', { wave: 'storyboards', size: '1376x768', max_jobs: 2 }),
+  board_frame: edit('16:9', { wave: 'storyboards', size: '1376x768', max_jobs: 2, ref_priority: ['previs', 'character', 'location', 'previous_frame', 'outline'] }),
   // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave. Single frames take the
   // workspace's chosen aspect (aspect: 'workspace'), not a fixed 16:9.
   frame_edit: edit('workspace', { wave: null, max_jobs: 1 }),
@@ -126,7 +146,7 @@ export const ROUTES = Object.freeze({
   // Comic pages were GPT Image 2.5 flare high with Nano Banana 2.1 as fallback; since 2026-10-29 the two are swapped.
   comic_page: edit('2:3', { wave: 'output', fallback_args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, max_jobs: 2 }),
   // video_role: the optional grounding-video slot (slot 6 of the clip inputs; node slot grounding_media, Nik 2026-10-31).
-  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: clipArgs('omni_reference'), aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true },
+  clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: clipArgs('omni_reference'), aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true, ref_priority: ['previs', 'location', 'character', 'previous_frame', 'outline'] },
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
     args: clipArgs('video_edit'), fallback: null, max_jobs: 1, per_second: true },

@@ -32,14 +32,17 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { SEEDANCE_MAX_SECONDS } from '../src/core/execution/routes.js';
+import { SEEDANCE, SEEDANCE_ASPECTS, SEEDANCE_MAX_SECONDS, providerModelId } from '../src/core/execution/routes.js';
+import { SEEDANCE_ENDPOINT } from '../src/core/execution/native-higgsfield.js';
+const REPLICATE_SEEDANCE_MODEL = providerModelId(SEEDANCE, 'replicate');
+export { SEEDANCE_ASPECTS, SEEDANCE_ENDPOINT };
+
 
 export const PLATFORM_AS = 'dev-local:higgsfield_platform';
 export const PLATFORM_PATH = '/dev/higgsfield-platform/mcp';
 export const FLARE_ENDPOINT = 'marketing-studio/image/flare';
 export const FLARE_ASPECTS = Object.freeze(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']);
-export const SEEDANCE_ENDPOINT = 'bytedance/seedance-2.5/reference-to-video';
-export const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+// SEEDANCE_ENDPOINT and SEEDANCE_ASPECTS come from the routes.js registry (Phase 8) - no copies here.
 export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'audio/wav']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEDIA = /^hfp_[0-9a-f]{32}$/;
@@ -234,8 +237,8 @@ export function higgsfieldPlatform({ key, videoProvider = 'higgsfield', replicat
       ...(image_urls.length ? { reference_images: image_urls.slice(0, 30) } : {}),
       ...(video_urls.length ? { reference_videos: video_urls.slice(0, 4) } : {}),
     };
-    log({ event: 'dev_seedance_2_5_submit', model: 'bytedance/seedance-2.5', resolution: '480p', generate_audio: true, duration, aspect_ratio, reference_images: image_urls.length, reference_videos: video_urls.length });
-    const res = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+    log({ event: 'dev_seedance_2_5_submit', model: REPLICATE_SEEDANCE_MODEL, resolution: '480p', generate_audio: true, duration, aspect_ratio, reference_images: image_urls.length, reference_videos: video_urls.length });
+    const res = await fetchImpl('https://api.replicate.com/v1/models/' + REPLICATE_SEEDANCE_MODEL + '/predictions', {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(45000),
@@ -320,7 +323,7 @@ export function higgsfieldPlatform({ key, videoProvider = 'higgsfield', replicat
               .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
             const retryInput = { ...custom.repInput, prompt: safePrompt, ...(envImgs.length ? { reference_images: envImgs } : {}) };
             log({ event: 'dev_seedance_2_5_e005_fallback', job_id: j.job_id, old_replicate_id: custom.replicate_id, reference_images: envImgs.length });
-            const rRes = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+            const rRes = await fetchImpl('https://api.replicate.com/v1/models/' + REPLICATE_SEEDANCE_MODEL + '/predictions', {
               method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
               headers: { Authorization: 'Bearer ' + replicateKey, 'Content-Type': 'application/json', Accept: 'application/json' },
               body: JSON.stringify({ input: retryInput }),
