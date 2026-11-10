@@ -59,27 +59,19 @@ flowchart TD
   page[src/studio<br/>Studio page] -->|/studio-api/chat, /stream| server[studio/server.mjs]
   server --> chat[studio/chat.mjs<br/>chat driver]
   chat --> tools[studio/tools.mjs + chat-tools/<br/>tool registry]
-  tools --> skills[studio/skills/*<br/>skill entry points]
-  skills --> pg[pre-graph<br/>studio/pregraph.mjs]
-  pg --> s1[Stage 1: Time Graph<br/>one small call per batch of time points]
-  pg --> s2[Stage 2: Graph Binding<br/>studio/skill/binding.mjs]
-  s2 --> r1[Round 1: names first merges + check,<br/>characters, places, time of day, mentions]
-  s2 --> r2[Round 2: dialogue, action, wardrobe owners]
-  skills --> gn[graph-note<br/>studio/skill/graph-note.mjs]
-  skills --> media[media skills<br/>cover, references, storyboard]
-  s1 & r1 & r2 & gn -->|story_atom_change / submit| sa[(Story Atom)]
-  media -->|Morpheus Wire press| mw[(Morpheus Wire media)]
+  tools --> skill[chat-tools/skill.mjs<br/>skill steps + runnable skills]
+  skill --> gedit[graph-edit-mcp.mjs<br/>picture, review and graph-edit dispatchers]
+  tools --> build[build_graph, build_graph_status<br/>chat-tools/pre-graph.mjs]
+  build --> sab[story-atom-build.mjs<br/>starts the build and polls its run]
+  tools --> gn[graph_note, add_source, fill_fields, cover<br/>chat-tools/*.mjs]
+  sab -->|story_atom_pregraph_start, story_atom_run| sa[(Story Atom: graph, build, binding)]
+  gn -->|story_atom_change, graph note tools| sa
+  gedit -->|story_atom_change| sa
+  gedit -->|wave, review, media tools| mw[(Morpheus Wire media)]
   server --> store[(Supabase stores:<br/>chat, runs, wallet, costs)]
 ```
 
-### Graph Binding v2 "Clean Gold" (Stage 2)
-Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M, nesting and owners equal). No switches:
-1. **Names first** (`codeMerges` + `merge-rules.mjs`): name families, short forms, surnames and named place fragments merge in
-   code; one merge check call per kind (characters, locations) may split a member out.
-2. **One whole-list call** per kind for characters and places; places carry the code's evidence (`locationEvidence`) and read
-   the source for at most 2 rounds (`read_slices`).
-3. **Props are not bound**: they keep the Time Graph's nodes and links.
-4. **Two full passes** R1 → R2 → R1 → R2 (`BINDING_PASSES`, default 2), one call per row or chunk. Resumable from its checkpoint.
+Graph binding runs in Story Atom, not in this repo: the Studio starts the build (`story_atom_pregraph_start`) and reads its progress.
 
 ## Where things live
 
@@ -90,14 +82,11 @@ Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M
 | `studio-guard.mjs`, `chatgpt-config.mjs` | Studio proxy guard; the ChatGPT app config |
 | `src/` | The page (React): sign-in, terms, settings, connectors, the Studio UI (`src/studio`) |
 | `studio/server.mjs` | Studio operator: every `/studio-api/*` route, sessions, run journal |
-| `studio/chat.mjs`, `chat-text`, `chat-tools/`, `tools.mjs`, `tool-helpers.mjs` | The chat driver and its tool registry |
-| `studio/chat-skills/*.md` | Short skill notes the chat loads (`read_skill`) |
-| `studio/skills/<name>/` | Skill entry points (`index.mjs` + `SKILL.md`): `pre-graph`, `add-source`, `graph-note`, `graph-edit`, `create-cover`, `fill-media-fields`, `suggest-states`, `make-references`, `generate-cast/location/prop-references`, `build-storyboard` |
-| `studio/pregraph.mjs` | The pregraph: Stage 1 Time Graph, then Stage 2 Graph Binding, then close-out |
+| `studio/chat.mjs`, `chat-tools/`, `tools.mjs`, `tool-helpers.mjs` | The chat driver and its tool registry |
+| `studio/chat-tools/skill.mjs` | The `skill` tool: serves each skill's steps (`MCP_SKILL_STEPS`, including `directing-craft`) and runs the runnable skills through `graph-edit-mcp.mjs` |
+| `studio/graph-edit-mcp.mjs` | The dispatchers behind the runnable skills (picture references, storyboard, review, graph edit, enrichment), each over the Story Atom and Morpheus Wire tools |
+| `studio/chat-tools/pre-graph.mjs`, `studio/story-atom-build.mjs` | The build: `build_graph` starts Story Atom's build; `story-atom-build.mjs` polls it to its end |
 | `studio/pregraph-record.mjs`, `pregraph-resume.mjs`, `run-journal.mjs` | Run events, resume, the checkpoint journal |
-| `studio/time-graph-owners.mjs`, `windows.mjs` | Stage 1 presence/owner writes; text helpers |
-| `studio/skill/` | Story Atom work: `binding.mjs`, `merge-rules.mjs`, `mentions.mjs`, `names.mjs`, `places.mjs`, `slice-tool.mjs`, `schema.mjs`, `graph-note*.mjs`, `investigator.mjs`, prompts in `skill/prompts/` |
-| `studio/skill/{snapshot-rollback,load-snapshot-copy,run-binding-only,score-vs-gold,merge-report}.mjs` | Binding experiment harness (roll a graph back to its Time Graph, rerun Binding, score against gold) |
 | `studio/editor/` | Video editor routes, model, render |
 | `studio/media.mjs`, `images.mjs`, `higgsfield.mjs`, `waves.mjs`, `wallet.mjs`, `comic.mjs`, `convert.mjs`, `attachments.mjs` | Media, images, provider jobs, waves, wallet, attachments |
 | `studio/store.mjs` | Studio stores (Supabase in production, files in dev) |
@@ -107,9 +96,9 @@ Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M
 
 ## Operations index
 
-**Chat tools** (`studio/tools.mjs`, `studio/chat-tools/`): `build_graph`, `build_graph_status`, `add_source`, `graph_note`,
-`graph_find`, `graph_node`, `graph_window`, `graph_flags`, `fill_fields`, `cover`, `states`, `generate_image`, `image_status`,
-`media`, `wave`, `review`, `workspace`, `projects`, `skill`, `read_skill`.
+**Chat tools** (`studio/tools.mjs`, `studio/chat-tools/`): `projects`, `graph_find`, `graph_node`, `graph_window`, `graph_flags`,
+`workspace`, `media`, `wave`, `review`, `states`, `add_source`, `cover`, `fill_fields`, `graph_note`, `build_graph`,
+`build_graph_status`, `skill`, `read_skill`. Each step in a skill names these tools with their real actions (checked by `studio/chat-tools/skill.test.mjs`).
 
 **Studio routes** (`studio/server.mjs`, `studio/editor/routes.mjs`), all under `/studio-api/`: `chat`, `stream`, `call`, `tools`,
 `projects`, `source`, `samples`, `pregraph` (+ `/resume`, `/sample`, `/<id>`), `add-source/`, `graph-note/`, `investigator/`,
@@ -130,7 +119,7 @@ Proven on test five against gold (12.8 min vs 19.3, places tokens 0.54M vs 1.56M
   `PREGRAPH_STAGE1_MODEL`, `PREGRAPH_STAGE1_EFFORT`, `PREGRAPH_STAGE1_BATCH`, `PREGRAPH_STAGE1_SAVE_MAX`, `PREGRAPH_REPAIR_MODEL`
   (Binding model), `PREGRAPH_REPAIR_EFFORT`, `BINDING_PASSES`, `STORY_ATOM_ORIGIN`, `STORY_ATOM_INTERNAL_URL`,
   `MORPHEUS_CLOUD_ORIGIN`, `STORY_ATOM_SDK_ORIGIN`, `STUDIO_HOMEPAGE_ORIGIN`, `STUDIO_PORT`, `STUDIO_STORE`, `STUDIO_PREGRAPH_USERS`,
-  `SERVICE_TOKEN`, `SUPABASE_*`. Tests read Story Atom's definitions from `STAGE2_SA_ROOT` (a storyatom-cloud-mcp checkout).
+  `SERVICE_TOKEN`, `SUPABASE_*`.
 
 ## Accounts, terms and data (web-home)
 
@@ -154,7 +143,7 @@ npm run studio                           # Studio operator on :3106
 npm run dev                              # page on :5180 (proxies /api and /studio-api)
 
 npm run typecheck && npm run build
-STAGE2_SA_ROOT=../storyatom-cloud-mcp npm run test:studio
-STAGE2_SA_ROOT=../storyatom-cloud-mcp node --test "studio/skill/*.test.mjs"
+npm run test:studio
+npm test
 node --test "src/**/*.test.ts"
 ```
