@@ -74,3 +74,21 @@ test('a rerun that hands the same person another roster handle keeps the node id
   assert.deepEqual(julie.media.map(m => m.media_id), ['media_1'], 'the media link is still on the same node');
   assert.equal(julie.fields.hybrid_id, 'P02');
 });
+
+test('the fold migration leaves out a fold the owner skipped, and writes the rest', async () => {
+  const { projectWithTimePoints } = await import('../helpers/project.mjs');
+  const { migrateHeuristicSameAs } = await import('../../service/sa/migrations/same-as-heuristic.mjs');
+  const x = await projectWithTimePoints(2);
+  const P = x.project_id, t1 = 'time_point_0001';
+  const add = (id, name) => x.store.insert('sa_nodes', { project_id: P, id, kind: 'characters', level: 4, version: 1, name, media: [], fields: {}, time_points: [t1] });
+  await add('character_evan_mercer', 'Evan Mercer'); await add('character_evan', 'Evan');
+  await add('character_julie_hart', 'Julie Hart'); await add('character_julie', 'Julie');
+  const all = await migrateHeuristicSameAs(x.store, P, { dryRun: true });
+  assert.deepEqual(all.planned.map(p => p.node).sort(), ['character_evan', 'character_julie']);
+  const dry = await migrateHeuristicSameAs(x.store, P, { dryRun: true, skip: ['character_evan'] });
+  assert.deepEqual(dry.planned.map(p => p.node), ['character_julie']);
+  await migrateHeuristicSameAs(x.store, P, { skip: ['character_evan'] });
+  const rel = async id => ((await x.store.get('sa_nodes', { project_id: P, id })).fields?._semantic_relations ?? []).filter(r => r.relation === 'same_as').map(r => r.target);
+  assert.deepEqual(await rel('character_julie'), ['character_julie_hart']);
+  assert.deepEqual(await rel('character_evan'), []);
+});

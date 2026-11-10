@@ -297,9 +297,12 @@ export function planHeuristicSameAs(nodes = [], edges = []) {
  * Writes the planned relations through the normal semantic_relation form (story_atom_change path). dryRun returns the plan only.
  * Idempotent: a second run plans nothing, because the stored same_as now gives the same canonical.
  */
-export async function migrateHeuristicSameAs(store, project_id, { dryRun = false, written_by = 'migration_same_as_heuristic' } = {}) {
+export async function migrateHeuristicSameAs(store, project_id, { dryRun = false, written_by = 'migration_same_as_heuristic', skip = [] } = {}) {
   const [nodes, edges] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_edges', { project_id })]);
-  const plan = planHeuristicSameAs(nodes, edges);
+  // skip: node ids whose planned fold the owner judged wrong (the old heuristics over-merged, e.g. 'regulars' into a lead). A
+  // skipped fold is simply not written: the node stays its own character, and a later run plans it again unless skipped again.
+  const left = new Set(skip);
+  const plan = planHeuristicSameAs(nodes, edges).filter(p => !left.has(p.node));
   if (dryRun || !plan.length) return { project_id, dry_run: dryRun, planned: plan, written: [] };
   const { submitSemanticForm } = await import('../node-repair.mjs');
   const res = await submitSemanticForm(store, { project_id, entries: plan, written_by });
