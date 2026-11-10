@@ -23,6 +23,8 @@ const keyObject = (t, ks) => { const v = JSON.parse(ks); return Object.fromEntri
 const affectedOf = v => (v === undefined ? ALL : Array.isArray(v) ? new Set(v) : new Set([v]));
 const sleep = ms => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
 const errText = e => String(e?.message || e);
+// Log fields of a failure: supabase.mjs puts the HTTP status and the database's own message on its STORE_ERROR errors.
+const errFields = e => ({ error: errText(e), status: e?.status ?? null, detail: e?.detail ?? null });
 
 // Same validation errors as memory.mjs / supabase.mjs.
 function checkOptions(table, o) {
@@ -78,9 +80,11 @@ async function applyRecords(base, recs) {
   return { ops };
 }
 
-export function createCommitStore({ base, enabled = () => true, log = () => {}, idleMs = 30 * 60 * 1000 }) {
+// retryDelayMs(attempt): the wait before the applier tries a failed batch again (default 1 s, 2 s, 4 s ... 30 s).
+export function createCommitStore({ base, enabled = () => true, log = () => {}, idleMs = 30 * 60 * 1000,
+  retryDelayMs = attempt => Math.min(30000, 1000 * 2 ** attempt) }) {
   const copies = new Map();       // project id -> Promise<entry>; entry = { store, active, epoch }
-  const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure }
+  const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure, applyError }
   const tails = new Map();        // project id -> mutex tail
   const held = new Map();         // project id -> lock holders + waiters (a project is idle only when absent)
   const lastUsed = new Map();     // project id -> time of its last transaction (or of its load)
@@ -92,7 +96,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
   const stateOf = p => {
     let st = proj.get(p);
-    if (!st) proj.set(p, st = { queue: [], writing: null, pending: [], applying: null, seq: 0, epoch: 0, failure: null });
+    if (!st) proj.set(p, st = { queue: [], writing: null, pending: [], applying: null, seq: 0, epoch: 0, failure: null, applyError: null });
     return st;
   };
 
@@ -273,7 +277,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       st.epoch++;
       copies.delete(p);
       for (const item of live) item.reject(error);
-      log({ event: 'commit_store_failed', project_id: p, error: errText(error) });
+      log({ event: 'commit_store_failed', project_id: p, ...errFields(error) });
       return;
     }
     totals.groups++;
@@ -284,22 +288,31 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   }
 
   async function applyLoop(p, st) {
-    while (st.pending.length) await applyWithRetry(p, st.pending.splice(0));
+    while (st.pending.length) await applyWithRetry(p, st, st.pending.splice(0));
     st.applying = null;
   }
 
-  async function applyWithRetry(p, recs) {
+  // The applier's last failure of a project, kept until a batch applies: why its save is stuck, and since when.
+  function noteApplyError(st, error) {
+    st.applyError = { detail: error?.detail ?? errText(error), status: error?.status ?? null,
+      attempts: (st.applyError?.attempts ?? 0) + 1, since: st.applyError?.since ?? new Date().toISOString() };
+  }
+  const applyErrorOf = p => { const e = proj.get(p)?.applyError; return e ? { apply_error: { ...e } } : {}; };
+
+  async function applyWithRetry(p, st, recs) {
     const ops = recs.reduce((n, r) => n + r.ops.length, 0);
     for (let attempt = 0; ; attempt++) {
       const t0 = Date.now();
       try {
         await applyRecords(base, recs);
         totals.applied += recs.length;
+        st.applyError = null;
         log({ event: 'commit_applied', project_id: p, records: recs.length, ops, ms: Date.now() - t0 });
         return;
       } catch (error) {
-        log({ event: 'commit_apply_failed', project_id: p, attempt, error: errText(error) });
-        await sleep(Math.min(30000, 1000 * 2 ** attempt));
+        noteApplyError(st, error);
+        log({ event: 'commit_apply_failed', project_id: p, attempt, ...errFields(error) });
+        await sleep(retryDelayMs(attempt));
       }
     }
   }
@@ -549,8 +562,9 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
           log({ event: 'commit_recovered', project_id: p, records: recs.length });
         } catch (error) {
           failed.push(p);
-          log({ event: 'commit_recover_project_failed', project_id: p, records: recs.length, error: errText(error) });
+          log({ event: 'commit_recover_project_failed', project_id: p, records: recs.length, ...errFields(error) });
           const st = stateOf(p);
+          noteApplyError(st, error);
           st.pending.push(...recs.map(r => ({ id: r.id, ops: r.ops, n: 1 })));
           if (!st.applying) st.applying = applyLoop(p, st);
         }
@@ -580,9 +594,10 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
           settle(p).then(() => true, () => false),
           new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, waitMs)); }),
         ]).finally(() => clearTimeout(timer));
-        if (!applied || this.busy(p)) return { status: 'pending', pending_commits: (await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 })).length, counts: null };
+        // apply_error (only while the applier is failing): {detail, status, attempts, since} of its last failure
+        if (!applied || this.busy(p)) return { status: 'pending', pending_commits: (await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 })).length, counts: null, ...applyErrorOf(p) };
         const pending = await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 });
-        if (pending.length) return { status: 'pending', pending_commits: pending.length, counts: null };
+        if (pending.length) return { status: 'pending', pending_commits: pending.length, counts: null, ...applyErrorOf(p) };
         return canonicalCounts(base, p);
       } finally {
         release();
@@ -593,7 +608,8 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     projectMetadata,
 
     stats() {
-      return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };
+      return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied,
+        apply_errors: Object.fromEntries([...proj].filter(([, st]) => st.applyError).map(([p, st]) => [p, { ...st.applyError }])) };
     },
   };
 

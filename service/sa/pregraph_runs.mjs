@@ -5,7 +5,7 @@
 import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } from './runs.mjs';
-import { graphReadback } from './graph_readback.mjs';
+import { graphReadback, persistenceError } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
 import { createHash } from 'node:crypto';
 import { addSource } from './sources.mjs';
@@ -110,7 +110,7 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
       const graph_status = workflow_graph_status !== 'satisfied' ? workflow_graph_status
         : readback.status === 'saved' ? 'satisfied'
           : readback.status === 'empty' ? 'empty' : 'persistence_pending';
-      return { ...withTaskFailures, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback };
+      return { ...withTaskFailures, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback, ...persistenceError(readback) };
     },
   });
   return { ...started, kind, steps };

@@ -16,6 +16,15 @@ export function filterParams(where = {}) {
   return p;
 }
 
+// token_count is a memory-only field of a time point: it is never sent to the database (insert and bulkUpsert).
+export const sanitizeRow = (table, row) => {
+  if (table === 'sa_time_points' && row && typeof row === 'object' && 'token_count' in row) {
+    const { token_count, ...rest } = row;
+    return rest;
+  }
+  return row;
+};
+
 export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SECRET_KEY, fetchImpl = globalThis.fetch } = {}) {
   if (!url || !key) throw new Error('SUPABASE_NOT_CONFIGURED');
   const base = String(url).replace(/\/+$/, '') + '/rest/v1/';
@@ -56,13 +65,6 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
     }
   }
   const keyWhere = (table, key) => Object.fromEntries(keyCols(table).map(c => [c, key[c]]));
-  const sanitizeRow = (table, row) => {
-    if (table === 'sa_time_points' && row && typeof row === 'object' && 'token_count' in row) {
-      const { token_count, ...rest } = row;
-      return rest;
-    }
-    return row;
-  };
 
   return {
     kind: 'supabase',

@@ -5,7 +5,9 @@ import { createMemoryStore, createSupabaseStore } from '../../service/sa/store/i
 import { createFakePostgrest } from '../helpers/fake_postgrest.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
-import { markLivingStageComplete } from '../../service/sa/projects.mjs';
+import { markLivingStageComplete, createUser, createProject } from '../../service/sa/projects.mjs';
+import { callTool } from '../../service/sa/tools.mjs';
+import { persistenceError } from '../../service/sa/graph_readback.mjs';
 
 const P = 'project_commit';
 const PROJECT_ROWS = ['sa_projects', 'sa_sources', 'sa_time_points', 'sa_nodes', 'sa_edges', 'sa_node_versions', 'sa_workspaces', 'sa_flags'];
@@ -325,6 +327,105 @@ test('canonical graph readback waits for applied commits and reads the backing t
   assert.equal(saved.status, 'saved');
   assert.deepEqual(saved.counts, { nodes: 1, edges: 0, time_points: 0, sources: 0 });
   assert.equal(saved.pending_commits, 0);
+});
+
+// A base that refuses time-point upserts the way PostgREST refuses a column the table does not have, until accept().
+const LANE_DETAIL = "Could not find the 'lane' column of 'sa_time_points' in the schema cache";
+function rejectingBase() {
+  const raw = strictMemory();
+  let rejecting = true;
+  const base = {
+    ...raw,
+    async bulkUpsert(table, rows) {
+      if (rejecting && table === 'sa_time_points') throw Object.assign(new Error('STORE_ERROR'), { status: 400, detail: LANE_DETAIL });
+      return raw.bulkUpsert(table, rows);
+    },
+  };
+  return { raw, base, accept: () => { rejecting = false; } };
+}
+const applyAttempts = (store, p) => store.stats().apply_errors[p]?.attempts ?? 0;
+// The retry sleep does not hold the process open (right for a server), so the test does while it waits.
+async function flushHeld(store) {
+  const hold = setInterval(() => {}, 100);
+  try { await store.flush(); } finally { clearInterval(hold); }
+}
+
+test('a save the base rejects says why: log and readback carry status and detail, attempts grow, and it clears once the base accepts', async () => {
+  const { raw, base, accept } = rejectingBase();
+  const events = [];
+  const store = createCommitStore({ base, log: e => events.push(e), retryDelayMs: () => 5 });
+  await store.insert('sa_projects', { id: P, name: 'Stuck', owner_id: 'user_stuck' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.insert('sa_time_points', { project_id: P, id: 'time_point_0001', order: 1, text: 't', source_span: {}, lane: 'main' });
+  while (applyAttempts(store, P) < 3) await sleep(2);
+
+  const failed = events.filter(e => e.event === 'commit_apply_failed');
+  assert.ok(failed.length >= 3);
+  assert.deepEqual(failed[0], { event: 'commit_apply_failed', project_id: P, attempt: 0, error: 'STORE_ERROR', status: 400, detail: LANE_DETAIL });
+
+  const first = await store.canonicalGraphReadback(P, { waitMs: 5 });
+  assert.equal(first.status, 'pending');
+  assert.ok(first.pending_commits > 0);
+  assert.equal(first.counts, null);
+  assert.equal(first.apply_error.detail, LANE_DETAIL);
+  assert.equal(first.apply_error.status, 400);
+  assert.ok(first.apply_error.attempts >= 3);
+  assert.ok(Date.parse(first.apply_error.since) <= Date.now());
+  assert.deepEqual(Object.keys(store.stats().apply_errors), [P]);
+  assert.equal(persistenceError(first).persistence_error.message,
+    `The graph is built but its save to the database is being rejected: ${LANE_DETAIL}. It will retry; a schema or migration fix is needed.`);
+  assert.deepEqual(persistenceError({ ...first, apply_error: { ...first.apply_error, attempts: 2 } }), {}, 'not before the third failed attempt');
+
+  while (applyAttempts(store, P) <= first.apply_error.attempts) await sleep(2);
+  const later = await store.canonicalGraphReadback(P, { waitMs: 5 });
+  assert.ok(later.apply_error.attempts > first.apply_error.attempts, 'attempts grow while it keeps retrying');
+  assert.equal(later.apply_error.since, first.apply_error.since, 'since is the first failure');
+  assert.equal((await raw.list('sa_time_points', { project_id: P })).length, 0);
+
+  accept();
+  await flushHeld(store);
+  const saved = await store.canonicalGraphReadback(P);
+  assert.equal(saved.status, 'saved');
+  assert.equal(saved.apply_error, undefined);
+  assert.deepEqual(saved.counts, { nodes: 1, edges: 0, time_points: 1, sources: 0 });
+  assert.deepEqual(store.stats().apply_errors, {});
+  assert.deepEqual(persistenceError(saved), {});
+  assert.equal(events.at(-1).event, 'commit_applied');
+  assert.ok((await graphRuns(raw)).every(r => r.job === 1));
+});
+
+test('story_atom_run tells the agent why a built graph is still persistence_pending, and drops the reason once it is saved', async () => {
+  const { base, accept } = rejectingBase();
+  const store = createCommitStore({ base, retryDelayMs: () => 5 });
+  const user = (await createUser(store, { name: 'Stuck Agent' })).id;
+  const project_id = (await createProject(store, { owner_id: user, name: 'Stuck Graph' })).id;
+  await store.insert('sa_nodes', { project_id, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.insert('sa_time_points', { project_id, id: 'time_point_0001', order: 1, text: 't', source_span: {}, lane: 'main' });
+  const run = 'run_stuck_build';
+  await store.insert('sa_runs', { id: run, project_id, kind: 'pregraph_build', status: 'done', job: 1, jobs: 1,
+    result: { workflow_graph_status: 'satisfied', graph_status: 'persistence_pending' }, error: null, finished_at: null });
+  while (applyAttempts(store, project_id) < 3) await sleep(2);
+
+  const stuck = await callTool({ store }, user, 'story_atom_run', { run });
+  assert.equal(stuck.graph_status, 'persistence_pending');
+  assert.equal(stuck.graph_readback.status, 'pending');
+  assert.equal(stuck.persistence_error.detail, LANE_DETAIL);
+  assert.equal(stuck.persistence_error.status, 400);
+  assert.ok(stuck.persistence_error.attempts >= 3);
+  assert.equal(stuck.persistence_error.since, stuck.graph_readback.apply_error.since);
+  assert.match(stuck.persistence_error.message, /save to the database is being rejected: Could not find the 'lane' column/);
+  assert.deepEqual(stuck.result.persistence_error, stuck.persistence_error);
+
+  accept();
+  await flushHeld(store);
+  const healed = await callTool({ store }, user, 'story_atom_run', { run });
+  assert.equal(healed.graph_status, 'satisfied');
+  assert.equal(healed.graph_readback.status, 'saved');
+  assert.equal(healed.persistence_error, undefined);
+  assert.equal('persistence_error' in healed.result, false);
+  const readback = await callTool({ store }, user, 'story_atom_graph_readback', { project_id });
+  assert.equal(readback.status, 'saved');
+  assert.equal(readback.persistence_error, undefined);
 });
 
 test('onCommit fires once per durable commit; an excluded project goes straight to base with no sa_runs rows', async () => {

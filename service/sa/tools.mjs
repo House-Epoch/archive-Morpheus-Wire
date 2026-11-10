@@ -6,7 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, deleteProject, projectDeletionPhase, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
-import { graphReadback } from './graph_readback.mjs';
+import { graphReadback, persistenceError } from './graph_readback.mjs';
 import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { buildMode } from './hybrid/mode.mjs';
 import { startHybridRun, startHybridAddSource } from './hybrid/build.mjs';
@@ -126,7 +126,7 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_graph', annotations: READ, description: 'Active graph read, sized for an LLM. mode "brief" (about 2K tokens): logline, cast with personas, place tree, scene list. mode "cards" (about 8K tokens): node cards without per-time-point rows, scenes, rosters, story_compass. Lists are paged: page.<list>.next_cursor, pass cursor {<list>: n}. Omit mode for the full raw graph dump (large; prefer brief, cards, scenes or window).',
     inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'brief', 'cards'], description: 'brief (2K), cards (8K), or full (raw dump).' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards (no budget).' }, cursor: { type: 'object', description: 'Per-list offsets from page.<list>.next_cursor, e.g. {"node_cards": 120}.' } }, ['project_id']) },
-  { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
+  { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts; when a save keeps failing, persistence_error says why.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
@@ -135,7 +135,7 @@ export const TOOLS = [
   { name: 'story_atom_audit', annotations: READ, description: 'Graph grooming (skills/sa-groom): candidates only, never edits. lens identity | presence | place | wardrobe | state | continuity (omit for all). Each candidate names the nodes, quotes source slices, gives the reason and a suggested story_atom_change op; confirm with the person, then apply.',
     inputSchema: obj({ project_id: project, lens: { type: 'string', enum: ['identity', 'presence', 'place', 'wardrobe', 'state', 'continuity'] }, limit: { type: 'integer', minimum: 1, maximum: 200 } }, ['project_id']) },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
-  { name: 'story_atom_run', title: 'Check status / poll progress of a background run (job)', annotations: READ, description: 'Check status / poll progress of a background run (a job): ingest, graph build (pregraph), enrichment, add-source or graph-note runs. Give the run id returned by the tool that started it; call again every few seconds until done is true. Returns job / jobs progress, done, result or an error code (check run status here, not in the graph). Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback. A graph build reports its wave in steps (roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write) and how many calls failed; a failed call is retried by the next start, an answered call is never paid twice.',
+  { name: 'story_atom_run', title: 'Check status / poll progress of a background run (job)', annotations: READ, description: 'Check status / poll progress of a background run (a job): ingest, graph build (pregraph), enrichment, add-source or graph-note runs. Give the run id returned by the tool that started it; call again every few seconds until done is true. Returns job / jobs progress, done, result or an error code (check run status here, not in the graph). Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback, and persistence_error (the reason, in words) when a built graph stays persistence_pending because its save keeps failing. A graph build reports its wave in steps (roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write) and how many calls failed; a failed call is retried by the next start, an answered call is never paid twice.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
   { name: 'story_atom_pregraph_start', annotations: WRITE,
     description: 'Start Story Atom’s graph build for an owned project. One call runs the whole build in the background: cast and place roster, Time Graph and grouped calls, culture and bind, enrichment, story levels, staging, compile and write into the project graph. Returns a durable run id. Poll story_atom_run {run}; steps shows the current wave and graph_status is confirmed from Story Atom’s canonical readback. Calling it again after a failure retries only the failed calls and reuses every answered one. Do not flag or manually fix raw nodes while it runs.',
@@ -369,7 +369,10 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true, full: a.full === true || a.include_inbound === true });
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
     case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode, include_cards: a.include_cards === true, cursor: a.cursor && typeof a.cursor === 'object' ? a.cursor : {} });
-    case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
+    case 'story_atom_graph_readback': {
+      const readback = await graphReadback(store, user, a.project_id);
+      return { ...readback, ...persistenceError(readback) };
+    }
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
       const r = await readRun(store, a.run);
@@ -382,7 +385,8 @@ async function callToolCore(ctx, user, name, a = {}) {
           : readback.status === 'saved' ? 'satisfied'
             : readback.status === 'empty' ? 'empty' : 'persistence_pending';
         if (r.result?.graph_status !== graphStatus || JSON.stringify(r.result?.graph_readback) !== JSON.stringify(readback)) {
-          await store.update('sa_runs', { id: r.run }, { result: { ...r.result, workflow_graph_status: workflowStatus, graph_status: graphStatus, graph_readback: readback } });
+          const { persistence_error: _healed, ...result } = r.result ?? {};
+          await store.update('sa_runs', { id: r.run }, { result: { ...result, workflow_graph_status: workflowStatus, graph_status: graphStatus, graph_readback: readback, ...persistenceError(readback) } });
         }
         return readRun(store, a.run);
       }

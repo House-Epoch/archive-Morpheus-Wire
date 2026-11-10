@@ -3,6 +3,20 @@ import { foldedParentEdges } from './same-as.mjs';
 
 const TABLES = ['sa_nodes', 'sa_edges', 'sa_time_points', 'sa_sources'];
 
+/**
+ * Why a graph save is stuck, in words for the agent: {persistence_error: {detail, status, attempts, since, message}} once
+ * the commit applier has failed 3 times in a row (readback.apply_error, see store/commit.mjs), else {} (to spread into a
+ * result). It reports only: the applier keeps retrying and no status value changes.
+ */
+export function persistenceError(readback) {
+  const e = readback?.apply_error;
+  if (!e || !(e.attempts >= 3)) return {};
+  const refused = e.status >= 400 && e.status < 500;
+  return { persistence_error: { ...e, message: refused
+    ? `The graph is built but its save to the database is being rejected: ${e.detail}. It will retry; a schema or migration fix is needed.`
+    : `The graph is built but its save to the database is failing: ${e.detail}. It will keep retrying.` } };
+}
+
 /** Owner-scoped counts from the backing store, after the commit store has applied queued writes. */
 export async function graphReadback(store, user, projectId, { waitMs = 8000 } = {}) {
   await ownedProject(store, user, projectId);

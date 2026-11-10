@@ -49,6 +49,7 @@ export function view(row) {
       workflow_graph_status: row.status === 'running' ? 'running' : row.result?.workflow_graph_status ?? null,
       graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown'),
       ...(row.result?.graph_readback ? { graph_readback: row.result.graph_readback } : {}),
+      ...(row.result?.persistence_error ? { persistence_error: row.result.persistence_error } : {}),
     } : {}),
     ...(row.kind.startsWith('graph_note_') ? { completion_scope: 'graph_note' } : {}),
     ...(row.kind === 'enrichment' ? { completion_scope: 'enrichment' } : {}),
