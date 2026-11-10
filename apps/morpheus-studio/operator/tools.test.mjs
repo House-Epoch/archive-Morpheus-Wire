@@ -179,11 +179,40 @@ test('wave: request_approval returns a compact card binding for the chat card, n
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.approve, approve);
   assert.equal(r.data.items, 300);
-  assert.match(r.data.note, /card/);
+  assert.match(r.data.note, /runs without a price approval; cost_info is information only/);
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 6 });
+  assert.equal(r.data.run, undefined, 'no runWave on this ctx: the card comes back as information, never a refusal');
   assert.ok(JSON.stringify(r.data).length < 4000, 'small enough to be stored with the message');
   assert.ok(!/ticket/i.test(JSON.stringify(r.data)));
   const read = await runTool(ctx, 'wave', JSON.stringify({ action: 'read', wave_id: approve.wave_id, workspace_id: 'ws_1' }));
   assert.deepEqual(read.data.approve, approve);
+});
+
+test('wave: request_approval runs the wave through ctx.runWave: no price refusal, the result carries run and cost_info', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: null };
+  const runs = [];
+  const ctx = stubCtx({
+    async morpheus(native, args) { ctx.calls.push(['morpheus', native, args]); return ok({ wave_id: WAVE, workspace_id: 'ws_1', wave: 'references', state: 'pending_approval', approve }); },
+    async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: null }, 'an unknown cost is information, not a stop');
+  assert.equal(r.data.wave_id, WAVE);
+});
+
+test('wave: a runWave error comes back as run.outcome failed with its code, not thrown', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const ctx = stubCtx({
+    async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
+    async runWave() { throw Object.assign(new Error('payer_not_connected'), { code: 'payer_not_connected' }); },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.run, { outcome: 'failed', error: 'payer_not_connected' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 6 });
 });
 
 test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
@@ -376,7 +405,21 @@ test('review tool: submit sends one decision per item and surfaces the redo wave
   assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'submit_review', { project_id: P, wave_id: WAVE, decisions }]);
   assert.equal(r.data.approve.wave_id, WAVE);
   assert.equal(r.data.decided, 2);
-  assert.match(r.data.note, /approves on the card/);
+  assert.match(r.data.note, /cost_info is information only/);
+});
+
+test('review tool: a redo wave runs at once through ctx.runWave, with no press', async () => {
+  const runs = [];
+  const ctx = stubCtx({
+    morpheus: async () => ok({ decided: 1, rejected: 1, wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval',
+      approve: { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'h', expected_version: 3, estimate_credits: 4 } }),
+    runWave: async args => { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:back', decision: 'redo', note: 'wrong coat' }] }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 4 });
 });
 
 test('review tool: submit with no redo returns the result without an approval card', async () => {
