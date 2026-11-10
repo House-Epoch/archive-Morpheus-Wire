@@ -644,11 +644,15 @@ test('cover sketch: portrait options from the locked look, cast and place; refus
   assert.match(sent[0].prompt, /Hero \(tall, grey coat\)/);
   assert.match(sent[0].prompt, /Hall \(a lantern-lit hall\)/);
   assert.match(sent[0].prompt, /movie cover poster in portrait format with the project title/);
+  // WP3: not ready is advisory: the sketch still goes out, with a cover_needs warning and readiness, never a refusal.
   const bare = fakeCtx({ graph: [look, N('character_x', 'characters', 'X', {}, { time_points: 3 })], overview: { time_points: 3 } });
-  bare.explore = async () => { throw new Error('not called'); };
+  const bareSent = [];
+  bare.explore = async options => { bareSent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
   const no = await run(bare, { action: 'sketch' });
-  assert.equal(no.ready, false);
-  assert.match(no.tell, /^Before cover options: /);
+  assert.ok(bareSent.length > 0, 'the sketch is still drawn');
+  assert.equal(no.warnings.find(w => w.code === 'cover_needs')?.code, 'cover_needs');
+  assert.equal(no.readiness.ready, false);
+  assert.ok(Array.isArray(no.readiness.needs) && no.readiness.needs.length > 0);
 });
 
 test('cover set from a picked option keeps the person\'s style picture as the look', async () => {
@@ -875,7 +879,7 @@ test('identity = image: referencesNeeds is empty when a cast member or place alr
   assert.deepEqual(needs, []);
 });
 
-test('cover cannot be sketched or set until every main character has a locked identity picture (even when written appearance is present)', async () => {
+test('cover: a sketch before every main character has a locked identity picture is advisory (cover_needs); set stays refused until then', async () => {
   const STYLE = 'media_' + '1'.repeat(32), HERO_PIC = 'media_' + '2'.repeat(32), RIVAL_PIC = 'media_' + '3'.repeat(32), COVER_PIC = 'media_' + '9'.repeat(32);
   const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful', genre: 'drama', tone: 'wistful' });
   look.media = [{ role: 'style_ref', media_id: STYLE }];
@@ -893,8 +897,10 @@ test('cover cannot be sketched or set until every main character has a locked id
   assert.ok(p1.needs.includes("Min-jun's identity picture"));
   assert.match(p1.next_step, /Step 2 \(Main Character Identity — Min-jun\)/);
 
+  // WP3: the sketch is advisory while Min-jun has no identity picture: drawn, with a cover_needs warning.
   const sk1 = await run(ctx, { action: 'sketch' });
-  assert.equal(sk1.ready, false, 'sketch refused while Min-jun has no identity picture');
+  assert.equal(sk1.warnings?.some(w => w.code === 'cover_needs'), true, 'sketch carries cover_needs while Min-jun has no identity picture');
+  assert.equal(sk1.readiness?.ready, false);
 
   const set1 = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.equal(set1.linked, false, 'set refused while Min-jun has no identity picture');

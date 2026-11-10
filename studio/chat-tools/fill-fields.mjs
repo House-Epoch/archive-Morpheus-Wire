@@ -914,15 +914,18 @@ async function explore(ctx, project, a) {
   // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
   // sheet (and the subject's own picture or prior sketch when iterating) as input pictures.
   let references = [], refNote = '', firstBase = type === 'style', castEdit = null;
+  // Workflow order is advisory (WP3): a sketch without a style reference is drawn anyway, with a warning, not refused.
+  const warnings = [];
+  let readiness = null;
   if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
     const refs = await sketchReferences(ctx, project, node);
     if (!refs.style) {
-      return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
-        tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
+      warnings.push({ code: 'style_not_set', message: 'No style reference is set yet; this sketch is drawn without one. Recommended: set the look first (fill_fields explore node "the story look", then cover style_ref).' });
+      readiness = { style_reference: false };
     }
     const subjectRef = isFresh ? null : (refs.subject ?? priorPic);
     firstBase = !subjectRef && a.use_sample_input !== true;
-    references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
+    references = [...(refs.style ? [refs.style] : []), ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // An edit of a character's own picture runs on Higgsfield, approved by the card's paid press (castEditApproval).
     if (type === 'cast' && subjectRef && typeof ctx.castEdit === 'function') {
       const approval = await castEditApproval(ctx, project, node, a);
@@ -933,8 +936,12 @@ async function explore(ctx, project, a) {
         priorExploreId: fromSketch ? priorPic.id : null, styleId: refs.styleId, styleNode: refs.styleNode };
     }
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
-    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
-      + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+    if (refs.style) {
+      refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
+        + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+    } else {
+      refNote = subjectRef ? ` The first image is ${node.name}'s own picture: keep that look.` : '';
+    }
   } else if (type !== 'style' && priorPic && !isFresh) {
     firstBase = false;
     references = [{ bytes: priorPic.bytes, type: priorPic.type || 'image/png' }];
@@ -1053,8 +1060,9 @@ async function explore(ctx, project, a) {
       return { ...about, tell: `The edit did not come through: ${String(err?.message || 'unknown error').slice(0, 200)}${reason}` };
     }
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
-    if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
-    if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
+    const advisory = warnings.length ? { warnings, readiness } : {};
+    if (err?.code === 'explore_unavailable') return { ...about, ...advisory, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
+    if (err?.code === 'explore_failed') return { ...about, ...advisory, tell: `The example pictures did not come through. ${inWords}`, options: labels };
     throw err;
   }
   // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).
@@ -1068,6 +1076,7 @@ async function explore(ctx, project, a) {
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
+    ...(warnings.length ? { warnings, readiness } : {}),
     tell: (ctx?.external === true ? (type === 'style' ? 'Here is the style reference picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to use this style, lock it with cover (action "style_ref", explore_id).' : 'Here is the picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to keep it, link it to its node with media (action "link", explore_id, role "icon").') : type === 'style'
       ? 'Here is the style reference picture. It shows on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card locks it as the Style Reference by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
       : 'Here is one picture. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if it works. Approve on the card saves it on its story card by itself; never link it for them. Only if they say yes in words: media link, explore_id, role icon.')

@@ -154,17 +154,21 @@ export const TOOLS = [
       const a = input.from_message === true
         ? { ...input, text: (typeof input.text === 'string' && wordsOf(input.text) >= MIN_WORDS && wordsOf(msgText) < MIN_WORDS) ? input.text : msgText }
         : input;
-      // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
-      if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
-        return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };
-      }
+      // A short pasted text is an idea, not a story (WP3: advisory). It is warned, not refused: the card still waits for the person's Approve,
+      // and nothing is spent before it. Attached scripts and project_id-only calls get no warning.
+      const warnings = (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS)
+        ? [{ code: 'short_text', message: 'This text is under 150 words: it reads like an idea, not a story. Recommended: write the full treatment with the person first; the build starts only when they approve the card.' }]
+        : [];
       // A chat file (attachment_id) is read whole from the Studio; an attached script comes from the paste or the newest document file.
       const source = a.attachment_id ? await attachmentById(ctx, a.attachment_id) : a.attached ? await attachedSource(ctx) : null;
       // One build per person: while one is awaiting approval or running, no run starts (checked before anything is created).
       const active = ctx.activeBuild?.() ?? null;
       if (active) return alreadyBuilding(ctx, a, active, source ? source.text : a.text);
       let args;
-      if (ctx.project && (source || a.text !== undefined)) return buildOpenProject(ctx, a, source);
+      if (ctx.project && (source || a.text !== undefined)) {
+        const opened = await buildOpenProject(ctx, a, source);
+        return warnings.length ? { ...opened, warnings } : opened;
+      }
       if (source) {
         args = { name: a.name || source.name, text: source.text };
       } else if (a.text !== undefined || a.name !== undefined) {
@@ -184,6 +188,7 @@ export const TOOLS = [
         project_id: r.project_id,
         status: 'awaiting_approval',
         tell: TELL.awaiting_approval(name),
+        ...(warnings.length ? { warnings } : {}),
       };
     },
   },

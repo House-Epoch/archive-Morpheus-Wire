@@ -458,9 +458,16 @@ async function coverSketch(ctx, project) {
   if (typeof ctx.explore !== 'function') throw new Error('explore_unavailable');
   const p = await plan(ctx, project);
   if (p.building) return { ready: false, tell: 'Cover options come once your story is ready.' };
-  if (!p.ready) return { ready: false, needs: p.needs, tell: `Before cover options: ${words(p.needs.slice(0, 3))}.` };
+  // Workflow order is advisory (WP3): a cover drawn before the story is ready, or without a look, carries a warning; it is not refused.
+  const warnings = [];
+  const readiness = {};
+  if (!p.ready) {
+    warnings.push({ code: 'cover_needs', message: `Recommended before cover options: ${words((p.needs ?? []).slice(0, 3))}.` });
+    readiness.ready = false;
+    readiness.needs = p.needs ?? [];
+  }
   const { world, look } = await storyWorld(ctx, project).catch(() => ({ world: '', look: '' }));
-  const cast = p.cover_cast.slice(0, 2).map(c => `${c.name} (${c.looks})`);
+  const cast = (p.cover_cast ?? []).slice(0, 2).map(c => `${c.name} (${c.looks})`);
   const place = p.cover_place ? `${p.cover_place.name}${p.cover_place.looks ? ` (${p.cover_place.looks})` : ''}` : 'the main place';
   const title = p.title || 'Untitled';
   const base = `A cinematic movie cover poster in portrait format with the project title "${title}" prominently written on the cover in bold movie-poster typography, one strong image. ${sketchContext({ world, look })}`;
@@ -472,13 +479,17 @@ async function coverSketch(ctx, project) {
   // EJ: the cover is drawn from pictures, not words alone: the style reference sheet first, then the cast's and place's pictures.
   let references = [];
   if (typeof ctx.mediaBytes === 'function') {
-    references = (await Promise.all(p.references.map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
-    if (!references.length) return { ready: false, tell: 'Not yet: the cover is drawn from the look, so the look comes first. Show the look sketches and ask the person to name one.' };
+    references = (await Promise.all((p.references ?? []).map(id => ctx.mediaBytes(id).catch(() => null)))).filter(b => b?.length).map(b => ({ bytes: b, type: b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : 'image/png' }));
+    if (!references.length) {
+      warnings.push({ code: 'style_not_set', message: 'No style reference is set yet; the cover is drawn without one. Recommended: set the look first (fill_fields explore node "the story look", then cover style_ref).' });
+      readiness.style_reference = false;
+    }
   }
   const note = references.length ? ` The first image is the style reference only: match its medium, light, palette and texture exactly; never copy the reference's banner text, but DO render the movie title "${title}" prominently on the movie cover poster. The other images are the cast and the place as they look: keep those looks.` : '';
   const got = await ctx.explore(options.map(o => ({ ...o, prompt: o.prompt + note, ...(references.length ? { references } : {}) })));
   const images = Array.isArray(got) ? got : got?.explore ?? [];
   return { node_name: 'the cover', type: 'cover', title, explore: images.map(({ id, label }) => ({ id, label })),
+    ...(warnings.length ? { warnings, readiness } : {}),
     tell: 'Here are movie cover options with your project title on the cover. The images show on a card by themselves; never write links or ids. The card has no pick button: ask the person to name the one they like; it becomes the cover: cover set with its explore_id.' };
 }
 

@@ -629,7 +629,7 @@ test('explore takes candidate looks written as { name, description } and adds no
   assert.doesNotMatch(r.tell, /save what the person said/);
 });
 
-test('explore after the look: refused until the style reference is set, then drawn with the style sheet and the subject picture as inputs', async () => {
+test('explore after the look: advisory until the style reference is set (style_not_set, drawn anyway), then drawn with the style sheet and the subject picture as inputs', async () => {
   const { TOOLS: FILL } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -647,9 +647,15 @@ test('explore after the look: refused until the style reference is set, then dra
     },
     explore: async options => { sent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); },
   };
+  // WP3: no style reference is advisory: the sketch is drawn without it, with a style_not_set warning (not a refusal).
   const no = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
-  assert.equal(no.ready, false);
-  assert.equal(sent.length, 0, 'nothing drawn before the look');
+  assert.equal(no.warnings?.[0]?.code, 'style_not_set');
+  assert.equal(no.readiness?.style_reference, false);
+  assert.ok(no.explore.length > 0, 'the sketch is still drawn');
+  assert.ok(sent.length > 0, 'explore WAS called without a style reference');
+  assert.ok(sent.every(o => o.references.length === 1 && o.references[0].type === 'image/png'), 'only the subject picture is an input');
+  assert.match(sent[0].prompt, /The first image is Hero's own picture: keep that look\./);
+  sent.length = 0;
   styled = true;
   const yes = await tool.handler(ctx, { action: 'explore', node: 'character_hero' });
   assert.ok(yes.explore.length > 0);

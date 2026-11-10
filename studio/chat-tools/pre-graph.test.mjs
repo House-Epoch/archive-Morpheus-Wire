@@ -128,33 +128,36 @@ test('name without text, or text without name, is refused before any run starts'
   assert.deepEqual(ctx.calls.start, []);
 });
 
-test('a two-sentence idea is not built: needs_treatment, no run, no Story Atom call', async () => {
+test('a two-sentence idea is advisory (WP3): a card still waits for Approve, with a short_text warning', async () => {
   const ctx = fakeCtx();
   const out = await tool('build_graph').handler(ctx, { name: 'Rain', text: IDEA });
-  assert.deepEqual(out, {
-    status: 'needs_treatment',
-    tell: null,
-    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
-  });
-  assert.deepEqual(ctx.calls.start, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.run_id, 'run_abc');
+  assert.equal(out.warnings.length, 1);
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ name: 'Rain', text: IDEA }]);
   assert.deepEqual(ctx.calls.sa, []);
 });
 
-test('an idea with a project open is not built either: the gate applies with or without a project', async () => {
+test('an idea with a project open is advisory too: the card is built on Approve, with the short_text warning', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 0 } } });
   const out = await tool('build_graph').handler(ctx, { text: IDEA });
-  assert.equal(out.status, 'needs_treatment');
-  assert.deepEqual(ctx.calls.start, []);
-  assert.deepEqual(ctx.calls.sa, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', text: IDEA }]);
 });
 
-test('the gate counts words split on whitespace: 149 words is refused, 150 words is built', async () => {
+test('the word gate is advisory, counting words split on whitespace: 149 words warns, 150 words does not', async () => {
   const words = n => Array.from({ length: n }, (_, i) => 'word' + i).join('\n  ');
   const short = fakeCtx();
-  assert.equal((await tool('build_graph').handler(short, { name: 'Edge', text: words(149) })).status, 'needs_treatment');
-  assert.deepEqual(short.calls.start, []);
+  const warned = await tool('build_graph').handler(short, { name: 'Edge', text: words(149) });
+  assert.equal(warned.status, 'awaiting_approval');
+  assert.equal(warned.warnings[0].code, 'short_text');
+  assert.equal(short.calls.start.length, 1);
   const exact = fakeCtx();
-  assert.equal((await tool('build_graph').handler(exact, { name: 'Edge', text: words(150) })).status, 'awaiting_approval');
+  const clean = await tool('build_graph').handler(exact, { name: 'Edge', text: words(150) });
+  assert.equal(clean.status, 'awaiting_approval');
+  assert.equal(clean.warnings, undefined);
   assert.equal(exact.calls.start.length, 1);
 });
 
@@ -492,21 +495,17 @@ test('from_message: an open empty project takes the message script as its source
   assert.equal(out.project_id, 'project_open');
 });
 
-test('from_message: a short pasted message gets the same needs_treatment answer, no run', async () => {
+test('from_message: a short pasted message is advisory (WP3): the card waits for Approve, with a short_text warning', async () => {
   const ctx = fakeCtx({ message: `Here's my script, build it: ${IDEA}` });
   const out = await tool('build_graph').handler(ctx, { name: 'Rain', from_message: true });
-  assert.deepEqual(out, {
-    status: 'needs_treatment',
-    tell: null,
-    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
-  });
-  assert.deepEqual(ctx.calls.start, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ name: 'Rain', text: IDEA }]);
 });
 
-test('from_message: a bare lead-in with no script is too short, not built', async () => {
+test('from_message: a bare lead-in with no script has no text at all, so it is refused before any run starts', async () => {
   const ctx = fakeCtx({ message: "Here's my script, build it:" });
-  const out = await tool('build_graph').handler(ctx, { name: 'Julie', from_message: true });
-  assert.equal(out.status, 'needs_treatment');
+  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', from_message: true }), /name_and_text_required/);
   assert.deepEqual(ctx.calls.start, []);
 });
 
