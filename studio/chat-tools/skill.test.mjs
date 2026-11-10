@@ -4,8 +4,8 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STEPS_CAP, SKILL_NAMES, TOOLS, skillTool } from './skill.mjs';
-import { modelTools, runTool } from '../tools.mjs';
+import { STEPS_CAP, SKILL_NAMES, RUNNABLE_NAMES, TOOLS, skillTool } from './skill.mjs';
+import { modelTools, runTool, TOOLS as REGISTRY } from '../tools.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REAL_CHAT_SKILLS = path.join(HERE, '..', 'chat-skills');
@@ -43,7 +43,7 @@ test('the skill tool is in the model tools: closed schema, description under 260
 test('the skill names are the thirteen contract names in phase order, then the two reviews of a finished wave, then graph-enrichment', () => {
   assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
     'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard',
-    'review-references', 'review-storyboard', 'graph-enrichment']);
+    'review-references', 'review-storyboard', 'graph-enrichment', 'directing-craft']);
 });
 
 test('load review-references / review-storyboard on the real folder: their steps, with keep or redo and the person\'s own Approve', async () => {
@@ -217,4 +217,51 @@ test('the module imports nothing from tools.mjs, chat.mjs or server.mjs (no cycl
   // Import lines only (the header comment names the files on purpose).
   assert.doesNotMatch(src, /^import[^\n]*from '[^']*\/(tools|chat|server)\.mjs'/m);
   assert.match(src, /^import[^\n]*from '\.\.\/tool-helpers\.mjs'/m);
+});
+
+// ---- Step text against the real tool registry (tools.mjs). A mention is tool(args) where args starts with action: or a key list.
+const KNOWN_WRONG = [
+  ['add_source', 'submit'], ['review', 'list'], ['wave', 'results'], ['fill_fields', 'read'],
+  ['cover', 'status'], ['cover', 'explore'], ['build_graph', 'start'], ['build_graph', 'retry'], ['build_graph', 'resume'],
+];
+const CALL = /\b([a-z][a-z0-9_]*)\(([^()]*)\)/g;
+const LEAD_ACTION = /^action:\s*((?:"[a-z_]+"\s*\|?\s*)+)/;
+const registry = new Map(REGISTRY.map(t => [t.name, t]));
+const mentionsIn = text => [...text.matchAll(CALL)].map(m => ({ tool: m[1], args: m[2].trim() }));
+const stepsOfSkill = async name => (await TOOLS[0].handler({}, { action: 'load', name })).steps;
+
+test('every skill step names only registered tools, real actions, and a skill run of a runnable skill that is the one described', async () => {
+  for (const name of SKILL_NAMES) {
+    const steps = await stepsOfSkill(name);
+    assert.equal(typeof steps, 'string', name + ' has steps');
+    for (const { tool, args } of mentionsIn(steps)) {
+      const spec = registry.get(tool);
+      assert.ok(spec, `${name}: ${tool} is not a registered tool`);
+      const values = spec.params?.properties?.action?.enum;
+      const lead = LEAD_ACTION.exec(args);
+      if (!lead) {
+        assert.equal(values, undefined, `${name}: ${tool}(...) has no action:, but ${tool} takes action (${values?.join(', ')})`);
+        continue;
+      }
+      assert.ok(values, `${name}: ${tool} has no action parameter, so action: is wrong`);
+      for (const [, action] of lead[1].matchAll(/"([a-z_]+)"/g)) assert.ok(values.includes(action), `${name}: ${tool} action "${action}" is not real`);
+      if (tool === 'skill' && lead[1].includes('"run"')) {
+        const named = /^action:\s*"run",\s*name:\s*"([a-z-]+)"/.exec(args);
+        assert.ok(named, `${name}: a skill run reads action: "run", name: "..."`);
+        assert.ok(RUNNABLE_NAMES.includes(named[1]), `${name}: ${named[1]} is not runnable`);
+        assert.equal(named[1], name, `${name} describes a run of ${named[1]}`);
+      }
+    }
+  }
+});
+
+test('no step text uses a known-wrong action word for its tool', async () => {
+  for (const name of SKILL_NAMES) {
+    for (const { tool, args } of mentionsIn(await stepsOfSkill(name))) {
+      const lead = LEAD_ACTION.exec(args);
+      for (const [wrongTool, word] of KNOWN_WRONG) {
+        if (tool === wrongTool) assert.ok(!(lead && lead[1].includes(`"${word}"`)), `${name}: ${tool} "${word}" is not an action`);
+      }
+    }
+  }
 });
