@@ -51,7 +51,7 @@ test('load review-references / review-storyboard on the real folder: their steps
     const r = await TOOLS[0].handler({}, { action: 'load', name });
     assert.match(r.steps, /action: "results"/);
     assert.match(r.steps, /"keep" \| "redo"/);
-    assert.match(r.steps, /Never approve it yourself/);
+    assert.match(r.steps, /runs at once/);
     assert.ok(r.steps.length <= STEPS_CAP);
   }
 });
