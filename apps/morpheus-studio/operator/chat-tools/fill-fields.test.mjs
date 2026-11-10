@@ -1034,18 +1034,41 @@ test('cast edit: the paid press decides the call; the model\'s fresh, malformed 
   }
 });
 
-test('cast edit: no paid press (a typed change, an unpaid Not this, or a turn the Studio started) spends nothing and says how to ask for it', async () => {
+test('cast edit: no price press is needed: a typed change, an unpaid Not this, or a turn the Studio started still edits once, with its cost as information', async () => {
   const { TOOLS: FILL } = await import('./fill-fields.mjs');
   const tool = FILL.find(t => t.name === 'fill_fields');
   for (const setup of [{ said: { content: 'make her hair shorter' } },
     { said: { ...paidPress, stamp: { ...paidPress.stamp, paid: undefined } } }, { said: paidPress, noticeTurn: true }]) {
     const { ctx, calls } = castEditCtx(setup);
     const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
-    assert.equal(out.ready, false, JSON.stringify(setup));
-    assert.match(out.tell, /1\.5 credits/);
-    assert.match(out.tell, /Make this change/);
-    assert.equal(calls.castEdit.length + calls.explore.length, 0);
+    assert.equal(out.tell?.includes('Make this change'), false, JSON.stringify(setup));
+    assert.equal(out.ready, undefined, JSON.stringify(setup));
+    assert.equal(calls.castEdit.length, 1, JSON.stringify(setup));
+    assert.equal(calls.explore.length, 0, JSON.stringify(setup));
+    assert.deepEqual(out.cost_info, { credits: 1.5, payer: 'higgsfield' });
   }
+});
+
+test('cast edit: a cast member with a subject picture and no press calls ctx.castEdit (no press refusal)', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls } = castEditCtx({});
+  const out = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(calls.castEdit.length, 1);
+  assert.equal(calls.explore.length, 0);
+  assert.match(calls.castEdit[0].prompt, /^Edit image 1, Mei's current picture/);
+  assert.deepEqual(out.explore, [{ id: 'ex_00000000000e', label: calls.castEdit[0].label }]);
+});
+
+test('cast edit: one edit per turn is idempotency, not a price stop: the second is not made again', async () => {
+  const { TOOLS: FILL } = await import('./fill-fields.mjs');
+  const tool = FILL.find(t => t.name === 'fill_fields');
+  const { ctx, calls } = castEditCtx({});
+  await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  const again = await tool.handler(ctx, { action: 'explore', node: 'character_mei' });
+  assert.equal(again.ready, false);
+  assert.match(again.tell, /one character picture edit per turn/);
+  assert.equal(calls.castEdit.length, 1);
 });
 
 test('cast edit: a fresh picture stays on Z-Image with no press; a person without Higgsfield is told, with nothing charged', async () => {
