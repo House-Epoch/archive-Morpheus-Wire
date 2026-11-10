@@ -6,8 +6,8 @@
 // The caller picks the path. Nothing here checks, filters or corrects a model answer: what the model returns is written as
 // it returns it (Rule-No-Code-Checks); code only moves the answer into Story Atom's forms.
 import { readFileSync } from 'node:fs';
-import { CONFIG, callModel, answerOf } from '../../../pregraph/pregraph.mjs';
-import { loadDefs, schemaBlock, rosterBlock, tieredCall, tier1Text } from '../../../pregraph/skill/schema.mjs';
+import { CONFIG, callModel, answerOf } from '../../../service/sa/hybrid/model-governor.mjs';
+import { loadDefs, schemaBlock, rosterBlock, tieredCall, tier1Text } from '../../../service/sa/shared/schema.mjs';
 import { changeGraph } from '../../../service/sa/pass.mjs';
 import { readGraph } from '../../../service/sa/reads.mjs';
 import { startBackgroundRun } from '../../../service/sa/runs.mjs';

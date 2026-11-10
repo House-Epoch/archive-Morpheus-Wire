@@ -1,8 +1,10 @@
 // Story Atom owns the graph build. The engine calls this service's own tools
 // through a user-scoped adapter; no Homepage code or external MCP client is used.
-// startPregraphRun is Nik's (PR #41); startEngineRun is its runner, shared by the sa-* skills
-// (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
-import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
+// This file is the shared engine-run host: startEngineRun is the durable runner every graph build goes through
+// (the hybrid build in service/sa/hybrid/, and the receipt-only recovery below). The legacy pregraph engine that
+// also ran on it was retired in Phase 3 of the Morpheus Wire Simplification Plan (2026-11-10) and is preserved as
+// documentation under docs/legacy-pregraph/. The file keeps its historical name to avoid import churn.
+import { CONFIG, providerReady } from './hybrid/model-governor.mjs';
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } from './runs.mjs';
 import { graphReadback, persistenceError } from './graph_readback.mjs';
@@ -116,17 +118,8 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   return { ...started, kind, steps };
 }
 
-export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, retryAll = false, recoveryOnly = false, recoveryOf = null } = {}) {
-  return startEngineRun(store, user, project_id, { config, kind: recoveryOnly ? 'pregraph_recovery' : 'pregraph_build', steps: PREGRAPH_STEPS, recoveryOnly, recoveryOf,
-    retryTaskKey, retryAll,
-    work: async ({ client, report, config: runConfig }) => {
-      // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
-      const { bindingStepStats } = await import('../../skills/sa-graphbinding/run/index.mjs');
-      const { binding_round1, ...result } = await runPregraph({ client, project: project_id, config: runConfig, report });
-      return { ...result, step_sequence: [...PREGRAPH_STEPS],
-        step_stats: { time_graph: { time_points: result.time_points ?? null, stage1: result.stage1 ?? null }, ...bindingStepStats(binding_round1) } };
-    } });
-}
+// The one graph build is startHybridRun (service/sa/hybrid/build.mjs), which runs on startEngineRun above.
+// It is imported lazily wherever this module needs it, to keep the build <-> host module cycle one-directional.
 
 /** Replay in an isolated memory store first, so missing receipts cannot leave partial graph writes in the owned project. */
 async function preflightPregraphRecovery(store, project_id, { config, source_run_id, source_text, source_name }) {
@@ -151,7 +144,8 @@ async function preflightPregraphRecovery(store, project_id, { config, source_run
   if (!(await shadow.list('sa_sources', { project_id: shadowProject.id })).length
     || !(await shadow.list('sa_time_points', { project_id: shadowProject.id })).length) throw new Error('GRAPH_RECOVERY_SOURCE_MISSING');
 
-  const started = await startPregraphRun(shadow, shadowUser.id, shadowProject.id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+  const { startHybridRun } = await import('./hybrid/build.mjs');
+  const started = await startHybridRun(shadow, shadowUser.id, shadowProject.id, { config, kind: 'pregraph_recovery', recoveryOnly: true, recoveryOf: source_run_id });
   await settled(started.run);
   const run = await readRun(shadow, started.run);
   if (run.status !== 'done' || run.graph_status !== 'satisfied' || run.graph_readback?.status !== 'saved') {
@@ -210,7 +204,8 @@ export async function startPregraphRecoveryRun(store, user, project_id, { config
     : store.update('sa_projects', { id: project_id }, patch);
   await updateProject(reset);
   try {
-    const started = await startPregraphRun(store, user, project_id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+    const { startHybridRun } = await import('./hybrid/build.mjs');
+    const started = await startHybridRun(store, user, project_id, { config, recoveryOnly: true, recoveryOf: source_run_id, kind: 'pregraph_recovery' });
     if (started.already_running || started.kind !== 'pregraph_recovery') throw new Error('GRAPH_RECOVERY_ALREADY_RUNNING');
     return { project_id, recovery_of: source_run_id, ...started };
   } catch (error) {

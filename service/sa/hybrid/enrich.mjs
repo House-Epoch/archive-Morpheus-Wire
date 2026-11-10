@@ -1,4 +1,4 @@
-// Hybrid enrichment rerun (W5). When the build mode is 'hybrid', story_atom_enrich_start reruns ONLY the hybrid back waves
+// Hybrid enrichment rerun (W5). story_atom_enrich_start reruns ONLY the hybrid back waves
 // (w3 entity/prop/building, w4 l5_story/l5_frame/l5_interior, w4b l6_pre_storyboard, w5 staging + halo, compile) and rewrites the
 // graph through writeHybridGraph, as a durable background run of kind 'enrichment' (story_atom_run polls it like the legacy one).
 //
@@ -15,7 +15,15 @@ import { startBackgroundRun, isLive } from '../runs.mjs';
 import { createProviderTaskLedger } from '../provider_task_ledger.mjs';
 import { readGraph } from '../reads.mjs';
 import { ENGINE_KINDS } from '../pregraph_runs.mjs';
-import { ENRICH_KIND, countsOf, startEnrichment } from '../../../skills/sa-enrich/run/enrich.mjs';
+// ENRICH_KIND + countsOf lived in the legacy enrichment module (skills/sa-enrich/run/enrich.mjs) until Phase 3 of the
+// Morpheus Wire Simplification Plan retired that engine; they are defined here now, with the hybrid enrichment that uses them.
+export const ENRICH_KIND = 'enrichment';
+const ENRICH_KINDS = Object.freeze(['characters', 'locations', 'wardrobe', 'state', 'action']);
+export const countsOf = graph => {
+  const counts = Object.fromEntries(ENRICH_KINDS.map(k => [k, 0]));
+  for (const n of graph.nodes) if (!n.retired && n.kind in counts) counts[n.kind]++;
+  return counts;
+};
 
 export const FRONT_WAVES = Object.freeze(['w0', 'w1', 'w2']);
 export const BACK_WAVES = Object.freeze(['w3', 'w4', 'w4b', 'w5', 'compile']);
@@ -50,10 +58,10 @@ export const markHybridBuilt = (store, project_id, { front_generation = 0, gener
 const sumCalls = metrics => Object.values(metrics?.waves ?? {}).reduce((a, w) => ({ calls: a.calls + (w.calls ?? 0) - (w.replayed ?? 0), failed: a.failed + (w.failed ?? 0), cost_usd: a.cost_usd + (w.cost_usd ?? 0) }), { calls: 0, failed: 0, cost_usd: 0 });
 
 async function defaultDeps() {
-  const [{ buildMode }, { loadHybridInput }, { makeServiceRunner }, { runHybrid }, { writeHybridGraph }] = await Promise.all([
-    import('./mode.mjs'), import('./input.mjs'), import('./runner.mjs'), import('./engine.mjs'), import('./writer.mjs'),
+  const [{ loadHybridInput }, { makeServiceRunner }, { runHybrid }, { writeHybridGraph }] = await Promise.all([
+    import('./input.mjs'), import('./runner.mjs'), import('./engine.mjs'), import('./writer.mjs'),
   ]);
-  return { buildMode, loadHybridInput, makeServiceRunner, runHybrid, writeHybridGraph };
+  return { loadHybridInput, makeServiceRunner, runHybrid, writeHybridGraph };
 }
 
 /**
@@ -109,12 +117,5 @@ export async function startHybridEnrichment(store, { project_id, force = false }
   return { run: started.run, status: 'running', done: false };
 }
 
-/**
- * The dispatch story_atom_enrich_start uses: hybrid (the default) reruns the hybrid enrichment waves; the legacy rollback
- * (STORY_ATOM_BUILD=legacy or config.build = 'legacy') keeps startEnrichment unchanged.
- */
-export async function startEnrichmentForMode(store, args, { config = CONFIG, env = process.env, deps = {} } = {}) {
-  const buildMode = deps.buildMode ?? (await import('./mode.mjs')).buildMode;
-  if (buildMode(config ?? {}, env) !== 'hybrid') return (deps.startEnrichment ?? startEnrichment)(store, args, { config });
-  return startHybridEnrichment(store, args, { config, deps });
-}
+// story_atom_enrich_start calls startHybridEnrichment directly: the hybrid enrichment is the only enrichment
+// (the legacy dispatch through hybrid/mode.mjs was retired in Phase 3 of the Morpheus Wire Simplification Plan).

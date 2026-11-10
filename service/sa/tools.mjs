@@ -7,15 +7,11 @@ import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploa
 import { createProject, deleteProject, projectDeletionPhase, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
 import { graphReadback, persistenceError } from './graph_readback.mjs';
-import { startPregraphRun, startPregraphRecoveryRun } from './pregraph_runs.mjs';
-import { buildMode } from './hybrid/mode.mjs';
+import { startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { startHybridRun, startHybridAddSource } from './hybrid/build.mjs';
 import { setCover } from './cover.mjs';
-import { startTimeGraphRun } from '../../skills/sa-timegraph/run/index.mjs';
-import { startGraphBindingRun } from '../../skills/sa-graphbinding/run/index.mjs';
-import { startAddSourceBuild } from '../../skills/sa-addsource/run/index.mjs';
 import { writeNote, startInboxItem, startInvestigation } from '../../skills/sa-graphnote/run/graphnote.mjs';
-import { startEnrichmentForMode } from './hybrid/enrich.mjs';
+import { startHybridEnrichment } from './hybrid/enrich.mjs';
 import { GRAPH_NOTE_WRITE_INPUT, GRAPH_NOTE_INBOX_INPUT, GRAPH_NOTE_INVESTIGATE_INPUT } from '../../skills/sa-graphnote/run/schema.mjs';
 import { placementAnchor, reserveSourceUpload, getReservedSource } from './sources.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
@@ -146,14 +142,8 @@ export const TOOLS = [
   { name: 'story_atom_pregraph_retry', annotations: WRITE,
     description: 'Retry the failed model tasks of an owned project graph build in one run. With no task_key every failed or stranded task gets a new attempt generation; with task_key only that one does. Completed model tasks are reused from the durable ledger. Poll story_atom_run {run}.',
     inputSchema: obj({ project_id: project, task_key: s('Optional: one exact 64-character task key from provider_task_failures. Leave it out to retry them all.') }, ['project_id']) },
-  { name: 'story_atom_timegraph_start', annotations: WRITE,
-    description: 'sa-timegraph: run the Time Graph alone (Stage 1) for an owned project, as a background run. Poll story_atom_run {run}. For the whole build use story_atom_pregraph_start.',
-    inputSchema: obj({ project_id: project }, ['project_id']) },
-  { name: 'story_atom_graphbinding_start', annotations: WRITE,
-    description: 'sa-graphbinding: run Graph Binding alone (name merge pre-binding, identities, places, time of day, mentions, owners) on a project whose Time Graph is written, as a background run. Poll story_atom_run {run}.',
-    inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_addsource_build', annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
-    description: 'sa-addsource: add a source after the time point the person confirmed and build the graph as one background run: with the legacy engine (STORY_ATOM_BUILD=legacy) only its new time points (place reading, Time Graph, Binding); in the default hybrid mode the whole story is rebuilt by the hybrid, and unchanged calls are read from receipts. Poll story_atom_run {run}; result.added_time_points lists the new time points.',
+    description: 'sa-addsource: add a source after the time point the person confirmed and build the graph as one background run: the whole story is rebuilt by the one graph engine, and unchanged calls are read from receipts. Poll story_atom_run {run}; result.added_time_points lists the new time points.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps,
       after_time_point: s('Time point id the person confirmed; the new time points land right after it. Omit to append at the end.'),
       context: s('Optional context block for the scoped build: who and where, from the placement the person confirmed.') }, required: ['project_id'] } },
@@ -284,10 +274,9 @@ async function callToolCore(ctx, user, name, a = {}) {
     a = { ...a, project_id: project.id, ...(confirmMatches ? { confirm_project_id: project.id } : {}) };
   }
   const owned = () => ownedProject(store, user, a.project_id);
-  // The hybrid is the default build; STORY_ATOM_BUILD=legacy (or pregraphConfig.build = 'legacy') is the one-release rollback.
-  const hybrid = buildMode(deps.pregraphConfig ?? {}) === 'hybrid';
-  const startBuild = opts => (hybrid ? startHybridRun : startPregraphRun)(store, user, a.project_id, { config: deps.pregraphConfig, ...(hybrid ? { deps: deps.hybridDeps } : {}), ...opts });
-  const legacyOnly = () => { if (hybrid) fail('HYBRID_BUILD_IS_ONE_RUN_USE_PREGRAPH_START'); };   // stage-only tools exist for the legacy engine only
+  // The hybrid build is the one graph engine (Phase 3, Morpheus Wire Simplification Plan): every build start
+  // goes through startHybridRun; the legacy rollback dispatch was retired with hybrid/mode.mjs.
+  const startBuild = opts => startHybridRun(store, user, a.project_id, { config: deps.pregraphConfig, deps: deps.hybridDeps, ...opts });
   const ingest = async (project_id, after_time_point = null) => {
     const input = await sourceInput(a, deps);
     if (input.bytes) await extractDocument({ file_name: input.file_name }, input.bytes);   // fail fast on an unreadable local file
@@ -313,14 +302,12 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (!task || !['failed', 'in_flight'].includes(task.state)) fail('TASK_NOT_RETRYABLE');
       return { project_id: a.project_id, ...(await startBuild({ retryTaskKey: a.task_key })) };
     }
-    case 'story_atom_timegraph_start': await owned(); legacyOnly(); return { project_id: a.project_id, ...(await startTimeGraphRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
-    case 'story_atom_graphbinding_start': await owned(); legacyOnly(); return { project_id: a.project_id, ...(await startGraphBindingRun(store, user, a.project_id, { config: deps.pregraphConfig })) };
     case 'story_atom_addsource_build': {
       await owned();
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before starting
-      return { project_id: a.project_id, ...(await (hybrid ? startHybridAddSource : startAddSourceBuild)(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps, hybridDeps: deps.hybridDeps })) };
+      return { project_id: a.project_id, ...(await startHybridAddSource(store, user, a, { config: deps.pregraphConfig, deps: ctx.deps, hybridDeps: deps.hybridDeps })) };
     }
-    case 'story_atom_enrich_start': await owned(); return { project_id: a.project_id, ...(await startEnrichmentForMode(store, { project_id: a.project_id, force: a.force === true }, { config: deps.pregraphConfig })) };
+    case 'story_atom_enrich_start': await owned(); return { project_id: a.project_id, ...(await startHybridEnrichment(store, { project_id: a.project_id, force: a.force === true }, { config: deps.pregraphConfig })) };
     case 'story_atom_graph_note_write': await owned(); return writeNote(store, user, a);
     case 'story_atom_graph_note_inbox': await owned(); return startInboxItem(store, user, a, { config: deps.pregraphConfig });
     case 'story_atom_graph_note_investigate': await owned(); return { project_id: a.project_id, ...(await startInvestigation(store, user, a, { config: deps.pregraphConfig })) };

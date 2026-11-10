@@ -1,4 +1,4 @@
-import { mentionClass } from '../../pregraph/skill/mentions.mjs';
+import { mentionClass } from './shared/name-utils.mjs';
 // SAME AS - one identity, one record for media. A node whose semantic relations say same_as another node of its kind is that
 // node (semantics.mjs: nothing is retired or changed). The graph keeps both; the media reads (required media, board inputs,
 // location slices) fold each group into its canonical so a note written on one member reaches the frames that point at

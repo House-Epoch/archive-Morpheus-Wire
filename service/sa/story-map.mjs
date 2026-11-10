@@ -8,7 +8,7 @@ import { resolveTimeOfDay } from './time_points.mjs';
 import { topLocation, BOARD_SIZE } from './media.mjs';
 import { deliveryOfSpeaker } from './media-inputs.mjs';
 import { parseScriptStructure, inferDeliveryFromProseContext } from './script-structure.mjs';
-import { placeKey } from '../../pregraph/skill/merge-rules.mjs';
+import { placeKey } from './shared/name-utils.mjs';
 
 const clean = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const cleanDialogueLine = v => {

@@ -4,7 +4,9 @@
 import { CONFIG } from './model-governor.mjs';
 import { startEngineRun } from '../pregraph_runs.mjs';
 import { setRunSteps, settled, listRuns, isLive } from '../runs.mjs';
-import { HYBRID_STEPS } from './mode.mjs';
+// The one build's step sequence (Phase 3, Morpheus Wire Simplification Plan: this engine is the only graph build;
+// the legacy rollback dispatch in hybrid/mode.mjs was retired and this constant lives with the build it names).
+export const HYBRID_STEPS = Object.freeze(['roster', 'time_graph', 'grouped', 'culture_bind', 'enrich', 'l5', 'l6', 'staging', 'compile', 'write']);
 import { loadHybridInput } from './input.mjs';
 import { markHybridBuilt } from './enrich.mjs';
 
@@ -17,9 +19,9 @@ const defaults = {
 
 const sum = (waves, key) => Object.values(waves ?? {}).reduce((a, w) => a + (Number(w?.[key]) || 0), 0);
 
-export async function startHybridRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, retryAll = false, kind = 'pregraph_build', before = null, deps = {} } = {}) {
+export async function startHybridRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, retryAll = false, kind = 'pregraph_build', before = null, deps = {}, recoveryOnly = false, recoveryOf = null } = {}) {
   const d = { ...defaults, ...deps };
-  return startEngineRun(store, user, project_id, { config, kind, steps: [...HYBRID_STEPS], retryTaskKey, retryAll,
+  return startEngineRun(store, user, project_id, { config, kind, steps: [...HYBRID_STEPS], retryTaskKey, retryAll, recoveryOnly, recoveryOf,
     work: async ({ report, run, config: runConfig }) => {
       setRunSteps(run, HYBRID_STEPS);
       const prior = before ? await before({ run }) : null;
