@@ -15,6 +15,7 @@ import { STATE_KIND } from './validator.mjs';
 import { foldSameAs, personaOf } from './same-as.mjs';
 import { stateConfirmed } from './states.mjs';
 import { castSheet, boardPlace } from './media.mjs';
+import { frameManifest } from './frame-manifest.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -578,6 +579,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
     action: resolvedActionByTp.get(t.id) ?? clean(t.action), dialogue: linesByTp.get(t.id) ?? [],
+    // WP2: the structured visibility contract for this frame (the staging line above is derived text, kept for older readers)
+    frame_manifest: frameManifest(t, { nodes, byId, canonOf, staging: stagingAt }),
   }));
 
   const firstIdx = idxById.get(board[0]) ?? -1;

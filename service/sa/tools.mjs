@@ -24,6 +24,7 @@ import { GRAPH_OPS, runGraphOp } from './graph-ops.mjs';
 import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
 import { compileStoryMap } from './story-map.mjs';
 import { submitFlagForm, FLAG_FORM, groupedFlags } from './flags.mjs';
+import { readFrameManifests } from './frame-manifest.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, setWorkspaceOverrides, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, submitWorkspaceForm, withWorkspaceReadback, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import { styleReference } from './media-inputs.mjs';
@@ -159,13 +160,14 @@ export const TOOLS = [
     description: 'Graph note, path (b) INBOX HANDOFF, for a moderate, larger or complex request: the item goes to the inbox, Postman splits it per level and each level specialist writes its part. Returns inbox_id / run at once; poll story_atom_run {run} for the receipt (deliveries, what each level wrote, changed). You choose this path; small simple notes can use story_atom_graph_note_write.' },
   { name: 'story_atom_graph_note_investigate', annotations: WRITE, inputSchema: GRAPH_NOTE_INVESTIGATE_INPUT,
     description: 'Graph note investigator, launched by the watcher for one flagged node: one LLM call reads the scene around the node and decides attach or open. An attach becomes a correction in the inbox (never a direct write). Returns a run; poll story_atom_run {run} for the verdict.' },
-  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS & TIER 1 MACRO STRUCTURE: list projects, create, open (overview with scenes, cast_roster, location_roster, and start_here), story_map (scenes, 4-cell board_candidates with shot_packet, time_point_cards, cast_roster, location_roster, deterministic indexes: name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report), scenes (scene list or single scene), state_at (point-in-time character look, wardrobe, active states, co-present cast, and dialogue in a scene or time_point), readiness (pre-generation readiness check), or reserve_source_upload (get a signed upload_url/upload_token to PUT/POST a local script file). ' +
+  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECTS & TIER 1 MACRO STRUCTURE: list projects, create, open (overview with scenes, cast_roster, location_roster, and start_here), story_map (scenes, 4-cell board_candidates with shot_packet, time_point_cards, cast_roster, location_roster, deterministic indexes: name_table, where_is, who_with_whom, dialogue_index, state_timeline, readiness_report), scenes (scene list or single scene), state_at (point-in-time character look, wardrobe, active states, co-present cast, and dialogue in a scene or time_point; identity_at gives identity, performer, wardrobe and states), frame_manifest (per time point: who is visible and who plays them, wardrobe, states, screen position, props seen, present but not seen, place, camera; edit it with story_atom_change time_point {time_point, frame_manifest}), readiness (pre-generation readiness check), or reserve_source_upload (get a signed upload_url/upload_token to PUT/POST a local script file). ' +
       'confirm_story: the person confirms the story, only after the pre-graph is complete (GRAPH_NOT_MATURE otherwise). Make-references waits for it. Only the person says yes; never confirm on their behalf. ' +
       'cover: write the project cover straight into Story Atom: cover {media_id}, a picture already linked to this project. Returns cover_media_id. delete_preview checks readiness; delete permanently erases story data after exact confirm_project_id. For a complete project deletion, use studio_projects delete to clean chats and media before the story.',
-    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'story_map', 'scenes', 'state_at', 'readiness', 'reserve_source_upload', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create or file_name for reserve_source_upload.'), project_id: project,
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open', 'story_map', 'scenes', 'state_at', 'frame_manifest', 'readiness', 'reserve_source_upload', 'confirm_story', 'cover', 'delete', 'delete_preview', 'delete_begin', 'delete_commit', 'delete_abort'] }, name: s('Name for create or file_name for reserve_source_upload.'), project_id: project,
       scene_id: s('For scenes or state_at: scene id (e.g. scene_01).'),
       node: s('For state_at: character node id or name.'),
-      time_point: s('For state_at: time point id.'),
+      time_point: s('For state_at or frame_manifest: time point id.'),
+      from: s('For frame_manifest: first time point of a span (at most 12).'), to: s('For frame_manifest: last time point of the span.'),
       include_cards: { type: 'boolean', description: 'For scenes or story_map: include time_point_cards.' },
       include_details: { type: 'boolean', description: 'For scenes or story_map: include full arrays (full time_points/props on scenes, or full board_candidates/time_points/indexes on story_map).' },
       confirm_project_id: s('For permanent story deletion: exact storage project id. Use Studio project deletion to erase chats and media first.'),
@@ -395,6 +397,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       if (a.action === 'scenes') { await owned(); return readScenes(store, a.project_id, { scene_id: a.scene_id, include_cards: a.include_cards === true, include_details: a.include_details === true }); }
       if (a.action === 'state_at') { await owned(); return readStateAt(store, a.project_id, { node: a.node, scene_id: a.scene_id, time_point: a.time_point }); }
       if (a.action === 'readiness') { await owned(); return readReadiness(store, a.project_id); }
+      if (a.action === 'frame_manifest') { await owned(); return readFrameManifests(store, a.project_id, { time_point: a.time_point ?? null, from: a.from ?? null, to: a.to ?? null }); }
       if (a.action === 'confirm_story') {
         const p = await markStoryConfirmed(store, user, a.project_id);
         return { project_id: a.project_id, story_confirmed: storyConfirmed(p), story_confirmed_at: p.story_confirmed_at ?? null };
