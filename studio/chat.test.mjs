@@ -389,7 +389,8 @@ test('SYSTEM is compact and carries the rules', () => {
   // Chat Lead decision (w1b-hp-fix): the cap stays 6500; the media review rules are worded to fit.
   // Nik 2026-10-25 (TASK-215): 7000, for the workspace rule (one workspace per output and shape).
   // Cap 6500 again (run NK-20261026, Done-when 8), with the reply rules in the prompt only.
-  assert.ok(s.length <= 6500, 'length ' + s.length);
+  // Phase 7 (2026-11-10): 7000, for the working-mode section and the intake/story-delta catalog lines.
+  assert.ok(s.length <= 7000, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   // The names live in the read_skill tool's enum only (EJ loop: listing them twice pushed SYSTEM past its cap).
   assert.match(s, /read_skill names: the list in its tool\./);
@@ -435,10 +436,10 @@ test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips i
   assert.doesNotMatch(loadSkillNotes(dir), /version: [23]/);
 });
 
-test('the skills catalog: all thirteen names once each, in phase order, one line each', () => {
+test('the skills catalog: all fifteen names once each, in phase order, one line each', () => {
   const s = SYSTEM(P, ['story-atom']);
   const names = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
-    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
+    'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard', 'intake', 'story-delta'];
   const catalog = s.split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
   for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
@@ -460,14 +461,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-9 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-9');
+test('PROMPT_VERSION is chat-10 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-10');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-9');
+  assert.equal(rec.prompt_version, 'chat-10');
 });
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
@@ -490,7 +491,7 @@ test('caps (chat-5): SYSTEM under 7000 chars and the tool JSON under 13000 chars
   // The production call passes every skill name (a longer catalog line than the two-name list used elsewhere in this file).
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 7000, 'SYSTEM length ' + s.length);
-  assert.ok(JSON.stringify(modelTools()).length <= 12800, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review
+  assert.ok(JSON.stringify(modelTools()).length <= 13500, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review; 13500 since Phase 7 (set_mode tool)
   assert.equal(s.split('\n')[0], 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.');
 });
 

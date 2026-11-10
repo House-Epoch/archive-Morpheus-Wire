@@ -528,10 +528,11 @@ test('text still works when from_message is absent, even with a message in the t
   assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: TREATMENT }]);
 });
 
-test('the build_graph tool JSON stays under the 13000-char cap with from_message', async () => {
+test('the build_graph tool JSON stays under the 13500-char cap with from_message', async () => {
   const { modelTools } = await import('../tools.mjs');
   const json = JSON.stringify(modelTools());
-  assert.ok(json.length < 13000, 'tool JSON length ' + json.length);
+  // 13500 since Phase 7 (2026-11-10): the set_mode tool joined the list; same raise as tools.test.mjs.
+  assert.ok(json.length < 13500, 'tool JSON length ' + json.length);
   assert.match(json, /from_message: true for a script pasted in this message/);
 });
 

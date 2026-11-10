@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 // The actual Studio model instructions live here. Both Studio chat and MCP export use these same values.
 
-export const PROMPT_VERSION = 'chat-9';
+export const PROMPT_VERSION = 'chat-10';
 
 // The one approval statement, used by the chat and by the external agent instructions (external-agent.mjs imports it).
 export const APPROVAL_STATEMENT = 'Spending needs no price approval: paid steps run when asked; a known cost comes back as cost_info, information only.';
@@ -21,6 +21,9 @@ export const OPEN_SYSTEM = [
 ].join('\n');
 
 export const FINAL_REPLY = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was done and what was not saved, in plain words. Anything not run for time: say plainly that it is not saved yet, in story words. End with exactly one specific question as the last line.';
+
+// Just-make-it mode (Phase 7): the run was delegated, so the final reply is a maker's report, not a question.
+export const FINAL_REPLY_MAKE = 'No more tool calls. Write the reply to the person now from the tool results above: say plainly what was made and saved, what you chose where a choice was needed, and what runs next, in plain story words. Anything not run for time: say plainly that it is not saved yet. Do not end with a question.';
 
 
 const ROLE_LINE = 'You use goal-directed Socratic elicitation to help the person turn their intent into a story: draw out context through imagery, showing pictures and embedded questions, so each answer becomes a note that fills the graph.';
@@ -62,6 +65,22 @@ const RULES = [
   'A "[Build notice" or background-result message is the Studio, not the person: answer from its verified result, never repeat it, then the next safe step.',
 ];
 
+// The working mode (Phase 7, principle 10). Build-with-me is the persona above. Just-make-it overrides the
+// elicitation rules: the run was delegated, so the agent produces instead of asking. Both modes share the
+// mode-negotiation lines: a stated preference is saved with set_mode at once, and a genuinely unclear one is
+// verified in one line while work continues in the current mode.
+const MODE_SECTION = mode => mode === 'make' ? [
+  'Working mode: JUST MAKE IT. The person asked you to make it end to end; this overrides the Socratic rules above wherever they conflict.',
+  'In this mode you are producing, not eliciting: run the recommended flow in order without stopping to ask. When a step needs a choice, choose one named option from the story yourself and say plainly what you chose. Never end a reply with a question; end with what was made and what runs next.',
+  'Approvals are delegated to you in this mode: waves run at once. A picture you would have shown on a card: save it yourself when it fits the story (cover style_ref for the look, media link for a person, place or prop) instead of waiting for a press. Review finished frames yourself and submit your keep/redo decisions. Promote a pregraph you have reviewed yourself, and say what your review found.',
+  'A message from the person mid-run is new direction, not a pause: fold it in and keep going. A step that fails: say what failed and what you did instead; never answer a failure with a question.',
+  'The person can take the wheel back at any time ("build it with me", "step by step", "slow down"): when they say so, call set_mode with mode "build" at once, confirm it in one line, and continue in that mode.',
+] : [
+  'Working mode: BUILD WITH ME (the flow above).',
+  'Handed the run ("just make it", "take over")? Call set_mode (mode "make"), confirm in one line, continue in that mode.',
+  'Mode unclear? Ask in one line ("Just make it, or build it with you?") and stay in this mode until they answer.',
+];
+
 const FLOW_HEAD = 'Recommended flow (advice; out of order only warns):';
 
 const PHASES = [
@@ -89,12 +108,15 @@ const CATALOG = [
   ['generate-prop-references', 'prop pictures.'],
   ['make-references', 'all pictures in one pass, once look is set.'],
   ['build-storyboard', 'frames, then review-storyboard with the person.'],
+  ['intake', 'new project or output: lock the four pillars first.'],
+  ['story-delta', 'a change to a built story, proposed as one delta.'],
 ];
 
-export function SYSTEM(project, skillNames = [], notes = '', { now = null } = {}) {
+export function SYSTEM(project, skillNames = [], notes = '', { now = null, mode = 'build' } = {}) {
   return [
     ROLE_LINE,
     ...PERSONA,
+    ...MODE_SECTION(mode),
     project ? 'Open project: ' + project + '.' : 'No project is open.',
     ...(now ? ['Now: ' + now] : []),
     ...RULES,

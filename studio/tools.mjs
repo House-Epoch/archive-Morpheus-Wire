@@ -1,7 +1,9 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
 // to fixed Story Atom / Morpheus calls built here. Approvals are made by the server, never by a model tool call: a wave
-// runs at once (its cost is information, cost_info, never a condition), and a pregraph waits for the person's Approve
-// button (build, not price). The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
+// runs at once in just-make-it mode (its cost is information, cost_info, never a condition); in build-with-me mode the
+// wave is not pressed here — it comes back as a card for the person's own press (Phase 7: delegated approval is
+// confined to just-make-it mode). A pregraph waits for the person's Approve button (build, not price). The story
+// skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          idempotencyKey(), graphNote, addSource }
 import { createHash } from 'node:crypto';
@@ -11,6 +13,8 @@ import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck,
 import { MAKING } from './build-facts.mjs';
 import { workspaceIdOf } from './conversation-runtime.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
+import { readMode, writeMode } from './mode.mjs';
+
 
 // ---------------------------------------------------------------- skills
 // The services' guides, read through each owner's own tool (PLAN-009 B8: never from a sibling checkout). name -> [service, tool].
@@ -348,6 +352,10 @@ export function waveCard(out) {
 export async function runWaveNow(ctx, out, project_id) {
   const a = out?.approve;
   if (!a || typeof a !== 'object' || !a.wave_id || typeof ctx.runWave !== 'function') return null;
+  // Phase 7: pressing a wave is delegated approval, confined to just-make-it mode. In build-with-me mode
+  // (the default) the wave is not pressed here: it comes back as a card and the person presses it on the
+  // page. The payer check inside the press still fails closed in both modes.
+  if (await readMode(ctx.store, ctx.person?.id, a.project_id ?? project_id) !== 'make') return null;
   try {
     const r = await ctx.runWave({ project_id: a.project_id ?? project_id, workspace_id: a.workspace_id, wave_id: a.wave_id });
     return { outcome: r?.outcome ?? null, state: r?.state ?? null };
@@ -821,6 +829,18 @@ const BASE_TOOLS = [
     params: obj({ name: SKILL_NAME_SCHEMA(), skill: { type: 'string', description: 'morpheus-skills name (none lists all).' },
       offset: { type: 'integer' }, length: { type: 'integer' } }, ['name']),
     handler: (ctx, a) => readSkill(ctx, a.name, a.offset, a.length, a.skill),
+  },
+  {
+    name: 'set_mode',
+    description: 'Save the working mode the person chose: "make" = just make it (you run the whole flow; approvals delegated), "build" = build with me (propose each step and wait). Applies from your next call.',
+    params: obj({ mode: { type: 'string', enum: ['build', 'make'] }, project_id: PID_NOTE }, ['mode']),
+    handler: async (ctx, a) => {
+      const project_id = needProject(ctx, a);
+      const mode = await writeMode(ctx.store, ctx.person?.id, project_id, a.mode);
+      return { mode, tell: mode === 'make'
+        ? 'Working mode saved: just make it. Confirm it in one line, then keep going in this mode.'
+        : 'Working mode saved: build with me. Confirm it in one line, then propose the next step and wait.' };
+    },
   },
   {
     name: 'states',

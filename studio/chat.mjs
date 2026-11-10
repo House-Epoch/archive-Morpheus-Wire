@@ -1,7 +1,7 @@
 // The Studio chat: the compact system prompt, stored conversation state, the tool loop, and the OpenAI streaming caller (gpt-6-luna).
 import { createHash, randomUUID } from 'node:crypto';
-import { PROMPT_VERSION, OPEN_SYSTEM, FINAL_REPLY, SYSTEM } from './chat-instructions.mjs';
-export { PROMPT_VERSION, OPEN_SYSTEM, FINAL_REPLY, SYSTEM } from './chat-instructions.mjs';
+import { PROMPT_VERSION, OPEN_SYSTEM, FINAL_REPLY, FINAL_REPLY_MAKE, SYSTEM } from './chat-instructions.mjs';
+export { PROMPT_VERSION, OPEN_SYSTEM, FINAL_REPLY, FINAL_REPLY_MAKE, SYSTEM } from './chat-instructions.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAKING, buildStopped, graphFinished, graphUnfinished } from './build-facts.mjs';
@@ -13,6 +13,8 @@ import { turnLog } from './turn-log.mjs';
 import { createStoryContextCache, storyContext } from './story-context.mjs';
 import { storyWorld } from './chat-tools/fill-fields.mjs';
 import { runSocraticChatBridge } from './socratic-chat-bridge.mjs';
+import { modeBudgets, readMode } from './mode.mjs';
+
 import { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace } from './socratic-workspace-chat.mjs';
 
 export { auditWorkspaceAndGraphGaps, buildExplorePromptsFromContext, buildHubAndSpokePrompt, routeTurnWorkspace };
@@ -1771,7 +1773,7 @@ const within = (work, ms) => {
   return Promise.race([work, late]).finally(() => clearTimeout(handle));
 };
 
-async function runTurn({ person, project, text, attachment = null, files = [], notice = null, cardDecision = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = TOOL_BUDGET_MS, maxToolRounds = TOOL_ROUNDS, toolWaitMs = TOOL_WAIT_MS, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
+async function runTurn({ person, project, text, attachment = null, files = [], notice = null, cardDecision = null, store, ctx, callModel, send: emit = () => undefined, signal, record = async () => undefined, model, maxTurns = null, dispatch = false, skillNames = Object.keys(SKILLS), toolBudgetMs = null, maxToolRounds = null, toolWaitMs = null, deadlineMs = null, mode = null, retryWaits = RETRY_WAITS_MS, clock = Date.now, arrivedAt = null, turnId, log, takeFoldedNotices = () => [] }) {
   const user = person.id;
   // The text the page holds for this turn (N69): the streamed text, with each replace applied as the page applies it (replaceText). The turn's end
   // replaces this text with the canonical one.
@@ -1792,6 +1794,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return { signal: signal ? AbortSignal.any([signal, timer.signal]) : timer.signal, timedOut: () => timer.signal.aborted, done: () => clearTimeout(handle) };
   };
   const stored = await store.readChat(user, project);
+  // Phase 7 (principle 10): the project's working mode — an explicit option wins, else the persisted
+  // record. Budgets the caller did not pass come from the mode (build keeps the shipped constants).
+  // A set_mode call that lands mid-turn rewrites these bindings, so the flip holds from the next call.
+  let turnMode = mode ?? await readMode(store, user, project);
+  {
+    const b = modeBudgets(turnMode);
+    deadlineMs ??= b.deadlineMs; toolBudgetMs ??= b.toolBudgetMs; maxToolRounds ??= b.maxToolRounds;
+    toolWaitMs ??= b.toolWaitMs; maxTurns ??= b.maxTurns;
+  }
+
   // A build notice is answered once per run and step: a repeat (a reload, a second tab) is dropped before any model call.
   // A step folded into a reply stores its key there (notice_keys, N53); old data without keys is caught by the step line the run's replies state.
   if (notice && stepSaid(stored, notice.key)) return { turns: 0, aborted: false, skipped: true, status: 'skipped' };
@@ -1873,7 +1885,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     interviewHost = ctx?.interviewGraphHost;
   }
   if (ctx?.socraticHost) {
-    const deadline = timed(DEADLINE_MS);
+    const deadline = timed(deadlineMs);
     try {
       const architecture = await runSocraticChatBridge({ ctx, person, project, text, turnId, userEntry, entries, notice, store, signal: deadline.signal, send, persist });
       if (architecture) return architecture;
@@ -1966,7 +1978,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   // Read per call: a hold made earlier in this turn is already settled for the next call. A failed read adds nothing.
   // A provider error that streamed no text is retried after a short wait, while the call's deadline (endsBy, ms from the message) leaves room
   // for another call; every try is logged as a retry with its code (N43).
-  const ask = async (extra, tools, sig = signal, stream = true, endsBy = DEADLINE_MS) => {
+  const ask = async (extra, tools, sig = signal, stream = true, endsBy = deadlineMs) => {
     partial = '';
     let heldNotes = [];
     try { heldNotes = await store.readHeld(user, project); } catch { heldNotes = []; }
@@ -1992,7 +2004,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     carried.push(...taken);
     const steps = foldedLines(taken).map(content => ({ role: 'system', content }));
     const imgNote = uploadedImagesNote(entries);
-    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []), ...(imgNote ? [{ role: 'system', content: imgNote }] : []),
+    const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now, mode: turnMode }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []), ...(imgNote ? [{ role: 'system', content: imgNote }] : []),
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
@@ -2253,7 +2265,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const guard = [];
     let r;
     // A call still running at the tool wait ends there: the reply is then written with no tools, inside the deadline.
-    const call = timed(Math.min(toolWaitMs, DEADLINE_MS - FINAL_RESERVE_MS));
+    const call = timed(Math.min(toolWaitMs, deadlineMs - FINAL_RESERVE_MS));
     try {
       const modelToolDefs = interviewHost && interviewPrepared
         ? interviewHost.modelToolsForTurn({ phase: state.phase, ctx, prepared: interviewPrepared })
@@ -2292,7 +2304,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       // A sketch (fill_fields explore) is never skipped for the tool budget: the person asked to see it (Nik 2026-10-25).
       const sketch = isSketchCall(c.name, c.args);
       // A quick save the person asked for runs past the tool budget while the reply still has its room (SAVE_ROOM_MS).
-      const quick = isQuickSave(c.name, c.args) && DEADLINE_MS - elapsed() >= SAVE_ROOM_MS;
+      const quick = isQuickSave(c.name, c.args) && deadlineMs - elapsed() >= SAVE_ROOM_MS;
       // The budget is a boundary, not a cut (Nik 2026-11-03): a call past it still runs. It is not awaited, and its result lands late.
       const pastBudget = (timeUp && !quick) || (outOfTime() && !sketch && !quick);
       send('tool', { id: c.id, name: c.name, args: c.args });
@@ -2303,7 +2315,7 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
         ? interviewHost.runToolForTurn({ ctx: toolCtx, prepared: interviewPrepared, phase: state.phase, name: c.name, args: c.args })
         : runTool(toolCtx, c.name, c.args);
       // A sketch is awaited longer than other tools, never past the final reply's reserve; one still running is stored when it lands.
-      const res = pastBudget ? STILL : await within(work, Math.min(sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed(), DEADLINE_MS - FINAL_RESERVE_MS - elapsed()));
+      const res = pastBudget ? STILL : await within(work, Math.min(sketch ? Math.max(toolWaitMs - elapsed(), SKETCH_WAIT_MS) : toolWaitMs - elapsed(), deadlineMs - FINAL_RESERVE_MS - elapsed()));
       if (res === STILL) {
         // Not awaited: the reply is written now, with a placeholder that says it is still going. The real result is stored when it lands.
         timeUp = true;
@@ -2334,6 +2346,14 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
       }
       // A making stored in this turn is the choice from here on: the NOW line and the fallback question read it (N28).
       const made = landed ? madeHere(c.name, c.args, project) : null;
+      // Phase 7: a set_mode that landed flips this turn's mode from the next model call on: the new
+      // mode's instructions and budgets replace the old ones (the flip is honored mid-conversation).
+      if (landed && c.name === 'set_mode' && (data?.mode === 'build' || data?.mode === 'make') && data.mode !== turnMode) {
+        turnMode = data.mode;
+        const b = modeBudgets(turnMode);
+        deadlineMs = b.deadlineMs; toolBudgetMs = b.toolBudgetMs; maxToolRounds = b.maxToolRounds; toolWaitMs = b.toolWaitMs; maxTurns = b.maxTurns;
+        log({ event: 'mode_change', turn_id: turnId, mode: turnMode });
+      }
       if (made && MAKING.includes(made)) { state = withMaking(state, made); now = state.line; }
       send('tool_result', { id: c.id, ok: landed, text: clean.slice(0, 4000), structured: data });
       await persist(row);
@@ -2344,8 +2364,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   if (!failed && !signal?.aborted && (timeUp || turn >= maxTurns || !lastText.trim())) {
     const started = Date.now();
     let r;
-    const call = timed(DEADLINE_MS);
-    try { r = await ask([{ role: 'system', content: FINAL_REPLY }], [], call.signal, true, DEADLINE_MS); }
+    const call = timed(deadlineMs);
+    try { r = await ask([{ role: 'system', content: turnMode === 'make' ? FINAL_REPLY_MAKE : FINAL_REPLY }], [], call.signal, true, deadlineMs); }
     catch (error) {
       log({ event: 'model_call', turn_id: turnId, model, ms: Date.now() - started, status: signal?.aborted ? 'interrupted' : call.timedOut() ? 'timeout' : 'failed', ...(signal?.aborted || call.timedOut() ? {} : { code: errorCode(error) }) });
       if (signal?.aborted) {
