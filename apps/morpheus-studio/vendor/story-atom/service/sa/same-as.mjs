@@ -14,12 +14,6 @@ const TITLE_TOKENS = new Set([
   'detective', 'det', 'officer', 'ofc', 'sgt', 'sergeant', 'lt', 'lieutenant', 'chief',
   'sir', 'madam', 'madame', 'lady', 'lord', 'king', 'queen', 'prince', 'princess', 'uncle', 'aunt',
 ]);
-const NON_SURNAME_TOKENS = new Set([
-  'alias', 'young', 'younger', 'old', 'older', 'elder', 'child', 'kid', 'teen', 'teenager', 'adult',
-  'baby', 'infant', 'past', 'future', 'present', 'ghost', 'spirit', 'clone', 'double', 'copy', 'voice', 'narrator', 'vo', 'os',
-  's', 'mother', 'father', 'sister', 'brother', 'son', 'daughter', 'companion',
-]);
-const ARTICLES = new Set(['the', 'a', 'an']);
 const DETERMINER_OR_QUANTIFIER_START = new Set([
   'the', 'a', 'an', 'her', 'his', 'their', 'my', 'our', 'your', 'its', 'this', 'that', 'these', 'those',
   'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
@@ -49,7 +43,6 @@ const MODIFIER_WORDS = new Set([
   'male', 'female', 'adult', 'adults', 'young', 'old', 'older', 'elder', 'tall', 'short', 'tiny', 'winged', 'long', 'tailed', 'long-tailed',
   'first', 'second', 'third', 'bridge', 'festival', 'high', 'forest', '1', '2', '3',
 ]);
-const FOLDABLE_OCCUPATION_ROLES = new Set(['stylist', 'barber', 'hairdresser', 'bartender']);
 const PRONOUN_WORDS = new Set(['he', 'she', 'they', 'him', 'her', 'them', 'his', 'their', 'it', 'i', 'me', 'we', 'us', 'you']);
 
 const rawNameTokens = n => {
@@ -81,170 +74,20 @@ export function isRoleOrMentionLabel(nameOrNode) {
   return false;
 }
 
-const charTokens = n => {
-  const toks = rawNameTokens(n);
-  if (toks.length > 1 && DETERMINER_OR_QUANTIFIER_START.has(toks[0])) return toks;
-  while (toks.length > 1 && TITLE_TOKENS.has(toks[0])) toks.shift();
-  return toks;
-};
-
-const isVariantOrDerived = n => Boolean(
-  n?.fields?.identity_of ||
-  (Array.isArray(n?.fields?.born_from) && n.fields.born_from.length) ||
-  (typeof n?.fields?.born_from === 'string' && n.fields.born_from)
-);
-
 const isMixedCaseName = name => {
   const s = String(name ?? '').trim();
   return /[A-Z]/.test(s) && /[a-z]/.test(s);
 };
 
-const isProperNameNode = n => {
-  const name = String(n?.name ?? '').trim();
-  if (!name || isRoleOrMentionLabel(name)) return false;
-  const rawParts = name.replace(/\([^)]*\)/g, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!rawParts.length) return false;
-  return rawParts.every(p => {
-    const cleanP = p.replace(/^[.,]+|[.,]+$/g, '');
-    if (!cleanP) return false;
-    const lower = cleanP.toLowerCase();
-    if (TITLE_TOKENS.has(lower)) return true;
-    return /^[A-Z][a-zA-Z'-]*$/.test(cleanP) && !ROLE_WORDS.has(lower) && !MODIFIER_WORDS.has(lower) && !PREPOSITION_WORDS.has(lower) && !DETERMINER_OR_QUANTIFIER_START.has(lower);
-  });
-};
-
-const refersToTarget = (n, byId) => {
-  if (!isRoleOrMentionLabel(n)) return null;
-  const rels = Array.isArray(n?.fields?._semantic_relations) ? n.fields._semantic_relations : [];
-  const targets = [...new Set(
-    rels
-      .filter(r => r?.relation === 'refers_to' && typeof r.target === 'string' && byId.get(r.target)?.kind === n?.kind && !isRoleOrMentionLabel(byId.get(r.target)))
-      .map(r => r.target)
-  )];
-  if (targets.length === 1 && targets[0] !== n.id) return targets[0];
-  const possMatch = String(n?.name ?? '').trim().match(/^(.+?)[’']s\s+([a-z\s-]+)$/i);
-  if (possMatch && typeof n?.fields?.notes === 'string') {
-    const possWords = new Set(possMatch[1].toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/).filter(Boolean));
-    const groupedIds = [...new Set(
-      [...n.fields.notes.matchAll(/Binding grouped with [^\n(]*\(([a-z0-9_]+)\)/gi)]
-        .map(m => m[1])
-        .filter(tid => {
-          const tNode = byId.get(tid);
-          return tNode && tNode.kind === n.kind && !isRoleOrMentionLabel(tNode) && !rawNameTokens(tNode).some(w => possWords.has(w));
-        })
-    )];
-    if (groupedIds.length === 1 && groupedIds[0] !== n.id) return groupedIds[0];
-  }
-  return null;
-};
-
-const implicitCharTarget = (n, charNodes, byId) => {
-  if (n?.kind !== 'characters' || n?.fields?.identity_of || targetOf(n)) return null;
-  const refTarget = refersToTarget(n, byId);
-  if (refTarget) return refTarget;
-
-  const rawToks = rawNameTokens(n);
-  if (!rawToks.length) return null;
-
-  // 1. Exact case-folded token match ("ROSA VEGA" -> "Rosa Vega"): prefer Mixed-Case node, else earlier id
-  if (!isRoleOrMentionLabel(n)) {
-    const rawKey = rawToks.join(' ');
-    const exactSame = charNodes.filter(m => m.id !== n.id && !m.fields?.identity_of && !isRoleOrMentionLabel(m) && rawNameTokens(m).join(' ') === rawKey);
-    if (exactSame.length > 0) {
-      const pool = [n, ...exactSame].sort((a, b) => {
-        const aMixed = isMixedCaseName(a.name) ? 0 : 1;
-        const bMixed = isMixedCaseName(b.name) ? 0 : 1;
-        if (aMixed !== bMixed) return aMixed - bMixed;
-        const aTp = (a.time_points || []).length, bTp = (b.time_points || []).length;
-        if (bTp !== aTp) return bTp - aTp;
-        return String(a.id).localeCompare(String(b.id));
-      });
-      if (pool[0].id !== n.id) return pool[0].id;
-    }
-  }
-
-  // 2. Role/mention fallback ONLY for singular occupational roles ("the stylist" -> "Julie Hart" when explicitly in description/appearance; "MALE OFFICER" -> "Officer Reed")
-  if (rawToks.length === 2 && ARTICLES.has(rawToks[0]) && FOLDABLE_OCCUPATION_ROLES.has(rawToks[1])) {
-    const roleRe = new RegExp(`\\b${escapeRegExp(rawToks[1])}\\b`, 'i');
-    const byDesc = charNodes.filter(m => m.id !== n.id && !isRoleOrMentionLabel(m) && (
-      roleRe.test(String(m.description ?? '')) ||
-      roleRe.test(String(m.fields?.appearance ?? ''))
-    ));
-    if (byDesc.length === 1) return byDesc[0].id;
-    return null;
-  }
-
-  if (rawToks.join(' ') === 'male officer' || rawToks.join(' ') === 'female officer') {
-    const officers = charNodes.filter(m => m.id !== n.id && rawNameTokens(m)[0] === 'officer' && rawNameTokens(m).length >= 2);
-    if (officers.length === 1) return officers[0].id;
-  }
-
-  if (isRoleOrMentionLabel(n) || isVariantOrDerived(n)) return null;
-  const toks = charTokens(n);
-  if (toks.length !== 1) return null;
-  const single = toks[0];
-  const hasTitle = rawToks.length > 1 && TITLE_TOKENS.has(rawToks[0]);
-
-  // 3. Match against multi-token proper names (first name, or surname when titled)
-  const fullCandidates = charNodes.filter(m => {
-    if (m.id === n.id || isVariantOrDerived(m) || !isProperNameNode(m)) return false;
-    const mToks = charTokens(m);
-    if (mToks.length < 2 || mToks.slice(1).some(t => NON_SURNAME_TOKENS.has(t) || ROLE_WORDS.has(t) || MODIFIER_WORDS.has(t))) return false;
-    if (hasTitle) return mToks.at(-1) === single;
-    return mToks[0] === single;
-  });
-
-  // Deduplicate by case-folded full name so "ROSA VEGA" + "Rosa Vega" count as 1 person
-  const distinctFullKeys = new Set(fullCandidates.map(m => charTokens(m).join(' ')));
-  if (distinctFullKeys.size === 1 && fullCandidates.length >= 1) {
-    const sorted = [...fullCandidates].sort((a, b) => (isMixedCaseName(b.name) ? 1 : 0) - (isMixedCaseName(a.name) ? 1 : 0));
-    const full = sorted[0];
-    if (targetOf(full) !== n.id) return full.id;
-  }
-
-  // 4. Bare surname matching a single titled character ("Reed" -> "Officer Reed")
-  if (!hasTitle && distinctFullKeys.size === 0) {
-    const titled = charNodes.filter(m => {
-      if (m.id === n.id || isVariantOrDerived(m) || isRoleOrMentionLabel(m)) return false;
-      const mRaw = rawNameTokens(m);
-      return mRaw.length === 2 && TITLE_TOKENS.has(mRaw[0]) && mRaw[1] === single;
-    });
-    const distinctTitled = new Set(titled.map(m => rawNameTokens(m).join(' ')));
-    if (distinctTitled.size === 1 && titled.length >= 1) {
-      return titled[0].id;
-    }
-  }
-
-  return null;
-};
-
-/** id -> canonical id: follows same_as to a node of the same kind, up to a loop or a missing node. Ids with no group map to themselves. */
+/**
+ * id -> canonical id: follows STORED same_as relations to a node of the same kind, up to a loop or a missing node. Ids with no group
+ * map to themselves. WP1 (spec 2026-11-09): nothing else folds identity on a read. Name heuristics, character-to-character born_from
+ * and the born_from field no longer fold; a project written before this keeps its folds through the one-off migration
+ * (migrations/same-as-heuristic.mjs), which stores each as same_as with basis: migrated_heuristic. `edges` is kept for callers.
+ */
 export function sameAsCanon(nodes, edges = []) {
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const charNodes = nodes.filter(n => n?.kind === 'characters');
-  const bornParent = new Map();
-  for (const e of edges || []) {
-    if (e?.edge_type && e.edge_type !== 'born_from') continue;
-    if (e?.relation && e.relation !== 'born_from' && e.relation !== 'same_as') continue;
-    const childId = e.child_id ?? e.from_id;
-    const parentId = e.parent_id ?? e.to_id;
-    const child = byId.get(childId);
-    const par = byId.get(parentId);
-    if (!child || !par || child.kind !== 'characters' || par.kind !== 'characters') continue;
-    if (child.fields?.identity_of) continue;
-    // Never fold a proper-named character into a role/mention label, and keep role/kinship mentions (like "her mother") separate from polluting canonical proper-name aliases unless explicitly same_as
-    if (!isRoleOrMentionLabel(child) && isRoleOrMentionLabel(par)) continue;
-    bornParent.set(child.id, par.id);
-  }
-  const fieldBornParent = n => {
-    if (n?.kind !== 'characters' || n.fields?.identity_of) return null;
-    const bf = asIds(n.fields?.born_from)[0];
-    const par = bf ? byId.get(bf) : null;
-    if (!par || par.kind !== 'characters') return null;
-    if (!isRoleOrMentionLabel(n) && isRoleOrMentionLabel(par)) return null;
-    return bf;
-  };
-  const nextOf = n => targetOf(n) ?? bornParent.get(n?.id) ?? fieldBornParent(n) ?? implicitCharTarget(n, charNodes, byId);
+  const nextOf = n => targetOf(n);
   const order = new Map(nodes.map((n, i) => [n.id, i]));
   const canon = new Map();
   for (const n of nodes) {
@@ -342,7 +185,7 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
         else if (k === 'sheet' && row.fields.sheet === 'skip' && !empty(v) && v !== 'skip') row.fields.sheet = v;
       }
     }
-    for (const k of ['parent', 'of_node', 'worn_by', 'identity_of']) if (row.fields[k] !== undefined) row.fields[k] = mapIds(row.fields[k]);
+    for (const k of ['parent', 'of_node', 'worn_by', 'identity_of', 'persona_of']) if (row.fields[k] !== undefined) row.fields[k] = mapIds(row.fields[k]);
     if (row.fields.parent === id) delete row.fields.parent;
     if (row.fields.parent !== undefined && empty(head.fields?.parent)) lent.add(id);
     if (rest.length) {
@@ -367,153 +210,34 @@ export function foldSameAs(nodes, timePoints = [], edges = []) {
   return { nodes: folded, timePoints: tps, canonOf };
 }
 
-function escapeRegExp(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-const _aliasCache = new WeakMap();
-
-export function buildParentAliasMap(nodes = [], edges = []) {
-  if (Array.isArray(nodes) && nodes.length > 0) {
-    const cached = _aliasCache.get(nodes);
-    if (cached && cached.edgesLen === (edges?.length ?? 0)) return cached.aliasToParent;
-  }
-  const { nodes: folded } = foldSameAs(nodes, [], edges);
-  const chars = folded.filter(n => n?.kind === 'characters' && n?.name && !isRoleOrMentionLabel(n));
-  const canonicalLowerNames = new Set(chars.map(c => String(c.name).trim().toLowerCase()));
-  const aliasToParent = new Map();
-
-  const isSafeProperAlias = alias => {
-    const trimmed = String(alias || '').trim();
-    if (!trimmed || trimmed.length < 2) return false;
-    if (isRoleOrMentionLabel(trimmed)) return false;
-    if (/(?:'s|’s)\b/i.test(trimmed)) return false;
-    if (!/^[A-Z]/.test(trimmed)) return false;
-    return true;
-  };
-
-  for (const c of chars) {
-    const parentName = String(c.name).trim();
-    if (/(?:'s|’s)\b/i.test(parentName)) continue;
-    for (const alias of c.folded_names || []) {
-      const trimmed = String(alias || '').trim();
-      if (isSafeProperAlias(trimmed) && trimmed.toLowerCase() !== parentName.toLowerCase()) {
-        aliasToParent.set(trimmed.toLowerCase(), { alias: trimmed, parentName });
-      }
-    }
-    const also = c.fields?.also_known_as;
-    const alsoList = Array.isArray(also) ? also : typeof also === 'string' ? [also] : [];
-    for (const alias of alsoList) {
-      const trimmed = String(alias || '').trim();
-      if (isSafeProperAlias(trimmed) && trimmed.toLowerCase() !== parentName.toLowerCase()) {
-        aliasToParent.set(trimmed.toLowerCase(), { alias: trimmed, parentName });
-      }
-    }
-  }
-
-  const tokenCounts = new Map();
-  for (const c of chars) {
-    if (!isProperNameNode(c)) continue;
-    const parentName = String(c.name).trim();
-    const parts = parentName.split(/\s+/).filter(Boolean);
-    if (parts.length < 2) continue;
-    const nonTitleParts = parts.filter(p => !TITLE_TOKENS.has(p.replace(/[.,]/g, '').toLowerCase()));
-    const first = (nonTitleParts[0] ?? parts[0]).replace(/[.,]/g, '');
-    const last = parts[parts.length - 1].replace(/[.,]/g, '');
-    const candidates = [];
-    if (first.length >= 2 && isSafeProperAlias(first) && !TITLE_TOKENS.has(first.toLowerCase())) candidates.push(first);
-    if (last.length >= 2 && isSafeProperAlias(last) && last.toLowerCase() !== first.toLowerCase() && !TITLE_TOKENS.has(last.toLowerCase())) candidates.push(last);
-    for (const tok of candidates) {
-      const key = tok.toLowerCase();
-      if (canonicalLowerNames.has(key)) continue;
-      const list = tokenCounts.get(key) || [];
-      list.push({ alias: tok, parentName });
-      tokenCounts.set(key, list);
-    }
-    // Also register common title+surname forms ("Ms. Vega", "Mr. Russo", "Mrs. Bell", "Dr. Shah", "Officer Reed")
-    if (last.length >= 2 && isSafeProperAlias(last)) {
-      for (const title of ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'Officer', 'Commander', 'Captain']) {
-        const titledAlias = `${title} ${last}`;
-        const key = titledAlias.toLowerCase();
-        if (key === parentName.toLowerCase()) continue;
-        const list = tokenCounts.get(key) || [];
-        list.push({ alias: titledAlias, parentName });
-        tokenCounts.set(key, list);
-      }
-    }
-  }
-  for (const [key, list] of tokenCounts.entries()) {
-    const distinctParents = new Set(list.map(x => x.parentName.toLowerCase()));
-    if (distinctParents.size === 1 && !aliasToParent.has(key)) {
-      aliasToParent.set(key, list[0]);
-    }
-  }
-
-  if (Array.isArray(nodes) && nodes.length > 0) {
-    _aliasCache.set(nodes, { edgesLen: edges?.length ?? 0, aliasToParent, folded });
-  }
-  return aliasToParent;
-}
-
 /**
- * Rule 2 & Rule 3:
- * - Swaps child/short-name mentions for the canonical parent character name in
- *   unquoted narrative/action text sent to a model.
- * - Single-pass replacement (never compounds, never swaps common/role words).
- * - Never alters text inside double quotes ("..." or “...”) so dialogue stays
- *   word for word.
+ * A speaker cue as the graph names it. Only an exact (case-insensitive) node name counts, and only a STORED same_as moves it to its
+ * canonical's name; a first name, surname, title or role word is never swapped for another person's name (WP1). A suffix such as
+ * (V.O.) is kept. Anything else is returned as written.
  */
-export function swapMentionsToParent(text, nodes = [], edges = []) {
-  if (!text || typeof text !== 'string') return text;
-  const aliasMap = buildParentAliasMap(nodes, edges);
-  if (!aliasMap.size) return text;
-
-  const entries = Array.from(aliasMap.values()).sort((a, b) => b.alias.length - a.alias.length);
-  const combinedRe = new RegExp(
-    `\\b(${entries.map(e => escapeRegExp(e.alias)).join('|')})('s|’s)?\\b`,
-    'gi'
-  );
-
-  const parts = text.split(/("[^"]*"|“[^”]*”)/g);
-  return parts
-    .map((segment, idx) => {
-      if (idx % 2 === 1) return segment;
-      return segment.replace(combinedRe, (fullMatch, matchedWord, poss, offset, wholeStr) => {
-        const hit = aliasMap.get(String(matchedWord).toLowerCase());
-        if (!hit) return fullMatch;
-        const { alias, parentName } = hit;
-        if (poss && /(?:'s|’s)\b/i.test(parentName)) return fullMatch;
-        const pParts = parentName.split(/\s+/).filter(Boolean);
-        const firstIdx = pParts.findIndex(p => p.replace(/[.,]/g, '').toLowerCase() === alias.toLowerCase());
-        if (firstIdx > 0) {
-          const beforeStr = pParts.slice(0, firstIdx).map(escapeRegExp).join('\\s+');
-          const beforeSlice = wholeStr.slice(0, offset);
-          if (new RegExp(`\\b${beforeStr}\\s+$`, 'i').test(beforeSlice)) return fullMatch;
-        }
-        if (firstIdx >= 0 && firstIdx < pParts.length - 1) {
-          const afterStr = pParts.slice(firstIdx + 1).map(escapeRegExp).join('\\s+');
-          const afterSlice = wholeStr.slice(offset + fullMatch.length);
-          if (new RegExp(`^\\s+${afterStr}\\b`, 'i').test(afterSlice)) return fullMatch;
-        }
-        return `${parentName}${poss || ''}`;
-      });
-    })
-    .join('');
-}
-
 export function canonicalSpeakerName(speaker, nodes = [], edges = []) {
   if (!speaker || typeof speaker !== 'string') return speaker;
   const raw = speaker.trim();
   const suffixMatch = raw.match(/(\s*\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D|off|voiceover)[^)]*\)\s*)$/i);
   const suffix = suffixMatch ? suffixMatch[1] : '';
   const base = suffix ? raw.slice(0, raw.length - suffix.length).trim() : raw;
-  const aliasMap = buildParentAliasMap(nodes, edges);
-  const hit = aliasMap.get(base.toLowerCase());
-  if (hit) return `${hit.parentName}${suffix}`;
-  const cachedFolded = (Array.isArray(nodes) && _aliasCache.get(nodes)?.folded) || foldSameAs(nodes, [], edges).nodes;
-  const exact = cachedFolded.find(
-    n => n?.kind === 'characters' && !isRoleOrMentionLabel(n) && String(n.name || '').trim().toLowerCase() === base.toLowerCase()
-  );
-  if (exact) return `${String(exact.name).trim()}${suffix}`;
-  return speaker;
+  const chars = nodes.filter(n => n?.kind === 'characters' && !n.fields?._retired && String(n.name || '').trim().toLowerCase() === base.toLowerCase());
+  if (chars.length !== 1) return speaker;
+  const canonOf = sameAsCanon(nodes, edges);
+  const head = nodes.find(n => n.id === canonOf(chars[0].id)) ?? chars[0];
+  return `${String(head.name).trim()}${suffix}`;
+}
+
+/**
+ * WP1: who plays this on-screen identity. Read from the stored persona_of relation (physical, revealed_at) or, failing that,
+ * fields.persona_of. Ids go through canonOf (stored same_as only). Null when the node is not a persona of another character.
+ */
+export function personaOf(node, canonOf = x => x) {
+  if (!node || node.kind !== 'characters') return null;
+  const rel = (Array.isArray(node.fields?._semantic_relations) ? node.fields._semantic_relations : []).find(r => r?.relation === 'persona_of' && typeof r.target === 'string');
+  const target = rel?.target ?? (typeof node.fields?.persona_of === 'string' && node.fields.persona_of ? node.fields.persona_of : null);
+  if (!target) return null;
+  const performer = canonOf(target);
+  if (!performer || performer === canonOf(node.id)) return null;
+  return { performer, physical: rel?.physical ?? null, revealed_at: rel?.revealed_at ?? null };
 }

@@ -46,7 +46,7 @@ export function buildStateForm(graph = null) {
 export async function submitStateForm(store, { project_id, entries, written_by = 'system' }) {
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
-  const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
+  const flag = async (kind, node, message) => { const f = await raiseFlag(store, { project_id, kind, node, message }); if (f.id) flags.push(f.id); };
   // refused before any write: a location state that says only time of day or lighting (the same check again below, per entry)
   for (const raw of asList(entries)) {
     const { entry: e0, values } = splitEntry(STATE_KIND, raw, graph, STATE_FIELDS);

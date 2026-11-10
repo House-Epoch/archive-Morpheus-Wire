@@ -4,6 +4,7 @@
 // Time of day is set only when stated and holds until the next stated change (02, 10): an empty time_of_day carries
 // over from the last time point that states one.
 // CAST billing is counted by code from the time points, never filled by the agent.
+import { agentManifest } from './frame-manifest.mjs';
 import { splitEntry, asEntry, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
 import { loadGraph } from './validator.mjs';
 import { raiseFlag } from './flags.mjs';
@@ -27,9 +28,10 @@ export const TIME_POINT_FIELDS = Object.freeze({
   time_of_day: { type: 'enum', enum: TIME_OF_DAY, description: 'Only when the text states or plainly shows it; empty = carries over from the last stated one.' },
   staging: { type: 'text', description: 'Camera framing, blocking, or shot staging notes for this moment (e.g. wide establishing shot, close-up over shoulder).' },
   lane: { type: 'text', description: 'The story-time or concurrency lane this sequential moment belongs to (e.g., main, parallel, flashback, flashforward, dream, memory, frame, or a named lane).' },
+  frame_manifest: { type: 'object', description: 'WP2: who and what the frame shows: {place:{node,room}, camera:{shot,angle,pose}, visible:[{node, performer, wardrobe, states, screen_position, facing, posture, coverage, occluded, speaking}], props_visible, present_not_visible}. Stored as source "agent" and used for this frame instead of the staging; null clears it.' },
 });
 // time_of_day empty is the normal "carries over" case, never an empty-field flag
-const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
+export const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
 const CONTROL_KEYS = ['time_point', 'text', 'after_time_point', 'create', 'delete', 'retire', '_created_tp'];
 
 export function buildTimePointForm(graph = null) {
@@ -175,7 +177,7 @@ export async function submitTimePointForm(store, { project_id, entries }) {
   await precreateTimePoints(store, { project_id, entries: list });
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
-  const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
+  const flag = async (kind, node, message) => { const f = await raiseFlag(store, { project_id, kind, node, message }); if (f.id) flags.push(f.id); };
 
   for (const [index, raw] of list.entries()) {
     const { entry: e0 } = asEntry(raw);
@@ -200,7 +202,7 @@ export async function submitTimePointForm(store, { project_id, entries }) {
 
     const dNorm = normalizeTimePointDialogueInput(e0.dialogue, e0.delivery);
     const skip = known
-      ? [...CONTROL_KEYS, ...(dNorm.hasDialogue ? ['dialogue'] : [])]
+      ? [...CONTROL_KEYS, 'frame_manifest', ...(dNorm.hasDialogue ? ['dialogue'] : [])]
       : ['time_point', ...(dNorm.hasDialogue ? ['dialogue'] : [])];
     const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip });
     if (dNorm.bad.length) lines.push(noteLine('dialogue', dNorm.bad));
@@ -213,6 +215,11 @@ export async function submitTimePointForm(store, { project_id, entries }) {
         patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' || k === 'staging' || k === 'lane'
           ? (isEmpty(v) ? null : v)
           : (v ?? []);
+      }
+      if ('frame_manifest' in e0) {
+        const fm = agentManifest(e0.frame_manifest, graph, tp);
+        lines.push(...fm.lines);
+        if (fm.value !== undefined) patch.frame_manifest = fm.value;
       }
       if (typeof e0.text === 'string' && e0.text.trim()) {
         patch.text = e0.text.trim();

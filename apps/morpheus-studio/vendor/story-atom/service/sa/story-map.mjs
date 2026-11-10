@@ -3,7 +3,7 @@
 // mention smoothing), evaluates scored 4-cell sliding windows inside each scene, folds same_as and born_from character
 // aliases, unifies dialogue ownership across screenplay structure + dialogue nodes + time_point.dialogue, and enforces
 // true sentence + dialogue closure for `complete_beat`.
-import { foldSameAs, swapMentionsToParent, canonicalSpeakerName, isRoleOrMentionLabel } from './same-as.mjs';
+import { foldSameAs, canonicalSpeakerName, isRoleOrMentionLabel } from './same-as.mjs';
 import { resolveTimeOfDay } from './time_points.mjs';
 import { topLocation, BOARD_SIZE } from './media.mjs';
 import { deliveryOfSpeaker } from './media-inputs.mjs';
@@ -178,7 +178,7 @@ export function locationLookText(n) {
 }
 
 /**
- * Resolves born_from and identity_of character aliases to their canonical root character node id.
+ * Resolves identity_of age variants (and stored same_as, through canonOf) to their canonical root character node id.
  */
 export function buildCastRootMap(nodes = [], edges = [], canonOf = x => x) {
   const byId = new Map(nodes.map(n => [n.id, n]));
@@ -190,11 +190,8 @@ export function buildCastRootMap(nodes = [], edges = [], canonOf = x => x) {
       aliasOf.set(n.id, canonOf(n.fields.identity_of));
     }
   }
-  for (const e of edges) {
-    if (e.relation && e.relation !== 'born_from' && e.edge_type && e.edge_type !== 'born_from') continue;
-    const child = canonOf(e.child_id ?? e.from_id), parent = canonOf(e.parent_id ?? e.to_id);
-    if (child !== parent && isCast(child) && isCast(parent) && !aliasOf.has(child)) aliasOf.set(child, parent);
-  }
+  // WP1 (spec 2026-11-09): a character-to-character born_from edge is no longer an identity fold; only stored same_as (canonOf) and
+  // the age-variant identity_of above join two cast nodes. `edges` stays in the signature for callers.
   const rootOf = id => {
     const cId = canonOf(id);
     if (!isCast(cId)) return cId;

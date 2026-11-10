@@ -12,9 +12,10 @@ import { getWorkspace } from './workspaces.mjs';
 import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
-import { foldSameAs, swapMentionsToParent, canonicalSpeakerName } from './same-as.mjs';
+import { foldSameAs, personaOf } from './same-as.mjs';
 import { stateConfirmed } from './states.mjs';
 import { castSheet, boardPlace } from './media.mjs';
+import { frameManifest } from './frame-manifest.mjs';
 
 const LOCATION = 'locations';
 const CAST = 'characters';
@@ -406,7 +407,6 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const { rawNodes, rawTps } = applyWorkspaceOverrides(ws, baseNodes, baseTps);
   const { nodes, timePoints: tps, canonOf } = foldSameAs(rawNodes, rawTps, edges);
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const swapProse = txt => swapMentionsToParent(txt, rawNodes, edges);
   const orderedTps = [...tps].sort((a, b) => ((a.order ?? 0) - (b.order ?? 0)) || String(a.id).localeCompare(String(b.id)));
   const scriptStructure = parseScriptStructure({ sources, timePoints: orderedTps });
   const scriptBlocksByTp = new Map();
@@ -436,7 +436,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   };
   const semanticDialogueSpeaker = (matches, tpId, explicitSpeaker = null) => {
     const explicit = clean(explicitSpeaker) ?? (matches.length === 1 ? clean(matches[0].fields?.speaker) : null);
-    if (explicit) return canonicalSpeakerName(explicit, rawNodes, edges);
+    // WP1: the speaker cue goes to the model exactly as stored (no name swap, not even through same_as); the node link is in the graph
+    if (explicit) return explicit;
     if (matches.length !== 1) return undefined;
     const actor = semanticActor(matches[0], 'spoken_by', tpId);
     return actor.state === 'resolved' ? actor.name : undefined;
@@ -574,10 +575,12 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const lineAt = t => momentStaging(t, t => stagingLine(stagingAt.get(t.id), id => clean(byId.get(id)?.name) ?? id,
     id => outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], new Set([t.id]))[0]?.appearance ?? null));
   const time_points = rows.map(t => ({
-    time_point: t.id, source: swapProse(clean(t.text) ?? ''), location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}), ...(clean(t.lane) ? { lane: clean(t.lane) } : {}),
+    time_point: t.id, source: clean(t.text) ?? '', location: t.location ?? null, ...(lineAt(t) ? { staging: lineAt(t) } : {}), ...(clean(t.lane) ? { lane: clean(t.lane) } : {}),
     ...(t.location && t.location !== place ? { parent_location: place, sublocation_name: clean(byId.get(t.location)?.name) ?? t.location } : {}),
     time_of_day: clean(t.time_of_day), cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST), props: asIds(t.props).filter(id => byId.get(id)?.kind === PROP),
-    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)), dialogue: linesByTp.get(t.id) ?? [],
+    action: resolvedActionByTp.get(t.id) ?? clean(t.action), dialogue: linesByTp.get(t.id) ?? [],
+    // WP2: the structured visibility contract for this frame (the staging line above is derived text, kept for older readers)
+    frame_manifest: frameManifest(t, { nodes, byId, canonOf, staging: stagingAt }),
   }));
 
   const firstIdx = idxById.get(board[0]) ?? -1;
@@ -589,8 +592,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const toContextTp = (t, extra = {}) => ({
     time_point: t.id,
     ...extra,
-    source: swapProse(clean(t.text) ?? ''),
-    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)),
+    source: clean(t.text) ?? '',
+    action: resolvedActionByTp.get(t.id) ?? clean(t.action),
     dialogue: linesByTp.get(t.id) ?? [],
     cast: asIds(t.cast).filter(id => byId.get(id)?.kind === CAST),
     context_only: true,
@@ -626,8 +629,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const cutSummary = t => ({
     time_point: t.id,
     location: topLocation(t.location || null, byId) ?? t.location ?? null,
-    source: swapProse(clean(t.text) ?? ''),
-    action: swapProse(resolvedActionByTp.get(t.id) ?? clean(t.action)),
+    source: clean(t.text) ?? '',
+    action: resolvedActionByTp.get(t.id) ?? clean(t.action),
   });
   const prevWs = wsFirst > 0 ? tpById.get(ws.time_points[wsFirst - 1]) : null;
   const cut_from = prevWs && (idxById.get(prevWs.id) !== firstIdx - 1 || !sameScene(prevWs)) ? cutSummary(prevWs) : null;
@@ -655,7 +658,18 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   const aliasField = id => (byId.get(id)?.same_as_members?.length ? { same_as_members: byId.get(id).same_as_members } : {});
   // Each cast member carries its sheet field (castSheet: a media id, "skip", or null): the storyboard's one gate.
   const withOutfits = (e, id) => { const o = outfitsOnBoard(nodes, [id, ...(byId.get(id)?.same_as_members || [])], inBoard); return o.length ? { ...e, outfits: o } : e; };
-  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...(groupSize(byId.get(id)) ? { people: groupSize(byId.get(id)) } : {}), ...aliasField(id) }, id), [id, ...worn(id)]), id));
+  // WP1 persona: the on-screen identity keeps its own name in every text; the entry carries who plays it (performer). A board at or
+  // across the reveal (revealed_at) carries both references, the persona's and the performer's.
+  const boardIdx = board.map(id => idxById.get(id) ?? -1);
+  const personaField = id => {
+    const p = personaOf(byId.get(id), canonOf);
+    if (!p || byId.get(p.performer)?.kind !== CAST) return {};
+    const at = p.revealed_at ? idxById.get(p.revealed_at) : undefined;
+    const reveal = at !== undefined && at >= Math.min(...boardIdx) && at <= Math.max(...boardIdx);
+    return { performer: p.performer, performer_name: clean(byId.get(p.performer)?.name) ?? p.performer, ...(p.physical ? { physical: p.physical } : {}), revealed_at: p.revealed_at ?? null,
+      ...(reveal ? { reveal: true, references: [id, p.performer], performer_sheet: castSheet(byId.get(p.performer)) } : {}) };
+  };
+  const cast = billed.map((id, i) => withOutfits(withStates(withMotion({ node: id, name: clean(byId.get(id)?.name) ?? id, billing: i + 1, sheet: castSheet(byId.get(id)), ...(groupSize(byId.get(id)) ? { people: groupSize(byId.get(id)) } : {}), ...aliasField(id), ...personaField(id) }, id), [id, ...worn(id)]), id));
   const props = [...new Set(time_points.flatMap(t => t.props))].map(id => withStates({ node: id, name: clean(byId.get(id)?.name) ?? id, connections: count(id, 'props'), ...aliasField(id) }, [id]));
   const subs = place ? nodes.filter(n => n.kind === LOCATION && n.id !== place && topLocation(n.id, byId) === place).map(n => ({ node: n.id, connections: count(n.id, 'location') })) : [];
   const placeLook = n => ({ ...(clean(n.fields?.lighting) ? { lighting: clean(n.fields.lighting) } : {}), ...(clean(n.fields?.weather) ? { weather: clean(n.fields.weather) } : {}),

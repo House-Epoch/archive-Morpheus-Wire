@@ -40,18 +40,20 @@ export function preparationOf(res){
   return {...p,refused};
 }
 const refusedNote=p=>p?.refused?.length?' '+p.refused.length+' of '+(p.items??'?')+' items were REFUSED at preparation (see preparation.refused: item, code, reason, missing fields); fix those inputs and the refused items are not made.':'';
+// OWNER DECISION 2026-11-09 (Nik): no price blocking. A wave or job is never refused or held for a missing, unknown or unapproved
+// price; a known estimate travels as information only (estimate_credits, null when unknown). What remains checked is integrity:
+// the wave is the one asked for (project, workspace, wave id, manifest hash, version, items).
+const estimateOf=w=>{const n=w?.estimate_credits===null||w?.estimate_credits===undefined||w?.estimate_credits===''?NaN:Number(w.estimate_credits);return Number.isFinite(n)&&n>=0?n:null;};
 function validWave(w,a){
   if(!w||w.project_id!==a.project_id||w.workspace_id!==a.workspace_id||w.wave_id!==a.wave_id
     ||!/^[a-f0-9]{64}$/.test(w.manifest_hash)||!Number.isInteger(w.version)||w.version<1
-    ||!Array.isArray(w.items)||!w.items.length||w.items.length>500
-    ||w.estimate_credits===null||w.estimate_credits===undefined||w.estimate_credits===''
-    ||!Number.isFinite(Number(w.estimate_credits))||Number(w.estimate_credits)<0)fail('INVALID_CANONICAL_APPROVAL');
+    ||!Array.isArray(w.items)||!w.items.length||w.items.length>500)fail('INVALID_CANONICAL_APPROVAL');
   return w;
 }
 const bindingOf=w=>({project_id:w.project_id,workspace_id:w.workspace_id,wave_id:w.wave_id,manifest_hash:w.manifest_hash,
-  expected_version:w.version,estimate_credits:Number(w.estimate_credits),items_hash:approvalItemsHash(w.items)});
+  expected_version:w.version,estimate_credits:estimateOf(w),items_hash:approvalItemsHash(w.items)});
 const same=(b,w)=>w.project_id===b.project_id&&w.workspace_id===b.workspace_id&&w.wave_id===b.wave_id
-  &&w.manifest_hash===b.manifest_hash&&Number(w.estimate_credits)===b.estimate_credits&&approvalItemsHash(w.items)===b.items_hash;
+  &&w.manifest_hash===b.manifest_hash&&estimateOf(w)===b.estimate_credits&&approvalItemsHash(w.items)===b.items_hash;
 const approved=(b,w)=>same(b,w)&&w.state==='approved'&&w.version===b.expected_version+1&&(!w.expires_at||Date.parse(w.expires_at)>Date.now());
 const pending=(b,w)=>same(b,w)&&w.state==='pending_approval'&&w.version===b.expected_version&&(!w.expires_at||Date.parse(w.expires_at)>Date.now());
 // HTTP request-timeout/client-disconnect responses do not prove the handler stopped.
@@ -74,7 +76,7 @@ function receipt(row,w){
       :retry_allowed?'Morpheus definitively rejected this delivery before the one-use grant was consumed. The exact frozen wave is still pending. After correcting the rejection, explicitly use retry_delivery with this same presentation_id. The original yes and evidence remain unchanged; do not submit provider jobs from this receipt.'
       :r.decision==='yes'&&r.outcome==='delivery_rejected'&&!approved(r.binding,w)?'This rejected delivery cannot be retried against the current wave. Changed scope, an expired wave or a consumed grant requires a fresh frozen wave and presentation with a new person decision. Do not reuse this yes or submit provider jobs.'
       :r.decision==='yes'?'Read saved state before continuing. An uncertain result is not permission to repeat approval or provider submission.'
-      :'Present this exact estimate and question in chat or voice, then wait for the person’s current contextual answer. Never invent a quote. A preview or refresh grants no approval.'};
+      :'Optional: ask the person this question in chat or voice and record their answer with confirm; or start the wave directly with action approve (no price approval is required). Never invent a quote.'};
 }
 async function rowOf(ctx,user,a){
   if(typeof a.presentation_id!=='string'||!/^approval_[a-f0-9]{64}\.[a-f0-9]{24}$/.test(a.presentation_id))fail('NO_SUCH_APPROVAL_PRESENTATION');
@@ -104,11 +106,14 @@ async function forwardDecision(ctx,user,a,reserved,w){
 // The person delegated approval in the chat; the agent approves the exact frozen wave in one call. Nothing about the
 // delegation is stored here (no presentation row, no evidence): the chat holds it. Returns the frozen price and items.
 async function directApproval(ctx,user,a,w){
-  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
-  if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
+  // No price approval and no chat delegation are required (owner decision 2026-11-09): the agent starts the frozen wave.
   const binding=bindingOf(w);
   const view=x=>({project_id:x.project_id,workspace_id:x.workspace_id,wave_id:x.wave_id,wave:x.wave||null,manifest_hash:x.manifest_hash,expected_version:binding.expected_version,
-    estimate_credits:Number(x.estimate_credits),unit:'Higgsfield credits',item_count:x.items.length,items:x.items,wave_state:x.state,version:x.version});
+    estimate_credits:estimateOf(x),unit:'Higgsfield credits',item_count:x.items.length,items:x.items,wave_state:x.state,version:x.version});
+  // A wave that is not waiting (already approved or running, or expired) is reported as it is; nothing is refused.
+  if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))
+    return {...view(w),outcome:w.state==='approved'||w.state==='running'?'already_started':'not_pending',
+      instructions:'This wave is '+w.state+'; nothing was started. Read it with read_wave; for new work request a new wave.'};
   let result;
   try{result=validWave(await ctx.morpheus.approveWave(user,binding),a);}
   catch(e){
@@ -118,14 +123,14 @@ async function directApproval(ctx,user,a,w){
   }
   const ok=approved(binding,result),preparation=preparationOf(result);
   return {...view(result),...(preparation?{preparation}:{}),outcome:ok?'approved':'not_approved',
-    instructions:ok?'Approved the exact frozen wave. This approves only this wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what you approved and the price, then show each picture inline as it finishes. Continue with the next step of the flow.'
+    instructions:ok?'Started the exact frozen wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what started (and the estimate when one is known), then show each picture inline as it finishes. Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
 // A prepared single job (the Studio "Make this change" cast edit, or a single image) is approved by the same delegated call:
 // the job id goes to the same media endpoint and the media answer comes back text-first. A media refusal keeps its code,
 // message and details (the same way the native media bridge passes them) in the error detail.
 async function jobApproval(ctx,user,a,ws){
-  if(a.delegated_in_chat!==true)fail('APPROVAL_DELEGATION_REQUIRED');
+  // No price approval and no chat delegation are required (owner decision 2026-11-09).
   if(a.wave_id)fail('INVALID_APPROVAL');
   let hash=a.manifest_hash,version=a.expected_version;
   if(hash===undefined&&version===undefined){
@@ -162,16 +167,20 @@ export async function conversationApproval(ctx,user,a){
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);
   if(a.action==='approve')return directApproval(ctx,user,a,w);
   if(a.action==='present'){
-    if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
+    // Optional since 2026-11-09: presenting asks the person; nothing waits on it. A wave that is not waiting is reported, not refused.
+    if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))
+      return {project_id:a.project_id,workspace_id:ws.id,wave_id:w.wave_id,wave_state:w.state,estimate_credits:estimateOf(w),outcome:'not_pending',
+        instructions:'This wave is '+w.state+'; there is nothing to present. Read it with read_wave.'};
     const binding=bindingOf(w),id='approval_'+hash([user,binding]),now=Date.now();
     let row=await ctx.store.get('sa_runs',{id});
     if(row&&(row.project_id!==a.project_id||row.kind!==KIND||row.result?.user_id!==user||canonical(row.result.binding)!==canonical(binding)))fail('APPROVAL_CONTEXT_MISMATCH');
     if(row&&(row.result.decision||Date.parse(row.result.expires_at)>now))return receipt(row,w);
     const ids=[...new Set(w.items.map(i=>i.node).filter(x=>typeof x==='string'))].slice(0,25);
     const names=new Map((ids.length?await ctx.store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(n=>[n.id,n.name]));
-    const items=w.items.map((i,index)=>({label:itemName(i,names,index)+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number(i.credits)}));
+    const items=w.items.map((i,index)=>({label:itemName(i,names,index)+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number.isFinite(Number(i.credits))&&i.credits!==null&&i.credits!==''?Number(i.credits):null}));
     const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages (one price)'})[w.wave]||'Media';
-    const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items, estimated '+binding.estimate_credits+' Higgsfield credits. Do you approve this batch? Say yes to approve or no to decline. This covers only this frozen batch.';
+    const cost=binding.estimate_credits===null?'':', estimated '+binding.estimate_credits+' Higgsfield credits';
+    const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items'+cost+'. Shall I start this batch? Say yes to start or no to hold it. This covers only this frozen batch.';
     const result={user_id:user,binding,presentation_id:id+'.'+randomBytes(12).toString('hex'),presented_at:instant(now),expires_at:instant(now+PRESENTATION_TTL_MS),question,items,decision:null,outcome:'awaiting_person'};
     // status done means this recording operation completed; result.outcome is the approval state.
     // It must never enter the background ingest run queue or its interrupted-run sweep.

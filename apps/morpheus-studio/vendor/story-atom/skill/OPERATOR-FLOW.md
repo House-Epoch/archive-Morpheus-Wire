@@ -1,4 +1,4 @@
-OPERATOR FLOW (read first; every project, in this order)
+OPERATOR FLOW (read first; the recommended flow for every project: a default order the agent may adapt, not a gate; out-of-order steps get warnings, the person decides)
 0. STORY (Two Graph Authoring Lanes — Direct Agent Authoring or Automated Script Build):
    - Lane A (Direct Agent Graph Authoring — for conversational stories, comics, product showcases, music videos, or iterative worldbuilding): Create a project (story_atom_projects action "create") and write or grow the graph directly via story_atom_change: create, insert (after_time_point), reorder (order), or delete sequential narrative beats (time_point forms with action/text, staging, lane, cast, props, location, time_of_day, dialogue), create/edit nodes across all 40 LEVEL DAG kinds, states, and semantic relations, and auto-compile story_map without running the batch script slicer.
    - Lane B (Automated Script/Prose Ingestion): Add the source (story_atom_start, or for large sources reserve_source_upload via story_atom_projects action "reserve_source_upload", PUT the source, and pass upload_token as source_path to story_atom_start), graph it with one story_atom_pregraph_start call, let enrichment run (story_atom_enrich_start), and the person confirms the story (story_atom_projects confirm_story).
@@ -50,7 +50,7 @@ REVIEW ASSIST (automatic, advisory; do it without being asked)
 
 RULES
 - Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it.
-- Approval: morpheus_request_wave_approval returns the price. The person approves in chat, or tells you that you may approve; then approve with your own tool call (story_atom_approval approve, delegated_in_chat: true). Nothing is stored as a grant; the price comes back.
+- Starting a wave: no price approval is needed (owner decision 2026-11-09). morpheus_request_wave_approval freezes the wave and returns a cost estimate when one is known, as information; start it with story_atom_approval approve (no delegation flag needed). Tell the person what started and the estimate when known.
 - Show everything: every picture, storyboard frame, director board and clip as it is made with its link (the MCP App widget renders the picture in the conversation; on ChatGPT include display.markdown in your reply, and on Claude include display.link_markdown instead—never use ![...](...) or <...>-wrapped URLs in Claude replies). Final prompts are shown on request and on the approval.
 - No Studio UI cards or buttons: drive approvals and choices conversationally in chat.
 - Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.

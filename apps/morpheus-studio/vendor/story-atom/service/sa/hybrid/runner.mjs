@@ -9,11 +9,38 @@ import { callModel } from './model-governor.mjs';
 // gpt-6-luna Standard list price per million tokens (same numbers as hybrid/src/lib.mjs PRICE, which is frozen).
 export const PRICE = { in: 0.10, cached: 0.01, write: 0.125, out: 0.50 };
 const DEFAULT_REQUEST_MS = 180_000;
+// Fan-out: config.hybridConcurrency, else env SA_HYBRID_CONCURRENCY, else 48 (unchanged default).
+const envConcurrency = () => { const n = Math.floor(Number(process.env.SA_HYBRID_CONCURRENCY)); return Number.isFinite(n) && n >= 1 ? n : null; };
+
+/**
+ * Adaptive concurrency for the whole run (every wave shares it): a 429 halves the number of calls allowed at once (at most once
+ * per cooldownMs, never below 1); successes creep it back up by one per `current` successes, never above the configured fan-out.
+ * Calls wait for a slot before they are sent. rate.* is copied into metrics.rate (visible in story_atom_run).
+ */
+export function createRateControl(max, { cooldownMs = 2000, now = Date.now } = {}) {
+  const rate = { configured: max, current: max, lowest: max, waits_429: 0, waits_5xx: 0, waited_ms: 0 };
+  let active = 0, okRun = 0, lastCut = -Infinity;
+  const queue = [];
+  const wake = () => { while (queue.length && active < rate.current) { active++; queue.shift()(); } };
+  return {
+    rate,
+    acquire: () => (active < rate.current ? (active++, Promise.resolve()) : new Promise(r => queue.push(r))),
+    release: () => { active--; wake(); },
+    throttled: ({ status, wait_ms }) => {
+      rate.waited_ms += wait_ms;
+      if (status !== 429) { rate.waits_5xx++; return; }
+      rate.waits_429++;
+      if (now() - lastCut >= cooldownMs && rate.current > 1) { rate.current = Math.max(1, Math.floor(rate.current / 2)); rate.lowest = Math.min(rate.lowest, rate.current); lastCut = now(); okRun = 0; }
+    },
+    ok: () => { if (rate.current >= max) return; if (++okRun >= rate.current) { rate.current++; okRun = 0; wake(); } },
+  };
+}
 
 export function makeServiceRunner({ config = {}, project_id, run = null, generation = 0, progress = null, outDir = null, front = '' }) {
-  const model = config.hybridModel ?? 'gpt-6-luna', baseEffort = 'low', concurrency = config.hybridConcurrency ?? 48, maxShards = 24;
+  const model = config.hybridModel ?? 'gpt-6-luna', baseEffort = 'low', concurrency = config.hybridConcurrency ?? envConcurrency() ?? 48, maxShards = 24;
   if (outDir) fs.mkdirSync(outDir, { recursive: true });
-  const metrics = { run: run?.id ?? run ?? null, project_id, generation, model, effort: baseEffort, price_per_million: PRICE, concurrency, started: new Date().toISOString(), waves: {}, failed_calls: [] };
+  const rc = config.rateControl ?? createRateControl(concurrency, config.rateControlOptions);
+  const metrics = { run: run?.id ?? run ?? null, project_id, generation, model, effort: baseEffort, price_per_million: PRICE, concurrency, started: new Date().toISOString(), waves: {}, failed_calls: [], rate: rc.rate };
   const shardsOf = new Map();
   let spent = 0, seq = 0;
   const stats = w => (metrics.waves[w] ??= { calls: 0, ok: 0, failed: 0, replayed: 0, prompt_tokens: 0, cached_tokens: 0, output_tokens: 0, cost_usd: 0 });
@@ -31,15 +58,16 @@ export function makeServiceRunner({ config = {}, project_id, run = null, generat
     // The ledger is wrapped only to learn whether this call was paid or read back from a receipt (replays cost nothing).
     let fresh = !config.providerTaskLedger;
     const ledger = config.providerTaskLedger && { ...config.providerTaskLedger, runTask: (k, h, invoke, o) => config.providerTaskLedger.runTask(k, h, () => { fresh = true; return invoke(); }, o) };
-    const cfg = { ...config, requestMs: config.requestMs ?? DEFAULT_REQUEST_MS, ...(ledger ? { providerTaskLedger: ledger } : {}) };
+    const cfg = { ...config, rateControl: rc, requestMs: config.requestMs ?? DEFAULT_REQUEST_MS, ...(ledger ? { providerTaskLedger: ledger } : {}) };
     let res = null, error = '';
+    await rc.acquire();
     try {
       res = await callModel({ callType: 'hybrid_' + wave, model, system, prompt: task, effort: effort ?? baseEffort, cacheKey, config: cfg,
         responseFormat: { type: 'json_schema', json_schema: { name: schema.name, strict: true, schema: schema.schema } } });
     } catch (e) {
       if (e?.buildAbort) throw e;   // 401/403, an empty quota, a recovery miss: the whole build stops, not just this call
       error = String(e?.message || e).slice(0, 300);
-    }
+    } finally { rc.release(); }
     let parsed = null;
     if (res) { try { parsed = JSON.parse(res.text); } catch { error = 'unparsed answer'; } }   // logged, never re-asked
     const usage = res && fresh ? { prompt_tokens: res.input ?? 0, cached_tokens: res.cached ?? 0, completion_tokens: res.output ?? 0 } : null;

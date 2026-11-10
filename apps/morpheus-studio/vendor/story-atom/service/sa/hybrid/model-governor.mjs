@@ -14,7 +14,23 @@ export const GOVERNOR_DEFAULTS = Object.freeze({
   maxWaitMs: 30000,
   maxRetryAfterMs: 60000,
   jitterMs: 500,
+  // RATE-LIMIT WAITS (2026-11-09, Julie build through the Local Studio proxy: 2,682 of 6,042 calls answered 429). A 429, 502, 503
+  // or 504 is waited out inside the call and tried again: it never uses one of maxRetries, never counts against the call budget,
+  // and so never consumes one of the provider task ledger's two attempts. Retry-After (or retry-after-ms) is honoured; otherwise
+  // exponential backoff with jitter, throttleBaseMs doubling to throttleMaxMs. After throttleCapMs of waiting in one call the
+  // status is handled exactly as before (the call fails and is recorded).
+  throttleBaseMs: 1000,
+  throttleMaxMs: 60000,
+  throttleCapMs: 240000,
 });
+export const THROTTLE_STATUSES = Object.freeze([429, 502, 503, 504]);
+const retryAfterMs = headers => Number(headers?.get?.('retry-after-ms')) || (Number(headers?.get?.('retry-after')) * 1000) || 0;
+/** The wait before the next throttled try: Retry-After when given, else base * 2^n with jitter, both capped by max and by what is left. */
+export function throttleWaitMs(n, headers, { throttleBaseMs, throttleMaxMs, jitterMs }, left, random = Math.random) {
+  const ra = retryAfterMs(headers);
+  const base = ra || Math.min(throttleMaxMs, throttleBaseMs * 2 ** n) + random() * Math.min(jitterMs, throttleBaseMs);
+  return Math.max(0, Math.round(Math.min(base, throttleMaxMs, left)));
+}
 
 export class BuildAbort extends Error {
   constructor(code, message) { super(message); this.name = 'BuildAbort'; this.code = code; this.buildAbort = true; this.transport = false; }
@@ -39,7 +55,7 @@ export function createGovernor(opts = {}) {
   const sleep = o.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
   const random = o.random ?? Math.random;
   const ctl = new AbortController();
-  let reason = null, inFlight = 0, peak = 0, calls = 0, retries = 0, warm = !o.warmup;
+  let reason = null, inFlight = 0, peak = 0, calls = 0, retries = 0, warm = !o.warmup, throttled = 0, throttleWaited = 0;
   const cap = () => (warm ? o.maxInFlight : 1);
   const queue = [];
   const statuses = {};
@@ -70,18 +86,19 @@ export function createGovernor(opts = {}) {
   async function send(model, attempt, onRetry) {
     if (reason) throw reason;
     if (models && !models.has(String(model ?? '').replace(/^openai\//, ''))) throw abort('model_not_allowed', `model ${model} is not allow-listed for this build`);
+    let waitedHere = 0, tn = 0;   // this call's throttle waits: never counted as retries or against the budget
     for (let n = 0; ; n++) {
       await acquire();
       let res, netError = null, code = null;
       try {
         if (reason) throw reason;
-        if (calls >= o.budget) throw abort('budget_exhausted', `call budget of ${o.budget} reached; build stopped`);
+        if (calls - throttled >= o.budget) throw abort('budget_exhausted', `call budget of ${o.budget} reached; build stopped`);
         calls++;
         o.onCall?.({ n: calls, model, retry: n });
         try { res = await attempt(ctl.signal); } catch (e) { if (reason) throw reason; netError = e; }
         if (res) {
           statuses[res.status] = (statuses[res.status] ?? 0) + 1;
-          if (res.ok) { warm = true; return res; }
+          if (res.ok) { warm = true; o.onSuccess?.(); return res; }
           if (isAuthStatus(res.status) || res.status === 429) {
             code = await Promise.resolve().then(() => (res.clone ? res.clone() : res).json()).then(b => b?.error?.code ?? b?.error ?? null, () => null);
             if (code === 'spend_cap_reached') throw abort('budget_exhausted', 'local provider call cap reached; build stopped');
@@ -91,6 +108,16 @@ export function createGovernor(opts = {}) {
           if (!isRetryableStatus(res.status)) { warm = true; return res; }
         }
       } finally { release(); }
+      if (res && THROTTLE_STATUSES.includes(res.status) && waitedHere < o.throttleCapMs) {
+        const ms = throttleWaitMs(tn++, res.headers, o, o.throttleCapMs - waitedHere, random);
+        waitedHere += ms; throttleWaited += ms; throttled++;
+        o.onThrottle?.({ status: res.status, wait_ms: ms, attempt: tn });
+        if (res.status === 429) onRetry?.({ attempt: tn, wait_ms: ms, status: 429, code: typeof code === 'string' ? code : null, headers: res.headers ?? null });
+        await res.body?.cancel?.().catch(() => {});
+        await wait(ms);
+        n--;   // the same try again: a throttle wait is not a retry
+        continue;
+      }
       const ms = n < o.maxRetries ? backoffMs(n, res?.headers, o, random) : null;
       if (ms === null) { if (netError) throw netError; throw new GovernorGaveUp(res.status, res, n + 1); }
       retries++;
@@ -107,7 +134,7 @@ export function createGovernor(opts = {}) {
     send, abort, raise, signal: ctl.signal,
     get aborted() { return !!reason; },
     get reason() { return reason; },
-    stats: () => ({ calls, retries, peak_in_flight: peak, in_flight: inFlight, budget: o.budget, max_in_flight: o.maxInFlight, warm, statuses: { ...statuses }, ...(reason ? { aborted: reason.code } : {}) }),
+    stats: () => ({ calls, retries, throttled, throttle_wait_ms: throttleWaited, peak_in_flight: peak, in_flight: inFlight, budget: o.budget, max_in_flight: o.maxInFlight, warm, statuses: { ...statuses }, ...(reason ? { aborted: reason.code } : {}) }),
   };
 }
 
@@ -151,7 +178,10 @@ class TransportError extends Error { constructor(m, retryWait = 0) { super(m); t
 export const allowedModels = config => [...new Set([config.stage1Model ?? CONFIG.stage1Model, config.repairModel ?? CONFIG.repairModel, config.hybridModel].filter(Boolean).map(m => String(m).replace(/^openai\//, '')))];
 
 const governorOf = config => config.governor ?? createGovernor({ budget: GOVERNOR_DEFAULTS.maxRetries + 1, models: allowedModels(config), jitterMs: config.retryJitterMs,
-  ...(config.providerTaskLedger ? { maxRetries: 0 } : {}) });
+  ...(config.providerTaskLedger ? { maxRetries: 0 } : {}),
+  // rate-limit waits: shared run-level control (hybrid runner) hears every wait and every success; the clock can be injected
+  sleep: config.sleep, throttleBaseMs: config.throttleBaseMs, throttleMaxMs: config.throttleMaxMs, throttleCapMs: config.throttleCapMs,
+  onThrottle: config.rateControl?.throttled, onSuccess: config.rateControl?.ok });
 
 async function governed(config, model, signal, request, rate) {
   const onRetry = e => {

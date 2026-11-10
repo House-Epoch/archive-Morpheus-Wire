@@ -263,10 +263,11 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     if(out.data.approve){
       const b=out.data.approve;
-      result.next_action=b.wave_id?{kind:'await_approval',tool:'story_atom_approval',arguments:{action:'present',project_id:b.project_id,workspace_id:b.workspace_id,wave_id:b.wave_id},
-        reason:'Present the canonical estimate, then wait for the person’s explicit contextual yes/no. Preview alone does not approve.',
+      // Owner decision 2026-11-09: no price approval. The next step starts the frozen wave or job; nothing waits on a price yes.
+      result.next_action=b.wave_id?{kind:'start_wave',tool:'story_atom_approval',arguments:{action:'approve',project_id:b.project_id,workspace_id:b.workspace_id,wave_id:b.wave_id},
+        reason:'Start the frozen wave; no price approval is needed. A known estimate is information to tell the person.',
         alternative_widget:{tool:'story_atom_approve',arguments:b}}
-        :{kind:'await_approval',tool:'story_atom_approve',arguments:b};
+        :{kind:'start_job',tool:'story_atom_approval',arguments:{action:'approve',project_id:b.project_id,workspace_id:b.workspace_id,job_id:b.job_id}};
     }
     return {result,tool,nativeData:out.data,blocks};
   }

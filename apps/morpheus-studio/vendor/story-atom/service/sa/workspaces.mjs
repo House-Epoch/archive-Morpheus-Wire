@@ -421,7 +421,7 @@ async function styleRefLinked(store, project_id, ws) {
 export async function submitWorkspaceForm(store, { project_id, entries }) {
   if (!Array.isArray(entries)) fail('ENTRIES_MUST_BE_A_LIST');
   const written = [], rejected = [], flags = [];
-  const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
+  const flag = async (kind, node, message) => { const f = await raiseFlag(store, { project_id, kind, node, message }); if (f.id) flags.push(f.id); };
   for (const [index, entry] of entries.entries()) {
     try {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems: ['entry must be an object of form fields'] });

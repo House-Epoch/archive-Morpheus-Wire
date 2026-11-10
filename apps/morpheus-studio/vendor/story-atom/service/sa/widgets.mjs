@@ -77,7 +77,7 @@ export async function previewApprove(ctx, user, a) {
   const approval = approvalOf(a);
   return { widget: 'approve', project_id: a.project_id, workspace_id: a.workspace_id, ...approval,
     estimate_credits: Number.isFinite(a.estimate_credits) ? a.estimate_credits : null, buttons: ['not_yet', 'approve'],
-    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. The person approves by default: the APPROVE button or, for a saved wave, story_atom_approval present then confirm with their words. If the person told you in chat you may approve on their behalf, call story_atom_approval action approve yourself; every approval returns the price and items.',
+    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. No price approval is needed (owner decision 2026-11-09): the APPROVE button or story_atom_approval approve starts it; present then confirm is optional. You may call story_atom_approval action approve yourself; it returns the items and the estimate when one is known.',
     _meta: widgetMeta(ctx, user, a.project_id, a.workspace_id, 'approve') };
 }
 

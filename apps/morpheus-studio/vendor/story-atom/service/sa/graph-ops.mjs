@@ -2,8 +2,10 @@
 // owned natively by Story Atom and executed via story_atom_change.
 import { find, readNode, readGraph } from './reads.mjs';
 import { changeGraph } from './pass.mjs';
+import { sameAsCanon } from './same-as.mjs';
+import { PERSONA_PHYSICAL } from './semantics.mjs';
 
-export const GRAPH_OPS = Object.freeze(['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias']);
+export const GRAPH_OPS = Object.freeze(['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias', 'persona', 'unpersona']);
 const RELATIONS = ['refers_to', 'persona', 'owner', 'present_at', 'worn_by', 'wears'];
 const REF_KINDS = ['characters', 'locations'];
 const LISTS = { characters: 'cast', props: 'props' };
@@ -212,20 +214,52 @@ async function placeIn(store, project, c, tpOrTps, on, written_by) {
   return on ? outcome([`${c.name} is now in that part of the story.`], []) : outcome([`${c.name} is no longer in that part of the story.`], []);
 }
 
-const personaLine = other => `persona of ${other.name} (${other.node})`;
-const notesOf = n => String(n?.fields?.notes ?? '');
-const hasNoteLine = (n, line) => notesOf(n).split('\n').some(l => l.trim() === line);
-async function persona(store, project, c, t, written_by) {
-  if (c.kind !== 'characters' || t.kind !== 'characters') return outcome([], [`${c.name} and ${t.name} can't be linked as personas.`]);
-  const pairs = [[c, t], [t, c]];
-  const todo = pairs.filter(([n, o]) => !hasNoteLine(n, personaLine(o)));
-  if (!todo.length) return outcome([`${c.name} and ${t.name} are already personas of each other.`], []);
-  const no = await writeForms(store, project, { characters: todo.map(([n, o]) => ({ node: n.node, expected_version: n.version, notes: personaLine(o) })) }, written_by);
-  if (no) return outcome([], [`${c.name} and ${t.name} are not linked as personas: ${refusal(no)}`]);
-  const back = { [c.node]: await getNode(store, project, c.node), [t.node]: await getNode(store, project, t.node) };
-  return pairs.every(([n, o]) => hasNoteLine(back[n.node], personaLine(o)))
-    ? outcome([`${c.name} and ${t.name} are now personas of each other.`], [])
-    : outcome([], [`${c.name} and ${t.name} are not marked as personas yet.`]);
+// PERSONA (WP1): an on-screen identity and the performer behind it stay two character nodes. The link is stored twice, both visible:
+// the persona_of semantic relation on the persona (physical, revealed_at, the persona's time points) and fields.persona_of.
+const personaRel = n => relationsOf(n).find(r => r.relation === 'persona_of') ?? null;
+async function personaApply(store, project, c, t, a, written_by) {
+  if (c.kind !== 'characters' || t.kind !== 'characters') return outcome([], [`${c.name} and ${t.name} can't be linked as persona and performer.`]);
+  if (c.node === t.node) return outcome([], [`${c.name} can't be its own performer.`]);
+  const physical = a.physical === undefined ? undefined : PERSONA_PHYSICAL.includes(a.physical) ? a.physical : null;
+  if (physical === null) return outcome([], ['physical is same_body or transformed.']);
+  const revealed_at = a.revealed_at === undefined ? undefined : (a.revealed_at === null || a.revealed_at === '' ? null : moment(a.revealed_at));
+  const tps = a.time_points?.length ? unique(a.time_points.map(moment)) : (c.time_point_ids ?? []);
+  const had = personaRel(c);
+  const rels = [];
+  if (had && had.target !== t.node) rels.push({ node: c.node, operation: 'remove', relation: 'persona_of', target: had.target, time_points: had.time_points ?? [] });
+  rels.push({ node: c.node, operation: 'add', relation: 'persona_of', target: t.node, time_points: tps,
+    ...(physical ? { physical } : {}), ...(revealed_at !== undefined ? { revealed_at } : {}) });
+  let no = await writeForms(store, project, { characters: [{ node: c.node, persona_of: t.node }] }, written_by);
+  if (!no) no = await writeForms(store, project, { semantic_relation: rels }, written_by);
+  if (no) return outcome([], [`${c.name} is not linked to ${t.name}: ${refusal(no)}`]);
+  const now = await getNode(store, project, c.node);
+  const r = personaRel(now);
+  return r?.target === t.node && now?.fields?.persona_of === t.node
+    ? outcome([`${c.name} is now a persona of ${t.name}${r.physical ? ` (${r.physical === 'same_body' ? 'same body, different look' : 'a different face and body on screen'})` : ''}${r.revealed_at ? `, revealed at ${r.revealed_at}` : ''}.`], [])
+    : outcome([], [`${c.name} is not marked as a persona of ${t.name} yet.`]);
+}
+async function personaOp(store, project, a, written_by) {
+  const x = await pickIn(store, project, a, 'node', ['characters']);
+  if (x.stop) return x.stop;
+  const y = await pickIn(store, project, a, 'target', ['characters']);
+  if (y.stop) return y.stop;
+  return personaApply(store, project, x.node, y.node, a, written_by);
+}
+async function unpersonaOp(store, project, a, written_by) {
+  const x = await pickIn(store, project, a, 'node', ['characters']);
+  if (x.stop) return x.stop;
+  const c = x.node, r = personaRel(c);
+  if (!r && !c.fields?.persona_of) return outcome([`${c.name} is not a persona of anyone.`], []);
+  if (r) {
+    const no = await writeForms(store, project, { semantic_relation: [{ node: c.node, operation: 'remove', relation: 'persona_of', target: r.target, time_points: r.time_points ?? [] }] }, written_by);
+    if (no) return outcome([], [`${c.name} is still a persona: ${refusal(no)}`]);
+  }
+  if (c.fields?.persona_of) {
+    const no = await writeForms(store, project, { characters: [{ node: c.node, persona_of: '' }] }, written_by);
+    if (no) return outcome([], [`${c.name} is still a persona: ${refusal(no)}`]);
+  }
+  const now = await getNode(store, project, c.node);
+  return !personaRel(now) && !now?.fields?.persona_of ? outcome([`${c.name} is no longer a persona of anyone.`], []) : outcome([], [`${c.name} is still a persona.`]);
 }
 
 async function link(store, project, a, written_by) {
@@ -237,7 +271,7 @@ async function link(store, project, a, written_by) {
   const y = await pickIn(store, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
-  if (rel === 'persona') return persona(store, project, c, t, written_by);
+  if (rel === 'persona') return personaApply(store, project, c, t, a, written_by);
   if (rel === 'worn_by' || rel === 'wears') {
     const w = c.kind === 'wardrobe' ? c : t.kind === 'wardrobe' ? t : null;
     const ch = c.kind === 'characters' ? c : t.kind === 'characters' ? t : null;
@@ -282,7 +316,7 @@ async function unlink(store, project, a, written_by) {
   const y = await pickIn(store, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
-  if (rel === 'persona') return outcome([], [`Removing a persona note from ${c.name} is not supported yet.`]);
+  if (rel === 'persona') return unpersonaOp(store, project, { ...a, pins: { node: c.node } }, written_by);
   if (rel === 'worn_by' || rel === 'wears') {
     const w = c.kind === 'wardrobe' ? c : t.kind === 'wardrobe' ? t : null;
     const ch = c.kind === 'characters' ? c : t.kind === 'characters' ? t : null;
@@ -571,6 +605,9 @@ const liveIn = (g, n) => {
   return n;
 };
 
+// ALIAS (WP1): two character nodes are one person only through a STORED same_as relation (basis: agent), visible in reads and
+// removable with unalias. A legacy character-to-character born_from (alias before WP1) is still undone by unalias.
+const sameAsOut = n => relationsOf(n).filter(r => r.relation === 'same_as');
 async function alias(store, project, a, written_by) {
   const p = await pair(store, project, a, ['characters']);
   if (p.stop) return p.stop;
@@ -579,15 +616,13 @@ async function alias(store, project, a, written_by) {
   const names = { node: { id: c.node, name: c.name }, target: { id: t.node, name: t.name } };
   if (c.node === t.node) return { ...outcome([], [`${c.name} is already that person.`]), names };
   if (c.kind !== 'characters' || t.kind !== 'characters') return { ...outcome([], [`Only two characters can be marked as one person; ${c.kind !== 'characters' ? c.name : t.name} is not a character.`]), names };
-  if (derives(g, t.node, c.node)) return { ...outcome([], [`${t.name} already comes from ${c.name}, so ${c.name} can't also come from ${t.name}.`]), names };
-  if (sameIdentity(g, c.node, t.node)) return { ...outcome([`${c.name} and ${t.name} are already one person.`], []), names };
-  const from = topOf(g, c.node);
-  const had = g.parents?.[from] ?? [];
-  const no = await writeForms(store, project, { characters: [{ node: from, expected_version: versionIn(g, from), born_from: unique([...had, t.node]) }] }, written_by);
+  const canon = sameAsCanon(g.nodes, []);
+  if (canon(c.node) === canon(t.node)) return { ...outcome([`${c.name} and ${t.name} are already one person.`], []), names };
+  const no = await writeForms(store, project, { semantic_relation: [{ node: c.node, operation: 'add', relation: 'same_as', target: t.node, time_points: c.time_point_ids ?? [], basis: 'agent' }] }, written_by);
   if (no) return { ...outcome([], [`${c.name} and ${t.name} are not one person yet: ${refusal(no)}`]), names };
   const g1 = await readGraph(store, project);
-  const now = g1.parents?.[from] ?? [];
-  const ok = now.includes(t.node) && had.every(x => now.includes(x));
+  const c1 = sameAsCanon(g1.nodes, []);
+  const ok = c1(c.node) === c1(t.node);
   return { ...(ok ? outcome([`${c.name} and ${t.name} are now one person.`], []) : outcome([], [`${c.name} and ${t.name} are not one person yet.`])), names };
 }
 
@@ -597,7 +632,8 @@ async function unalias(store, project, a, written_by) {
   const x = await pickIn(store, project, a, 'node', ['characters']);
   if (x.stop && !foldSnap) return x.stop;
   const g = await readGraph(store, project);
-  if (foldSnap && (!x.node || x.node.retired === true || (!charParentsIn(g, x.node.node).length && !g.nodes.some(n => n.kind === 'characters' && n.id !== x.node.node && charParentsIn(g, n.id).includes(x.node.node))))) {
+  const sameAsIn = id => g.nodes.filter(n => n.id !== id && sameAsOut(n).some(r => r.target === id));
+  if (foldSnap && (!x.node || x.node.retired === true || (!charParentsIn(g, x.node.node).length && !sameAsOut(x.node).length && !sameAsIn(x.node.node).length && !g.nodes.some(n => n.kind === 'characters' && n.id !== x.node.node && charParentsIn(g, n.id).includes(x.node.node))))) {
     const { winner, loser, kind, preMoments, toWinner, pointingSemantic, pointingFields, pointingBorn } = foldSnap;
     const restoreForms = {
       [kind]: [
@@ -637,9 +673,25 @@ async function unalias(store, project, a, written_by) {
   const c = liveIn(g, x.node);
   const names = { node: { id: c.node, name: c.name } };
   if (c.kind !== 'characters') return { ...outcome([], [`${c.name} is not a character.`]), names };
+  // stored same_as first: this node's own same_as and every same_as that points at it
+  const outRels = sameAsOut(c), inNodes = sameAsIn(c.node);
+  if (outRels.length || inNodes.length) {
+    const forms = [
+      ...outRels.map(r => ({ node: c.node, operation: 'remove', relation: 'same_as', target: r.target, time_points: r.time_points ?? [] })),
+      ...inNodes.flatMap(n => sameAsOut(n).filter(r => r.target === c.node).map(r => ({ node: n.id, operation: 'remove', relation: 'same_as', target: c.node, time_points: r.time_points ?? [] }))),
+    ];
+    const no = await writeForms(store, project, { semantic_relation: forms }, written_by);
+    if (no) return { ...outcome([], [`${c.name} is still one person with the others: ${refusal(no)}`]), names };
+  }
   const own = charParentsIn(g, c.node);
   const kids = g.nodes.filter(n => n.kind === 'characters' && n.id !== c.node && charParentsIn(g, n.id).includes(c.node));
-  if (!own.length && !kids.length) return { ...outcome([`${c.name} is already its own person.`], []), names };
+  if (!own.length && !kids.length) {
+    if (!outRels.length && !inNodes.length) return { ...outcome([`${c.name} is already its own person.`], []), names };
+    const g2 = await readGraph(store, project);
+    const c2 = sameAsCanon(g2.nodes, []);
+    const ok = c2(c.node) === c.node && !g2.nodes.some(n => n.id !== c.node && c2(n.id) === c.node && inNodes.some(m => m.id === n.id));
+    return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
+  }
   const keep = id => (g.parents?.[id] ?? []).filter(p => !charIn(g, p));
   const forms = [
     ...(own.length ? [{ node: c.node, expected_version: versionIn(g, c.node), born_from: keep(c.node) }] : []),
@@ -655,7 +707,7 @@ async function unalias(store, project, a, written_by) {
   return { ...(ok ? outcome([`${c.name} is its own person again.`], []) : outcome([], [`${c.name} is still one person with the others.`])), names };
 }
 
-const OP_HANDLERS = { rename, fold, nest, link, unlink, retire, move, place, alias, unalias };
+const OP_HANDLERS = { rename, fold, nest, link, unlink, retire, move, place, alias, unalias, persona: personaOp, unpersona: unpersonaOp };
 
 export async function runGraphOp(store, { project_id, op, written_by = 'system', ...args }) {
   const resolved = op === 'merge' ? 'fold' : op;

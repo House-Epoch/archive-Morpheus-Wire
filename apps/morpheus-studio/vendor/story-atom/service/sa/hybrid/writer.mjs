@@ -10,11 +10,13 @@
 //  - Idempotent: every row written here carries fields._hybrid = {key}; a rewrite updates those rows in place (so media links
 //    stay), skips unchanged ones, and removes (or, when it holds media, retires) the ones the new graph no longer has.
 //    Rows that do not carry _hybrid (user edits that created new nodes, legacy leftovers) are never touched.
-import { createNode, updateNodeMerged } from '../nodes.mjs';
+import { createNode, updateNodeMerged, isAgentWriter } from '../nodes.mjs';
 import { levelOf, kindOf, kindFromId, isAllowedEdge, isKind } from '../level_dag.mjs';
 import { nodeId, slug } from '../ids.mjs';
 import { stableStringify } from '../cache-assembly.mjs';
 import { TIME_OF_DAY } from '../time_points.mjs';
+import { raiseFlagOnce } from '../flags.mjs';
+import { PERSONA_PHYSICAL } from '../semantics.mjs';
 
 export const HYBRID_WRITER = 'hybrid_build';
 const POOL = 8;
@@ -41,6 +43,31 @@ export function expandTimePoints(s) {
   return uniq(out).sort((a, b) => a - b);
 }
 
+// WP4: a model answer that says there is nothing ("none", "None visible", "not described", "inferred", "unknown") is not a value. It
+// is stored as null: the field stays empty and its provenance keeps what was said (field_provenance[k] = {basis, quote, value: null,
+// stated}). Commentary a model appends to a value ("(inferred)", "its details are not described") is dropped from the value.
+const NON_VALUE = /^(?:none(?: visible| stated| described| given| noted)?|no(?:ne)?\b[^,;]{0,40}\b(?:visible|described|stated|mentioned)|n\/?a|unknown|unspecified|not (?:described|stated|specified|given|mentioned|visible|shown|known)|inferred|-+)[.!]?$/i;
+const COMMENTARY = /\s*\((?:inferred|assumed|not (?:described|stated|specified))\)|[;,.]?\s*(?:its|the|their|his|her) details are not (?:described|stated|given)\.?|[;,]?\s*\binferred\b\.?$/gi;
+export function scrubValue(x) {
+  if (!isV(x)) return { value: x, dropped: null };
+  const raw = str(x.v);
+  if (!raw) return { value: { ...x, v: '' }, dropped: '' };   // an empty value is no value: null with provenance (stated '')
+  if (NON_VALUE.test(raw)) return { value: { ...x, v: '' }, dropped: raw };
+  const kept = raw.replace(COMMENTARY, '').trim();
+  if (!kept || NON_VALUE.test(kept)) return { value: { ...x, v: '' }, dropped: raw };
+  return { value: kept === raw ? x : { ...x, v: kept }, dropped: kept === raw ? null : raw };
+}
+/** {k: {v,basis,quote}} -> {values (non-values left out), nulls: {k: provenance with value null}} */
+function scrubAll(o = {}) {
+  const values = {}, nulls = {};
+  for (const [k, x] of Object.entries(o ?? {})) {
+    const r = scrubValue(x);
+    if (r.dropped !== null && isV(r.value) && !str(r.value.v)) { nulls[k] = { basis: x.basis === 'evidence' ? 'evidence' : 'inferred', quote: str(x.quote), value: null, stated: r.dropped }; continue; }
+    values[k] = r.value;   // a non-value never stays in the stored identity / look / pieces
+  }
+  return { values, nulls };
+}
+
 /** provenance of a set of {v, basis, quote} values: evidence when every given value is evidence, else inferred. */
 function provenanceOf(values) {
   const given = values.filter(x => isV(x) && str(x.v));
@@ -63,6 +90,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const mine = new Map();                                                     // _hybrid.key -> row
   const taken = new Set(existing.map(n => n.id));
   for (const n of existing) if (n.fields?._hybrid?.key) mine.set(n.fields._hybrid.key, n);
+  const mineById = new Map([...mine.values()].map(n => [n.id, n]));           // this build's own rows by id (id take-over in reserve)
+  // WP5: a row a person or their agent retired (retire, or fold with a replacement) stays retired on a rewrite. Only the build's
+  // own retirement (reason 'hybrid rewrite', no written_by) is undone when the graph has the row again. id -> replacement id | null
+  const agentRetired = new Map(existing.filter(n => isAgentWriter(n.fields?._retired?.written_by)).map(n => [n.id, typeof n.fields._retired.replacement === 'string' ? n.fields._retired.replacement : null]));
+  const lentTps = new Map();                                                  // replacement id -> time points of the folded row
   const edgeRows = await store.list('sa_edges', { project_id });
   const parentsOf = new Map();
   for (const e of edgeRows) { if (!parentsOf.has(e.child_id)) parentsOf.set(e.child_id, []); parentsOf.get(e.child_id).push(e); }
@@ -74,6 +106,18 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const reserve = (kind, key, name, want = null) => {
     const old = mine.get(key);
     if (old && old.kind === kind && !used.has(old.id)) { used.add(old.id); return old.id; }
+    // The key holds the roster handle or slug the model gave (P02, person.L03.customer), and a fresh run can hand the same entity
+    // another one. The entity is then still the row this build wrote under the id its kind and name make (character_julie_hart,
+    // then _2, _3 for namesakes): that row is taken over and rewritten, instead of a new character_julie_hart_2 beside a removed row
+    // (2026-11-09 Julie build: a retry re-minted the ids of 1,062 nodes, which would orphan every media link).
+    if (!want && isKind(kind)) {
+      const base = nodeId(kind, name || kind);
+      for (let i = 1; i <= 50; i++) {
+        const cand = i === 1 ? base : `${base}_${i}`, row = mineById.get(cand);
+        if (!row) { if (taken.has(cand) || used.has(cand)) continue; break; }
+        if (row.kind === kind && !used.has(cand)) { mine.set(key, row); used.add(cand); return cand; }
+      }
+    }
     const free = id => !taken.has(id) && !used.has(id);
     let id = want && free(want) && (!isKind(kind) || kindFromId(want) === kind) ? want : null;
     if (!id && !isKind(kind)) { id = want; for (let i = 2; !free(id); i++) id = `${want}_${i}`; }
@@ -82,22 +126,35 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   };
 
   // ------------------------------------------------------------------ handle / name resolution
+  // WP1: a node's own name (name, names) always beats another node's aka; a name that still points at two nodes resolves to nobody,
+  // stays as written (speaker_name, owner_name, ...) and raises one ambiguous_name flag after the write.
   const frontId = new Map();                                                  // any handle, slug or roster id -> graph.people|places id
-  const names = new Map();                                                    // normalized name / aka -> graph id
+  const ownNames = new Map(), akaNames = new Map();                           // normalized name -> Set(graph id)
+  const note = (m, x, id) => { const k = norm(x); if (k) (m.get(k) ?? m.set(k, new Set()).get(k)).add(id); };
   for (const n of [...people, ...places]) {
     frontId.set(str(n.id), n.id);
     for (const m of arr(n.members)) frontId.set(str(m), n.id);
-    for (const x of [n.name, ...arr(n.names), ...arr(n.aka)]) if (norm(x) && !names.has(norm(x))) names.set(norm(x), n.id);
+    for (const x of [n.name, ...arr(n.names)]) note(ownNames, x, n.id);
+    for (const x of arr(n.aka)) note(akaNames, x, n.id);
   }
   const propNodes = gnodes.filter(n => n.kind === 'props');
-  for (const p of propNodes) { frontId.set(str(p.id), p.id); for (const x of arr(p.fields?.names)) if (norm(x) && !names.has(norm(x))) names.set(norm(x), p.id); }
+  for (const p of propNodes) { frontId.set(str(p.id), p.id); for (const x of arr(p.fields?.names)) note(ownNames, x, p.id); }
+  const ambiguous = new Map();                                                // normalized name -> {name, candidates}
+  const byName = r => {
+    const k = norm(r); if (!k) return null;
+    const hit = ownNames.get(k) ?? akaNames.get(k);
+    if (!hit) return null;
+    if (hit.size === 1) return [...hit][0];
+    if (!ambiguous.has(k)) ambiguous.set(k, { name: str(r), candidates: [...hit] });
+    return null;
+  };
   // roster handle -> canonical name, for stored text only (ids, keys and relation targets keep the handle)
   const handleName = new Map();
   for (const n of [...people, ...places]) if (ROSTER_HANDLE.test(str(n.id)) && norm(n.name)) handleName.set(str(n.id), n.name);
   for (const n of [...people, ...places]) for (const m of arr(n.members)) if (ROSTER_HANDLE.test(str(m)) && !handleName.has(str(m)) && norm(n.name)) handleName.set(str(m), n.name);
   for (const l of arr(graph.lanes)) if (ROSTER_HANDLE.test(str(l?.h)) && norm(l.name)) handleName.set(str(l.h), str(l.name));
   const swap = v => swapHandles(v, handleName);
-  const hid = ref => { const r = str(ref); return !r ? null : frontId.get(r) ?? names.get(norm(r)) ?? null; };   // -> hybrid graph id | null
+  const hid = ref => { const r = str(ref); return !r ? null : frontId.get(r) ?? byName(r) ?? null; };   // -> hybrid graph id | null
   const prodOf = new Map();                                                   // hybrid graph id -> production node id (filled as nodes are allocated)
   const ref = r => { const h = hid(r); return h ? prodOf.get(h) ?? null : null; };
   const nameOfProd = new Map();                                               // production id -> name
@@ -130,9 +187,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 
   // ------------------------------------------------------------------ plan the nodes
   const add = ({ kind, hid: h = null, key = null, name, description = null, fields = {}, tps = [], refs = [], parents = [], relations = [], pre = null }) => {
-    const k = key ?? `${kind}|${h ?? name}|${norm(name)}`;
-    const id = pre ?? reserve(kind, k, name);       // ids and keys come from the raw name, so a rewrite keeps its rows
-    const text = swap(name);                         // every stored text value: roster handles -> names
+    const k = key ?? `${kind}|${h ?? name}|${norm(name)}`;   // keys come from the raw name, so a rewrite keeps its rows (and ids)
+    // WP4: the id and the name are built from the text with roster handles swapped for names; a handle with no roster name is
+    // dropped from both (it never enters an id or a name). A row an earlier build wrote keeps its id through its key.
+    const text = VERBATIM_NAME_KINDS.has(kind) ? swap(name) : dropHandles(swap(name));            // every stored text value: roster handles -> names
+    const id = pre ?? reserve(kind, k, text || kind);
     if (h) prodOf.set(h, id);
     nameOfProd.set(id, text);
     planned.push({ key: k, hid: h, kind, id, name: clip(text, 160) || kind, description: swap(description) || null, fields: { ...swap(fields), _hybrid: { key: k, ...NOTE } },
@@ -145,7 +204,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   // --- people -> characters (before everything that points at them)
   const peopleById = new Map(people.map(p => [p.id, p]));
   for (const n of byKind('characters')) {
-    const f = n.fields ?? {}, p = peopleById.get(n.id) ?? {}, idt = f.identity ?? {};
+    const f = n.fields ?? {}, p = peopleById.get(n.id) ?? {}, { values: idt, nulls: idtNull } = scrubAll(f.identity ?? {});
     const out = {};
     put(out, 'hybrid_id', n.id); put(out, 'person_kind', f.person_kind ?? p.kind); put(out, 'aka', arr(f.aka ?? p.aka));
     put(out, 'people', Number.isFinite(f.count) && f.count > 0 ? f.count : undefined);
@@ -154,9 +213,22 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
     if (isV(idt.hair)) { put(out, 'hair_color', str(idt.hair.v)); }
     if (isV(idt.marks) && str(idt.marks.v)) out.marks = [str(idt.marks.v)];
     put(out, 'appearance', [idt.gender, idt.height].filter(isV).map(x => str(x.v)).filter(Boolean).join(', '));
-    if (Object.keys(idt).length) { out.identity = idt; out.field_provenance = fieldProv(idt); Object.assign(out, provenanceOf(IDENTITY.map(k => idt[k]))); }
+    if (Object.keys(idt).length) { out.identity = idt; out.field_provenance = { ...fieldProv(idt), ...idtNull }; Object.assign(out, provenanceOf(IDENTITY.map(k => idt[k]))); }
     const presence = uniq([...expandTimePoints(n.time_points), ...tpsWhere(t => t.people.some(x => x.h === n.id))]);
-    add({ kind: 'characters', hid: n.id, name: f.name ?? p.name ?? n.id, fields: out, tps: tpIds(presence), refs: [f.persona_of] });
+    add({ kind: 'characters', hid: n.id, name: f.name ?? p.name ?? n.id, fields: out, tps: tpIds(presence), refs: [] });
+    // WP1: persona_of is kept, not dropped as a same-kind parent: resolved after every character has its id (below)
+    const persona = str(f.persona_of ?? p.persona_of);
+    if (persona) planned.at(-1).persona = { ref: persona, physical: f.persona_physical ?? p.persona_physical ?? null, revealed: f.persona_revealed_tp ?? p.persona_revealed_tp ?? null };
+  }
+  // persona_of: the relation (physical, revealed_at, the persona's time points) and fields.persona_of; both character nodes stay
+  for (const c of planned.filter(x => x.kind === 'characters' && x.persona)) {
+    const { ref: r, physical, revealed } = c.persona;
+    const target = ref(r);
+    if (!target || target === c.id) { c.fields.persona_of_name = swap(r); continue; }
+    c.fields.persona_of = target;
+    const rn = expandTimePoints(revealed)[0];
+    c.relations.push({ relation: 'persona_of', target, time_points: [...c.tps], keep_empty: true,
+      ...(PERSONA_PHYSICAL.includes(physical) ? { physical } : {}), revealed_at: rn ? tpOf(rn) : null });
   }
   // --- places -> locations (buildings first so rooms can name their parent)
   const wardrobeOwners = new Map();
@@ -181,9 +253,10 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   for (const pl of planned.filter(x => x.kind === 'locations')) { const p = places.find(x => x.id === pl.hid); if (p?.parent && prodOf.get(p.parent)) pl.fields.parent = prodOf.get(p.parent); }
   // --- props
   for (const n of propNodes) {
-    const f = n.fields ?? {}, out = { hybrid_id: n.id };
+    const f0 = n.fields ?? {}, { values: lk, nulls: lkNull } = scrubAll({ look: f0.look }), f = { ...f0, look: lk.look }, out = { hybrid_id: n.id };
     put(out, 'names', arr(f.names)); put(out, 'appearance', isV(f.look) ? str(f.look.v) : '');
-    if (isV(f.look)) { out.look = f.look; out.field_provenance = { look: fieldProv({ look: f.look }).look }; Object.assign(out, provenanceOf([f.look])); }
+    if (isV(f.look) && str(f.look.v)) { out.look = f.look; out.field_provenance = { look: fieldProv({ look: f.look }).look }; Object.assign(out, provenanceOf([f.look])); }
+    else if (lkNull.look) out.field_provenance = { look: lkNull.look };
     put(out, 'states', arr(f.states));
     const holders = uniq(tpsWhere(t => t.props.some(p => p.h === n.id && p.held_by)).flatMap(x => TP.get(x).props.filter(p => p.h === n.id && p.held_by).map(p => p.held_by)));
     add({ kind: 'props', hid: n.id, name: arr(f.names)[0] ?? n.id, fields: out, tps: tpsOfNode(n), refs: [f.owner, ...holders], pre: null,
@@ -203,10 +276,11 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const wardrobeAt = new Map();                                               // `${person hid}|${n}` -> wardrobe production id
   for (const n of byKind('wardrobe')) {
     const f = n.fields ?? {}, out = { hybrid_id: n.id };
-    const pieces = Object.fromEntries(PIECES.filter(k => isV(f[k])).map(k => [k, f[k]]));
+    const { values: pv, nulls: pieceNull } = scrubAll(Object.fromEntries(PIECES.filter(k => isV(f[k])).map(k => [k, f[k]])));
+    const pieces = Object.fromEntries(Object.entries(pv).filter(([, x]) => str(x.v)));
     const who = hid(f.who);
     put(out, 'appearance', PIECES.map(k => str(pieces[k]?.v)).filter(Boolean).join('; '));
-    put(out, 'pieces', Object.keys(pieces).length ? pieces : undefined); put(out, 'field_provenance', Object.keys(pieces).length ? fieldProv(pieces) : undefined);
+    put(out, 'pieces', Object.keys(pieces).length ? pieces : undefined); put(out, 'field_provenance', Object.keys(pieces).length || Object.keys(pieceNull).length ? { ...fieldProv(pieces), ...pieceNull } : undefined);
     Object.assign(out, provenanceOf(PIECES.map(k => pieces[k])));
     for (const k of ['state', 'occasion', 'cause', 'condition', 'starts_tp', 'holds', 'spans']) put(out, k, f[k]);
     put(out, 'carried', arr(f.carried));
@@ -342,7 +416,8 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   // semantic relations must name time points the node holds
   for (const p of planned) {
     const own = new Set(p.tps);
-    const rels = p.relations.map(r => ({ ...r, time_points: r.time_points.filter(t => own.has(t)) })).filter(r => r.time_points.length && byId.has(r.target));
+    const rels = p.relations.map(r => ({ ...r, time_points: r.time_points.filter(t => own.has(t)) })).filter(r => (r.time_points.length || r.keep_empty) && byId.has(r.target))
+      .map(({ keep_empty, ...r }) => r);
     if (rels.length) p.fields._semantic_relations = rels;
   }
 
@@ -353,20 +428,32 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const stats = { nodes: 0, edges: 0, versions: 0, by_kind: {}, created: 0, updated: 0, unchanged: 0, removed: 0, retired: 0 };
   const edgesOf = p => p.parents.map(id => ({ parent_id: id, parent_kind: byId.get(id).kind, status: 'resolved' }));
   const writeOne = async p => {
-    const old = mine.get(p.key) && mine.get(p.key).id === p.id ? await store.get('sa_nodes', { project_id, id: p.id }) : null;
+    if (agentRetired.has(p.id)) {
+      const to = agentRetired.get(p.id);
+      if (to) lentTps.set(to, [...(lentTps.get(to) ?? []), ...p.tps]);
+      stats.retired_kept = (stats.retired_kept ?? 0) + 1; return;
+    }
+    const old = mine.get(p.key) && mine.get(p.key).id === p.id ? await store.get('sa_nodes', { project_id, id: p.id }, { includeRetired: true }) : null;   // a row this build retired earlier is found again, not re-created (CONFLICT)
     const edges = edgesOf(p);
     stats.nodes++; stats.edges += edges.length; stats.by_kind[p.kind] = (stats.by_kind[p.kind] ?? 0) + 1;
     if (!old) {
       await createNode(store, { project_id, id: p.id, kind: p.kind, level: level(p) ?? null, name: p.name, description: p.description, fields: p.fields, time_points: p.tps, edges, written_by: HYBRID_WRITER });
       stats.created++; stats.versions++; return;
     }
-    const was = (parentsOf.get(p.id) ?? []).map(e => e.parent_id).sort();
+    applyPins(p, old);
+    const was =(parentsOf.get(p.id) ?? []).map(e => e.parent_id).sort();
     const same = stableStringify({ n: old.name, d: old.description ?? null, f: comparable(old.fields), t: old.time_points ?? [] }) === stableStringify({ n: p.name, d: p.description, f: comparable(p.fields), t: p.tps })
       && stableStringify(was) === stableStringify([...p.parents].sort()) && !old.fields?._retired;
     if (same) { stats.unchanged++; return; }
     const keep = Object.fromEntries(Object.entries(old.fields ?? {}).filter(([k]) => k.startsWith('_') && !['_hybrid', '_retired', '_semantic_relations'].includes(k)));
     await updateNodeMerged(store, { project_id, id: p.id, written_by: HYBRID_WRITER, reason: 'hybrid rewrite', edges,
       build: () => ({ name: p.name, description: p.description, fields: { ...p.fields, ...keep }, time_points: p.tps }) });
+    // a row this build itself retired earlier ('hybrid rewrite') and the graph has again is active again
+    if (old.fields?._retired) {
+      const cur = await store.get('sa_nodes', { project_id, id: p.id }, { includeRetired: true });
+      if (cur?.fields?._retired) { const { _retired, ...rest } = cur.fields; await store.update('sa_nodes', { project_id, id: p.id }, { fields: rest }); }
+      stats.revived = (stats.revived ?? 0) + 1;
+    }
     stats.updated++; stats.versions++;
   };
   // levels are written one after the other; inside a level the rows are independent
@@ -380,6 +467,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const keep = new Set(planned.map(p => p.id));
   for (const n of mine.values()) {
     if (keep.has(n.id)) continue;
+    if (n.fields?._pinned) { stats.pinned_kept = (stats.pinned_kept ?? 0) + 1; continue; }   // WP5: a node the agent edited is never removed by a rebuild
     if (arr(n.media).length) { await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...n.fields, _retired: { reason: 'hybrid rewrite', at: new Date().toISOString() } } }); stats.retired++; continue; }
     await store.remove('sa_edges', { project_id, child_id: n.id });
     await store.remove('sa_edges', { project_id, parent_id: n.id });
@@ -389,10 +477,34 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   }
 
   // ------------------------------------------------------------------ the time points (location, cast, props, action, dialogue, time of day)
+  // WP5: time points never point at a row the agent retired: a folded row's id becomes its replacement, a retired one drops out;
+  // the replacement keeps the folded row's time points.
+  if (agentRetired.size) {
+    const live = id => (agentRetired.has(id) ? agentRetired.get(id) : id);
+    const mapList = v => (Array.isArray(v) ? [...new Set(v.map(live).filter(Boolean))] : v);
+    for (const patch of rowPatch.values()) {
+      if (Array.isArray(patch.cast)) patch.cast = mapList(patch.cast);
+      if (Array.isArray(patch.props)) patch.props = mapList(patch.props);
+      if (typeof patch.location === 'string' && agentRetired.has(patch.location)) patch.location = agentRetired.get(patch.location);
+    }
+    for (const [to, tps] of lentTps) {
+      const row = await store.get('sa_nodes', { project_id, id: to });
+      if (!row || row.fields?._retired) continue;
+      const all = [...new Set([...(row.time_points ?? []), ...tps])];
+      if (all.length !== (row.time_points ?? []).length) await store.update('sa_nodes', { project_id, id: to }, { time_points: all });
+    }
+  }
   for (const [id, patch] of rowPatch) await store.update('sa_time_points', { project_id, id }, patch);
+  // ------------------------------------------------------------------ names that point at two nodes: one flag each, nothing guessed
+  for (const { name, candidates } of ambiguous.values()) {
+    const ids = uniq(candidates.map(h => prodOf.get(h) ?? h));
+    await raiseFlagOnce(store, { project_id, kind: 'ambiguous_name', node: null, message: `"${swap(name)}" names more than one node (${ids.join(', ')}); left unresolved. Fix it with story_atom_change (rename or alias).` });
+  }
 
   return { nodes: stats.nodes, edges: stats.edges, versions: stats.versions, by_kind: stats.by_kind,
-    created: stats.created, updated: stats.updated, unchanged: stats.unchanged, removed: stats.removed, retired: stats.retired, time_points: rowPatch.size };
+    created: stats.created, updated: stats.updated, unchanged: stats.unchanged, removed: stats.removed, retired: stats.retired, time_points: rowPatch.size,
+    ...(stats.pinned_kept ? { pinned_kept: stats.pinned_kept } : {}),
+    ...(ambiguous.size ? { ambiguous_names: [...ambiguous.values()].map(a => a.name) } : {}) };
 
   // ------------------------------------------------------------------ helpers that need the closure
   function stagingOf(f, t) {
@@ -427,6 +539,23 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 }
 
 const kindPrefix = kind => kindOf(kind).id_prefix;
+// WP5 pinned agent edits (nodes.mjs pinsOf): what the person or their agent changed on a row stays as they left it on a rewrite:
+// the name, the description, each pinned field, each relation they added (kept) or removed (kept out).
+const relKey = r => [r?.relation, r?.target, r?.position || ''].join('|');
+function applyPins(p, old) {
+  const pin = old?.fields?._pinned;
+  if (!pin || typeof pin !== 'object') return;
+  if (pin.name) p.name = old.name;
+  if (pin.description) p.description = old.description ?? null;
+  for (const k of Array.isArray(pin.fields) ? pin.fields : []) { if (old.fields?.[k] === undefined) delete p.fields[k]; else p.fields[k] = old.fields[k]; }
+  const removed = new Set(Array.isArray(pin.relations_removed) ? pin.relations_removed : []);
+  const added = new Set(Array.isArray(pin.relations) ? pin.relations : []);
+  const mineRels = (p.fields._semantic_relations ?? []).filter(r => !removed.has(relKey(r)) && !added.has(relKey(r)));
+  const theirs = (Array.isArray(old.fields?._semantic_relations) ? old.fields._semantic_relations : []).filter(r => added.has(relKey(r)));
+  const rels = [...mineRels, ...theirs];
+  if (rels.length) p.fields._semantic_relations = rels; else delete p.fields._semantic_relations;
+  p.fields._pinned = pin;
+}
 // the part of a row a rewrite compares: user/system underscore fields other than _hybrid and the semantic facts are not ours
 function comparable(f) { return Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => !k.startsWith('_') || k === '_hybrid' || k === '_semantic_relations')); }
 function clean(o) {
@@ -447,6 +576,11 @@ const NOT_TEXT = new Set(['id', 'key', 'hybrid_id', '_hybrid', '_semantic_relati
 const notText = k => NOT_TEXT.has(k) || /_(node|id)$/.test(k);
 /** Deterministic word-boundary swap of roster handles inside every string of a value (strings, arrays, nested objects).
  *  Keys in NOT_TEXT and *_node / *_id keys are returned untouched. A handle without a roster name is left as written. */
+/** WP4: a roster handle left after the swap has no roster name: it is removed from names and ids (whitespace tidied). */
+// An entity's own name is kept as written ('P38 pistol', 'S10 pickup'): a handle-shaped token is only cleaned out of names the
+// build composes from references (goals, conflicts, relationships, ...), where a leftover P13 is an unresolved handle.
+const VERBATIM_NAME_KINDS = new Set(['characters', 'locations', 'props', 'wardrobe', 'factions']);
+export function dropHandles(s) { return typeof s === 'string' ? s.replace(HANDLE_TOKEN, '').replace(/\s+([,.;:!?)])/g, '$1').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim() : s; }
 function swapHandles(v, handleName) {
   if (typeof v === 'string') return v.replace(HANDLE_TOKEN, m => handleName.get(m) ?? m);
   if (Array.isArray(v)) return v.map(x => swapHandles(x, handleName));

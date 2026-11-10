@@ -139,7 +139,7 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
       const rp = W0.places.find(p => p.h === n.id);
       const out = { id: n.id, name: n.name, roster: n.roster, members: n.members, names: [...n.names], tps: ranges([...n.tps]), tp_count: n.tps.size };
       if (n.kind === 'place') graph.places.push({ ...out, building: rp?.building ?? null, room: rp?.room ?? null, parent: rp ? rp.parent : roomOf.get(n.id) ?? null, walls: rp?.walls ?? null });
-      else graph.people.push({ ...out, kind: W0.people.find(p => p.h === n.id)?.kind ?? null, aka: W0.people.find(p => p.h === n.id)?.aka ?? [], persona_of: W0.people.find(p => p.h === n.id)?.persona_of ?? null });
+      else { const rp = W0.people.find(p => p.h === n.id); graph.people.push({ ...out, kind: rp?.kind ?? null, aka: rp?.aka ?? [], persona_of: rp?.persona_of ?? null, persona_physical: rp?.persona_physical ?? null, persona_revealed_tp: rp?.persona_revealed_tp ?? null }); }
     }
     state.graph = graph;
   }
@@ -306,7 +306,7 @@ async function runBack({ R, FRONT, waves, state, back }) {
     // on-screen time points: the front graph's own index plus this Time Graph pass; a roster entry the Time Graph never used keeps the roster's first_tp (flagged)
     const rosterFirst = id => { const r = [...W0.people, ...W0.places].find(x => x.h === id); return r?.first_tp ? [Number(String(r.first_tp).replace(/\D/g, ''))] : []; };
     const onTps = (p, own) => { const t = [...new Set([...expandRanges(p.tps), ...own])]; return t.length ? { tps: t, from: 'time graph' } : { tps: rosterFirst(p.id), from: 'roster first_tp' }; };
-    for (const p of PEOPLE) add('characters', p.id, { name: p.name, person_kind: p.kind, aka: p.aka, persona_of: p.persona_of, identity: ent.get(p.id)?.identity ?? null, count: ent.get(p.id)?.count ?? null, wardrobe: wardrobeStates.filter(w => w.who === p.id).map(w => w.id) }, onTps(p, TP.filter(t => t.people.includes(p.id)).map(t => t.n)).tps);
+    for (const p of PEOPLE) add('characters', p.id, { name: p.name, person_kind: p.kind, aka: p.aka, persona_of: p.persona_of, persona_physical: p.persona_physical ?? null, persona_revealed_tp: p.persona_revealed_tp ?? null, identity: ent.get(p.id)?.identity ?? null, count: ent.get(p.id)?.count ?? null, wardrobe: wardrobeStates.filter(w => w.who === p.id).map(w => w.id) }, onTps(p, TP.filter(t => t.people.includes(p.id)).map(t => t.n)).tps);
     const bAns = new Map((W3?.buildings ?? []).map(b => [b.id, b.answer]));
     const roomAns = new Map(); for (const a of bAns.values()) for (const r of a?.rooms ?? []) roomAns.set(r.id, r.views);
     for (const p of PLACES) { const a = bAns.get(p.id), o = onTps(p, [...TP.filter(t => t.place === p.id).map(t => t.n), ...roomsOf(p).flatMap(r => [...expandRanges(r.tps), ...TP.filter(t => t.place === r.id).map(t => t.n)])]);
