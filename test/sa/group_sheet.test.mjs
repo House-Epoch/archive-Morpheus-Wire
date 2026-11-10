@@ -8,7 +8,7 @@ import { projectWithTimePoints } from '../helpers/project.mjs';
 
 test('a cast entry carries how many people it is; casting is asked for it', async () => {
   assert.equal(fieldsOf('characters').people?.enrichment, true);
-  const casting = fs.readFileSync(new URL('../../skills/sa-enrich/run/prompts/enrich_casting.md', import.meta.url), 'utf8');
+  const casting = fs.readFileSync(new URL('../../docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich_casting.md', import.meta.url), 'utf8');
   assert.match(casting, /"people":1/);
   assert.match(casting, /"people": how many people this entry is/);
 });
