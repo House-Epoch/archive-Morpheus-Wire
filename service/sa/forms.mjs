@@ -355,22 +355,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     }
     graph.nodes.set(id, node);
     if (parents || created) graph.parents.set(id, edges.map(e => e.parent_id));
-    // rule 7: empty optional field = notice, never a failed write (born_from is pending, not empty, before the living stage)
-    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && !spec.system && !spec.enrichment && kind !== 'dialogue' && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
-    const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
-    const empty = optional.filter(f => isEmpty(merged[f]));
-    if (empty.length) {
-      const notice = { project_id, kind: 'empty_optional_field', node: id, message: `${id}: optional fields left empty: ${empty.join(', ')}` };
-      // NO means this exact notice never returns. A changed missing-field set is a new notice;
-      // resolved conditions may recur.
-      const dismissed = await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'dismissed' });
-      if (!dismissed.some(f => f.message === notice.message)) {
-        // A node has one current notice: an open notice for an older missing-field set is superseded, not stacked.
-        const superseded = (await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'open' })).filter(f => f.message !== notice.message);
-        for (const f of superseded) await store.update('sa_flags', { project_id, id: f.id }, { status: 'resolved', resolved_at: new Date().toISOString() }, { status: 'open' });
-        flags.push((await raiseFlagOnce(store, notice)).id);
-      }
-    }
+    // rule 7 + WP4: an empty optional field is a readiness count (flags.mjs noticeCounts), no longer a flag; nothing is raised here
     written.push({ index, node: id, version: node.version, created, pending_born_from: edges.filter(e => e.status === 'pending').map(e => e.parent_id),
       notes_added: lines, ...(rebased ? { rebased } : {}), ...(stale.length ? { stale } : {}) });
   }

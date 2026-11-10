@@ -23,7 +23,7 @@ import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { GRAPH_OPS, runGraphOp } from './graph-ops.mjs';
 import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readStateAt, readReadiness, readSource, overview } from './reads.mjs';
 import { compileStoryMap } from './story-map.mjs';
-import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
+import { submitFlagForm, FLAG_FORM, groupedFlags } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, setWorkspaceOverrides, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, submitWorkspaceForm, withWorkspaceReadback, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import { styleReference } from './media-inputs.mjs';
@@ -115,12 +115,12 @@ export const TOOLS = [
     }, ['project_id']) },
   { name: 'story_atom_find', annotations: READ, description: 'Tier 2 Entity Search: whole-word ranked search over id / name / folded aliases / description / notes; filter by kind, level (1-6), co-occurring with_nodes, or a time point range (from/to). Returns matching canonical nodes with summary cards and scenes, plus up to 8 verbatim source slices (pass with_source: true for up to 24).',
     inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.'), with_nodes: { type: 'array', items: { type: 'string' }, description: 'Optional list of node ids that must co-occur on the same time points.' }, with_source: { type: 'boolean', description: 'Include up to 24 source slices instead of the default 8.' } }, ['project_id']) },
-  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: read one node in full detail: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, children, inbound relation counts + 5 most recent (pass include_inbound: true for the full list), current media links, and exact verbatim source slices.',
-    inputSchema: obj({ project_id: project, node: s('Node id.'), include_inbound: { type: 'boolean', description: 'Include the full inbound_relations.items list instead of only counts per relation and the 5 most recent.' } }, ['project_id', 'node']) },
+  { name: 'story_atom_node', annotations: READ, description: 'Tier 4 Entity Deep Dive: one node within about 3K tokens: fields, appearance, wardrobe, states, folded aliases, scenes, born_from parents, time points as ranges, children as counts per kind, inbound relation counts + 5 most recent, current media links and verbatim source slices (paged). Pass full: true for every time point id, child id and field; include_inbound: true for every inbound relation.',
+    inputSchema: obj({ project_id: project, node: s('Node id.'), full: { type: 'boolean', description: 'Every list in full (no 3K budget).' }, include_inbound: { type: 'boolean', description: 'Include the full inbound_relations.items list instead of only counts per relation and the 5 most recent (implies full).' } }, ['project_id', 'node']) },
   { name: 'story_atom_window', annotations: READ, description: 'Tier 3 Narrative Beat Window: read a focused span of time points (from..to, up to 96 time points; recommended 4 to 12) with verbatim source text, 1-line card summaries, unified dialogue, actions, cast, props, and location. Pass snap: true to expand outward so split sentences and multi-TP dialogue stay whole.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
-  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read: pass mode "cards" for compact summary cards (scenes, cast_roster, location_roster, story_compass, entity node_cards without line-level noise or raw indexes). Omit mode for the full raw graph dump (~50k tokens on full scripts; prefer story_atom_projects action "scenes" or "story_map" for navigation).',
-    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'cards'], description: 'Use "cards" for compact entity & scene summary cards, rosters, and story_compass.' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards.' } }, ['project_id']) },
+  { name: 'story_atom_graph', annotations: READ, description: 'Active graph read, sized for an LLM. mode "brief" (about 2K tokens): logline, cast with personas, place tree, scene list. mode "cards" (about 8K tokens): node cards without per-time-point rows, scenes, rosters, story_compass. Lists are paged: page.<list>.next_cursor, pass cursor {<list>: n}. Omit mode for the full raw graph dump (large; prefer brief, cards, scenes or window).',
+    inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'brief', 'cards'], description: 'brief (2K), cards (8K), or full (raw dump).' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards (no budget).' }, cursor: { type: 'object', description: 'Per-list offsets from page.<list>.next_cursor, e.g. {"node_cards": 120}.' } }, ['project_id']) },
   { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
@@ -197,8 +197,8 @@ export const TOOLS = [
       of_node: s('Cast member, location, prop or wardrobe id, for add.'),
       differences: s('What differs from the base, in plain words (wet hair, broken arm). For add and swap.'),
       time_points: { type: 'array', items: { type: 'string' }, description: 'Time point ids where the state shows. Required for add.' } }, ['project_id', 'action']) },
-  { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
-    inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
+  { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags grouped by kind (count per kind, one page of items each; kind + cursor pages one kind). Empty optional fields and pending born_from are readiness counts, not flags. With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
+    inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } }, kind: s('Only this flag kind (pages it with cursor).'), cursor: { type: 'integer', minimum: 0, description: 'Offset inside the kind, from next_cursor.' }, page_size: { type: 'integer', minimum: 1, maximum: 100, description: 'Items per kind (default 20).' } }, ['project_id']) },
   { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid by this call; a rebuild is a priced wave approved through story_atom_approval.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), rebase: { type: 'array', items: obj({ node: s('Changed node id.'), choice: { type: 'string', enum: ['rebase', 'edit_only', 'keep_old'] } }, ['node', 'choice']) } }, ['project_id', 'workspace_id']) },
   {name:'story_atom_approval',annotations:WRITE,
@@ -357,9 +357,9 @@ async function callToolCore(ctx, user, name, a = {}) {
       return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms ?? {}, written_by: user })) });
     }
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
-    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true });
+    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node, { include_inbound: a.include_inbound === true, full: a.full === true || a.include_inbound === true });
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to, { snap: a.snap === true });
-    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode, include_cards: a.include_cards === true });
+    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id, { mode: a.mode, include_cards: a.include_cards === true, cursor: a.cursor && typeof a.cursor === 'object' ? a.cursor : {} });
     case 'story_atom_graph_readback': return graphReadback(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
@@ -432,7 +432,8 @@ async function callToolCore(ctx, user, name, a = {}) {
     case 'story_atom_flags': {
       await owned();
       const answered = a.entries ? await submitFlagForm(store, { project_id: a.project_id, entries: a.entries }) : null;
-      return { project_id: a.project_id, ...(answered ? { form: answered } : {}), open: (await openFlags(store, a.project_id)).map(f => ({ flag: f.id, kind: f.kind, node: f.node, message: f.message, source: f.source })),
+      // WP4: grouped by kind and paged; empty optional fields and pending born_from are readiness counts, not flags
+      return { project_id: a.project_id, ...(answered ? { form: answered } : {}), ...(await groupedFlags(store, a.project_id, { kind: a.kind ?? null, cursor: a.cursor ?? 0, page_size: a.page_size ?? 20 })),
         flag_form: FLAG_FORM };
     }
     case 'story_atom_rebase': return previewRebase(ctx, user, a);

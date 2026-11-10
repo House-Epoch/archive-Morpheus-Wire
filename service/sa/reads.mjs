@@ -7,6 +7,7 @@ import { loadGraph, STATE_KIND } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 import { buildStoryMap, compileStoryMap, snapTimePointsToWholeUnits, queryStateAt, flowOf } from './story-map.mjs';
 import { foldSameAs, foldedParentEdges, personaOf } from './same-as.mjs';
+import { READ_BUDGETS, fitBudget, tokensOf, tpRanges } from './budget.mjs';
 
 export const MAX_NODES = 60;
 export const MAX_SLICES = 24;
@@ -308,7 +309,7 @@ export async function find(store, project_id, { query, q: qArg, kind, level, fro
 }
 
 /** node: one node, its born_from parents and children, current media, version count and its source slices. */
-export async function readNode(store, project_id, id, { include_inbound = false } = {}) {
+export async function readNode(store, project_id, id, { include_inbound = false, full = true, budget = READ_BUDGETS.node } = {}) {
   if (isTimePoint(id)) return readWindow(store, project_id, id, id);
   const [rawNodes, { tps, byId }, allEdges, versions] = await Promise.all([
     store.list('sa_nodes', { project_id }, { includeRetired: true }),
@@ -372,7 +373,7 @@ export async function readNode(store, project_id, id, { include_inbound = false 
   const cleanInbound = allInbound.map(({ _lastOrder, ...rest }) => rest);
   const recentInbound = cleanInbound.slice(-5).reverse();
 
-  return {
+  const out = {
     project_id,
     node: {
       ...brief(n, tpToScene),
@@ -413,6 +414,40 @@ export async function readNode(store, project_id, id, { include_inbound = false 
     ...(billing ? { billing: billing.billing } : {}),
     source: slicesOf(n.time_points || [], byId, MAX_SLICES),
   };
+  if (full) return out;
+  return compactNode(out, { orderOf: tp => byId.get(tp)?.order ?? NaN, kindOf: cid => activeNodes.find(x => x.id === cid)?.kind ?? 'unknown', budget });
+}
+
+/**
+ * WP4 node read sized for an LLM (default 3K tokens): time points as ranges, children as counts per kind, the five most recent
+ * inbound relations, source slices paged to the budget; a field too large for the budget is named in omitted_fields.
+ * Pass full: true (story_atom_node) for every list in full.
+ */
+function compactNode(out, { orderOf, kindOf, budget }) {
+  const { time_point_ids = [], ...node } = out.node;
+  const children_by_kind = {};
+  for (const c of out.children || []) children_by_kind[kindOf(c)] = (children_by_kind[kindOf(c)] || 0) + 1;
+  const { children, source, inbound_relations, ...rest } = out;
+  const { scenes: nodeScenes = [], ...nodeRest } = node;
+  const base = {
+    ...rest,
+    node: { ...nodeRest, time_point_count: time_point_ids.length, scene_count: nodeScenes.length },
+    children_count: (children || []).length, children_by_kind,
+    ...(inbound_relations ? { inbound_relations: { total: inbound_relations.total, counts: inbound_relations.counts, recent: inbound_relations.recent } } : {}),
+    full_lists: 'story_atom_node {node, full: true} returns every time point id, child id, inbound relation and field',
+  };
+  const omitted = [];
+  const sizeOf = k => tokensOf(base.node.fields?.[k]);
+  while (tokensOf(base) > budget * 0.8 && base.node.fields && Object.keys(base.node.fields).length) {
+    const big = Object.keys(base.node.fields).sort((a, b) => sizeOf(b) - sizeOf(a))[0];
+    const { [big]: _drop, ...keep } = base.node.fields;
+    base.node = { ...base.node, fields: keep };
+    omitted.push(big);
+  }
+  if (omitted.length) base.omitted_fields = omitted;
+  // scenes, time point ranges and source slices are paged lists (page.<list>.next_cursor; full: true for all of them)
+  const { out: fitted } = fitBudget(base, [{ key: 'scenes', items: nodeScenes }, { key: 'time_point_ranges', items: tpRanges(time_point_ids, orderOf) }, { key: 'source', items: source || [] }], budget);
+  return fitted;
 }
 
 /** window: the time points from..to with verbatim text and their TIME POINT fields, plus the nodes touching them. */
@@ -473,7 +508,7 @@ export async function readWindow(store, project_id, from, to, { snap = false } =
 }
 
 /** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts, story_map). */
-export async function readGraph(store, project_id, { mode, include_cards = false } = {}) {
+export async function readGraph(store, project_id, { mode, include_cards = false, cursor = {}, budget = null } = {}) {
   const [graph, { tps }, sources] = await Promise.all([
     loadGraph(store, project_id),
     timePoints(store, project_id),
@@ -507,27 +542,28 @@ export async function readGraph(store, project_id, { mode, include_cards = false
   const map = getCachedStoryMap({ project_id, nodes, timePoints: tps, edges, sources });
   const counts = { nodes: nodes.length, by_kind, born_from, folded_parent_links, semantic: semantic.length, scenes: map.scenes.length, board_candidates: map.board_candidates.length };
 
+  if (mode === 'brief') return graphBrief({ project_id, nodes, map, counts, cursor, budget: budget ?? READ_BUDGETS.brief });
   if (mode === 'cards') {
     const tpToScene = new Map();
     for (const sc of map.scenes || []) {
       for (const tpId of sc.time_points || []) tpToScene.set(tpId, sc.scene_id);
     }
-    const LINE_LEVEL_KINDS = new Set(['action', 'dialogue', 'time_of_day', 'information']);
-    const cardsOut = {
+    // WP4: cards leave out the per-time-point rows (action, camera, dialogue, narrative voice, time of day, staging information)
+    // and the parents map (counts.born_from keeps the number); node cards and scenes are paged to the 8K-token budget.
+    const LINE_LEVEL_KINDS = new Set(['action', 'dialogue', 'time_of_day', 'information', 'camera', 'narrative_voice']);
+    const cardsBase = {
       project_id,
       mode: 'cards',
-
       counts,
-      parents,
-      scenes: map.scenes.map(toSceneTocItem),
-      cast_roster: map.cast_roster.filter(c => !c.is_extra),
-      location_roster: map.location_roster,
+      cast_roster: map.cast_roster.filter(c => !c.is_extra).map(c => ({ id: c.id, name: c.name, ...(c.billing ? { billing: c.billing } : {}), ...(c.time_points_count ?? c.count ? { count: c.time_points_count ?? c.count } : {}) })),
+      location_roster: map.location_roster.map(l => ({ id: l.id, name: l.name, ...(l.sublocations?.length ? { sublocations: l.sublocations.length } : {}) })),
       ...(map.story_compass ? { story_compass: map.story_compass } : {}),
-      node_cards: nodes
-        .filter(n => !n.fields?._retired && !LINE_LEVEL_KINDS.has(n.kind))
-        .map(n => brief(n, tpToScene)),
       ...(include_cards ? { time_point_cards: map.time_point_cards } : {}),
     };
+    const { out: cardsOut } = fitBudget(cardsBase, [
+      { key: 'node_cards', items: nodes.filter(n => !n.fields?._retired && !LINE_LEVEL_KINDS.has(n.kind)).map(n => brief(n, tpToScene)) },
+      { key: 'scenes', items: map.scenes.map(toSceneTocItem) },
+    ], include_cards ? Infinity : (budget ?? READ_BUDGETS.cards), cursor);
     Object.defineProperty(cardsOut, 'content_text', {
       value: `Graph cards ${project_id}: ${map.scenes.length} scenes, ${map.cast_roster.length} cast, ${tps.length} time points, ${nodes.length} nodes.`,
     });
@@ -724,9 +760,11 @@ async function identityAt(store, project_id, nodeId, tps) {
 /** readiness: pre-generation readiness report across characters, locations, and states. */
 export async function readReadiness(store, project_id) {
   const map = await fullStoryMap(store, project_id);
+  const { noticeCounts } = await import('./flags.mjs');
   return {
     project_id,
     ...map.indexes.readiness_report,
+    notices: await noticeCounts(store, project_id),   // WP4: counts, not flags
   };
 }
 
@@ -841,4 +879,33 @@ export async function overview(store, project_id) {
       ...(map.story_compass ? { story_compass: map.story_compass } : {}),
     } : {}),
   };
+}
+
+/**
+ * WP4 brief (default 2K tokens): logline, cast with personas, place tree, scene list. The story at a glance; every list is paged
+ * (page.<list>.next_cursor) and the rest is one read away (cards, scene, window, node).
+ */
+function graphBrief({ project_id, nodes, map, counts, cursor = {}, budget }) {
+  const live = nodes.filter(n => !n.fields?._retired);
+  const byId = new Map(live.map(n => [n.id, n]));
+  const { canonOf } = foldSameAs(live, []);
+  const firstText = kinds => { for (const k of kinds) { const n = live.find(x => x.kind === k && (x.description || x.name)); if (n) return String(n.description || n.name).slice(0, 300); } return null; };
+  const logline = firstText(['plot', 'genre', 'theme', 'events']);
+  const personasOf = new Map();
+  for (const n of live) { const p = personaOf(n, canonOf); if (p) (personasOf.get(p.performer) ?? personasOf.set(p.performer, []).get(p.performer)).push({ node: n.id, name: n.name, ...(p.physical ? { physical: p.physical } : {}) }); }
+  const cast = map.cast_roster.filter(c => !c.is_extra).map(c => {
+    const p = personaOf(byId.get(c.id), canonOf);
+    return { node: c.id, name: c.name, ...(p ? { persona_of: byId.get(p.performer)?.name ?? p.performer } : {}), ...(personasOf.get(c.id)?.length ? { personas: personasOf.get(c.id).map(x => x.name) } : {}) };
+  });
+  const locs = live.filter(n => n.kind === 'locations');
+  const places = locs.filter(l => !l.fields?.parent || !byId.has(l.fields.parent)).map(l => {
+    const rooms = locs.filter(r => r.fields?.parent === l.id).map(r => r.name);
+    return { node: l.id, name: l.name, ...(rooms.length ? { rooms } : {}) };
+  });
+  const scenes = map.scenes.map(sc => ({ scene_id: sc.scene_id, place: sc.location_name ?? sc.location, from: sc.start_time_point, to: sc.end_time_point, ...(sc.time_of_day ? { time_of_day: sc.time_of_day } : {}) }));
+  const base = { project_id, mode: 'brief', logline, counts: { nodes: counts.nodes, scenes: counts.scenes, cast: cast.length, places: places.length },
+    next: 'mode cards (8K) for node cards; story_atom_projects scenes / story_atom_window for a span; story_atom_node for one node' };
+  const { out } = fitBudget(base, [{ key: 'cast', items: cast }, { key: 'places', items: places }, { key: 'scenes', items: scenes }], budget, cursor);
+  Object.defineProperty(out, 'content_text', { value: `Brief ${project_id}: ${cast.length} cast, ${places.length} places, ${scenes.length} scenes.` });
+  return out;
 }

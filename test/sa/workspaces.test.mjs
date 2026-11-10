@@ -74,11 +74,11 @@ test('WORKSPACE FORM: create + change by form; code builds the id; empty optiona
   assert.match(r.rejected[1].problems[0], /media_style node/);
   const up = await submitWorkspaceForm(store, { project_id, entries: [{ workspace: 'workspace_trailer', media_style: 'media_style_ink_wash' }] });
   assert.equal(up.written[0].created, false);
+  // WP4: the empty optional fields of the workspaces (media_style, style_ref) are counted, never stored as flags
   const flags = await openFlags(store, project_id);
-  assert.ok(flags.some(f => f.kind === 'empty_optional_field' && f.node === 'workspace_trailer'));
-  // the comic uses a style but its media style node holds no style reference yet: only style_ref is flagged
-  const comic = flags.find(f => f.kind === 'empty_optional_field' && f.node === 'workspace_comic');
-  assert.ok(comic && /style_ref/.test(comic.message) && !/media_style/.test(comic.message));
+  assert.equal(flags.filter(f => f.kind === 'empty_optional_field').length, 0);
+  assert.ok(!flags.some(f => f.node === 'workspace_trailer' || f.node === 'workspace_comic'));
+  assert.deepEqual(await store.list('sa_flags', { project_id, kind: 'empty_optional_field' }), []);
 });
 
 test('boards: 4 consecutive workspace time points, split at a location change; sublocations stay on the parent board', () => {

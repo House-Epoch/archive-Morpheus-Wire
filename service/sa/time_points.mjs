@@ -29,7 +29,7 @@ export const TIME_POINT_FIELDS = Object.freeze({
   lane: { type: 'text', description: 'The story-time or concurrency lane this sequential moment belongs to (e.g., main, parallel, flashback, flashforward, dream, memory, frame, or a named lane).' },
 });
 // time_of_day empty is the normal "carries over" case, never an empty-field flag
-const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
+export const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
 const CONTROL_KEYS = ['time_point', 'text', 'after_time_point', 'create', 'delete', 'retire', '_created_tp'];
 
 export function buildTimePointForm(graph = null) {
@@ -175,7 +175,7 @@ export async function submitTimePointForm(store, { project_id, entries }) {
   await precreateTimePoints(store, { project_id, entries: list });
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
-  const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
+  const flag = async (kind, node, message) => { const f = await raiseFlag(store, { project_id, kind, node, message }); if (f.id) flags.push(f.id); };
 
   for (const [index, raw] of list.entries()) {
     const { entry: e0 } = asEntry(raw);

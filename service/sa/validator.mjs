@@ -119,7 +119,7 @@ export async function validateProject(store, project_id, { raiseFlags = true } =
     }
     for (const p of v.problems) {
       problems.push({ node: node.id, ...p });
-      if (raiseFlags) flags.push((await raiseFlagOnce(store, { project_id, kind: p.kind, node: node.id, message: p.message })).id);
+      if (raiseFlags) { const f = await raiseFlagOnce(store, { project_id, kind: p.kind, node: node.id, message: p.message }); if (f.id) flags.push(f.id); }
     }
   }
   // Missing optional capture remains a notice, but a supplied reference must resolve to an active node of the right kind.

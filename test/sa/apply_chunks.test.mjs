@@ -7,6 +7,7 @@ import { projectWithTimePoints } from '../helpers/project.mjs';
 import { createSupabaseStore } from '../../service/sa/store/supabase.mjs';
 import { createCommitStore } from '../../service/sa/store/commit.mjs';
 import { submitJob, currentJob } from '../../service/sa/pass.mjs';
+import { noticeCounts } from '../../service/sa/flags.mjs';
 
 const CHUNK = 500;
 // the order commit.mjs applies tables in (sa_projects is never upserted by a save here)
@@ -73,10 +74,14 @@ test('a 605-point save is applied in chunks of at most 500 rows: every row arriv
   }
 
   // every row the save wrote is in the database, and the chunks carried exactly those rows
-  for (const table of ['sa_nodes', 'sa_flags']) {
+  for (const table of ['sa_nodes']) {
     const inDb = fake.db.get(table).filter(r => r.project_id === project_id).map(r => r.id).sort();
     const sent = [...new Set(upserts.filter(u => u.table === table).flatMap(u => u.rows.map(r => r.id)))].sort();
     assert.equal(inDb.length, 3 * N, `${table} rows in the database`);
     assert.deepEqual(sent, inDb, `${table} rows sent`);
   }
+  // WP4: the empty optional fields of those nodes are counted, not stored: no flag row is written or sent
+  assert.equal((fake.db.get('sa_flags') ?? []).filter(r => r.project_id === project_id).length, 0, 'sa_flags rows in the database');
+  assert.equal(upserts.filter(u => u.table === 'sa_flags').length, 0, 'sa_flags upserts');
+  assert.equal((await noticeCounts(sb, project_id)).empty_optional_field.nodes, 3 * N, 'nodes with counted empty optional fields');
 });

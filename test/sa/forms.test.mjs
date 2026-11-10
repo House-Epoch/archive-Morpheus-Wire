@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildForm, allForms, submitForm } from '../../service/sa/forms.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
 import { nodeVersions } from '../../service/sa/nodes.mjs';
-import { openFlags, answerFlag } from '../../service/sa/flags.mjs';
+import { openFlags, answerFlag, noticeCounts, raiseFlag } from '../../service/sa/flags.mjs';
 import { markLivingStageComplete } from '../../service/sa/projects.mjs';
 import { KINDS } from '../../service/sa/level_dag.mjs';
 import { isId } from '../../service/sa/ids.mjs';
@@ -118,15 +118,18 @@ test('pending born_from resolves when the parent is written; after the living st
   assert.equal(late.written.length, 2);   // missing parents are never rejected, even after the living stage
 });
 
-test('empty optional fields write the node and raise a flag (never a failed write)', async () => {
+test('empty optional fields write the node and are counted, not stored as flags (never a failed write)', async () => {
   const { store, project_id } = await projectWithTimePoints(1);
   const r = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: ['time_point_0001'] }] });
   assert.equal(r.written.length, 1);
-  const flags = await openFlags(store, project_id);
-  assert.equal(flags.length, 1);
-  assert.equal(flags[0].kind, 'empty_optional_field');
-  assert.equal(flags[0].node, 'prop_lighter');
-  assert.match(flags[0].message, /description, confidence, appearance, owner/);
+  assert.deepEqual(r.flags, []);
+  assert.deepEqual(await openFlags(store, project_id), []);
+  assert.deepEqual(await store.list('sa_flags', { project_id, kind: 'empty_optional_field' }), []);
+  // the notice is a readiness count: one node, with the four optional fields left empty
+  assert.deepEqual((await noticeCounts(store, project_id)).empty_optional_field, { nodes: 1, fields: 4 });
+  const counted = await raiseFlag(store, { project_id, kind: 'empty_optional_field', node: 'prop_lighter', message: 'description, confidence, appearance, owner' });
+  assert.deepEqual([counted.id, counted.status], [null, 'counted']);
+  assert.deepEqual(await openFlags(store, project_id), []);
 });
 
 test('a write against a stale or missing expected_version re-reads and lands on the current version; versions are kept', async () => {
@@ -192,7 +195,9 @@ test('unresolved or wrong-kind references, bad types and non-list entries are st
 test('flag form: YES resolves, NO dismisses; answered flags leave the bucket', async () => {
   const { store, project_id } = await projectWithTimePoints(1);
   await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: ['time_point_0001'] }, { name: 'Cup', time_points: ['time_point_0001'] }] });
-  const [a, b] = await openFlags(store, project_id);
+  // empty optional fields are counted, not stored, so the answer flow runs on two stored review flags
+  const a = await raiseFlag(store, { project_id, kind: 'review_finding', node: 'prop_lighter', message: 'Check the lighter.' });
+  const b = await raiseFlag(store, { project_id, kind: 'review_finding', node: 'prop_cup', message: 'Check the cup.' });
   assert.equal((await answerFlag(store, project_id, a.id, 'yes')).status, 'resolved');
   assert.equal((await answerFlag(store, project_id, b.id, 'no')).status, 'dismissed');
   assert.deepEqual(await openFlags(store, project_id), []);

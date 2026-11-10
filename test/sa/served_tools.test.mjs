@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import { startStoryAtom } from '../helpers/sa_server.mjs';
 import { issueToken } from '../../service/sa/auth.mjs';
 import { settled } from '../../service/sa/runs.mjs';
+// WP4: these tests check ingest / loop mechanics on counts written for the legacy 25-token cut; they pin it (SA_SLICER=legacy).
+// The boundary cut that new builds use is tested in wp4_reads.test.mjs.
+process.env.SA_SLICER = 'legacy';
 
 const words = (n, w = 'word') => Array.from({ length: n }, (_, i) => `${w}${i}`).join(' ');
 const tp = n => `time_point_${String(n).padStart(4, '0')}`;
@@ -213,9 +216,10 @@ test('workspaces, flags and add_source → rehydrate through the served tools', 
     assert.equal((await sa.call(nik.token, 'story_atom_projects', { action: 'open', project_id })).current_workspace_id, 'workspace_trailer');
     const flags = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ kind: 'review_finding', node: tp(1), message: 'Check the opening line.' }] });
     assert.equal(flags.form.raised.length, 1);
-    const flag = flags.open.find(f => f.kind === 'review_finding');
+    // story_atom_flags returns groups by kind (WP4: no `open` list); each item carries its flag id
+    const flag = flags.groups.find(g => g.kind === 'review_finding').items[0];
     const answered = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ flag: flag.flag, status: 'dismissed' }] });
-    assert.ok(!answered.open.some(f => f.flag === flag.flag));
+    assert.ok(!answered.groups.some(g => g.items.some(f => f.flag === flag.flag)));
     assert.equal((await sa.call(nik.token, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer' })).form, 'rebase_form');
     // new source: extract the new time point, then REHYDRATE instead of the living stage
     const add = await sa.call(nik.token, 'story_atom_add_source', { project_id, text: words(25, 'new') });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { submitForm, buildForm } from '../../service/sa/forms.mjs';
 import { validateNode, loadGraph } from '../../service/sa/validator.mjs';
 import { markLivingStageComplete } from '../../service/sa/projects.mjs';
-import { openFlags, raiseFlag } from '../../service/sa/flags.mjs';
+import { openFlags, raiseFlag, noticeCounts } from '../../service/sa/flags.mjs';
 import { nodeId, isId } from '../../service/sa/ids.mjs';
 import { kindFromId } from '../../service/sa/level_dag.mjs';
 import { startBackgroundRun, sweepInterruptedRuns, readRun, settled, runEvents } from '../../service/sa/runs.mjs';
@@ -23,12 +23,15 @@ test('fix 1: marking the living stage complete re-validates nodes written earlie
   const before = (await openFlags(store, project_id)).length;
   const { validation } = await markLivingStageComplete(store, project_id);
   assert.deepEqual(validation.problems.map(p => [p.node, p.kind]).sort(), [['era_gilded', 'missing_born_from'], ['goal_escape', 'missing_born_from']]);
+  // WP4: goal_escape's empty born_from is a counted notice (stored nothing); era_gilded's missing parent is still a stored flag
   const after = await openFlags(store, project_id);
-  assert.equal(after.length, before + 2);
-  assert.ok(after.some(f => f.kind === 'missing_born_from' && f.node === 'goal_escape'));
+  assert.equal(after.length, before + 1);
+  assert.ok(after.some(f => f.kind === 'missing_born_from' && f.node === 'era_gilded'));
+  assert.ok(!after.some(f => f.node === 'goal_escape'));
+  assert.equal((await noticeCounts(store, project_id)).pending_born_from.nodes, 1);
   // re-running (REHYDRATE / migration) does not raise the same open flag twice
   await markLivingStageComplete(store, project_id);
-  assert.equal((await openFlags(store, project_id)).length, before + 2);
+  assert.equal((await openFlags(store, project_id)).length, before + 1);
 });
 
 test('fix 1: a clean graph passes the living stage with zero rejects', async () => {

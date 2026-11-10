@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { loadGraph, validateProject } from '../../service/sa/validator.mjs';
-import { openFlags } from '../../service/sa/flags.mjs';
+import { openFlags, raiseFlag } from '../../service/sa/flags.mjs';
 import { TIME_OF_DAY, buildTimePointForm, submitTimePointForm, resolveTimeOfDay, castBilling, castFor } from '../../service/sa/time_points.mjs';
 import { buildStateForm, submitStateForm, resolveAt } from '../../service/sa/states.mjs';
 import { propagateStale } from '../../service/sa/stale.mjs';
@@ -45,16 +45,20 @@ test('TIME POINT FORM: options from the graph; code owns id, order and source_sp
   assert.equal((await notes(r.written[4].notes_node)).fields.notes, ['time_point: time_point_0099', 'action: x'].join('\n'));
 });
 
-test('TIME POINT FORM: a field left out is flagged as not captured; an explicit empty means none', async () => {
+test('TIME POINT FORM: a field left out is a counted notice, never a stored flag; an explicit empty means none', async () => {
   const { store, project_id } = await castAndPlaces();
   const r = await submitTimePointForm(store, { project_id, entries: [
     { time_point: 'time_point_0001', location: 'location_last_light_bar', cast: [], props: [], action: '', dialogue: [] },
     { time_point: 'time_point_0002', location: 'location_last_light_bar' },
   ] });
   assert.equal(r.written.length, 2);
+  // WP4: the not-yet-captured notice for time_point_0002 is counted (raiseFlag returns counted), so no flag row is stored
+  assert.deepEqual(r.flags, []);
   const flags = (await openFlags(store, project_id)).filter(f => f.kind === 'empty_optional_field' && f.node?.startsWith('time_point_'));
-  assert.deepEqual(flags.map(f => f.node), ['time_point_0002']);
-  assert.match(flags[0].message, /cast, props, action, dialogue/);
+  assert.deepEqual(flags, []);
+  assert.deepEqual(await store.list('sa_flags', { project_id, kind: 'empty_optional_field' }), []);
+  const counted = await raiseFlag(store, { project_id, kind: 'empty_optional_field', node: 'time_point_0002', message: 'time_point_0002: not yet captured: cast, props, action, dialogue' });
+  assert.deepEqual([counted.id, counted.status], [null, 'counted']);
 });
 
 test('time of day holds until the next stated change', () => {
