@@ -43,7 +43,7 @@ Activate this skill when the creator wants to cut a theatrical trailer, teaser, 
 ### 7. Scoped References, Storyboards & Video Clips
 - Request `request_wave_approval` for `references` (scoped only to cast, states, and locations appearing in the trailer's picked time points), review and keep them (`review_results` / `submit_review`).
 - Request and review the `storyboards` wave, then call `approve_storyboard` for each kept board.
-- Request and run the `output` wave (`clip` route on Seedance 480p default, plus `voiceover` jobs for the narrator script).
+- Request and run the `output` wave (`clip` route on Seedance, 720p by default, plus `voiceover` jobs for the narrator script).
 
 ### 8. Ducked Voiceover & Timeline Assembly
 - Link any master trailer music track with `set_master_audio` and narrator tracks with `link_node_media` (`role: "voiceover"`).

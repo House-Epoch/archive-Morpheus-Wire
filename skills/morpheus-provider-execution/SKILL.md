@@ -1,6 +1,6 @@
 ---
 name: morpheus-provider-execution
-description: The one exact procedure for turning a workspace's required media into paid provider jobs - wave estimates, approval in chat, the route table (model, size, fallback, price) every media skill uses, the 480p video default, the job queue, collection and linking.
+description: The one exact procedure for turning a workspace's required media into paid provider jobs - the person's go-ahead in chat, the route table (model, size, fallback, known costs as information) every media skill uses, the 720p video default, the job queue, collection and linking.
 ---
 
 # Provider execution: from required media to a paid job
@@ -12,17 +12,16 @@ stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **Nothing paid without the person's approval.** The person approves in chat (present then confirm
+1. **Nothing runs without the person's go-ahead.** No price blocks anything (owner decision 2026-11-09): a known cost comes back as
+   information (`cost_info`), an unknown one says so, and neither is ever a condition. The person approves in chat (present then confirm
    with their words through Story Atom story_atom_approval, contextual to the frozen wave). If the person told you in chat you may approve on their
-   behalf, call action approve yourself; every approval returns the price and items, and the person can withdraw this
+   behalf, call action approve yourself; every approval returns the items and any known cost, and the person can withdraw this
    any time in chat. A single job or a rebuild is approved the same way, through `story_atom_approval`.
    Never invent consent or treat a preview, generic permission or unrelated yes as approval.
-2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at approval.
-   There is no budget ceiling and no credit tracking.
-3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
-   and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing. Use 720p, 1080p or
-   `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
-   `allow_above_480p: true`. Without that flag a higher setting is refused (`video_resolution_above_default`).
+2. **Connecting a provider is not permission to spend.** Costs are information only: the route-table cost when one is known,
+   otherwise "not known". There is no budget ceiling, no credit tracking and no refusal for a missing or unknown price.
+3. **Video is 720p by default (CLIP_RESOLUTION), standard bitrate, native audio, at most 30 seconds.** `prepare_provider_job` adds the
+   configured resolution when it is missing; a resolution or bitrate the person asked for is used as given and never refused.
 4. **One submission per job.** Never resubmit a job that is `dispatching`, `response_received`, `needs_reconciliation`,
    `ingested` or `provider_failed`. An unclear outcome may already have spent credits.
 5. **Newest request wins.** A newer request for the same output cancels an older one still queued; one already running
@@ -67,8 +66,8 @@ MCP catalog ids.
 | `studio_image` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 | `image_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 | `cast_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
-| `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
-| `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | — | — |
+| `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=720p, bitrate_mode=standard, generate_audio=true | — | — |
+| `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=720p, bitrate_mode=standard, generate_audio=true | — | — |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 
 Notes that change what you tell the person:
@@ -93,14 +92,14 @@ Notes that change what you tell the person:
 - With 3D worlds on, a storyboard is one `board_frame` per time point: 1K, 16:9, image 1 the scene snapshot, then the cast, the style reference, and the location last.
 - Without worlds, a storyboard is one 16:9 generation of four frames (2016×1134 recorded as its source size; generated at 2k), dissected by code;
   comic pages (`comic_page`) are Nano Banana 2.1 at 2:3, fewer panels allowed.
-- A clip's duration is set per board/pick in the workspace arrangement (`duration_seconds`, at most 30 seconds; time points in the graph are sequential and laned with zero duration), with native audio. Its approval also covers its one
-  automatic dialogue extension (`clip_extend`, available when that route is ready): if Whisper finds the dialogue cut off, the service extends the clip
+- A clip's duration is set per board/pick in the workspace arrangement (`duration_seconds`, at most 30 seconds; time points in the graph are sequential and laned with zero duration), with native audio. Its one automatic dialogue
+  extension (`clip_extend`) runs only when the server opts in (AUTO_CLIP_EXTENSION=true): then, if Whisper finds the dialogue cut off, the service extends the clip
   once from its last 3 seconds with "Finish scene dialogue." and the unspoken lines. Still missing after that, it raises
-  a flag and nothing more runs until the person approves.
+  a flag and nothing more runs until the person asks. With the opt-in off, a cut-off clip is only flagged.
 
-What each route costs (Higgsfield credits, the route table): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
+What each route is known to cost (Higgsfield credits, the route table; information only, never a condition): Nano Banana 2.1 at 1k 1.5 for every image route, storyboards
 and comic pages included (the table still prices 2K at 2 and 4K at 3), Seedance 3 per second at 480p (a 30 s
-clip is 90, plus 9 for its possible extension), voiceover line 0.15.
+clip is 90); 720p and other resolutions have no table price, so their cost is reported as not known. Voiceover line 0.15.
 
 ## Waves: the required media of one workspace
 
@@ -163,7 +162,6 @@ Call `prepare_provider_job` with:
 - for a clip: `dialogue` (each time point's lines, in order) and `tag_details`, which the Whisper check and its one
   extension use
 - `wave_id` and `item_key` when the job belongs to an approved wave; `output_key` for a one-off redo outside a wave
-- `allow_above_480p: true` only when the person asked for higher video resolution
 - `idempotency_key`: `<route>:<node>:<attempt>`, for example `cast_turnaround:character_ren:1`.
 
 ### 4. Approval and submission

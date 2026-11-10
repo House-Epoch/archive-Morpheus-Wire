@@ -72,12 +72,12 @@ const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url)
 function instructions(profile) {
   const base = 'Morpheus Wire is the media layer of Story House: it prices, makes, stores and links the media of a Story Atom project. Story Atom owns the story graph, ' +
     'projects, workspaces and the flag bucket; use its tools for those. Here, one workspace at a time: request_wave_approval counts what the workspace still needs (required_media) ' +
-    'or what went stale and freezes it with its price; show the person the items and the price. They approve in chat (Story Atom story_atom_approval present, then confirm). ' +
-    'If they told you in chat that you may approve, call story_atom_approval approve yourself (delegated_in_chat: true); nothing is stored server-side and every approval returns the price and items. A preview or an unclear yes never approves. ' +
+    'or what went stale and freezes it; show the person the items (a known cost is information only: no price ever blocks). They approve in chat (Story Atom story_atom_approval present, then confirm). ' +
+    'If they told you in chat that you may approve, call story_atom_approval approve yourself (delegated_in_chat: true); nothing is stored server-side and every approval returns the items and any known cost. A preview or an unclear yes never approves. ' +
     'Each job reports the provider\'s own amount (provider_reported_amount). ' +
     'Approved jobs run in the queue; results are linked to their nodes and time points and handed to Story Atom. A newer request for the same output wins; earlier results stay in version history. ' +
-    'Every failure raises a flag (raise_flag). Rebase answers go to rebase_choices. Frame decisions: review_results, submit_review (keep or redo each frame), then approve_storyboard. Video renders at 480p unless the person asks for more. ' +
-    'Show each item\'s final prompt (read_wave item.final_prompt; a clip item.video_prompt) and its price before approval. Secrets and keys stay private. Never claim a result, a state or a cost that a tool did not return.';
+    'Every failure raises a flag (raise_flag). Rebase answers go to rebase_choices. Frame decisions: review_results, submit_review (keep or redo each frame), then approve_storyboard. Video renders at 720p by default. ' +
+    'Show each item\'s final prompt (read_wave item.final_prompt; a clip item.video_prompt) and any known cost before approval. Secrets and keys stay private. Never claim a result, a state or a cost that a tool did not return.';
   // The Studio runs its own prompt, and one-call-per-turn hosts use the run_* macros. Every other host gets the operator flow first, then the outside-host flow (the full text: get_agent_policy, skill morpheus_workflow_orchestrator).
   const outside = profile.host === 'studio' || profile.orchestrate === 'server_batched' ? '' : '\n\nOutside hosts: connect with Story Atom open_workspace or story_atom_projects. Story first: interview the person (goal, audience, place, what changes; one question per reply), write the treatment ' +
     '(Title, the story beat by beat in 25-word time points, Cast, Places, Look and style, Key moments), build only on clear approval. Ingest with story_atom_start, graph with ONE call, story_atom_pregraph_start, then poll story_atom_run; ' +

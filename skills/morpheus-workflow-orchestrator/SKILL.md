@@ -4,8 +4,8 @@ description: Run the media side of a Story House project through Morpheus Wire -
 ---
 
 RECOMMENDED FLOW (a default, not a rule; the agent decides)
-Steps can run in another order; out-of-order steps return warnings[] and a readiness summary, not refusals. Hard stops: price approval, consent, safety, idempotency, output and file-type checks, unknown ids. Every prompt route takes prompt_override and prompt_append; the final prompt returns before spend.
-0. STORY AND ARRANGE: story confirmed by the person; then workspace and 4-cell boards.
+Steps may run in any order; out-of-order steps return warnings[] and readiness, not refusals. Hard stops: the person's go-ahead, safety, idempotency, output and file-type checks, unknown ids. No price blocks; known costs are information. Prompt routes take prompt_override and prompt_append; the final prompt returns before spend.
+0. STORY AND ARRANGE: the person confirms the story; then workspace and boards.
 1. STYLE REFERENCE: one Z-Image picture with a STYLE REFERENCE ONLY banner; the person confirms.
 2. COVER: made via Story Atom; the person picks one.
 3. CAST IMAGES: explore_image, a references wave, or generate_all for missing pictures.
@@ -16,8 +16,8 @@ Steps can run in another order; out-of-order steps return warnings[] and a readi
 REVIEW ASSIST (automatic, advisory; do it without being asked): check each result against its verbatim text, sheets, continuity and final_prompt; propose keep or redo with a note. The person decides: never auto-keep, never redo or spend on your own.
 RULES
 - Provider is optional.
-- Approval: request_wave_approval gives the price; the person approves in chat (story_atom_approval present, then confirm) or delegates it. A preview or unclear yes never approves.
-- Show every picture, board, clip and final prompt, with its link.
+- Approval: request_wave_approval freezes the list; the person approves in chat (story_atom_approval present, then confirm) or delegates it. A preview or unclear yes never approves.
+- Show every picture, board, clip and final prompt with its link.
 - Text only; host-native images are for exploration only.
 
 # Morpheus Wire workflow
@@ -131,8 +131,8 @@ Story Atom (connected next to this connector) holds the story; this connector ho
    or `generate_all` counts every missing wave as one list); storyboards, reviewed and approved with `approve_storyboard`;
    director board (composed from the kept frames, visible, formats the per-board video prompt); clips (an output wave, reviewed);
    assembly with `assemble_workspace`.
-   Every wave: `request_wave_approval` returns the estimate and freezes the wave. Show the items and the price to the person; they approve in chat with the Story Atom `story_atom_approval` flow (present then confirm). If they told you in chat you may approve for them, call `story_atom_approval` action `approve` yourself; it returns the price and items.
-   Media is made on Morpheus Wire's own routes by default (Replicate images, Seedance on our Higgsfield key); the price comes back at `request_wave_approval`. Do not pass provider unless the person connected one and asked to use it.
+   Every wave: `request_wave_approval` freezes the wave and returns its items with any known cost (information only, never a condition). Show the items to the person; they approve in chat with the Story Atom `story_atom_approval` flow (present then confirm). If they told you in chat you may approve for them, call `story_atom_approval` action `approve` yourself; it returns the items and any known cost.
+   Media is made on Morpheus Wire's own routes by default (Replicate images, Seedance on our Higgsfield key); any known cost comes back at `request_wave_approval` as information. Do not pass provider unless the person connected one and asked to use it.
    Then `review_results` and `submit_review`: the person keeps or redoes each result.
 
 ## Changes and the editor

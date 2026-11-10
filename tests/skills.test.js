@@ -26,7 +26,7 @@ test('the provider skill route table is exactly the code routes', () => {
   }
 });
 
-test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high thinking, GPT flare high the edit fallback, Seedance 480p clips', () => {
+test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high thinking, GPT flare high the edit fallback, Seedance clips at the configured resolution (720p by default)', () => {
   // Every provider image route: Higgsfield nano_banana_2_1 with thinking_level high, and no quality/thinking keys (not Nano fields);
   // 1k, except character reference sheets and storyboards at 2k (Nik 2026-10-31).
   const SHEETS = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'storyboard']);
@@ -53,7 +53,7 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
   assert.deepEqual([ROUTES.voiceover.model, ROUTES.voiceover.args.variant], ['text2speech_v2', 'elevenlabs']);
   assert.deepEqual(providerArguments('clip', { duration: 30 }), {
     tool: 'generate_video', prompt_field: 'params.prompt',
-    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 30 } },
+    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '720p', bitrate_mode: 'standard', generate_audio: true, duration: 30 } },
   });
   assert.equal(providerArguments('clip', {}, { fallback: true }), null);
   assert.equal(providerArguments('cast_state', {}, { fallback: true }).arguments.params.model, 'gpt_image_2_5');
@@ -68,20 +68,21 @@ test('old model names are swept out of skills/ and src/', () => {
   }
 });
 
-test('prepare writes nested prompts and holds video to 480p unless the person asked for more', () => {
+test('prepare writes nested prompts and fills the configured clip resolution (720p) when the caller sets none; a caller resolution is used as given', () => {
   const video = higgsfield('generate_video'), image = higgsfield('generate_image'), audio = higgsfield('generate_audio');
   assert.equal(promptSchema(video.inputSchema, 'params.prompt')?.type, 'string');
   assert.equal(promptSchema(video.inputSchema, 'prompt'), null);
   const bare = { params: { model: 'seedance_2_5', prompt: 'p' } };
-  assert.equal(applyVideoDefaults(video, bare, 'params.prompt').params.resolution, '480p');
+  assert.equal(applyVideoDefaults(video, bare, 'params.prompt').params.resolution, '720p');
   assert.equal(bare.params.resolution, undefined, 'the caller\'s arguments are not changed');
   assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '480p' } }, 'params.prompt').params.resolution, '480p');
-  assert.throws(() => applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '1080p' } }, 'params.prompt'), /video_resolution_above_default/);
-  assert.throws(() => applyVideoDefaults(video, { params: { model: 'seedance_2_5', bitrate_mode: 'high' } }, 'params.prompt'), /video_resolution_above_default/);
+  // No price blocking (owner decision 2026-11-09): a higher resolution or bitrate is used as given, never refused.
+  assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '1080p' } }, 'params.prompt').params.resolution, '1080p');
+  assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', bitrate_mode: 'high' } }, 'params.prompt').params.bitrate_mode, 'high');
   assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '1080p' } }, 'params.prompt', { allowAbove: true }).params.resolution, '1080p');
   assert.deepEqual(applyVideoDefaults(image, { params: { model: 'gpt_image_2_5', resolution: '4k' } }, 'params.prompt'), { params: { model: 'gpt_image_2_5', resolution: '4k' } });
   assert.deepEqual(applyVideoDefaults(audio, { params: { model: 'text2speech_v2' } }, 'params.prompt'), { params: { model: 'text2speech_v2' } });
-  assert.equal(applyVideoDefaults(higgsfield('generate'), { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '480p');
+  assert.equal(applyVideoDefaults(higgsfield('generate'), { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '720p');
   const closed = { name: 'runway_video', inputSchema: { type: 'object', additionalProperties: false, properties: { prompt: { type: 'string' } } } };
   assert.deepEqual(applyVideoDefaults(closed, { prompt: 'p' }, 'prompt'), { prompt: 'p' });
 });
