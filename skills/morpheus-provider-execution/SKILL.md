@@ -104,7 +104,7 @@ clip is 90, plus 9 for its possible extension), voiceover line 0.15.
 
 ## Waves: the required media of one workspace
 
-Every generate, cost and stale count is scoped to one workspace. Paid media is approved in waves, in this order:
+Every generate, cost and stale count is scoped to one workspace. Paid media is approved in waves, usually in this sequence (recommended, not enforced):
 
 | Wave | What Story Atom says the workspace still needs | Routes |
 |---|---|---|

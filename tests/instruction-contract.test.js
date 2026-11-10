@@ -4,6 +4,7 @@ import { stack } from './stack.js';
 import { TOOLS, descriptor, toolByName } from '../src/core/tools/index.js';
 import { skillByName } from '../src/core/orchestration-skills.js';
 import { OPERATOR_FLOW } from '../src/core/operator-flow.js';
+import { readFileSync } from 'node:fs';
 
 // The exact text a host receives: initialize instructions, the main served skill (get_skill), the agent policy (get_agent_policy)
 // and every tool description (with its input-schema descriptions). Same contract as the other repos (OPERATOR_FLOW.md).
@@ -49,10 +50,10 @@ async function served() {
 test('the operator flow headings come first and in order: initialize text and the orchestrator skill', async () => {
   const { instructions, skills, policy } = await served();
   for (const client of ['claude', 'chatgpt']) {
-    assert.ok(instructions[client].startsWith('OPERATOR FLOW'), client + ' initialize starts with the operator flow');
+    assert.ok(instructions[client].startsWith('RECOMMENDED FLOW'), client + ' initialize starts with the recommended flow');
     inOrder(instructions[client], client + ' initialize');
   }
-  assert.ok(skills.morpheus_workflow_orchestrator.startsWith('OPERATOR FLOW') || skills.morpheus_workflow_orchestrator.replace(/^#.*\n+/, '').startsWith('OPERATOR FLOW'), 'the orchestrator skill opens with the operator flow');
+  assert.ok(skills.morpheus_workflow_orchestrator.startsWith('RECOMMENDED FLOW') || skills.morpheus_workflow_orchestrator.replace(/^#.*\n+/, '').startsWith('RECOMMENDED FLOW'), 'the orchestrator skill opens with the recommended flow');
   inOrder(skills.morpheus_workflow_orchestrator, 'orchestrator skill');
   inOrder(policy, 'agent policy');
   assert.ok(instructions.claude.includes(OPERATOR_FLOW) && skills.morpheus_workflow_orchestrator.includes(OPERATOR_FLOW), 'one canonical block, identical');
@@ -88,4 +89,18 @@ test('the review tool descriptions, as served, carry a REVIEW ASSIST sentence', 
     const d = descriptor({ ...toolByName(name) }, { reasoning: 'full', surface: 'chat_exposed', host: 'claude', orchestrate: 'chat' });
     assert.ok(d.description.includes('REVIEW ASSIST:'), name + ' description contains "REVIEW ASSIST:"');
   }
+});
+
+test('the flow is a recommendation: no flow-order mandate in the flow block, AGENTS.md, the orchestrator skill or the initialize text', async () => {
+  const { instructions } = await served();
+  const agents = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const skill = readFileSync(new URL('../skills/morpheus-workflow-orchestrator/SKILL.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(OPERATOR_FLOW.length < 1600, 'OPERATOR_FLOW is short (' + OPERATOR_FLOW.length + ' characters)');
+  assert.ok(OPERATOR_FLOW.startsWith('RECOMMENDED FLOW'), 'the flow is headed as a recommendation');
+  assert.ok(!/\bexactly\b/i.test(OPERATOR_FLOW), 'OPERATOR_FLOW does not say "exactly"');
+  assert.ok(agents.includes(OPERATOR_FLOW) && skill.includes(OPERATOR_FLOW), 'AGENTS.md and the orchestrator skill carry the identical flow block');
+  for (const [label, text] of [['operator flow', OPERATOR_FLOW], ['AGENTS.md', agents], ['orchestrator skill', skill], ['initialize claude', instructions.claude], ['initialize chatgpt', instructions.chatgpt]]) {
+    assert.ok(!/in this order/i.test(text), label + ' has no "in this order"');
+  }
+  assert.ok(!/\bexactly\b/i.test(instructions.claude.slice(0, OPERATOR_FLOW.length)), 'the flow at the head of the initialize text does not say "exactly"');
 });
