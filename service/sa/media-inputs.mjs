@@ -12,7 +12,7 @@ import { getWorkspace } from './workspaces.mjs';
 import { getProject, storyConfirmed } from './projects.mjs';
 import { splitLook } from './state-suggest.mjs';
 import { STATE_KIND } from './validator.mjs';
-import { foldSameAs, canonicalSpeakerName, personaOf } from './same-as.mjs';
+import { foldSameAs, personaOf } from './same-as.mjs';
 import { stateConfirmed } from './states.mjs';
 import { castSheet, boardPlace } from './media.mjs';
 
@@ -435,7 +435,8 @@ export async function boardInputs(store, { project_id, workspace_id, time_point 
   };
   const semanticDialogueSpeaker = (matches, tpId, explicitSpeaker = null) => {
     const explicit = clean(explicitSpeaker) ?? (matches.length === 1 ? clean(matches[0].fields?.speaker) : null);
-    if (explicit) return canonicalSpeakerName(explicit, rawNodes, edges);
+    // WP1: the speaker cue goes to the model exactly as stored (no name swap, not even through same_as); the node link is in the graph
+    if (explicit) return explicit;
     if (matches.length !== 1) return undefined;
     const actor = semanticActor(matches[0], 'spoken_by', tpId);
     return actor.state === 'resolved' ? actor.name : undefined;

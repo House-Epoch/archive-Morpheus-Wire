@@ -126,15 +126,43 @@ test('WP1 no name swap: every text sent to a model equals the stored text, even 
   const evan = s.byName('Evan Mercer');
   await s.store.insert('sa_nodes', { project_id: s.project_id, id: 'character_evan_short', kind: 'characters', level: 4, version: 1, name: 'Evan', media: [], time_points: [tpId(2)],
     fields: { _semantic_relations: [{ relation: 'same_as', target: evan.id, time_points: [tpId(2)], basis: 'agent' }] } });
+  // explicit speaker cues: "Evan" (a stored same_as member of Evan Mercer) and "Reed" must reach the model as written
+  await s.store.update('sa_time_points', { project_id: s.project_id, id: tpId(2) }, { dialogue: [{ speaker: 'Evan', line: 'Here.' }, { speaker: 'Reed', line: 'Thanks.' }] });
   const stored = new Map((await s.store.list('sa_time_points', { project_id: s.project_id })).map(t => [t.id, t]));
+  let speakersSeen = 0;
   for (const at of [1, 5]) {
     const b = await boardInputs(s.store, { project_id: s.project_id, workspace_id: 'workspace_wp1', time_point: tpId(at) });
     for (const t of [...b.time_points, ...b.context_before, ...b.context_after, ...b.skipped]) {
       assert.equal(t.source, stored.get(t.time_point).text, `${t.time_point} source is the stored text`);
       const act = stored.get(t.time_point).action;
+      // pronoun-led actions are resolved to a name by a separate, pre-existing rule (reported as an open decision, not WP1)
       if (act && !/^(He|She|They|His|Her|Their)\b/.test(act)) assert.equal(t.action, act, `${t.time_point} action is the stored action`);
+      const said = (stored.get(t.time_point).dialogue || []).filter(d => d && typeof d === 'object' && d.speaker).map(d => d.speaker);
+      const sent = t.dialogue.filter(d => d.speaker).map(d => d.speaker);
+      speakersSeen += sent.length;
+      assert.deepEqual(sent, said, `${t.time_point} speaker cues are the stored cues`);
     }
   }
+  assert.ok(speakersSeen >= 2, 'the speaker cues were actually checked');
+});
+
+test('WP1 writer: Evan Mercer next to a "Regulars" group gets no alias "Regular" and no same_as', async () => {
+  const graph = julieGraph({ extraPeople: [person('P09', 'Regulars', { kind: 'group', aka: ['Regular', 'regulars'] })], extraNodes: [character('P09', 'Regulars', { person_kind: 'group', aka: ['Regular', 'regulars'], count: 4 })] });
+  graph.tg[1].answer.characters.push({ handle: 'P09', new_entry: null, kind: 'group', count: 4, on_screen: true, speaks: false, doing: '' });
+  const s = await built(graph);
+  const evan = s.byName('Evan Mercer');
+  assert.deepEqual(evan.fields.aka, ['Evan']);
+  assert.ok(!(evan.fields._semantic_relations ?? []).some(r => r.relation === 'same_as'));
+  const { nodes, canonOf } = foldSameAs(s.nodes, []);
+  assert.notEqual(canonOf(s.byName('Regulars').id), evan.id);
+  assert.equal(nodes.find(n => n.id === evan.id).folded_names, undefined);
+});
+
+test('WP1 enrichment prompt: base identity fields describe the identity at rest (prompt only; the model answer is UNVERIFIED)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(new URL('../../service/sa/hybrid/instructions-back.md', import.meta.url), 'utf8');
+  assert.match(text, /Base identity fields describe the identity at rest\. Anything temporary is a state/);
+  assert.match(text, /not "temporarily blonde while disguised"/);
 });
 
 test('WP1 reads fold only on stored same_as: Evan Mercer gets no alias "Regular" from a role word; identity_of keeps its age-variant meaning', () => {
@@ -154,6 +182,10 @@ test('WP1 reads fold only on stored same_as: Evan Mercer gets no alias "Regular"
   assert.equal(f2.canonOf('character_evan'), 'character_evan_mercer');
   assert.deepEqual(f2.nodes.find(n => n.id === 'character_evan_mercer').folded_names, ['Evan']);
   assert.equal(f2.canonOf('character_regular'), 'character_regular');
+  // identity_of stays an age variant: never a fold, and the id inside it points at its canonical
+  const f3 = foldSameAs([...stored, { id: 'character_evan_young', kind: 'characters', name: 'Young Evan', fields: { identity_of: 'character_evan' } }], [], edges);
+  assert.equal(f3.canonOf('character_evan_young'), 'character_evan_young');
+  assert.equal(f3.nodes.find(n => n.id === 'character_evan_young').fields.identity_of, 'character_evan_mercer');
 });
 
 test('WP1 media: a costume (same_body) persona gets a sheet chained from its performer\'s sheet; a transformed persona an independent one', async () => {
