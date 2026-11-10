@@ -33,13 +33,22 @@ test('a storyboard plan reads cast sheet crops, the location icon and top-down, 
   assert.equal(dissect.board.location_topdown, m('a'));
 });
 
-test('THE ONE GATE: a cast member with an empty sheet field refuses the board, naming who; a skip goes in without sheet pieces', async () => {
-  await assert.rejects(storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_new', name: 'New', billing: 2 }] }, slotsOf),
-    err => err.message === 'CAST_SHEET_MISSING' && JSON.stringify(err.details.cast) === JSON.stringify([{ node: 'character_new', name: 'New' }]));
-  await assert.rejects(storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf), /CAST_SHEET_MISSING/, 'only a media id or skip fills it');
-  const { compose, omitted } = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
-  assert.deepEqual(compose.cast.map(c => c.node), ['character_ada']);
-  assert.ok(omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));
+test('a cast member with an empty sheet field is left out (omitted, reason sheet_missing) with one CAST_SHEET_MISSING warning naming who; a skip goes in without sheet pieces', async () => {
+  const noSheet = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_new', name: 'New', billing: 2 }] }, slotsOf);
+  assert.deepEqual(noSheet.compose.cast.map(c => c.node), ['character_ada']);
+  assert.ok(noSheet.omitted.some(o => o.node === 'character_new' && o.kind === 'cast' && o.reason === 'sheet_missing'));
+  assert.equal(noSheet.warnings.length, 1);
+  assert.equal(noSheet.warnings[0].code, 'CAST_SHEET_MISSING');
+  assert.deepEqual(noSheet.warnings[0].cast, [{ node: 'character_new', name: 'New' }]);
+  // Neither 'skip' nor a media id is treated the same way: left out, never thrown.
+  const yes = await storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf);
+  assert.deepEqual(yes.compose.cast, []);
+  assert.ok(yes.omitted.some(o => o.node === 'character_ada' && o.reason === 'sheet_missing'));
+  assert.equal(yes.warnings[0].code, 'CAST_SHEET_MISSING');
+  const skipped = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
+  assert.deepEqual(skipped.compose.cast.map(c => c.node), ['character_ada']);
+  assert.ok(skipped.omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));
+  assert.deepEqual(skipped.warnings, []);
 });
 
 test('a place with no final top-down (a stale one included) never holds the board and is never replaced by the draft: it goes in without its sheet', async () => {

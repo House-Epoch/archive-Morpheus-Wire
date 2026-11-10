@@ -71,6 +71,15 @@ const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'],
 // The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
 // priced params are the item's; the inputs (template, style reference, parent sheet, chained images) and the prompt fields come
 // from the graph. Only the wave, the item key and the provider are named; nothing here submits a job.
+// The prompt steer of a wave item (agent steer): prompt_override replaces the route's prompt, prompt_append adds to it, redo_note is the
+// person's note for a redo. Every prepare of a wave item takes them, so the same steer reaches every route.
+const steerOf = (p, request) => ({ prompt_override: p.prompt_override, prompt_append: p.prompt_append, redo_note: request.redo_note });
+// Adds advisory warnings to a prepared result and recomputes its readiness (no warnings, no change).
+const withWarnings = (r, extra) => {
+  if (!r?.data || !extra?.length) return r;
+  const warnings = [...(r.data.warnings ?? []), ...extra];
+  return { ...r, data: { ...r.data, warnings, readiness: { ready: warnings.length === 0, codes: warnings.map(w => w.code) } } };
+};
 export async function prepareWaveItem(ctx, p) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
@@ -86,15 +95,23 @@ export async function prepareWaveItem(ctx, p) {
   if (request.route === 'board_frame') return prepareBoardFrameItem(ctx, p, request);
   if (request.route === 'image_edit') {
     const { edit: { change, media_id, association }, ...job } = request;
-    return prepareProviderJob(ctx, { ...job, prompt: imageEditPrompt(change), inputs: [{ role: 'image_references', media_id }], association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+    return prepareProviderJob(ctx, { ...job, prompt: imageEditPrompt(change), inputs: [{ role: 'image_references', media_id }], association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
   }
   if (request.route === 'clip') return prepareClipItem(ctx, p, request);
-  if (request.route === 'cast_cells') return startCastCellsItem(ctx, p, request);
+  if (request.route === 'cast_cells') {
+    // A cast sheet has no prompt: a steer sent with it is not used, and the result says so.
+    const started = await startCastCellsItem(ctx, p, request);
+    const unused = [
+      ...(p.prompt_override !== undefined || p.prompt_append !== undefined ? [{ code: 'prompt_not_applicable', message: 'A cast sheet has no prompt; the prompt given was not used.', route: 'cast_cells' }] : []),
+      ...(request.redo_note ? [{ code: 'redo_note_not_applicable', message: 'A cast sheet made cell by cell has no prompt; the redo note was not used.', route: 'cast_cells' }] : []),
+    ];
+    return unused.length ? withWarnings(started, unused) : started;
+  }
   const { state_nodes = [], ...graph } = await itemGraph(ctx, p, request);
   // A prop's grid cuts into the prop and each of its confirmed states, in the order the prompt lists them.
   const dissect = request.route === 'prop_grid' ? { dissect: { kind: 'prop_grid', cells: [request.node, ...state_nodes].map(node => ({ node })) } } : {};
   // The prompt field is the provider's default: a wave item never names its own.
-  return prepareProviderJob(ctx, { ...request, ...dissect, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  return prepareProviderJob(ctx, { ...request, ...dissect, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
 }
 // A storyboard item of an approved wave builds its own inputs (EJ 2026-10-26): Story Atom gives the board holding the item's time point
 // (cells with verbatim source, location, cast, props, style line, and each entity's confirmed states with their time points); this
@@ -128,11 +145,18 @@ async function statesOf(kind, entity, slotsOf, base, omitted = []) {
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node, also) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
-  assertCastSheets(bi);
+  // A cast member whose sheet is neither 'skip' nor a media id is left out (sheet_missing) and named in warnings, never a refusal (agent steer).
+  const sheetFilled = c => c.sheet === 'skip' || /^media_[0-9a-f]{32}$/.test(String(c.sheet ?? ''));
+  const sheetless = (bi.cast ?? []).filter(c => !sheetFilled(c));
+  assertCastSheets({ ...bi, cast: (bi.cast ?? []).filter(sheetFilled) });
+  const warnings = sheetless.length
+    ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
+    : [];
   const cast = [], sidebar = [], omitted = [];
   for (const c of bi.cast ?? []) {
     // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
     if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
+    if (!sheetFilled(c)) { omitted.push({ node: c.node, kind: 'cast', reason: 'sheet_missing' }); continue; }
     const { slot } = await slotsOf(c.node, c.same_as_members);
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
@@ -241,7 +265,7 @@ export async function storyboardPlan(bi, slotsOf) {
   };
   const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(boardCell),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
-  return { compose, dissect, omitted };
+  return { compose, dissect, omitted, warnings };
 }
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
 // graph is refused (board_changed) rather than prepared from a board the person did not approve.
@@ -302,11 +326,12 @@ async function prepareStoryboardItem(ctx, p, request) {
   await linkGrounding(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, route: 'storyboard', node: bi.node, grounding: p.grounding_media, boardTimePoints: now });
   // Before the sheets are built: the board's scene, whose snapshots become its per-cell guide frames.
   const board_legend = await ensureBoardScene(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, bi });
-  const { compose, dissect, omitted } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
+  const { compose, dissect, omitted, warnings: planWarnings } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
   await fillStyleRef(ctx, { project_id: p.project_id, workspace_id: request.workspace_id }, compose);
   const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
-  const r = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend } : {}) }, inputs: sheets.provider_inputs, dissect,
-    association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  const prepared = await prepareProviderJob(ctx, { ...request, node: bi.node, graph: { ...(bi.style_line ? { style_line: bi.style_line } : {}), ...(board_legend ? { board_legend } : {}) }, inputs: sheets.provider_inputs, dissect,
+    association: { node: bi.node, role: 'board', workspace_id: request.workspace_id }, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
+  const r = withWarnings(prepared, planWarnings);
   if (!omitted.length || !r?.data) return r;
   const count = kind => omitted.filter(o => o.kind === kind).length;
   const said = [count('cast') && count('cast') + ' skipped cast member(s)', count('location') && 'the place', count('prop') && count('prop') + ' prop(s)', count('sublocation') && count('sublocation') + ' sub-location(s)', count('state') && count('state') + ' state(s)'].filter(Boolean).join(', ');
@@ -364,6 +389,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
   await ensureBoardScene(ctx, { project_id, workspace_id, bi });
   const { compose, dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
   const tp = compose.time_points.find(t => t.time_point === time_point);
+  if (!tp) throw coded('board_changed', 409, { board: bi.node, time_point });
   if (!tp.grounding_media) throw coded('scene_missing', 409, { board: bi.node, time_point });
   const { links } = await currentSlots(ctx, project_id, time_point, workspace_id);
   const legend = links.find(l => l.media_id === tp.grounding_media)?.association_meta?.legend ?? '';
@@ -379,7 +405,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
     time_point, render: tp.grounding_media, legend, sheets, style, set, dissect: promptDissect, workspace_id,
     groups: frameGroups(legend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
   });
-  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+  return prepareProviderJob(ctx, { ...request, node: bi.node, graph: job.graph, inputs: job.inputs, ...(waiting ? { waiting_for: [waiting] } : {}), dissect: job.dissect, association: job.association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
 }
 
 // beatWindow lives in routes.js (video-prompt.js needs it without a cycle); kept exported here.
@@ -492,6 +518,7 @@ async function prepareClipItem(ctx, p, request) {
     provider: p.provider,
     idempotency_key: p.idempotency_key,
     prompt_field: 'params.prompt',
+    ...steerOf(p, request),
   });
 }
 
@@ -598,14 +625,15 @@ export const executionTools = [
       'Wave items use prepare_wave_item, which takes the route, inputs and fields from the approved wave and the graph; a wave item given here is still checked against the wave. ' +
       'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, appearance, age, wardrobe, mark, look, states, contents, lighting, style_line; ' +
       'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); location_draft takes an optional step exploration (image 1, the person\'s picked picture of the place); the service adds the template as image 1 of a cast turnaround; ' +
-      'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
+      'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped). A prompt or prompt_override sent with them replaces the route template (warning preset_prompt_replaced); prompt_append adds text to the final prompt; redo_note adds a "Redo note:" line. Other routes take the prompt (or prompt_override), written at prompt_field ' +
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media; a tag-role input (reference, icon, state, sheet, style_ref) must name its node, and the name-tagged copy is what is sent. ' +
       'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for approval (story_atom_approval). ' +
       'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
       '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). ' +
       'grounding_media (optional) links grounding pictures or a video to the node first (location_draft: top_down, left, right; storyboard: cells; clip: video), then the route reads them; keys that do not fit the route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
     input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider: jobProvider, tool: z.string().min(1).max(128).optional(),
-      prompt: z.string().min(1).max(32000).optional(), graph: graphFields.optional(), node: nodeId.optional(), parent_node: nodeId.optional(), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
+      prompt: z.string().min(1).max(32000).optional(), prompt_override: z.string().min(1).max(32000).optional(), prompt_append: z.string().min(1).max(4000).optional(), redo_note: z.string().max(500).optional(),
+      graph: graphFields.optional(), node: nodeId.optional(), parent_node: nodeId.optional(), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
       arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
       dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(), grounding_media: groundingMedia,
@@ -626,7 +654,8 @@ export const executionTools = [
       'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +
       'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. ' +
       'grounding_media (optional) links grounding pictures or a video to the item\'s node first (location_draft: top_down, left, right; storyboard: cells; clip: video); keys that do not fit the item\'s route are refused. ' + GROUNDING_SENTENCE + ' Does not submit paid work.',
-    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: jobProvider, grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
+    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: jobProvider, grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100),
+      prompt_override: z.string().min(1).max(32000).optional(), prompt_append: z.string().min(1).max(4000).optional() }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. response_received does not mean media is ready. A job made on a native route (no connected provider) also shows native and usage: its owner, route, model, estimate and the amount the provider reported when it sent one.',
     input: z.object(job).strict(), run: readProviderJob },

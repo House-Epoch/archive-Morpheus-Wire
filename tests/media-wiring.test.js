@@ -53,12 +53,22 @@ const prep = (route, extra = {}) => ({ project_id: PROJECT, idempotency_key: 'wi
 const rejectsWith = (promise, code) => assert.rejects(promise, err => err.message === code || err.details?.reason === code || String(err.message).includes(code), code);
 
 // ---------------------------------------------------------------- item 1: the server builds the prompt
-test('item 1: a caller prompt on a preset route is refused (preset_route_prompt) and nothing is stored', async () => {
+test('item 1: a caller prompt on a preset route replaces the template (warning preset_prompt_replaced); the job is prepared with the caller prompt', async () => {
   const h = harness({ sa: { style_line: 'Noir.' } });
-  for (const route of ['cast_turnaround', 'identity_variant', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard']) {
-    await assert.rejects(prepareProviderJob(h.ctx, prep(route, { prompt: 'A caller prompt.' })), err => err.message === 'preset_route_prompt' && err.details.route === route, route);
-  }
-  assert.equal(h.prepared.length, 0);
+  const out = await prepareProviderJob(h.ctx, prep('cast_turnaround', { prompt: 'A caller prompt.', inputs: [{ role: 'image_references', media_id: media('s'), step: 'style' }] }));
+  assert.equal(h.spec().arguments.params.prompt, 'A caller prompt.');
+  assert.ok(out.data.warnings.some(w => w.code === 'preset_prompt_replaced' && w.route === 'cast_turnaround'));
+  assert.ok(out.data.warnings.some(w => w.code === 'preset_field_missing'), 'the graph fields are missing: the caller prompt stands in for them');
+  assert.equal(out.data.readiness.ready, false);
+  await prepareProviderJob(h.ctx, prep('prop_base', { node: 'prop_locket', prompt: 'A prop.' }));
+  assert.equal(h.spec().arguments.params.prompt, 'A prop.');
+  // A prop grid still needs its states: a caller prompt does not stand in for them.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('prop_grid', { node: 'prop_locket', prompt: 'A grid.', dissect: { kind: 'prop_grid', cells: [{ node: 'prop_locket' }] } })),
+    err => err.message === 'preset_field_missing');
+  assert.equal(h.prepared.length, 2);
+});
+
+test('item 1: the preset routes are the twelve that build their prompt in code', () => {
   assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
 });
 
@@ -256,9 +266,11 @@ test('item 6: identity variant input is the parent\'s current base sheet; no par
 
   await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, parent_node: 'character_julie', inputs: [{ role: 'image_references', media_id: media('f') }] })),
     err => err.message === 'identity_variant_input_fixed');
-  // A caller prompt on the variant is refused before anything is read or stored.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, prompt: 'Edit image 1. Aged.', parent_node: 'character_julie' })),
-    err => err.message === 'preset_route_prompt');
+  // A caller prompt on the variant replaces its template, with a warning (agent steer); the parent's sheet is still the input.
+  const replaced = await prepareProviderJob(h.ctx, prep('identity_variant', { graph, prompt: 'Edit image 1. Aged.', parent_node: 'character_julie' }));
+  assert.equal(h.spec().arguments.params.prompt, 'Edit image 1. Aged.');
+  assert.ok(replaced.data.warnings.some(w => w.code === 'preset_prompt_replaced'));
+  assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: sheet, node: 'character_julie' }]);
 });
 
 // ---------------------------------------------------------------- input order helper

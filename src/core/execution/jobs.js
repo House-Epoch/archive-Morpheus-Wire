@@ -277,55 +277,68 @@ async function chainedImage(ctx, p, step, answer) {
 
 // A state route runs only for a confirmed state of this node (6.5). The answer is the graph's own state record: { node,
 // of_node, confirmed, dropped }. Anything else, a state Story Atom does not know included, is state_not_confirmed.
-async function confirmedState(ctx, p) {
+// Advisory (agent steer): an unconfirmed, dropped or unknown state is a warning and the job goes ahead on its base (state?.of_node, else
+// the parent the caller named). Returns the state record as Story Atom gave it, or null when it has none.
+async function confirmedState(ctx, p, warnings) {
   if (!p.node) throw fail('state_node_required');
-  const state = (await storyAnswer(ctx, p, p.node)).state;
-  if (!state || state.node !== p.node || state.confirmed !== true || state.dropped === true || !state.of_node) throw fail('state_not_confirmed', 409);
+  const state = (await storyAnswer(ctx, p, p.node)).state ?? null;
+  if (!state || state.node !== p.node || state.confirmed !== true || state.dropped === true || !state.of_node) {
+    warnings.push({ code: 'state_not_confirmed', message: 'The state is not confirmed in Story Atom; the job is prepared on its base image.', node: p.node });
+  }
   return state;
 }
 // A state route: its one input is its own base on of_node. A caller input is accepted only as that base; a state's media never
 // feeds another state (state_from_state). For wardrobe on a wardrobe_* node, the base is the wearer's cast_turnaround sheet.
-async function stateInputs(ctx, p, given, answer = {}) {
+async function stateInputs(ctx, p, given, answer = {}, warnings = []) {
+  // A caller input that is not the base, or a state's own media fed to another state, is accepted as given and warned (agent steer).
+  const notIdentity = () => warnings.push({ code: 'state_input_not_identity', message: 'The caller input is not the base image of this state; it is used as given.', route: p.route });
+  const fromState = () => warnings.push({ code: 'state_from_state', message: 'A state image is not a base for another state; the caller input is used as given.', route: p.route });
   if (p.route === 'wardrobe' && (String(p.node ?? '').startsWith('wardrobe_') || answer?.wardrobe_slice)) {
     const ans = answer?.wardrobe_slice || answer?.identity ? answer : await storyAnswer(ctx, p, p.node);
     const ownerNode = p.parent_node || ans?.wardrobe_slice?.worn_by || ans?.identity?.node;
     if (!ownerNode) throw fail('parent_node_required');
-    if (given.some(i => String(i.node ?? '').startsWith('state_') || String(i.node ?? '').startsWith('wardrobe_'))) throw fail('state_from_state', 409);
+    if (given.some(i => String(i.node ?? '').startsWith('state_') || String(i.node ?? '').startsWith('wardrobe_'))) fromState();
     const base = STATE_BASE_SLOT[p.route];
     const own = await slotLink(ctx, p.project_id, ownerNode, base);
     if (given.length) {
-      if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+      if (!own || given.some(i => i.media_id !== own.media_id)) notIdentity();
       return { requested: orderPresetInputs(p.route, given), waiting: [] };
     }
     return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: ownerNode }], waiting: [] }
       : { requested: [], waiting: [{ step: 'identity', node: ownerNode, slot: base }] };
   }
-  const state = await confirmedState(ctx, p);
-  if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
+  const state = await confirmedState(ctx, p, warnings);
+  if (given.some(i => String(i.node ?? '').startsWith('state_'))) fromState();
   const base = STATE_BASE_SLOT[p.route];
   if (!base) return { requested: orderPresetInputs(p.route, given), waiting: [] };
   const wardrobeParent = p.route === 'cast_state' && String(p.parent_node ?? '').startsWith('wardrobe_') ? p.parent_node : null;
   if (wardrobeParent) {
     const wSheet = (await slotLink(ctx, p.project_id, wardrobeParent, 'wardrobe')) || (await slotLink(ctx, p.project_id, wardrobeParent, 'cast_turnaround'));
     if (given.length) {
-      if (!wSheet || given.some(i => i.media_id !== wSheet.media_id)) throw fail('state_input_not_identity', 409);
+      if (!wSheet || given.some(i => i.media_id !== wSheet.media_id)) notIdentity();
       return { requested: orderPresetInputs(p.route, given), waiting: [] };
     }
     return wSheet ? { requested: [{ role: 'image_references', media_id: wSheet.media_id, node: wardrobeParent }], waiting: [] }
       : { requested: [], waiting: [{ step: 'wardrobe', node: wardrobeParent, slot: 'wardrobe' }] };
   }
-  const own = await slotLink(ctx, p.project_id, state.of_node, base);
+  // The base is the confirmed state's of_node, else the parent the caller named. With neither, the caller's inputs stand or the route is refused.
+  const baseNode = state?.of_node ?? p.parent_node ?? null;
+  if (!baseNode) {
+    if (given.length) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+    throw fail('state_base_unknown', 409);
+  }
+  const own = await slotLink(ctx, p.project_id, baseNode, base);
   if (given.length) {
-    if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+    if (!own || given.some(i => i.media_id !== own.media_id)) notIdentity();
     return { requested: orderPresetInputs(p.route, given), waiting: [] };
   }
-  return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: state.of_node }], waiting: [] }
-    : { requested: [], waiting: [{ step: 'identity', node: state.of_node, slot: base }] };
+  return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: baseNode }], waiting: [] }
+    : { requested: [], waiting: [{ step: 'identity', node: baseNode, slot: base }] };
 }
 
 // The inputs a route is prepared with: the caller's own, then each step it left out read from the graph. Returns { requested,
 // waiting }; `waiting` lists the parent images not stored yet (the job is then prepared as waiting_parent, see below).
-async function requestedInputs(ctx, p, answer) {
+async function requestedInputs(ctx, p, answer, warnings = []) {
   // A caller that knows a parent is still being made (a board frame waiting for its frame 1) says so: the job waits for it.
   if (p.waiting_for?.length) return { requested: [], waiting: p.waiting_for };
   const given = p.inputs || [];
@@ -338,7 +351,7 @@ async function requestedInputs(ctx, p, answer) {
     if (portrait) return { requested: [{ role: 'image_references', media_id: portrait, node: p.parent_node }], waiting: [] };
     return { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
   }
-  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer);
+  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer, warnings);
   const steps = CHAINED_STEPS[p.route];
   if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
   if (['location_draft', 'location_icon', 'location_final'].includes(p.route) && await groundingLegendOf(ctx, p)) {
@@ -361,11 +374,18 @@ async function requestedInputs(ctx, p, answer) {
 export async function prepareProviderJob(ctx, p) {
   const base = routeOf(p.route);
   if (!base) throw fail('invalid_request');
+  // Advisory warnings (agent steer): a workflow refusal becomes a warning the job carries; the final prompt is returned before any spend.
+  const warnings = [];
   // A clip only from an approved storyboard (Nik: the board is internal, the storyboard is what the person approves). Checked before anything is stored.
-  await assertStoryboardApproved(ctx, p);
+  const gate = await assertStoryboardApproved(ctx, p);
+  warnings.push(...(Array.isArray(gate) ? gate : []));
   const preset = PRESET_ROUTES.has(p.route);
-  if (preset && p.prompt !== undefined) throw Object.assign(fail('preset_route_prompt'), { details: { route: p.route } });
-  if (!preset && !p.prompt) throw fail('invalid_request');
+  // A caller prompt (prompt_override first) replaces a preset route's template, with a warning. A non-preset route needs one.
+  const override = preset ? (p.prompt_override ?? p.prompt) : undefined;
+  if (override !== undefined) warnings.push({ code: 'preset_prompt_replaced', message: 'The caller prompt replaced the route template.', route: p.route });
+  let prompt = preset ? undefined : (p.prompt_override ?? p.prompt);
+  if (!preset && p.prompt_override !== undefined && p.prompt !== undefined) warnings.push({ code: 'prompt_overridden', message: 'prompt_override replaced the route prompt.', route: p.route });
+  if (!preset && !prompt) throw fail('invalid_request');
   const dissect = dissectFor(p);
   if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
   // THE route choice (native.js): the connected provider when the person has it and the agent named it, else the route's native engine.
@@ -374,10 +394,18 @@ export async function prepareProviderJob(ctx, p) {
   const tool = (await toolsOf(ctx, selection, providerTools)).find(t => t.name === toolName);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let prompt = p.prompt, route = base, answer = {}, readInputs = null, frozen = p.arguments;
+  let route = base, answer = {}, readInputs = null, frozen = p.arguments;
   if (preset) {
     const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
-    const read = await presetFields(ctx, p, style);
+    let read;
+    try { read = await presetFields(ctx, p, style); }
+    catch (error) {
+      // A caller prompt covers a missing template field (warned). prop_grid still needs its states to set the canvas, so it is refused.
+      const fallback = { ...(p.graph ?? {}) };
+      if (override === undefined || error.message !== 'preset_field_missing' || (p.route === 'prop_grid' && !Array.isArray(fallback.states))) throw error;
+      warnings.push({ code: 'preset_field_missing', message: 'The route template has missing graph fields; the caller prompt is used as written.', missing: error.details?.missing, route: p.route });
+      read = { fields: fallback, answer: {} };
+    }
     const fields = read.fields;
     answer = read.answer;
     if (p.route === 'prop_grid') {
@@ -392,14 +420,14 @@ export async function prepareProviderJob(ctx, p) {
       return { action: cleanAct, ...(tp.action && cleanVrb && cleanAct !== cleanVrb ? { verbatim: cleanVrb } : {}), ...(tp.shot ? { shot: tp.shot } : {}), ...(tp.time_of_day ? { time_of_day: tp.time_of_day } : {}), ...(tp.where ? { where: tp.where } : {}) };
     }) : undefined;
     // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
-    const chosen = await requestedInputs(ctx, p, answer);
+    const chosen = await requestedInputs(ctx, p, answer, warnings);
     readInputs = chosen;
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
     const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
     const style_image = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style');
     const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
-    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
+    prompt = override !== undefined ? override : presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
     if (typeof p.graph?.director_note === 'string' && p.graph.director_note.trim()) {
       prompt = `${prompt.trim()} Director note: ${p.graph.director_note.trim()}`;
     }
@@ -409,8 +437,16 @@ export async function prepareProviderJob(ctx, p) {
       frozen = { ...p.arguments, params: { ...(p.arguments?.params ?? {}), aspect_ratio: WORLD_ASPECT } };
     }
   }
+  // Readiness (advisory): a storyboard or board frame with no confirmed style reference is made without it, and the caller is told.
+  if (['storyboard', 'board_frame'].includes(p.route)) {
+    const sa = Object.keys(answer ?? {}).length ? answer : await storyAnswer(ctx, p, p.node ?? null);
+    if (!sa.style_ref) warnings.push({ code: 'style_not_confirmed', message: 'No style reference is confirmed yet; the result is made without it.' });
+  }
+  // The redo note and the caller's append follow the template (or the override) and its director note.
+  if (typeof p.redo_note === 'string' && p.redo_note.trim() && !prompt.includes(p.redo_note.trim())) prompt = `${prompt.trim()} Redo note: ${p.redo_note.trim()}`;
+  if (typeof p.prompt_append === 'string' && p.prompt_append.trim()) prompt = `${prompt.trim()} ${p.prompt_append.trim()}`;
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, frozen, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
-  const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);
+  const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer, warnings);
   const inputs = [];
   // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
   if (!waiting.length) {
@@ -447,9 +483,10 @@ export async function prepareProviderJob(ctx, p) {
       ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
       ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
     } });
-  if (!waiting.length) return jobResult(job);
+  const readiness = { warnings, readiness: { ready: warnings.length === 0, codes: warnings.map(w => w.code) } };
+  if (!waiting.length) return jobResult(job, readiness);
   const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
-  return { ...jobResult(job, { waiting_parent: waiting }),
+  return { ...jobResult(job, { ...readiness, waiting_parent: waiting }),
     summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
 }
 
@@ -740,7 +777,7 @@ export async function checkClipDialogue(ctx, job, file) {
   try {
     // The extension is a clip of the same board: it starts only while that board is still approved (it bypasses prepare).
     await assertStoryboardApproved(ctx, { project_id: job.project_id, workspace_id: job.workspace_id ?? null, route: 'clip_extend',
-      node: job.spec.board ?? null, association: job.spec.association, inputs: job.spec.inputs ?? [] });
+      node: job.spec.board ?? null, association: job.spec.association, inputs: job.spec.inputs ?? [] }, { strict: true });
     if (!ctx.trimTail) throw fail('trim_unavailable', 503);
     const tail = await ctx.trimTail(file.bytes, EXTEND_TAIL_SECONDS);
     const slot = await ctx.repo.media(ctx.owner, 'derive_clean_reserve', { project_id: job.project_id, of_media_id: file.media_id, kind: 'morpheus.clip_tail/v1',

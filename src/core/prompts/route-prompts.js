@@ -1,7 +1,7 @@
 import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castTurnaroundPrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
-// below and never a prompt; a prompt sent with one is refused with preset_route_prompt. The other routes keep caller prompts.
+// below and never a prompt. A prompt sent with one replaces the template (prompt_override first), with a warning (agent steer). The other routes keep caller prompts.
 export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame']));
 
 // The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
