@@ -54,7 +54,11 @@ export function makeServiceRunner({ config = {}, project_id, run = null, generat
     st.calls++;
     const system = (callFront ?? front) + (snapshot ? '\n\n' + snapshot : '');
     const cw = cacheWave ?? wave;
-    const cacheKey = `hy-${project_id}-g${generation}-${cw}-${shard % (shardsOf.get(cw) ?? 1)}`;
+    // The cache key names the call's generation/wave/shard, never the project: it is part of the provider task
+    // ledger's call identity (model-governor callModel), and receipts must stay portable across projects so the
+    // recovery preflight can replay a build inside its shadow project (Phase 3 finding, 2026-11-10: with the
+    // project id in the key, every shadow replay missed its receipts and recovery always read cache-incomplete).
+    const cacheKey = `hy-g${generation}-${cw}-${shard % (shardsOf.get(cw) ?? 1)}`;
     // The ledger is wrapped only to learn whether this call was paid or read back from a receipt (replays cost nothing).
     let fresh = !config.providerTaskLedger;
     const ledger = config.providerTaskLedger && { ...config.providerTaskLedger, runTask: (k, h, invoke, o) => config.providerTaskLedger.runTask(k, h, () => { fresh = true; return invoke(); }, o) };

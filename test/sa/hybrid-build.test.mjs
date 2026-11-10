@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callTool } from '../../service/sa/tools.mjs';
 import { settled } from '../../service/sa/runs.mjs';
-import { HYBRID_STEPS } from '../../service/sa/hybrid/mode.mjs';
+import { HYBRID_STEPS } from '../../service/sa/hybrid/build.mjs';
 import { addSource } from '../../service/sa/sources.mjs';
 import { segmentSourceIntoTokenSlices } from '../../service/sa/token-slicer.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject, getProject } from '../../service/sa/projects.mjs';
 
 const TEXT = Array.from({ length: 12 }, (_, i) => `Ren walks to door ${i + 1}, and the rain keeps falling on the roof.`).join('\n\n');
-const LEGACY_STEPS = ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro'];
 
 async function fresh() {
   const store = createMemoryStore();
@@ -113,46 +112,12 @@ test('a start while the hybrid build runs returns that run', async () => {
   release(); await settled(first.run);
 });
 
-test('config.build = legacy runs the legacy engine with the fake model', async () => {
-  const { store, user, project_id } = await fresh();
-  const { deps, seen } = stubs();
-  const calls = [];
-  const cfg = config({ build: 'legacy', callModel: async ({ callType }) => { calls.push(callType); return { text: '{"action":"Ren waits by the door."}', input: 1, output: 1 }; } });
-  const ctx = { store, deps: { pregraphConfig: cfg, hybridDeps: deps } };
-  const started = await callTool(ctx, user, 'story_atom_pregraph_start', { project_id });
-  assert.deepEqual(started.steps, LEGACY_STEPS);
-  await settled(started.run);
-  const done = await callTool(ctx, user, 'story_atom_run', { run: started.run });
-  assert.equal(done.status, 'done', JSON.stringify(done.error ?? null));
-  assert.equal(done.graph_status, 'satisfied');
-  assert.ok(calls.length > 0, 'the legacy engine called the model');
-  assert.equal(seen.runner, null, 'the hybrid was not touched');
-});
-
-test('STORY_ATOM_BUILD=legacy is the environment rollback', async () => {
-  const { store, user, project_id } = await fresh();
-  const { deps, seen } = stubs();
-  const ctx = { store, deps: { pregraphConfig: config({ build: undefined }), hybridDeps: deps } };
-  const before = process.env.STORY_ATOM_BUILD;
-  process.env.STORY_ATOM_BUILD = 'legacy';
-  try {
-    const started = await callTool(ctx, user, 'story_atom_pregraph_start', { project_id });
-    assert.deepEqual(started.steps, LEGACY_STEPS);
-    await settled(started.run);
-  } finally { if (before === undefined) delete process.env.STORY_ATOM_BUILD; else process.env.STORY_ATOM_BUILD = before; }
-  assert.equal(seen.runner, null);
-});
-
-test('stage-only tools say they are legacy-only in the hybrid; legacy still runs them', async () => {
+test('the stage-only tools are retired: the build is one run through story_atom_pregraph_start', async () => {
   const { store, user, project_id } = await fresh();
   const ctx = { store, deps: { pregraphConfig: config(), hybridDeps: stubs().deps } };
-  await assert.rejects(callTool(ctx, user, 'story_atom_timegraph_start', { project_id }), /HYBRID_BUILD_IS_ONE_RUN_USE_PREGRAPH_START/);
-  await assert.rejects(callTool(ctx, user, 'story_atom_graphbinding_start', { project_id }), /HYBRID_BUILD_IS_ONE_RUN_USE_PREGRAPH_START/);
+  await assert.rejects(callTool(ctx, user, 'story_atom_timegraph_start', { project_id }), /UNKNOWN_TOOL/);
+  await assert.rejects(callTool(ctx, user, 'story_atom_graphbinding_start', { project_id }), /UNKNOWN_TOOL/);
   assert.equal((await store.list('sa_runs', { project_id })).filter(r => r.kind !== 'ingest_source').length, 0);
-  const legacy = { store, deps: { pregraphConfig: config({ build: 'legacy' }) } };
-  const tg = await callTool(legacy, user, 'story_atom_timegraph_start', { project_id });
-  assert.equal(tg.kind, 'timegraph_build');
-  await settled(tg.run);
 });
 
 test('story_atom_addsource_build in the hybrid adds the source and rebuilds the story through the hybrid', async () => {
