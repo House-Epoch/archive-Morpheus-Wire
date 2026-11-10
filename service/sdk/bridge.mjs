@@ -439,7 +439,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
               NO_SUCH_SCENE:'Call story_atom_projects {project_id, action:"scenes"} to list valid scene IDs (scene_01, scene_02, ...).',
               NO_SUCH_WORKSPACE:'Call story_atom_workspace {project_id, action:"list"} to list workspaces.',
               GRAPH_NOT_MATURE:'Run story_atom_pregraph_start {project_id} and poll story_atom_run {run} until done before confirming the story.',
-              APPROVAL_DELEGATION_REQUIRED:'Pass action:"approve", delegated_in_chat:true to approve a frozen wave or prepared job in chat.',
+              APPROVAL_DELEGATION_REQUIRED:'Pass action:"approve" to start a frozen wave or prepared job (no price approval or delegation flag is needed).',
               WINDOW_FLOW_RETIRED:'Call story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.',
             };
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});

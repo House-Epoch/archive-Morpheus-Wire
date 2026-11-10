@@ -8,8 +8,8 @@ OPERATOR FLOW (read first; the recommended flow, a default the agent may adapt; 
 5. DIRECTOR BOARD: from the kept frames, final prompt shown.
 6. CLIPS: one per board.
 7. ASSEMBLY: the final cut.
-Out-of-order steps return warnings, not refusals. Hard stops: price approval, consent, safety, unknown ids.
-Nothing is paid without the person's approval of the shown price. Show every picture and final prompt. Host-native pictures are for exploration only, never for the style reference, cast images, storyboards or clips.
+Out-of-order steps return warnings, not refusals. Hard stops: consent, safety, unknown ids. No price approval is needed; a known cost is information.
+Show every picture and final prompt. Host-native pictures are for exploration only, never for the style reference, cast images, storyboards or clips.
 While the graph workflow is not satisfied, perform its next_action; a progress report is not completion.
 Read small first: story_atom_graph mode "brief", then cards, scenes, window, node.
 Full skill on demand: story_atom_skill (forms, review assist, rules).

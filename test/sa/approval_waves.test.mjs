@@ -51,14 +51,25 @@ for(const kind of WAVES){
   assert.ok(!JSON.stringify(x.state.calls[0][1]).includes('deleg'));
  });
 }
-test('approve requires the chat delegation flag, a pending wave and all media scopes',async()=>{
+test('owner decision 2026-11-09: approve starts the wave without a delegation flag or price approval; a started wave is reported, not refused; scopes still apply',async()=>{
  const x=await fixture();
- await assert.rejects(x.run({action:'approve'}),/APPROVAL_DELEGATION_REQUIRED/);
- await assert.rejects(conversationApproval({...x.ctx,scopes:['projects:read']},x.user.id,{...x.base,action:'approve',delegated_in_chat:true}),/FORBIDDEN_SCOPE/);
+ await assert.rejects(conversationApproval({...x.ctx,scopes:['projects:read']},x.user.id,{...x.base,action:'approve'}),/FORBIDDEN_SCOPE/);
  assert.equal(x.state.calls.length,0);
- await x.run({action:'approve',delegated_in_chat:true});
- await assert.rejects(x.run({action:'approve',delegated_in_chat:true}),/APPROVAL_NOT_PENDING/);
+ const r=await x.run({action:'approve'});
+ assert.equal(r.outcome,'approved','no delegated_in_chat, no person yes: the wave starts');
  assert.equal(x.state.calls.length,1);
+ const again=await x.run({action:'approve'});
+ assert.equal(again.outcome,'already_started','a wave that is not waiting is reported as it is');
+ assert.equal(x.state.calls.length,1,'nothing is sent twice');
+});
+test('owner decision 2026-11-09: a wave with no price (estimate missing) still starts; the estimate is null, information only',async()=>{
+ const x=await fixture();
+ x.state.wave.estimate_credits=null;
+ const p=await x.run({action:'present'});
+ assert.equal(p.estimate_credits,null);assert.doesNotMatch(p.question,/credits/);
+ const r=await x.run({action:'approve'});
+ assert.equal(r.outcome,'approved');assert.equal(r.estimate_credits,null);
+ assert.equal(x.state.calls[0][0],'approve');assert.equal(x.state.calls[0][1].estimate_credits,null);
 });
 test('a lost approve response reports the saved wave state instead of repeating',async()=>{
  const after=await fixture('references','lose_after');

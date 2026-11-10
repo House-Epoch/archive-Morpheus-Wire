@@ -50,7 +50,7 @@ REVIEW ASSIST (automatic, advisory; do it without being asked)
 
 RULES
 - Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it.
-- Approval: morpheus_request_wave_approval returns the price. The person approves in chat, or tells you that you may approve; then approve with your own tool call (story_atom_approval approve, delegated_in_chat: true). Nothing is stored as a grant; the price comes back.
+- Starting a wave: no price approval is needed (owner decision 2026-11-09). morpheus_request_wave_approval freezes the wave and returns a cost estimate when one is known, as information; start it with story_atom_approval approve (no delegation flag needed). Tell the person what started and the estimate when known.
 - Show everything: every picture, storyboard frame, director board and clip as it is made with its link (the MCP App widget renders the picture in the conversation; on ChatGPT include display.markdown in your reply, and on Claude include display.link_markdown instead—never use ![...](...) or <...>-wrapped URLs in Claude replies). Final prompts are shown on request and on the approval.
 - No Studio UI cards or buttons: drive approvals and choices conversationally in chat.
 - Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.

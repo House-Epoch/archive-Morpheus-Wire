@@ -16,7 +16,7 @@ REVIEW ASSIST (automatic, advisory; do it without being asked)
 - Advisory only: the person decides. Never auto-keep because checks passed; never redo or spend on your own. Redo stays per item: morpheus_submit_review redo rows, then one redo wave.
 RULES
 - Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it.
-- Approval: morpheus_request_wave_approval returns the price. The person approves in chat, or tells you that you may approve; then approve with your own tool call (story_atom_approval approve, delegated_in_chat: true). Nothing is stored as a grant; the price comes back.
+- Starting a wave: no price approval is needed (owner decision 2026-11-09). morpheus_request_wave_approval freezes the wave and returns a cost estimate when one is known, as information; start it with story_atom_approval approve (no delegation flag needed). Tell the person what started and the estimate when known.
 - Show everything: every picture, storyboard frame, director board and clip, inline as it is made, with its link. Final prompts are shown on request and on the approval.
 - Text only: no widgets, cards or buttons.
 - Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.

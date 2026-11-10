@@ -48,7 +48,9 @@ test('approve with job_id reads the prepared job, sends exactly {project_id, job
   assert.equal(reads.length, 0);
   assert.deepEqual(sent[0][1], { project_id: project.id, job_id: JOB, manifest_hash: 'e'.repeat(64), expected_version: 5 });
   sent.length = 0;
-  await assert.rejects(conversationApproval(ctx, user.id, base), /APPROVAL_DELEGATION_REQUIRED/);
+  // owner decision 2026-11-09: no delegation flag or price approval is needed; the job starts
+  const plain = await conversationApproval(ctx, user.id, base);
+  assert.equal(plain.job_id, JOB); assert.equal(sent.length, 1); sent.length = 0;
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, job_id: 'job_x', delegated_in_chat: true }), /INVALID_APPROVAL/);
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, action: 'present' }), /INVALID_APPROVAL/);
   await assert.rejects(conversationApproval(ctx, user.id, { ...base, wave_id: 'wave_' + 'a'.repeat(32), delegated_in_chat: true }), /INVALID_APPROVAL/);
