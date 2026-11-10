@@ -418,6 +418,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
       await createNode(store, { project_id, id: p.id, kind: p.kind, level: level(p) ?? null, name: p.name, description: p.description, fields: p.fields, time_points: p.tps, edges, written_by: HYBRID_WRITER });
       stats.created++; stats.versions++; return;
     }
+    applyPins(p, old);
     const was = (parentsOf.get(p.id) ?? []).map(e => e.parent_id).sort();
     const same = stableStringify({ n: old.name, d: old.description ?? null, f: comparable(old.fields), t: old.time_points ?? [] }) === stableStringify({ n: p.name, d: p.description, f: comparable(p.fields), t: p.tps })
       && stableStringify(was) === stableStringify([...p.parents].sort()) && !old.fields?._retired;
@@ -438,6 +439,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
   const keep = new Set(planned.map(p => p.id));
   for (const n of mine.values()) {
     if (keep.has(n.id)) continue;
+    if (n.fields?._pinned) { stats.pinned_kept = (stats.pinned_kept ?? 0) + 1; continue; }   // WP5: a node the agent edited is never removed by a rebuild
     if (arr(n.media).length) { await store.update('sa_nodes', { project_id, id: n.id }, { fields: { ...n.fields, _retired: { reason: 'hybrid rewrite', at: new Date().toISOString() } } }); stats.retired++; continue; }
     await store.remove('sa_edges', { project_id, child_id: n.id });
     await store.remove('sa_edges', { project_id, parent_id: n.id });
@@ -456,6 +458,7 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 
   return { nodes: stats.nodes, edges: stats.edges, versions: stats.versions, by_kind: stats.by_kind,
     created: stats.created, updated: stats.updated, unchanged: stats.unchanged, removed: stats.removed, retired: stats.retired, time_points: rowPatch.size,
+    ...(stats.pinned_kept ? { pinned_kept: stats.pinned_kept } : {}),
     ...(ambiguous.size ? { ambiguous_names: [...ambiguous.values()].map(a => a.name) } : {}) };
 
   // ------------------------------------------------------------------ helpers that need the closure
@@ -491,6 +494,23 @@ export async function writeHybridGraph(store, project_id, graph, { input, run = 
 }
 
 const kindPrefix = kind => kindOf(kind).id_prefix;
+// WP5 pinned agent edits (nodes.mjs pinsOf): what the person or their agent changed on a row stays as they left it on a rewrite:
+// the name, the description, each pinned field, each relation they added (kept) or removed (kept out).
+const relKey = r => [r?.relation, r?.target, r?.position || ''].join('|');
+function applyPins(p, old) {
+  const pin = old?.fields?._pinned;
+  if (!pin || typeof pin !== 'object') return;
+  if (pin.name) p.name = old.name;
+  if (pin.description) p.description = old.description ?? null;
+  for (const k of Array.isArray(pin.fields) ? pin.fields : []) { if (old.fields?.[k] === undefined) delete p.fields[k]; else p.fields[k] = old.fields[k]; }
+  const removed = new Set(Array.isArray(pin.relations_removed) ? pin.relations_removed : []);
+  const added = new Set(Array.isArray(pin.relations) ? pin.relations : []);
+  const mineRels = (p.fields._semantic_relations ?? []).filter(r => !removed.has(relKey(r)) && !added.has(relKey(r)));
+  const theirs = (Array.isArray(old.fields?._semantic_relations) ? old.fields._semantic_relations : []).filter(r => added.has(relKey(r)));
+  const rels = [...mineRels, ...theirs];
+  if (rels.length) p.fields._semantic_relations = rels; else delete p.fields._semantic_relations;
+  p.fields._pinned = pin;
+}
 // the part of a row a rewrite compares: user/system underscore fields other than _hybrid and the semantic facts are not ours
 function comparable(f) { return Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => !k.startsWith('_') || k === '_hybrid' || k === '_semantic_relations')); }
 function clean(o) {

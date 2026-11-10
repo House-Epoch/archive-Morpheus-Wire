@@ -25,6 +25,7 @@ import { find, readNode, readWindow, readGraph, readStoryMap, readScenes, readSt
 import { compileStoryMap } from './story-map.mjs';
 import { submitFlagForm, FLAG_FORM, groupedFlags } from './flags.mjs';
 import { readFrameManifests } from './frame-manifest.mjs';
+import { auditGraph } from './audit.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceArrangement, setWorkspaceStyle, setWorkspaceAspect, setWorkspaceOverrides, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, submitWorkspaceForm, withWorkspaceReadback, WORKSPACE_OUTPUTS, ASPECT_RATIOS } from './workspaces.mjs';
 import { styleReference } from './media-inputs.mjs';
@@ -131,6 +132,8 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps, after_time_point: s('Optional time point id (time_point_0140) to insert the new source after. Its time points land strictly between that one and the next existing time point; existing time points are not changed. Omit to append at the end of the story.') }, required: ['project_id'] } },
+  { name: 'story_atom_audit', annotations: READ, description: 'Graph grooming (skills/sa-groom): candidates only, never edits. lens identity | presence | place | wardrobe | state | continuity (omit for all). Each candidate names the nodes, quotes source slices, gives the reason and a suggested story_atom_change op; confirm with the person, then apply.',
+    inputSchema: obj({ project_id: project, lens: { type: 'string', enum: ['identity', 'presence', 'place', 'wardrobe', 'state', 'continuity'] }, limit: { type: 'integer', minimum: 1, maximum: 200 } }, ['project_id']) },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', title: 'Check status / poll progress of a background run (job)', annotations: READ, description: 'Check status / poll progress of a background run (a job): ingest, graph build (pregraph), enrichment, add-source or graph-note runs. Give the run id returned by the tool that started it; call again every few seconds until done is true. Returns job / jobs progress, done, result or an error code (check run status here, not in the graph). Ingest runs cover ingestion only; pregraph runs include graph_status from Story Atom readback. A graph build reports its wave in steps (roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write) and how many calls failed; a failed call is retried by the next start, an answered call is never paid twice.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
@@ -293,6 +296,7 @@ async function callToolCore(ctx, user, name, a = {}) {
   };
   switch (name) {
     case 'story_atom_skill': return SKILL() + '\n\n' + REINFORCEMENT;
+    case 'story_atom_audit': await owned(); return auditGraph(store, a.project_id, { lens: a.lens ?? null, limit: a.limit ?? 50 });
     case 'story_atom_pregraph_start': {
       await owned();
       return { project_id: a.project_id, ...(await startBuild()) };
