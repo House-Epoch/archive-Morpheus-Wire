@@ -39,6 +39,7 @@ export async function startHybridRun(store, user, project_id, { config = CONFIG,
       if (!failed_calls.length) { await finishPass(store, project_id); await markHybridBuilt(store, project_id); }
       return { ...(prior ?? {}), hybrid: true, build: 'hybrid', time_points: input.points.length, step_sequence: [...HYBRID_STEPS], written,
         wave_metrics: metrics.waves ?? {}, calls: sum(metrics.waves, 'calls'), failed: failed_calls.length, failed_calls,
+        ...(metrics.rate ? { rate: { waits_429: metrics.rate.waits_429, waits_5xx: metrics.rate.waits_5xx, waited_ms: metrics.rate.waited_ms, concurrency: metrics.rate.configured, lowest_concurrency: metrics.rate.lowest } } : {}),
         cost_usd: Number(sum(metrics.waves, 'cost_usd').toFixed(4)), wall_ms: sum(metrics.waves, 'wall_ms'),
         ...(failed_calls.length ? { blocked: true, stage: 'hybrid_failed_calls' } : {}) };
     } });
