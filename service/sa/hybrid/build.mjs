@@ -26,7 +26,7 @@ export async function startHybridRun(store, user, project_id, { config = CONFIG,
       setRunSteps(run, HYBRID_STEPS);
       const prior = before ? await before({ run }) : null;
       const wave = name => report({ type: 'hybrid_wave', wave: name });
-      await waitForIngest(store, project_id);
+      await waitForIngest(store, project_id, runConfig);
       const input = await loadHybridInput(store, project_id);
       wave('roster');
       const runner = await d.makeServiceRunner({ config: runConfig, project_id, run, progress: wave, outDir: runConfig.hybridOutDir ?? null });   // hybridOutDir: calls.jsonl + metrics.json land there
@@ -47,16 +47,20 @@ export async function startHybridRun(store, user, project_id, { config = CONFIG,
     } });
 }
 
-/** A build started right after story_atom_start waits for the ingest still cutting the source; an ingest that failed stops it with the reason. */
-async function waitForIngest(store, project_id) {
-  for (let i = 0; i < 20; i++) {
+/** A build started right after story_atom_start waits for the ingest still cutting the source; an ingest that failed stops it with the reason.
+ * Only a running ingest is waited on, and only up to waitMaxMs (the legacy engine's contract, kept for the one build):
+ * a live ingest that never finishes stops the build with PREGRAPH_WAIT_TIMEOUT instead of waiting forever. */
+async function waitForIngest(store, project_id, config = {}) {
+  const deadline = Date.now() + (config.waitMaxMs ?? 600000);
+  for (;;) {
     const ingests = (await listRuns(store, project_id)).filter(r => r.kind === 'ingest_source');
     const running = ingests.find(r => r.status === 'running' && isLive(r.run));
     if (!running) {
       if (ingests[0]?.status === 'failed' && !(await store.list('sa_time_points', { project_id })).length) throw new Error('PREGRAPH_INGEST_FAILED');
       return;
     }
-    await settled(running.run);
+    if (Date.now() >= deadline) throw new Error('PREGRAPH_WAIT_TIMEOUT');
+    await new Promise(r => setTimeout(r, config.waitPollMs ?? 500));
   }
 }
 

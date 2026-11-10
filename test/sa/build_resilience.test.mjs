@@ -1,27 +1,41 @@
 // Builds that can never start stop with a reason, a dead run is never handed out as the run going, and a build cut off by a
 // restart is picked up from its receipts (2026-10-30: a deploy cut Orchid's build; the retry then polled 0 time points forever).
+// Phase 3 (Morpheus Wire Simplification Plan): the hybrid build is the only engine, so the fixtures drive it — the
+// fixture model for builds that succeed, a governor BuildAbort for the provider that refuses sign-in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callTool } from '../../service/sa/tools.mjs';
 import { settled, readRun } from '../../service/sa/runs.mjs';
 import { createProviderTaskLedger } from '../../service/sa/provider_task_ledger.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
+import { createUser } from '../../service/sa/projects.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+import { fakeModel, SCRIPT } from '../helpers/hybrid_fake.mjs';
+import { BuildAbort } from '../../service/sa/hybrid/model-governor.mjs';
 
-const fixture = (callModel, extra = {}) => ({ build: 'legacy', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
+const fixture = (callModel, extra = {}) => ({ build: 'hybrid', provider: 'openai', openaiKey: 'fixture-only', stage1Batch: 1, stage1Retries: 0,
   waitPollMs: 1, waitBlockedMs: 20, callModel, ...extra });
-const answer = async () => ({ text: '{"action":"A person waits."}', input: 1, output: 1 });
+const answer = fakeModel([]);
+// A project whose source is really ingested, so the hybrid build has its input.
+async function sourcedProject(callModel, extra = {}) {
+  const store = createMemoryStore();
+  const user = await createUser(store, { name: 'EJ' });
+  const ctx = { store, deps: { pregraphConfig: fixture(callModel, extra) } };
+  const start = await callTool(ctx, user.id, 'story_atom_start', { name: 'Resilience', text: SCRIPT.slice(0, 4200) });
+  await settled(start.run);
+  return { store, user, ctx, project_id: start.project_id };
+}
 // A row left 'running' by a process that is gone: nothing in this process runs it.
 const deadRun = (store, project_id, kind) => store.insert('sa_runs', { id: 'run_dead' + kind.length + Math.random().toString(16).slice(2, 8), project_id, kind,
   status: 'running', job: 3, jobs: null, result: null, error: null, finished_at: null });
 
-test('a build on a project with no time points stops with PREGRAPH_NO_SOURCE instead of waiting forever', async () => {
+test('a build on a project with no source stops with HYBRID_SOURCE_MISSING instead of waiting forever', async () => {
   const { store, user, project_id } = await projectWithTimePoints(0);
   const ctx = { store, deps: { pregraphConfig: fixture(answer) } };
   const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
   await settled(started.run);
   const run = await callTool(ctx, user.id, 'story_atom_run', { run: started.run });
-  assert.deepEqual([run.status, run.error], ['failed', 'PREGRAPH_NO_SOURCE']);
+  assert.deepEqual([run.status, run.error], ['failed', 'HYBRID_SOURCE_MISSING']);
   assert.equal(run.graph_status, 'failed');
 });
 
@@ -56,9 +70,8 @@ test('story_atom_next does not answer "running" for a run no process is running:
 });
 
 test('a new build start is never handed a dead run as the build already running', async () => {
-  const { store, user, project_id } = await projectWithTimePoints(1);
+  const { store, user, ctx, project_id } = await sourcedProject(answer);
   const dead = await deadRun(store, project_id, 'pregraph_build');
-  const ctx = { store, deps: { pregraphConfig: fixture(answer) } };
   const started = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
   assert.notEqual(started.run, dead.id);
   assert.equal(started.already_running, undefined);
@@ -70,29 +83,32 @@ test('a new build start is never handed a dead run as the build already running'
 });
 
 test('a build picked up after an interruption makes each call cut off in flight once more and reuses every receipt', async () => {
-  const { store, user, project_id } = await projectWithTimePoints(1);
-  // Build A: the provider refuses the sign-in, so the build stops at Stage 1 with its one call's ledger row written.
-  const refused = async () => { throw Object.assign(new Error('provider answered 401'), { status: 401 }); };
-  const a = await callTool({ store, deps: { pregraphConfig: fixture(refused) } }, user.id, 'story_atom_pregraph_start', { project_id });
+  // Build A: the provider refuses the sign-in, so the governor stops the build at once with its one call's ledger row written.
+  const refused = async () => { throw new BuildAbort('auth_failed', 'provider answered 401'); };
+  const { store, user, ctx, project_id } = await sourcedProject(refused);
+  const a = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
   await settled(a.run);
-  const [row] = await store.list('sa_provider_tasks', { project_id });
-  assert.ok(row, 'build A claimed its provider task');
+  const aRows = await store.list('sa_provider_tasks', { project_id });
+  assert.equal(aRows.length, 1, 'build A claimed exactly one provider task before the governor stopped it');
+  const [row] = aRows;
   // What a restart leaves behind: the call still in flight, the run interrupted.
   await store.update('sa_provider_tasks', { project_id, task_key: row.task_key }, { state: 'in_flight', attempts: 1, error: null });
   await store.update('sa_runs', { id: a.run }, { status: 'failed', error: 'RUN_INTERRUPTED' });
 
   let calls = 0;
-  const ctx = { store, deps: { pregraphConfig: fixture(async () => { calls++; return answer(); }) } };
-  const b = await callTool(ctx, user.id, 'story_atom_pregraph_start', { project_id });
+  const base = fakeModel([]);
+  const counting = async args => { calls++; return base(args); };
+  const ctxB = { store, deps: { pregraphConfig: fixture(counting) } };
+  const b = await callTool(ctxB, user.id, 'story_atom_pregraph_start', { project_id });
   await settled(b.run);
-  const run = await callTool(ctx, user.id, 'story_atom_run', { run: b.run });
+  const run = await callTool(ctxB, user.id, 'story_atom_run', { run: b.run });
   assert.equal(run.graph_status, 'satisfied', JSON.stringify(run.result?.provider_task_failures ?? run.error));
   assert.equal(run.result.resumed_from, a.run);
   assert.equal(run.result.reclaimed_in_flight, 1);
   const after = await store.get('sa_provider_tasks', { project_id, task_key: row.task_key });
   assert.deepEqual([after.state, after.attempts], ['succeeded', 2], 'the lost call is made once more');
   const rows = await store.list('sa_provider_tasks', { project_id });
-  assert.equal(calls, rows.length, 'build B calls each task once (Binding was never reached by A)');
+  assert.equal(calls, rows.length, 'build B pays each task once; every other answer of A was never paid for');
   assert.ok(rows.filter(r => r.task_key !== row.task_key).every(r => r.attempts === 1));
 });
 
