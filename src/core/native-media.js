@@ -70,8 +70,8 @@ const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_lo
 const scopesSchema = z.array(z.enum(SCOPES)).max(SCOPES.length);
 export const nativeMediaRequest = z.discriminatedUnion('action', [
   z.object({action:z.literal('catalog'),scopes:scopesSchema}).strict(),
-  // selected_provider (optional, owner decision 2026-11-11 D2): the provider currently selected in the person's account, passed by the
-  // caller that knows it. A call that names no provider runs on it; morpheus_wallet (or leaving it out) is the hosted routes.
+  // selected_provider (optional, owner decision 2026-11-11 D2): the account's selection, when a caller already has it. Leaving it out is
+  // normal: this service reads the selection itself (execution/native.js accountProvider). A call that names a provider uses that one.
   z.object({action:z.literal('call'),scopes:scopesSchema,name:z.string().min(1).max(100),arguments:z.record(z.string(),z.unknown()).default({}),
     selected_provider:z.enum(['higgsfield','runway','morpheus_wallet']).optional()}).strict(),
 ]);

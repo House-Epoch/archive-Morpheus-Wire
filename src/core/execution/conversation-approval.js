@@ -30,8 +30,8 @@ export const approveWaveInput=z.object({...scope,manifest_hash:z.string().regex(
   estimate_credits:z.number().finite().nonnegative().optional(),items_hash:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 // An agent's own tool call approves one frozen wave directly (Nik D-20261031-122). Nothing about the delegation is stored; the existing approval
 // SQL (mwcp_wave_approve) still checks owner, hash and version. The price is returned on every approval. generate_all's wave is one wave.
-// The approved wave's items are prepared server-side, exactly as the Studio does after its own approval (one path: prepareWaveItem, native routes, no
-// provider argument, keyed per item so a repeat prepares nothing twice). The queue then submits them. A refused item is reported, never hidden, and does
+// The approved wave's items are prepared server-side, exactly as the Studio does after its own approval (one path: prepareWaveItem, no provider argument,
+// so each item runs on the provider selected in the person's account, else the Wallet: execution/native.js selectRoute; keyed per item so a repeat prepares nothing twice). The queue then submits them. A refused item is reported, never hidden, and does
 // not undo the approval. Answers within PREPARE_WAIT_MS; slower items keep preparing and the result says so (read_wave shows the jobs).
 const PREPARE_WAIT_MS=8000;
 export const prepareKey=(wave_id,item)=>('prep_'+wave_id+'_'+item).replace(/[^a-z0-9_]/gi,'_').slice(0,100);

@@ -35,13 +35,20 @@ export async function isConnected(ctx, provider) {
 export const WALLET = 'morpheus_wallet';
 // The providers a job can run on here (PROVIDER_IO has an input/output bridge only for Higgsfield).
 export const SERVED_PROVIDERS = Object.freeze(new Set(['higgsfield']));
-// THE route choice (owner decision 2026-11-11, D2). The provider is, in order: the one the call names; else the one currently selected in
-// the person's account, when the caller passed it (ctx.selectedProvider, from /internal/native_media selected_provider); else the Wallet.
+// The account's selection (the Studio's provider picker, studio_prefs.payer: wallet | higgsfield | runway) as a provider name; null when unset.
+// Read here, by the service that chooses the route, so no caller has to remember to pass it (one source of truth).
+export async function accountProvider(ctx) {
+  const payer = typeof ctx?.repo?.accountProvider === 'function' ? await ctx.repo.accountProvider(ctx.owner) : null;
+  return payer === 'wallet' ? WALLET : payer === 'higgsfield' || payer === 'runway' ? payer : null;
+}
+// THE route choice (owner decision 2026-11-11, D2). The provider is, in order: the one the call names; else the one a caller passed as the
+// account's selection (ctx.selectedProvider, from /internal/native_media selected_provider); else the one currently selected in the person's
+// account, read here (accountProvider); else the Wallet.
 // A named provider is honoured only when the person connected it; the Wallet (or no choice) uses the route's native engine.
 // Returns { source: 'connected', provider } | { source: 'native', provider, engine, tools }.
 export async function selectRoute(ctx, { route, provider: named }) {
   const r = routeOf(route);
-  const chosen = named ?? ctx?.selectedProvider ?? null;
+  const chosen = named ?? ctx?.selectedProvider ?? await accountProvider(ctx);
   const provider = chosen === WALLET ? null : chosen;
   if (provider) {
     // A provider the person may pick but this service cannot make media on (Runway has no input/output bridge here) is named, not guessed around.

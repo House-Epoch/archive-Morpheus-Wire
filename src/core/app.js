@@ -73,7 +73,7 @@ function instructions(profile) {
   const base = 'Morpheus Wire is the media layer of Story House: it makes, stores and links the media of a Story Atom project. Story Atom owns the story graph, ' +
     'projects, workspaces and the flag bucket; use its tools for those. Here, one workspace at a time: request_wave_approval counts what the workspace still needs (required_media) ' +
     'or what went stale and freezes it; show the person the items (a known cost is information only: nothing waits on a price). ' +
-    'Start it with Story Atom story_atom_approval approve (delegated_in_chat: true): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Every start returns the items and any known cost. ' +
+    'Start it with Story Atom story_atom_approval approve (delegated_in_chat optional): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Every start returns the items and any known cost. ' +
     'Each job reports the provider\'s own amount (provider_reported_amount). ' +
     'The jobs of a started wave run in the queue; results are linked to their nodes and time points and handed to Story Atom. A newer request for the same output wins; earlier results stay in version history. ' +
     'Every failure raises a flag in the Story Atom flag bucket. Storyboard frames are made one at a time (a board holds 1 to 6), each carrying the kept frame before it. Frame decisions: review_results, submit_review (keep or redo each frame), then approve_storyboard. Video renders at 720p by default. ' +

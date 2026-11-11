@@ -35,11 +35,17 @@ const fakeFetch = (reply = OK('0-8s: Mara Quill sprints.'), status = 200) => {
 };
 
 // ---------------------------------------------------------------- preset, prompter
-test('the preset loads: v2 is the latest and has its text; v1 still loads; an unknown version is refused', () => {
+test('the preset loads: v3 is the latest and has its text; v2 and v1 still load; an unknown version is refused', () => {
   const p = loadVideoPromptPreset();
-  assert.equal(p.version, 'v2');
+  assert.equal(p.version, 'v3');
   assert.ok(p.text.startsWith('You write the video prompt for ONE clip') && p.text.length > 1000);
-  assert.equal(loadVideoPromptPreset('v2').text, p.text);
+  assert.equal(loadVideoPromptPreset('v3').text, p.text);
+  // D1: a board holds 1 to 6 frames; v3 is written for that, with 5- and 6-frame timing inside the 30 s clip.
+  assert.match(p.text, /one to six storyboard frames/);
+  assert.match(p.text, /1 to 6 frames; the clip is at most 30s/);
+  assert.match(p.text, /`0-6s`, `6-12s`, `12-18s`, `18-24s`, `24-30s` for 5 frames; `0-5s` through `25-30s` for 6 frames/);
+  assert.doesNotMatch(p.text, /1 to 4 cells|4-cell|up to four storyboard frames/);
+  assert.match(loadVideoPromptPreset('v2').text, /1 to 4 cells/, 'v2 stays in place unchanged');
   assert.ok(loadVideoPromptPreset('v1').text.startsWith('You write the video prompt for ONE clip'));
   assert.throws(() => loadVideoPromptPreset('latest'), /video_prompt_preset_unknown/);
   assert.throws(() => loadVideoPromptPreset('v99'));
@@ -192,7 +198,7 @@ test('an output wave puts video_prompt on the clip item with ONE call: preset as
   assert.equal(vp.calls[0].instructions, loadVideoPromptPreset().text);
   assert.deepEqual(vp.calls[0].slices.map(s => s.window), ['0-8s', '8-16s', '16-24s', '24-30s']);
   assert.equal((await sharp(vp.calls[0].image).metadata()).width, 640);
-  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v2', 'gpt-6-luna', DIR_BOARD]);
+  assert.deepEqual([clip.video_prompt.text, clip.video_prompt.preset, clip.video_prompt.model, clip.video_prompt.director_board], ['GENERATED: 0-8s Mara Quill sprints up the stairs.', 'v3', 'gpt-6-luna', DIR_BOARD]);
   assert.match(clip.video_prompt.basis, /^[0-9a-f]{64}$/);
   assert.ok(!Number.isNaN(Date.parse(clip.video_prompt.made_at)));
   assert.ok(JSON.stringify(clip.video_prompt).length < 4096);
@@ -323,7 +329,7 @@ test('a portrait 20-second quote keeps its prompt basis and workspace aspect thr
   await prepare(h);
   const spec = h.prepared.at(-1).spec;
   assert.deepEqual([spec.arguments.params.aspect_ratio, spec.arguments.params.duration, spec.arguments.params.model], ['9:16', 20, 'seedance_2_5']);
-  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis });
+  assert.deepEqual(spec.video_prompt, { preset: 'v3', basis: h.item.video_prompt.basis });
 });
 
 test('prepare: the prompt is the [ImageN] header then the generated text, not the beat lines; the inputs are unchanged', async () => {
@@ -335,7 +341,7 @@ test('prepare: the prompt is the [ImageN] header then the generated text, not th
   assert.ok(!prompt.includes('Source line 1') && !prompt.includes('Action 1') && !prompt.includes('speaks aloud on camera'), 'the hand-composed beats are not used');
   assert.ok(prompt.includes('Graphic noir.'), 'the style line stays');
   assert.deepEqual(spec.inputs.map(i => i.media_id), [DIR_BOARD, STYLE]);
-  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
+  assert.deepEqual(spec.video_prompt, { preset: 'v3', basis: h.item.video_prompt.basis }, 'the job records what wrote the prompt');
   assert.equal(spec.arguments.params.duration, 30);
 });
 
@@ -455,5 +461,5 @@ test('second story: the wave freezes the diner board own text and prepare uses i
   assert.ok(prompt.includes('[Image1] is the Director Board. [Image2] is the Style Reference Sheet. DINER PLAN: 0-8s 8-16s 16-24s Rosa Vega pours.'), prompt);
   assert.ok(!prompt.includes('Rosa pours Theo') && !prompt.includes('Source line') && !prompt.includes('Mara'));
   assert.equal(spec.arguments.params.duration, 24);
-  assert.deepEqual(spec.video_prompt, { preset: 'v2', basis: h.item.video_prompt.basis });
+  assert.deepEqual(spec.video_prompt, { preset: 'v3', basis: h.item.video_prompt.basis });
 });

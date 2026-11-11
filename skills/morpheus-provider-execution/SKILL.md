@@ -114,7 +114,7 @@ Every generate and stale count is scoped to one workspace. Media is made in wave
    the service counts, you never name the items. Slots Morpheus has no route for come back in `unrouted`; report them.
 2. **Show it.** Tell the person in a few lines how many items of each kind. Once jobs run, each job's `provider_reported_amount`
    is what the provider itself reported; show that when asked, never your own sum.
-3. **Start it.** Story Atom `story_atom_approval` action approve (delegated_in_chat: true), on your own call or the person's yes in
+3. **Start it.** Story Atom `story_atom_approval` action approve (delegated_in_chat optional), on your own call or the person's yes in
    words; present then confirm is optional.
 4. **Read it.** `read_wave` with the `wave_id`: `approved` (started) lasts 24 hours; `pending_approval` means not started yet;
    `expired` or `cancelled` means request it again.
@@ -199,4 +199,4 @@ what the person must do next (say yes to start a wave, wait for the render; conn
 
 ## Starting a wave
 
-Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat: true) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.
+Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat optional) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.

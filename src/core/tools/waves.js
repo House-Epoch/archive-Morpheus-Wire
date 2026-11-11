@@ -31,7 +31,7 @@ const readinessOf = warnings => ({ ready: warnings.length === 0, codes: [...new 
 // No price blocking and no approval press (owner decisions 2026-11-09, 2026-11-11): a known cost is information only, and the agent's own call
 // or the person's yes in words starts a wave through Story Atom story_atom_approval approve.
 const costNote = w => (Number(w?.estimate_credits) > 0 ? ' (known cost about ' + fmt(Number(w.estimate_credits)) + ' credits, information only)' : '');
-export const START_RULE = 'Start it with Story Atom story_atom_approval action approve (delegated_in_chat: true): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Nothing waits on a price.';
+export const START_RULE = 'Start it with Story Atom story_atom_approval action approve (delegated_in_chat optional): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Nothing waits on a price.';
 const START_SENTENCE = 'Start it with story_atom_approval approve.';
 const warningSentence = warnings => (warnings.length ? ' Not ready yet: ' + readinessOf(warnings).codes.join(', ') + ', which the person should settle before the clips run.' : '');
 

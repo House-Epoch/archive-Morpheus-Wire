@@ -102,7 +102,7 @@ A board is 1 to 6 consecutive time points in one location, one storyboard frame 
 ## Rules
 
 - **Nothing waits on a price or a button press** (owner decisions 2026-11-09, 2026-11-11). A frozen wave starts with Story Atom
-  `story_atom_approval` action approve (delegated_in_chat: true): your own call, or the person's yes in words, is enough; present then
+  `story_atom_approval` action approve (delegated_in_chat optional): your own call, or the person's yes in words, is enough; present then
   confirm is optional. Single jobs and rebuilds start the same way. A no or a stop from the person pauses that work. The Studio's
   own buttons stay valid for the Studio and are optional.
 - **No budget ceiling, no credit ledger, no price refusal.** A known cost is returned as plain information (cost_info); an unknown one says so.
@@ -173,4 +173,4 @@ first · start a wave on your own call or the person's yes in words; nothing wai
 
 ## Starting a wave
 
-Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat: true) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.
+Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat optional) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.

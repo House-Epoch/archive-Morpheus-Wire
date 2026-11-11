@@ -44,6 +44,9 @@ export function makeRepo(db, { auth, storage } = {}) {
         : { data: { user: null }, error: Error('fixture identity denied') }),
     },
     from: table => {
+      // The account's provider selection (sa_users, studio_prefs) lives in tables this media-only database does not have: answered as
+      // PostgREST answers a missing relation, so a job with no provider named runs on the Wallet (tests/account-provider.test.js covers the read).
+      if (['sa_users', 'studio_prefs'].includes(table)) { const absent = { select: () => absent, eq: () => absent, limit: async () => ({ data: null, error: { code: 'PGRST205', message: 'relation not found' } }) }; return absent; }
       if (!['mwcp_media', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
       const filters = [];
       const builder = {

@@ -47,7 +47,7 @@ export function repository(db, { log = logLine } = {}) {
     }
     return data;
   };
-  const chatThumbCache = new Map();
+  const chatThumbCache = new Map(), payerCache = new Map();
   const storage = () => {
     if (!db) throw fail('Storage unavailable', 503);
     return db.storage.from(BUCKET);
@@ -89,6 +89,29 @@ export function repository(db, { log = logLine } = {}) {
     approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
       p_owner: owner, p_job: job, p_manifest_hash: manifestHash, p_expected_version: expectedVersion,
     }),
+    // The provider selected in the person's account (owner decision 2026-11-11, D2): studio_prefs.payer (wallet | higgsfield | runway), kept by
+    // the web Studio's provider picker under the person's auth uuid, which Story Atom's sa_users row maps from the user_<name> owner here.
+    // null when the person never chose (the Wallet). A failed read is an error, never a silent switch of provider.
+    accountProvider: async owner => {
+      if (!db || !isUserId(owner)) return null;
+      const hit = payerCache.get(owner);
+      if (hit && hit.until > Date.now()) return hit.payer;
+      // A database without these tables (a media-only deployment) has no account selection: the Wallet.
+      const absent = e => ['PGRST205', '42P01', '42703'].includes(e?.code);
+      const users = await db.from('sa_users').select('auth_user_id').eq('id', owner).limit(1);
+      if (users.error && !absent(users.error)) throw fail('account_provider_unavailable', 503);
+      const uuid = users.data?.[0]?.auth_user_id;
+      let payer = null;
+      if (uuid) {
+        const prefs = await db.from('studio_prefs').select('payer').eq('user_id', uuid).limit(1);
+        if (prefs.error && !absent(prefs.error)) throw fail('account_provider_unavailable', 503);
+        payer = prefs.data?.[0]?.payer ?? null;
+      }
+      if (users.error) log({ event: 'account_provider_table_missing', code: users.error.code });
+      if (payerCache.size >= 1000) payerCache.delete(payerCache.keys().next().value);
+      payerCache.set(owner, { payer, until: Date.now() + 10000 });
+      return payer;
+    },
     ready: async () => {
       if (!db) return false;
       const { error } = await db.from('mwcp_media').select('media_id').limit(0);

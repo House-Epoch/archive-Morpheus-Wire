@@ -28,9 +28,9 @@ const version = { expected_version: z.number().int().positive() };
 const provider = z.enum(['higgsfield', 'runway']);
 // A job runs on Higgsfield (the person's connected account) or on the Morpheus Wallet (Morpheus Wire's own hosted routes). Runway is accepted
 // as a choice the person can make in the Studio and refused with provider_not_supported (no input/output bridge here, PROVIDER_IO).
-// Optional: left out, the account's selected provider when the caller passed it, else the Wallet (execution/native.js selectRoute).
+// Optional: left out, the provider selected in the person's account (read by this service), else the Wallet (execution/native.js selectRoute).
 const jobProvider = z.enum(['higgsfield', 'runway', 'morpheus_wallet']).optional();
-const PROVIDER_OPTIONAL = 'provider is OPTIONAL: left out, the job runs on the provider currently selected in the person\'s account (when the caller passes it), else on the Morpheus Wallet (the hosted routes: images on Nano Banana 2.1, clips on Seedance). ' +
+const PROVIDER_OPTIONAL = 'provider is OPTIONAL: left out, the job runs on the provider currently selected in the person\'s account, else on the Morpheus Wallet (the hosted routes: images on Nano Banana 2.1, clips on Seedance). ' +
   'When the person names one, pass it: higgsfield (their connected Higgsfield account) or morpheus_wallet. A missing or expired connection is refused with provider_not_connected; runway with provider_not_supported. ';
 // A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
 const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);

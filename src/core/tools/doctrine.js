@@ -54,7 +54,7 @@ export function workflowContract(config = {}) {
     approval_options:{widget:'optional',conversation_tool:'story_atom_approval',start_action:'approve',starts_on:'the agent\'s own call or the person\'s yes in words',actions:['approve','present','confirm','status','retry_delivery'],confirm_optional:true,scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES).filter(r => !(config.routesNotReady?.has(r))), routes_not_ready: [...(config.routesNotReady ?? [])],
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
     operator_flow: OPERATOR_FLOW, time_point_model: 'sequential_and_laned_zero_duration', clip_duration: 'per_pick_or_board_in_workspace_arrangement',
-    agent_approval: { tool: 'story_atom_approval', action: 'approve', delegated_in_chat: true, returns: 'the items and any known cost (information only)' },
+    agent_approval: { tool: 'story_atom_approval', action: 'approve', delegated_in_chat: 'optional', returns: 'the items and any known cost (information only)' },
     board_frames: { min: BOARD_MIN_FRAMES, max: BOARD_MAX_FRAMES, generated: 'one frame at a time, frame N+1 carrying the kept frame N' },
     provider_default: 'the provider selected in the person\'s account, else the Morpheus Wallet (hosted routes); a named provider (connected, or morpheus_wallet) overrides it',
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
