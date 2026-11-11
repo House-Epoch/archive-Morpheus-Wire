@@ -400,3 +400,25 @@ test('planning calls get minutes, quick reads keep a short wait (generate_all ti
   assert.equal(mediaTimeoutMs({ action: 'call', name: 'import_audio' }), 45000);
   assert.equal(mediaTimeoutMs({ action: 'catalog' }), 5000);
 });
+
+// The media stages say "read it with get_skill": an outside agent does that with the unprefixed get_skill tool this bridge offers
+// (skill="morpheus_<name>" or "morpheus:list"), which reaches Morpheus Wire's own get_skill.
+test('get_skill reads a Morpheus Wire skill for an outside agent: morpheus_<name> and morpheus:list',async()=>{
+  const x=await fixture(),sent=[];
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[{...descriptor('get_skill'),inputSchema:{type:'object',properties:{name:{type:'string'},offset:{type:'integer'},length:{type:'integer'}}}}]}); // as Morpheus serves it: no project
+    sent.push(body);
+    return Response.json({data:{name:body.arguments.name??null,text:'MEDIA STYLE steps'},summary:'skill'});
+  }}});
+  const token=(await issueToken(x.store,{user_id:x.u.id,scopes:all})).access_token;
+  const call=(id,skill)=>bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id,method:'tools/call',params:{name:'get_skill',arguments:{skill}}});
+  const listed=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:0,method:'tools/list'})).body.result.tools;
+  assert.ok(listed.some(t=>t.name==='get_skill'),'get_skill is offered');
+  assert.ok(!listed.some(t=>t.name==='morpheus_get_skill'),'one name for it, not two');
+  const one=(await call(1,'morpheus_media_style')).body.result;
+  assert.equal(one.isError,undefined,JSON.stringify(one.content));
+  assert.deepEqual([sent[0].name,sent[0].arguments],['get_skill',{name:'morpheus_media_style'}]);
+  await call(2,'morpheus:list');
+  assert.deepEqual([sent[1].name,sent[1].arguments],['get_skill',{}]);
+});

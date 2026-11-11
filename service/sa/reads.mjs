@@ -841,7 +841,7 @@ export async function overview(store, project_id) {
       story_map_summary: {
         scenes: map.scenes.length,
         board_candidates: map.board_candidates.length,
-        full_boards: map.board_candidates.filter(b => b.full_board).length,
+        board_frames: map.board_candidates.map(b => b.frames),
         spoiler_line: map.spoiler_line?.before_time_point ?? null,
       },
       scenes: map.scenes.map(s => ({

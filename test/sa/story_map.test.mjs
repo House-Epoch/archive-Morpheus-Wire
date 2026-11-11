@@ -141,14 +141,14 @@ test('buildStoryMap folds short-name aliases, resolves split dialogue & pronoun 
   // 5. Board candidates: Scene 1 includes full 4-cell boards 0001..0004 and 0005..0008 (plus sliding complete-beat windows)
   const b1 = map.board_candidates.find(b => b.time_points.join(',') === 'time_point_0001,time_point_0002,time_point_0003,time_point_0004');
   assert.ok(b1);
-  assert.equal(b1.full_board, true);
+  assert.equal(b1.frames, 4);
   assert.equal(b1.complete_beat, true);
   assert.equal(b1.voiceover_dialogue.length, 1);
   assert.equal(b1.on_screen_dialogue.length, 1);
 
   const b2 = map.board_candidates.find(b => b.time_points.join(',') === 'time_point_0005,time_point_0006,time_point_0007,time_point_0008');
   assert.ok(b2);
-  assert.equal(b2.full_board, true);
+  assert.equal(b2.frames, 4);
   assert.equal(b2.complete_beat, true);
 
   // 6. Spoiler line: 10 time points -> cutoff at index 7 (time_point_0008)

@@ -955,9 +955,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       location_name: sc.location_name,
       time_of_day: timeOfDay,
       time_points: boardIds,
-      cell_count: boardIds.length,
+      frames: boardIds.length,
       time_point_count: boardIds.length,
-      full_board: boardIds.length >= DEFAULT_BOARD_FRAMES,
       ...extra,
       complete_beat,
       score,
@@ -1042,7 +1041,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     sceneCandidates.sort((a, b) => {
       const aOrd = resolvedTps.findIndex(t => t.id === a.time_points[0]);
       const bOrd = resolvedTps.findIndex(t => t.id === b.time_points[0]);
-      return aOrd - bOrd || b.cell_count - a.cell_count;
+      return aOrd - bOrd || b.frames - a.frames;
     });
 
     for (const cand of sceneCandidates) {
@@ -1437,15 +1436,15 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       default_target_seconds: 60,
       default_board_budget: 4,
       spoiler_line: spoiler_line?.before_time_point ?? null,
-      eligible_full_boards: trailerPool.map(b => b.board_id),
+      eligible_boards: trailerPool.map(b => b.board_id),
       audio_model: 'separate_narration_track_ducks_clip_audio_to_25_percent',
     },
     social: {
       selection_unit: '1_to_2_contiguous_boards',
       board_frames: BOARD_FRAMES,
       default_aspect_ratio: '9:16',
-      eligible_full_boards: trailerPool.slice(0, 4).map(b => b.board_id),
-      audio_model: 'hook_in_cell_1_tight_on_screen_audio',
+      eligible_boards: trailerPool.slice(0, 4).map(b => b.board_id),
+      audio_model: 'hook_in_frame_1_tight_on_screen_audio',
     },
     music_video: {
       selection_unit: 'boards_on_song_grid',

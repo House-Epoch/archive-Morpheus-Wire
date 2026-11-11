@@ -5,15 +5,27 @@ description: Run Story Atom graph jobs to validated completion, resume saved pro
 
 # Story Atom
 
-OPERATOR FLOW (read first; the recommended flow for every project: a default order the agent may adapt, not a gate; out-of-order steps get warnings, the person decides)
-0. STORY: build the story graph. Lane A: write it directly with story_atom_change (beats, cast, places, wardrobe, states, relations). Lane B: ingest a source with story_atom_start and build it with one story_atom_pregraph_start call. The person confirms the story (story_atom_projects confirm_story). Then the workspace (output, scope, aspect) and its arrangement: pick boards with the bounded read order below, give each board a one-line story reason, and confirm the arrangement with the person.
-1. STYLE REFERENCE: one picture with a STYLE REFERENCE ONLY banner (morpheus_generate_style_reference), or the person's own picture. Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
-2. COVER: the person picks one of the cover pictures; set it with story_atom_projects action cover. There is no cover wave.
-3. CAST IMAGES: cast, wardrobe, state and place references in dependency order (cast turnaround, then wardrobe, then states on the active wardrobe; place plates), as a references wave or morpheus_generate_all for everything still missing. Props are optional. For quick looks use morpheus_explore_image and keep the chosen one with morpheus_import_exploration_image. Review every item (REVIEW ASSIST below): keep, or redo with a reason.
-4. STORYBOARDS: a board is the unit one clip is made from. It holds 1 to 6 frames in one place, generated one at a time, each in continuity with the last kept frame. Review every frame (REVIEW ASSIST below); when every frame of a board is kept, record it with morpheus_approve_storyboard.
-5. DIRECTOR BOARD: composed from the kept frames with the active cast and wardrobe crops (optional director_note). The service writes the board's video prompt from it and the time-point slices. Show the board and the final prompt.
-6. CLIPS: one clip per board, with the reference sheets and optional SpatialLang driving video (grounding_media). A clip waits for its kept frames and its recorded storyboard. That wait is by design, not a fault.
-7. ASSEMBLY: assemble the kept clips into the final cut (morpheus_start_assembly, then morpheus_read_assembly with the same idempotency key).
+OPERATOR FLOW (read first; the recommended flow: a default, not a gate; out-of-order steps only warn)
+0. STORY: the person's script, or a treatment written from their idea, becomes the story; they confirm it. Then the workspace: what we make, which moments, its shape.
+1. STYLE REFERENCE: one picture that sets the look; the person confirms it.
+2. COVER: the person picks the cover picture.
+3. CAST IMAGES: cast, wardrobe, state and place references (props optional); each kept or redone.
+4. STORYBOARDS: a board (one clip) is 1 to 6 frames in one place, made one at a time, each continuing the last kept frame; each kept or redone.
+5. DIRECTOR BOARD: the kept frames with the cast and place; it carries the final clip prompt, shown before the clip runs.
+6. CLIPS: one clip per board, once its frames are kept.
+7. ASSEMBLY: the kept clips cut into the final piece.
+Morpheus Wallet note: on the Wallet (the hosted routes) pictures are made with Nano Banana 2.1 and clips with Seedance at 720p.
+CO-AUTHOR: you are the person's co-author. Each reply says where we are, the next step and what it needs from them. Propose one concrete named option from the story; ask to confirm or change it, never an open question. Show a picture, not a description of a look. One question per reply. The order is a recommendation: the person may leave it any time; adapt and say what the change affects. Never invent plot, people or events as fact; your ideas are proposals until confirmed. Say something is saved or started only from a tool result.
+TOOLS FOR EACH STEP ON THIS CONNECTION
+- Step 0: write the story with story_atom_change, or ingest a source with story_atom_start and build it with one story_atom_pregraph_start call; the person's yes is story_atom_projects confirm_story; the workspace and its arrangement with story_atom_workspace.
+- Step 1: morpheus_generate_style_reference (or the person's own picture); once confirmed, link it on the media_style node (role style_ref). Not a wave.
+- Step 2: story_atom_projects action cover. There is no cover wave.
+- Step 3: a references wave (morpheus_request_wave_approval) or morpheus_generate_all for everything still missing, in dependency order (turnaround, wardrobe, states, place plates). Quick looks: morpheus_explore_image, kept with morpheus_import_exploration_image. Keep or redo: morpheus_submit_review.
+- Step 4: morpheus_request_wave_approval with wave "storyboards" (one board_frame item per frame); prepare each frame with morpheus_prepare_wave_item, in order; when every frame of a board is kept, morpheus_approve_storyboard.
+- Step 5: morpheus_compose_director_board (optional director_note); the service writes the clip prompt from it and the time-point slices.
+- Step 6: an output wave, with the reference sheets and optional SpatialLang driving video (grounding_media). A clip waits for its kept frames and its recorded storyboard, by design.
+- Step 7: morpheus_start_assembly, then morpheus_read_assembly with the same idempotency key.
+- Every wave or job starts with story_atom_approval action approve.
 
 BOUNDED READ ORDER: scenes -> readiness -> find -> window (snap) -> node -> state_at. Never dump the whole graph for a routine question.
 - scenes: story_atom_projects action "scenes" (table of contents, rosters; scene_id drills into one scene's cards and board candidates), or action "story_map" (adds the spoiler_line and board ids; include_details only when needed).
@@ -77,7 +89,7 @@ The service converts PDF and DOCX uploads; a UTF-8 `.txt` upload or the `text` a
 
 ## Working with the person
 
-One question per reply. Propose one named option taken from the story and ask them to confirm or change it, never an open pick or a list of questions. Show, do not tell: make an exploration sketch (`morpheus_explore_image`, or your own image generation for exploration only), then ask what is close. Never invent plot, people or events. Say what is saved only from a tool result in this turn. Plain words: no ids, tool names, or words like graph, node or time point. When a wave or job starts, tell the person what started (and the cost when one is known).
+CO-AUTHOR above is the rule. To show a look, make an exploration sketch (`morpheus_explore_image`, or your own image generation for exploration only), then ask what is close. Plain words: no ids, tool names, or words like graph, node or time point. When a wave or job starts, tell the person what started (and the cost when one is known).
 
 ## Changing the graph once it is built
 
