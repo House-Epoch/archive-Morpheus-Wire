@@ -42,7 +42,7 @@ export function payloadOf(result) {
 // ---------------------------------------------------------------- inputs
 export const mediasField = promptField => [...promptField.split('.').slice(0, -1), 'medias'].join('.');
 
-function importedId(result) {
+export function importedId(result) {
   if (!result || result.isError) throw fail('provider_import_failed');
   const p = payloadOf(result);
   const id = [p?.media_id, p?.media?.id, p?.id].find(v => typeof v === 'string' && ID.test(v));

@@ -62,8 +62,10 @@ test('route table (Nik 2026-10-29): every image route is Nano Banana 2.1 at high
 test('old model names are swept out of skills/ and src/', () => {
   const OLD = /soul[ _]?2|text2image_soul|z[ _]image|grok[ _]video|kling|seed[ _]audio|elevenlabs[ _]v4|media_style_sample|director_board_preset/i;
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : [dir + '/' + e.name]);
+  // Higgsfield's own Z-Image id (owner ruling 2026-11-11) is named once, in the routes.js model registry and its capability table.
+  const ALLOWED = /higgsfield: 'z_image'|id: 'z_image'/g;
   for (const file of [...walk('skills'), ...walk('src')].filter(f => /\.(md|js)$/.test(f))) {
-    const hit = OLD.exec(readFileSync(file, 'utf8'));
+    const hit = OLD.exec(readFileSync(file, 'utf8').replace(file.endsWith('execution/routes.js') ? ALLOWED : /$^/, ''));
     assert.equal(hit, null, file + ' still names ' + hit?.[0]);
   }
 });

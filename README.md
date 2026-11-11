@@ -25,8 +25,9 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
 ## What it does
 
 - **Route table** (`src/core/execution/routes.js`): which model makes which generation, at what shape and price. Nano
-  Banana 2.1 (Replicate) for every image except the first exploration and the style reference, which are Z-Image
-  (GPT Image 2.5 flare high is a fallback only on a connected provider); Seedance 2.5 omni_reference 480p with native audio
+  Banana 2.1 for every image except the first exploration and the style reference, which are Z-Image; both run on the
+  person's Higgsfield when that is the provider, on Replicate for the Morpheus Wallet (GPT Image 2.5 flare high is a fallback
+  only on a connected provider); Seedance 2.5 omni_reference 480p with native audio
   for clips (Morpheus Wire's Higgsfield key by default); text2speech_v2 (ElevenLabs) for voiceover.
 - **Required media waves** of one workspace (`estimate_wave`, `request_wave_approval`, `read_wave`): items come from Story
   Atom's `required_media` or `stale_set`, priced from the route table. APPROVE arrives from Story Atom's widget at

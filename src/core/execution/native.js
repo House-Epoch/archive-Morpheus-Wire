@@ -45,22 +45,28 @@ export async function accountProvider(ctx) {
 // account's selection (ctx.selectedProvider, from /internal/native_media selected_provider); else the one currently selected in the person's
 // account, read here (accountProvider); else the Wallet.
 // A named provider is honoured only when the person connected it; the Wallet (or no choice) uses the route's native engine.
-// Returns { source: 'connected', provider } | { source: 'native', provider, engine, tools }.
+// Returns { source: 'connected', provider } | { source: 'native', provider, engine, tools }. The same choice (chosenProvider, assertConnected)
+// sends the direct pictures (style reference, exploration) to the person's Higgsfield (compose/higgsfield-picture.js).
+// The chosen provider name (named, else the caller's account selection, else the account's own), or null for the Wallet.
+export async function chosenProvider(ctx, named) {
+  const chosen = named ?? ctx?.selectedProvider ?? await accountProvider(ctx);
+  return chosen === WALLET ? null : chosen ?? null;
+}
+// A chosen provider is used or refused, never silently swapped for the Wallet: a missing or expired grant is provider_not_connected.
+export async function assertConnected(ctx, provider) {
+  // A provider the person may pick but this service cannot make media on (Runway has no input/output bridge here) is named, not guessed around.
+  if (!SERVED_PROVIDERS.has(provider)) throw coded('provider_not_supported', 409, { provider, served: [...SERVED_PROVIDERS, WALLET] });
+  if (!providerById(provider)) throw coded('invalid_request', 400);
+  const { connections } = await ctx.providers.list(ctx.owner);
+  const grant = connections.find(c => c.provider === provider);
+  const expired = grant?.expires_at && Date.parse(grant.expires_at) <= Date.now() && !grant.refreshable;
+  if (!grant || expired) throw coded('provider_not_connected', 409, { provider, grant: grant ? 'expired' : 'missing' });
+  return provider;
+}
 export async function selectRoute(ctx, { route, provider: named }) {
   const r = routeOf(route);
-  const chosen = named ?? ctx?.selectedProvider ?? await accountProvider(ctx);
-  const provider = chosen === WALLET ? null : chosen;
-  if (provider) {
-    // A provider the person may pick but this service cannot make media on (Runway has no input/output bridge here) is named, not guessed around.
-    if (!SERVED_PROVIDERS.has(provider)) throw coded('provider_not_supported', 409, { provider, served: [...SERVED_PROVIDERS, WALLET] });
-    if (!providerById(provider)) throw coded('invalid_request', 400);
-    // A chosen provider is used or refused, never silently swapped for the Wallet: a missing or expired grant is provider_not_connected.
-    const { connections } = await ctx.providers.list(ctx.owner);
-    const grant = connections.find(c => c.provider === provider);
-    const expired = grant?.expires_at && Date.parse(grant.expires_at) <= Date.now() && !grant.refreshable;
-    if (!grant || expired) throw coded('provider_not_connected', 409, { provider, grant: grant ? 'expired' : 'missing' });
-    return { source: 'connected', provider };
-  }
+  const provider = await chosenProvider(ctx, named);
+  if (provider) return { source: 'connected', provider: await assertConnected(ctx, provider) };
   const native = ENGINES[r?.tool];
   if (!native) throw coded('native_route_unavailable', 409, { route, tool: r?.tool ?? null, reason: 'No native engine makes this route; connect a provider that does.' });
   if (!native.ready(ctx)) throw coded(native.code, 503, { route, engine: native.engine });

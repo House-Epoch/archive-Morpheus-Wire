@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { providerById } from '../providers.js';
 import { canonicalJson } from '../press.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, providerArguments, routeOf, tablePrice } from './routes.js';
+import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, higgsfieldGap, providerArguments, providerModelId, routeOf, tablePrice } from './routes.js';
 export { WORKSPACE_RATIOS };
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
@@ -84,8 +84,27 @@ export const refusalErrorOf = response => {
   return { status: d.status ?? 'refused', message: message ? String(message).slice(0, 300) : null };
 };
 
+// Where a Nano Banana picture is made (owner ruling 2026-11-11, replacing Nik's 2026-10-31 "all on Replicate"): on the person's Higgsfield
+// when that is the provider; on Replicate (the Morpheus Wallet's key) only for the Wallet, or for a shape Higgsfield cannot take, which is
+// kept hosted with a warning. Returns { dispatch: 'replicate' | null, warning }.
+export function imageDispatch(ctx, selection, toolName, params) {
+  if (toolName !== 'generate_image' || params?.model !== NANO) return { dispatch: null, warning: null };
+  if (selection.source === 'native') return { dispatch: 'replicate', warning: null };
+  const gap = selection.provider === 'higgsfield' ? higgsfieldGap(NANO, { aspect_ratio: params.aspect_ratio, inputs: (params.medias ?? []).length }) : null;
+  if (!gap || !ctx.replicate) return { dispatch: null, warning: null };
+  return { dispatch: 'replicate', warning: { code: 'higgsfield_unsupported_kept_hosted', message: gap + ' This picture is made on the hosted route (Replicate, Morpheus Wallet key) instead.' } };
+}
+// Where a job was actually sent, for the job view: the engine, the model id there and whose account.
+export function dispatchedOn(spec) {
+  const model = spec?.arguments?.params?.model ?? null;
+  if (spec?.dispatch === 'replicate') return { engine: 'replicate', model: providerModelId(model, 'replicate') ?? model, account: 'morpheus_wallet' };
+  if (spec?.native) return { engine: spec.native.engine, model, account: 'morpheus_wallet' };
+  return { engine: spec?.provider ?? null, model, account: 'person' };
+}
+
 export function jobView(job) {
   return {
+    dispatched_on: dispatchedOn(job.spec),
     kind: 'morpheus.provider_job/v2', final_prompt: finalPromptOf(job.spec), job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
     // A prepared job whose parent image is not stored yet reads as waiting_parent (the store keeps it 'prepared', never approvable to run).
     state: job.spec.waiting_parent && job.state === 'prepared' ? 'waiting_parent' : job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
@@ -582,6 +601,8 @@ export async function prepareProviderJob(ctx, p) {
     args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.media_id })));
   }
   validateProviderArguments(tool, args);
+  const { dispatch, warning: dispatchWarning } = imageDispatch(ctx, selection, toolName, args.params);
+  if (dispatchWarning) warnings.push(dispatchWarning);
   const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
   // A location or prop preset output is linked by its route (preset-links.js) unless the caller gives an association.
   const found = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
@@ -590,8 +611,8 @@ export async function prepareProviderJob(ctx, p) {
   const spec = {
     kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
     arguments: args, prompt_field: p.prompt_field, schema_hash: toolContractHash(tool),
-    // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
-    ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
+    // Where the picture is made (imageDispatch): Replicate only for the Wallet, or a shape the person's Higgsfield cannot take.
+    ...(dispatch ? { dispatch } : {}),
     ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
     ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
     ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),

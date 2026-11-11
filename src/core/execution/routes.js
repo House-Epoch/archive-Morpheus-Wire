@@ -1,8 +1,8 @@
 // The route table (docs/samo 04 + 12 MEDIA WIRING, DECIDED · MODEL ROUTES): which model makes which generation, at what
 // shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
 // Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
-//   Nano Banana 2.1       EVERY image (Nik 2026-10-29 22:45 MST: everything except exploration), made on Replicate google/nano-banana-2.1
-//                         with Google web and image search grounding (Nik 2026-10-31, replicate-images.js), thinking_level high: cast turnaround
+//   Nano Banana 2.1       EVERY image (Nik 2026-10-29 22:45 MST: everything except exploration): on the person's Higgsfield when that is the
+//                         provider (owner 2026-11-11), else on the Wallet's Replicate google/nano-banana-2.1 with grounding (replicate-images.js); thinking_level high: cast turnaround
 //                         (EDIT of the template: image 1 template, image 2 style, optional image 3 photo), prop base and grid, location
 //                         draft, every edit and multi-ingredient image, storyboards and comic pages (1.5 / 2k 2 / 4k 3 credits).
 //                         GPT Image 2.5 flare high stays the fallback where one was set. Seedream 5 Flash is no longer routed.
@@ -28,9 +28,25 @@ export const MODELS = Object.freeze({
   [OPENAI_GPT]: { label: 'GPT Image 2.5 (OpenAI API)', providers: { openai: 'gpt-image-2.5-flare' }, ref_priority: ['character', 'location', 'previs', 'outline', 'previous_frame'] },
   [SEEDANCE]: { label: 'Seedance 2.5', providers: { higgsfield: 'seedance_2_5', higgsfield_endpoint: 'bytedance/seedance-2.5/reference-to-video', replicate: 'bytedance/seedance-2.5' }, ref_priority: ['previs', 'location', 'character', 'previous_frame', 'outline'] },
   [SEEDREAM]: { label: 'Seedream 5 Flash (unrouted legacy)', providers: { higgsfield: 'seedream_5_flash' }, ref_priority: ['character', 'location', 'previs', 'outline', 'previous_frame'] },
-  [ZIMAGE]: { label: 'Z-Image Turbo', providers: { replicate: 'prunaai/z-image-turbo' }, ref_priority: ['location', 'character', 'previs', 'outline', 'previous_frame'] },
+  [ZIMAGE]: { label: 'Z-Image Turbo', providers: { higgsfield: 'z_image', replicate: 'prunaai/z-image-turbo' }, ref_priority: ['location', 'character', 'previs', 'outline', 'previous_frame'] },
   [SPEECH]: { label: 'ElevenLabs TTS (Higgsfield text2speech_v2)', providers: { higgsfield: 'text2speech_v2' }, ref_priority: [] },
 });
+// What the person's Higgsfield account takes for the two picture models (owner ruling 2026-11-11: with Higgsfield as the provider, Nano Banana
+// and Z-Image run there). From Higgsfield models_explore list (type image), read 2026-11-11: nano_banana_2_1 takes medias role image_references
+// (no count limit stated), resolution, thinking_level and the ratios below; its Z-Image entry (Tongyi-MAI) takes a prompt and aspect_ratio only,
+// no medias, no width or height. A shape outside these stays on the hosted route with a warning (jobs.js, compose/higgsfield-picture.js).
+export const HIGGSFIELD_IMAGE = Object.freeze({
+  [NANO]: { id: 'nano_banana_2_1', medias: true, aspects: Object.freeze(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4', '9:16', '16:9', '21:9', '4:1', '1:4', '8:1', '1:8']) },
+  [ZIMAGE]: { id: 'z_image', medias: false, aspects: Object.freeze(['1:1', '4:3', '3:4', '16:9', '9:16']) },
+});
+// Why Higgsfield cannot take this shape (a plain sentence), or null when it can.
+export function higgsfieldGap(model, { aspect_ratio, inputs = 0 } = {}) {
+  const caps = HIGGSFIELD_IMAGE[model];
+  if (!caps) return 'Higgsfield does not offer ' + (MODELS[model]?.label ?? model) + '.';
+  if (inputs && !caps.medias) return 'Higgsfield ' + caps.id + ' takes no input pictures.';
+  if (aspect_ratio && !caps.aspects.includes(aspect_ratio)) return 'Higgsfield ' + caps.id + ' has no ' + aspect_ratio + ' shape.';
+  return null;
+}
 export const modelOf = key => MODELS[key] || null;
 export const providerModelId = (key, provider) => MODELS[key]?.providers?.[provider] ?? null;
 export const VIDEO_RESOLUTION = '720p';

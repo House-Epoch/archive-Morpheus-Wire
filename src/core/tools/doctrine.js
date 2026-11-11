@@ -57,6 +57,7 @@ export function workflowContract(config = {}) {
     agent_approval: { tool: 'story_atom_approval', action: 'approve', delegated_in_chat: 'optional', returns: 'the items and any known cost (information only)' },
     board_frames: { min: BOARD_MIN_FRAMES, max: BOARD_MAX_FRAMES, generated: 'one frame at a time, frame N+1 carrying the kept frame N' },
     provider_default: 'the provider selected in the person\'s account, else the Morpheus Wallet (hosted routes); a named provider (connected, or morpheus_wallet) overrides it',
+    picture_dispatch: 'Nano Banana and Z-Image run on the person\'s Higgsfield when it is the provider; Replicate is for the Morpheus Wallet only (and a shape Higgsfield lacks, with a warning); dispatched_on says where',
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [
       'Truth lives only in the Story Atom core; Morpheus Wire keeps media, links and jobs keyed to Story Atom ids.',

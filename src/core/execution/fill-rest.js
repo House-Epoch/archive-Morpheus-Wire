@@ -64,12 +64,13 @@ export async function fillRest(ctx, { project_id, workspace_id, items, style_ref
       let made, dropped = null;
       try { made = await exploreImage(ctx, { project_id, workspace_id, prompt, size: SIZE[kind], reference_media_ids: reference, idempotency_key: key }); }
       catch (error) {
-        if (!reference.length || codeOf(error) === 'replicate_not_configured') throw error;
+        // Made where exploreImage chooses (the account's Higgsfield or the Wallet); a missing route is not retried without the reference.
+        if (!reference.length || ['replicate_not_configured', 'provider_not_connected'].includes(codeOf(error))) throw error;
         dropped = (await errorDetailOf(error)).code; reference = [];
         made = await exploreImage(ctx, { project_id, workspace_id, prompt, size: SIZE[kind], reference_media_ids: [], idempotency_key: key });
       }
       const linked = await importExplorationImage(ctx, { project_id, workspace_id, node, kind, media_id: made.data.media_id, selected_by_person: true, idempotency_key: key });
-      explored.push({ node, kind, media_id: made.data.media_id, model: made.data.model, role: linked.data.role, slot: linked.data.slot, held: Boolean(linked.data.held),
+      explored.push({ node, kind, media_id: made.data.media_id, model: made.data.model, dispatched_on: made.data.dispatched_on ?? null, role: linked.data.role, slot: linked.data.slot, held: Boolean(linked.data.held),
         ...(dropped ? { style_reference_dropped: dropped } : {}) });
     } catch (error) {
       if (error.message === 'story_atom_unavailable') throw error;

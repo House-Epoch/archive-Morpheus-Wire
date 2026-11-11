@@ -46,7 +46,7 @@ const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_m
   'output_address_unsafe', 'output_download_failed', 'output_too_large', 'output_type_unrecognized', 'output_mime_mismatch',
   'story_atom_unavailable', 'story_atom_not_configured', 'story_atom_rejected', 'transcription_unavailable', 'trim_unavailable', 'media_not_tagged',
   'input_node_required', 'input_node_not_linked', 'same_workspace_import_invalid', 'trailer_time_points_required', 'trailer_planner_failed', 'trailer_run_not_found',
-  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'route_not_card_job', 'replicate_not_configured', 'higgsfield_key_not_configured', 'native_route_unavailable', 'style_generation_failed', 'exploration_failed', 'graph_notes_not_available', 'safety_studio_only']);
+  'upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check', 'workspace_required', 'route_not_ready', 'route_not_card_job', 'replicate_not_configured', 'higgsfield_key_not_configured', 'native_route_unavailable', 'style_generation_failed', 'exploration_failed', 'higgsfield_generation_refused', 'higgsfield_generation_failed', 'higgsfield_generation_timeout', 'provider_output_missing', 'graph_notes_not_available', 'safety_studio_only']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -105,7 +105,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   transcribe ??= whisperTranscriber(env);
   // OpenAI Images for the cast sheet cells (execution/openai-images.js); null when OPENAI_API_KEY is not set.
   images ??= openaiImages(env);
-  // Nano Banana 2.1 on Replicate for every nano image route (execution/replicate-images.js); null when REPLICATE_API_TOKEN is not set.
+  // The Morpheus Wallet's picture engine: Nano Banana 2.1 and Z-Image on Replicate (execution/replicate-images.js); null when REPLICATE_API_TOKEN is not set.
   replicate ??= replicateImages(env, globalThis.fetch, log);
   // SpatialLang and the Luna writer for location worlds (execution/spatial-world.js); null until SPATIAL_URL is set.
   const spatial = spatialClient(env, globalThis.fetch, log);

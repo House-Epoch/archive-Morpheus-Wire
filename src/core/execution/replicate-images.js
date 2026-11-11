@@ -1,11 +1,12 @@
-// Nano Banana 2.1 on Replicate (Nik 2026-10-31: "ALL Nano Banana 2.1 image calls go through REPLICATE, model google/nano-banana-2.1";
-// Higgsfield's native API does not offer it). Every call sends BOTH Google web search and Google image search grounding ON, under
+// Nano Banana 2.1 on Replicate, the Morpheus Wallet's picture engine. Nik's 2026-10-31 rule ("ALL Nano Banana 2.1 image calls go through
+// REPLICATE") was replaced by the owner ruling of 2026-11-11: with Higgsfield as the provider, the picture runs on the person's Higgsfield
+// (jobs.js imageDispatch); Replicate makes the Wallet's pictures and any shape Higgsfield lacks. Every call sends BOTH Google web search and Google image search grounding ON, under
 // the model's own input names (schema GET /v1/models/google/nano-banana-2.1, latest_version.openapi_schema, checked 2026-10-31):
 //   prompt, image_input [uri] (up to 14), aspect_ratio, resolution 1K | 2K | 4K, google_search, image_search, output_format jpg | png.
 // The output is one URI on replicate.delivery (already in the Higgsfield output host list, provider-output.js).
 //
-// A job keeps its provider (the person's Higgsfield session: the tool contract it was prepared and approved against) and is marked
-// spec.dispatch 'replicate' at prepare when REPLICATE_API_TOKEN is set; only the submission, its inputs and its polling go to Replicate.
+// A job sent here is marked spec.dispatch 'replicate' at prepare (a Wallet job, or a Higgsfield job whose shape Higgsfield lacks; jobs.js
+// imageDispatch); only the submission, its inputs and its polling go to Replicate. A job prepared before 2026-11-11 keeps its frozen dispatch.
 // Inputs: the five-minute signed URL bridgeInputs makes is read here and uploaded to Replicate's file store (POST /v1/files), so the
 // model never fetches a private or loopback address. The binding keeps the file id (a provider value, like a Higgsfield media id);
 // the model reads it as https://api.replicate.com/v1/files/<id>. The prediction is created without waiting (no Prefer: wait) and polled with

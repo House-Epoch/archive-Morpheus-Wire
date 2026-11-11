@@ -86,9 +86,9 @@ test('replicateImages: null without the token; one prediction per submit on goog
   assert.throws(() => viaReplicate({ replicate: null }, { dispatch: 'replicate' }), /replicate_not_configured/);
 });
 
-// The whole storyboard path through the real app, SQL, queue and compositors with a Replicate key: the job is still prepared and
-// approved against the Higgsfield tool contract, and only its inputs, its one submission and its polling go to Replicate.
-test('storyboard wave with a Replicate key: inputs to Replicate files, one grounded nano-banana-2.1 prediction at 1K, no flare call (mocked, no spend)', async t => {
+// The whole storyboard path through the real app, SQL, queue and compositors on the Morpheus Wallet: its inputs, its one submission and
+// its polling go to Replicate.
+test('storyboard wave on the Morpheus Wallet: inputs to Replicate files, one grounded nano-banana-2.1 prediction at 1K, no flare call (mocked, no spend)', async t => {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const tokenKey = randomBytes(32).toString('base64');
   const platformToken = randomBytes(24).toString('base64url');
@@ -140,8 +140,10 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one groun
     time_points: tps.map(time_point => ({ time_point, source: 'The keeper climbs.', action: 'The keeper climbs.', dialogue: [] })) };
   sa.state.boards = new Map(tps.map(tp => [tp, boardObj]));
   const item = req.items[0];
-  const job = ok(await call('prepare_wave_item', { project_id: PROJECT, wave_id: req.wave_id, item: item.key, provider: 'higgsfield', idempotency_key: 'replicate-frame-01' }));
+  // Owner ruling 2026-11-11: Replicate is the Morpheus Wallet's engine; with provider higgsfield the same frame runs on Higgsfield (higgsfield-dispatch.test.js).
+  const job = ok(await call('prepare_wave_item', { project_id: PROJECT, wave_id: req.wave_id, item: item.key, provider: 'morpheus_wallet', idempotency_key: 'replicate-frame-01' }));
   assert.equal(job.state, 'approved');
+  assert.deepEqual(job.dispatched_on, { engine: 'replicate', model: 'google/nano-banana-2.1', account: 'morpheus_wallet' });
   assert.equal((await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id })).spec.dispatch, 'replicate', 'frozen for Replicate at prepare');
   assert.equal(mock.calls.length, 0, 'preparing reaches no provider');
 
@@ -172,7 +174,7 @@ test('storyboard wave with a Replicate key: inputs to Replicate files, one groun
   assert.deepEqual(fetched, [['higgsfield', 'https://replicate.delivery/xezq/board.png']]);
   const done = await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: job.job_id });
   assert.equal(done.state, 'ingested');
-  assert.equal(done.outputs[0].provider_job_id, 'pred0abc123xyz');
+  assert.equal(done.outputs[0].provider_job_id, 'native:pred0abc123xyz', 'a Wallet job id is never offered to a person\'s provider');
   assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: tps[0] })).links.filter(l => l.role === 'frame').length, 1, 'the frame lands on its own time point');
   for (const tp of tps.slice(1)) assert.equal((await media(s.db, 'node_links', { project_id: PROJECT, node: tp })).links.filter(l => l.role === 'frame').length, 0, tp + ': nothing is stored for an unprepared time point');
   assert.equal(mock.posts().length, 1, 'never resubmitted');

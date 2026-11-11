@@ -30,8 +30,9 @@ const provider = z.enum(['higgsfield', 'runway']);
 // as a choice the person can make in the Studio and refused with provider_not_supported (no input/output bridge here, PROVIDER_IO).
 // Optional: left out, the provider selected in the person's account (read by this service), else the Wallet (execution/native.js selectRoute).
 const jobProvider = z.enum(['higgsfield', 'runway', 'morpheus_wallet']).optional();
-const PROVIDER_OPTIONAL = 'provider is OPTIONAL: left out, the job runs on the provider currently selected in the person\'s account, else on the Morpheus Wallet (the hosted routes: images on Nano Banana 2.1, clips on Seedance). ' +
-  'When the person names one, pass it: higgsfield (their connected Higgsfield account) or morpheus_wallet. A missing or expired connection is refused with provider_not_connected; runway with provider_not_supported. ';
+const PROVIDER_OPTIONAL = 'provider is OPTIONAL: left out, the job runs on the provider currently selected in the person\'s account, else on the Morpheus Wallet. ' +
+  'When the person names one, pass it: higgsfield (their connected Higgsfield account: Nano Banana images are made there too) or morpheus_wallet (hosted: images on Replicate Nano Banana 2.1, clips on Seedance). ' +
+  'dispatched_on says where a job went. A missing or expired connection is refused with provider_not_connected; runway with provider_not_supported. ';
 // A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
 const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // An input: the provider medias role and the Morpheus media item it carries. A reference, icon, state, sheet or style reference

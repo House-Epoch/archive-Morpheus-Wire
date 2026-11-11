@@ -77,9 +77,11 @@ Notes that change what you tell the person:
 
 - Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration), at
   `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) at `resolution=2k`; storyboard frames
-  are `1k`. Higgsfield's `nano_banana_2_1` has no `quality` field. With the service's Replicate key set, every
-  Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on for every
-  route (owner rule, 2026-10-31), whichever provider the job was prepared for; the job and its wave are the same.
+  are `1k`. Higgsfield's `nano_banana_2_1` has no `quality` field.
+- Where pictures run (owner rule, 2026-11-11): with Higgsfield as the provider (named, or selected in the account), every Nano Banana
+  and Z-Image picture runs on the person's Higgsfield: jobs, `generate_style_reference`, `explore_image`. A shape Higgsfield lacks
+  stays hosted, with warning higgsfield_unsupported_kept_hosted. The field dispatched_on says where each went.
+- Morpheus Wallet only: its pictures run on Replicate (`google/nano-banana-2.1`, grounded; Z-Image Turbo), free to the person.
 - The STYLE REFERENCE picture is the look: every image route takes it as an input when the workspace has one (several linked
   pictures go in as one stitched sheet with the STYLE REFERENCE band). The style line is optional text: a missing style line or
   descriptive field never blocks a job; the result names the node and field (warning graph_field_missing), or says the look is unanchored
