@@ -62,3 +62,22 @@ test('another person\'s project is refused before Morpheus is called; the press-
  const m=morpheusClient({url:'http://mw.internal',serviceToken:'t'.repeat(32),fetchImpl:async()=>Response.json({})});
  await assert.rejects(m.approve('user_x',{project_id:'p'}),/PRESS_REQUIRED/);
 });
+
+// Owner decision (D2): the account's selection is the default; a provider the person names on approve overrides it. Story Atom forwards the
+// named provider to Morpheus Wire's approve_wave (which prepares the items with it); with none named nothing is sent and Morpheus uses the account.
+test('approve forwards a named provider to Morpheus with the frozen binding; none named sends none; an unknown one is refused', async () => {
+  for (const provider of ['morpheus_wallet', 'higgsfield']) {
+    const w = await world();
+    const r = await w.run({ action: 'approve', wave_id: w.wave.wave_id, provider });
+    assert.equal(r.outcome, 'approved');
+    const sent = w.calls.find(c => c.path === '/internal/approve_wave').body;
+    assert.equal(sent.provider, provider);
+    assert.deepEqual([sent.manifest_hash, sent.expected_version], ['b'.repeat(64), 2], 'the binding is unchanged');
+  }
+  const none = await world();
+  await none.run({ action: 'approve', wave_id: none.wave.wave_id });
+  assert.equal('provider' in none.calls.find(c => c.path === '/internal/approve_wave').body, false);
+  const bad = await world();
+  await assert.rejects(bad.run({ action: 'approve', wave_id: bad.wave.wave_id, provider: 'stripe' }), /INVALID_APPROVAL/);
+  assert.equal(bad.calls.length, 0);
+});

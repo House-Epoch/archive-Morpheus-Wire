@@ -14,6 +14,10 @@ const fail=code=>{throw Error(code);};
 const hash=value=>createHash('sha256').update(canonical(value)).digest('hex');
 const instant=now=>new Date(now).toISOString();
 export const approvalItemsHash=items=>hash(items);
+// Owner decision (D2): the account's selection is the default; a provider the person names on approve or confirm overrides it for every item of
+// the wave Morpheus prepares. Not part of the frozen binding (the same wave may run on either), and never stored here.
+export const WAVE_PROVIDERS=Object.freeze(['higgsfield','runway','morpheus_wallet']);
+const providerOf=a=>a.provider!==undefined?{provider:a.provider}:{};
 const yes=new Set(['yes','yes please','yes proceed','yes go ahead','yes i approve','i approve','approve','approved','sure','sure go ahead','okay','ok','go ahead','please proceed','proceed','absolutely','certainly']);
 const no=new Set(['no','no thanks','no thank you','nope','not now','not yet','do not proceed',"don't proceed",'do not approve',"don't approve",'decline','declined','cancel','cancel that','stop']);
 export function personAnswer(quote){
@@ -89,7 +93,7 @@ async function rowOf(ctx,user,a){
 async function forwardDecision(ctx,user,a,reserved,w){
   const r=reserved.result;
   try{
-    const raw=await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id});
+    const raw=await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id,...providerOf(a)});
     const result=validWave(raw,a),preparation=preparationOf(raw),out=receipt(reserved,result);
     return preparation?{...out,preparation,instructions:out.instructions+refusedNote(preparation)}:out;
   }catch(e){
@@ -115,7 +119,7 @@ async function directApproval(ctx,user,a,w){
     return {...view(w),outcome:w.state==='approved'||w.state==='running'?'already_started':'not_pending',
       instructions:'This wave is '+w.state+'; nothing was started. Read it with read_wave; for new work request a new wave.'};
   let result;
-  try{result=validWave(await ctx.morpheus.approveWave(user,binding),a);}
+  try{result=validWave(await ctx.morpheus.approveWave(user,{...binding,...providerOf(a)}),a);}
   catch(e){
     // A lost or rejected response says nothing about the grant: read the saved wave before reporting anything.
     try{result=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:a.workspace_id,wave_id:a.wave_id}),a);}
@@ -123,7 +127,7 @@ async function directApproval(ctx,user,a,w){
   }
   const ok=approved(binding,result),preparation=preparationOf(result);
   return {...view(result),...(preparation?{preparation}:{}),outcome:ok?'approved':'not_approved',
-    instructions:ok?'Started the exact frozen wave. Morpheus prepares and runs its items on its own: no per-item call and no provider argument; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what started (and the estimate when one is known), then show each picture inline as it finishes. Continue with the next step of the flow.'
+    instructions:ok?'Started the exact frozen wave. Morpheus prepares and runs its items on its own (on the provider named here, else the account selection): no per-item call; read_wave shows the jobs (preparation.refused names every item it refused).'+refusedNote(preparation)+' Tell the person what started (and the estimate when one is known), then show each picture inline as it finishes. Continue with the next step of the flow.'
       :'The wave is not approved (state '+result.state+'). Nothing was approved; read the wave and, if needed, request a fresh frozen wave.'};
 }
 // A prepared single job (the Studio "Make this change" cast edit, or a single image) is approved by the same delegated call:
@@ -158,6 +162,7 @@ async function jobApproval(ctx,user,a,ws){
 }
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
+  if(a.provider!==undefined&&!WAVE_PROVIDERS.includes(a.provider))fail('INVALID_APPROVAL');
   const project=await ownedProject(ctx.store,user,a.project_id),ws=await getWorkspace(ctx.store,a.project_id,a.workspace_id);
   if(a.job_id!==undefined){
     if(a.action!=='approve'||!/^job_[a-f0-9]{32}$/.test(a.job_id))fail('INVALID_APPROVAL');

@@ -222,6 +222,7 @@ export const TOOLS = [
       channel:{type:'string',enum:['chat','voice']},person_quote:s('Exact current person response, never invented or paraphrased.'),
       in_reply_to_presented_estimate:{type:'boolean',description:'True only when this exact person response answers the estimate/question just presented in this conversation.'},
       delegated_in_chat:{type:'boolean',description:'Optional; approve works with or without it. Not stored.'},
+      provider:{type:'string',enum:['higgsfield','runway','morpheus_wallet'],description:'For approve or confirm of a wave, only when the person names one; it overrides the account selection for every item.'},
       person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id'])},
   { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: a text summary of the wave (or job) Morpheus Wire froze with request_wave_approval. Starts nothing. Start it with story_atom_approval approve (no price approval is needed).',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),

@@ -8,7 +8,7 @@ import { createHostInstructions } from '../../service/sdk/host-instructions.mjs'
 // ONE CONTRACT (Nik, D5): skill/shared-contract.md is the one source of the production flow and the co-author guidance. Outside agents read
 // it in the served skill and the composed host text; the web Studio chat reads the same words from its copy (cloud-studio
 // studio/shared-contract.md), whose test pins this same hash. Change the text: update this file, copy it there, update both pins.
-const SHARED_CONTRACT_SHA256 = '050c9e88fac8e4b556afaa5a4c29fbb4f6de4c93700c6fc7640276d604631132';
+const SHARED_CONTRACT_SHA256 = '08fac64907b2970712635413fc82ac4b81bff90e45f3d6514b86e529bafe5a9a';
 const norm = t => t.replace(/\r\n/g, '\n').trim();
 const SHARED = norm(readFileSync(new URL('../../skill/shared-contract.md', import.meta.url), 'utf8'));
 
