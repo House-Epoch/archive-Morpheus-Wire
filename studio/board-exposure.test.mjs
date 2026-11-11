@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LINK_ROLES, TOOLS, runTool } from './tools.mjs';
 import { workspaceMedia } from './media.mjs';
+import { SHARED_CONTRACT, SYSTEM } from './chat-instructions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -42,6 +43,10 @@ test('chat: the system prompt and the server speak of storyboard frames, never a
   for (const rel of ['studio/chat.mjs', 'studio/chat-instructions.mjs', 'studio/server.mjs']) {
     assert.equal(BOARD_ARTIFACT.test(read(rel)), false, rel + ': ' + read(rel).match(BOARD_ARTIFACT)?.[0]);
   }
+  // chat-14 (Nik, D1 + D5, deliberate): the one shared contract (studio/shared-contract.md, word for word what outside agents read) names the
+  // board as the unit a clip is made from, and the director board step. That file is the only source of the word in the prompt.
+  const prompt = SYSTEM('P', ['story-atom']);
+  assert.equal(BOARD_ARTIFACT.test(prompt.replace(SHARED_CONTRACT, '')), false, 'board appears only inside the shared contract');
   // TASK-215: the shape is asked with its workspace (one per output and shape), never guessed.
   assert.match(read('studio/chat-instructions.mjs'), /ask the shape unless said/);
 });

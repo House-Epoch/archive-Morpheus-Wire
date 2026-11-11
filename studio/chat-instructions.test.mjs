@@ -14,8 +14,8 @@ test('built instructions (chat and external catalog): one approval statement, no
     assert.doesNotMatch(text, /you never approve/i);
     assert.doesNotMatch(text, /a chat "yes" is not approval/i);
   }
-  const flow = chat.slice(chat.indexOf('Recommended flow'), chat.indexOf('Skills (full steps'));
-  assert.match(flow, /advice; out of order only warns/);
+  const flow = chat.slice(chat.indexOf('OPERATOR FLOW (read first'), chat.indexOf('Skills (full steps'));
+  assert.match(flow, /a default, not a gate; out-of-order steps only warn/);
   assert.doesNotMatch(flow, /exactly|in this order|must .* before|only after/i);
   assert.doesNotMatch(external, /in this order|must [^.]* before/i);
   assert.match(external, /Recommended flow \(advice, not a gate/);

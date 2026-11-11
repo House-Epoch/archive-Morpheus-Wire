@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMPT_VERSION, STILL_RUNNING, WORDS_RE, contradicts, createLateToolNoticeScheduler, fallbackQuestion, fixFormWords, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
+import { SHARED_CONTRACT, STUDIO_STEP_TOOLS } from './chat-instructions.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -296,7 +297,7 @@ test('SYSTEM batches story details into one graph_note call, and stays under the
   for (const st of states) {
     const now = phaseOf(st);
     const len = SYSTEM(P, names, '', { now }).length;
-    assert.ok(len < 7600, len + ' at ' + now);
+    assert.ok(len < 7800, len + ' at ' + now);
   }
 });
 
@@ -391,7 +392,8 @@ test('SYSTEM is compact and carries the rules', () => {
   // Cap 6500 again (run NK-20261026, Done-when 8), with the reply rules in the prompt only.
   // Phase 7 (2026-11-10): 7000, for the working-mode section and the intake/story-delta catalog lines.
   // chat-12 (2026-11-11): 7600, for the guide/co-author/co-director role, the no-budget best-payer statement, the media-choice rule, and three restored catalog lines.
-  assert.ok(s.length <= 7600, 'length ' + s.length);
+  // chat-14 (2026-11-11, D5): 7800, for the shared contract (flow + co-author) that outside agents read word for word; Studio duplicates were cut.
+  assert.ok(s.length <= 7800, 'length ' + s.length);
   assert.match(s, new RegExp(P));
   // The names live in the read_skill tool's enum only (EJ loop: listing them twice pushed SYSTEM past its cap).
   assert.match(s, /read_skill names: the list in its tool\./);
@@ -408,7 +410,7 @@ test('SYSTEM is compact and carries the rules', () => {
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Finished pictures and frames: review results lists them; the person keeps or redoes each \(review submit\)\. Never show internal frame sheets\./);
-  assert.match(s, /Recommended: make references \(character, place, prop pictures\) once the graph is built and look and style are confirmed\./);
+  assert.match(s, /3\. CAST IMAGES: cast, wardrobe, state and place references \(props optional\); each kept or redone\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("make her older"\), or picture details: fill_fields at once, no graph_find\./);
   // EJ: a look is shown as a sketch at once (no "ask for references first"); a picked sketch or a given picture goes on its card at once.
   assert.match(s, /To show a look: explore with node at once\. A picked sketch or given picture goes on its card at once \(media link, by name\)\. Write back only what the person confirms\./);
@@ -416,17 +418,15 @@ test('SYSTEM carries the media rules: storyboard review in the Studio, reference
   assert.match(s, /Looks \(outfits, injuries\): use states; offer suggested looks in plain words; make only the chosen\./);
 });
 
-test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
+test('SYSTEM carries the one shared flow (D5): steps 0 to 7 in order, the co-author rule, then the Studio tools for each step', () => {
   const s = SYSTEM(P, ['story-atom']);
-  // EJ 2026-10-25 production order: workspace, look (checkpoint 1), cover as detail gathering, gaps, then the storyboard.
-  const labels = ['1 STORY:', '2 WORKSPACE:', '3 LOOK:', '4 COVER:', '5 GAPS:', '6 STORYBOARD:', '7 OUTPUT:'];
+  assert.ok(s.includes(SHARED_CONTRACT), 'the shared contract, word for word');
+  const labels = ['0. STORY:', '1. STYLE REFERENCE:', '2. COVER:', '3. CAST IMAGES:', '4. STORYBOARDS:', '5. DIRECTOR BOARD:', '6. CLIPS:', '7. ASSEMBLY:'];
   const at = labels.map(l => s.indexOf('\n' + l));
-  assert.ok(at.every(i => i > 0), 'every phase line present: ' + at);
-  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
-  const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
-  assert.equal(phaseLines.length, 7);
-  for (const l of phaseLines) assert.match(l, /Done: /, l);
-  assert.match(s, /You may swing back to an earlier phase for details\./);
+  assert.ok(at.every(i => i > 0), 'every step line present: ' + at);
+  assert.deepEqual([...at].sort((x, y) => x - y), at, 'in order');
+  assert.match(s, /^CO-AUTHOR: you are the person's co-author\./m);
+  assert.ok(s.indexOf(STUDIO_STEP_TOOLS) > s.indexOf('7. ASSEMBLY:'), 'the Studio tool names follow the shared text');
 });
 
 test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips it', () => {
@@ -464,14 +464,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-13 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-13');
+test('PROMPT_VERSION is chat-14 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-14');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-13');
+  assert.equal(rec.prompt_version, 'chat-14');
 });
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
@@ -479,7 +479,7 @@ test('persona: the chat leads with the smallest missing decision and preserves s
   assert.match(s, /^You are the person's guide, co-author and co-director/m);
   assert.match(s, /Keep stated facts apart from tentative ideas: a later request keeps a choice; a question, negation or doubt confirms none\./);
   assert.match(s, /Never re-ask a supplied output or runtime\./);
-  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
+  assert.match(s, /Never repeat the question you just asked; respect stop\/pause and genuine completion\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are plainly\./);
   assert.doesNotMatch(s, /You drive and gatekeep/);
 });
@@ -489,11 +489,11 @@ test('persona: vague replies get one tentative default and a confirmation questi
   assert.match(s, /For a vague answer, offer one default and ask; record nothing first\./);
 });
 
-test('caps (chat-5, raised chat-12): SYSTEM under 7600 chars and the tool JSON under 13000 chars', async () => {
+test('caps (chat-5, raised chat-14): SYSTEM under 7800 chars and the tool JSON under 13000 chars', async () => {
   const { modelTools, SKILLS } = await import('./tools.mjs');
   // The production call passes every skill name (a longer catalog line than the two-name list used elsewhere in this file).
   const s = SYSTEM(P, Object.keys(SKILLS), '', { now: phaseOf({ project: P, timePoints: 0 }) });
-  assert.ok(s.length < 7600, 'SYSTEM length ' + s.length); // chat-12 cap
+  assert.ok(s.length < 7800, 'SYSTEM length ' + s.length); // chat-14 cap
   assert.ok(JSON.stringify(modelTools()).length <= 13500, 'tool JSON length ' + JSON.stringify(modelTools()).length); // 12500 + the REVIEW ASSIST: sentence on review; 13500 since Phase 7 (set_mode tool)
   assert.equal(s.split('\n')[0], 'You are the person\'s guide, co-author and co-director: turn their intent into a story by Socratic elicitation, drawing out context through imagery — show pictures, embed questions, and let each answer become a note that fills the graph — and offer your own beats, looks and shots, naming the stronger choice and why.');
 });
@@ -501,7 +501,7 @@ test('caps (chat-5, raised chat-12): SYSTEM under 7600 chars and the tool JSON u
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  const building = 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)';
+  const building = 'GRAPH (building; hold story writes; no second build; meanwhile the workspace and steps 1-3)';
   assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), building);
   assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), building);
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person\'s yes)');
@@ -645,24 +645,24 @@ test('attached script: a short one is answered from the text on the next turn to
 
 test('persona: one focused question when needed, with saved workspace choices reused', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /End with one question, never the one you just asked; respect stop\/pause and genuine completion\./);
+  assert.match(s, /Never repeat the question you just asked; respect stop\/pause and genuine completion\./);
   assert.match(s, /Workspaces: read the selected workspace before asking; reuse saved output\/aspect\./);
   assert.match(s, /Runtime is not a workspace field; do not say it is saved\./);
   // EJ loop (anti-abrasion, hard aversion): never an open pick or a step report; propose one named option from the story and ask only to
   // confirm or change it; sketch at once; every stated detail is a saved note.
-  assert.match(s, /NEVER an open pick \("Which place first\?"\) or a step report: choose the gap, propose one named option from the story, ask to confirm or change it\./);
-  assert.match(s, /No question lists\./);
+  assert.match(s, /Never a step report or a question list; choose the gap yourself\./);
+  assert.match(s, /Propose one concrete named option from the story; ask to confirm or change it, never an open question\. Show a picture, not a description of a look\. One question per reply\./);
   assert.doesNotMatch(s, /Suggest, then ask/);
   // EJ: a suggested look, character or place is shown as a sketch that turn, so the person can lock it in sooner.
-  assert.match(s, /Show, don't tell: a look, character or place you suggest is a sketch this same turn \(fill_fields explore; never offer first\), not a description/);
+  assert.match(s, /A look, character or place you suggest is a sketch this same turn \(fill_fields explore; never offer first\); then ask what is close\./);
   assert.match(s, /Living notes: save each detail the person states or confirms that turn/);
-  assert.match(s, /Your own plot, people or events are proposals: offer them as yours; save one only when they confirm it\./);
+  assert.match(s, /Never invent plot, people or events as fact; your ideas are proposals until confirmed\./);
   assert.doesNotMatch(s, /numbered prompt/);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Changes: say a change is made, sent or saved only from a tool result this turn\./);
+  assert.match(s, /Say something is saved or started only from a tool result\./);
   assert.match(s, /Rename, merge, nest, link, unlink, retire, move, or "X is not a character \/ is really Y": graph-edit, run once, no graph_note or cover\./);
   assert.match(s, /Looks, ages, other details: graph_note \(kind correction if wrong\)\./);
   assert.match(s, /If no tool can make it, say so\./);
@@ -851,9 +851,9 @@ test('NOW line: an unfinished graph says it was cut off and names build_graph; a
   assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: false }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: null, timePoints: 830, unfinished: true }), 'STORY', 'no project, no unfinished graph');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)');
+  assert.equal(phaseOf({ project: P, timePoints: 830, unfinished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile the workspace and steps 1-3)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: NOW });
-  assert.ok(s.length < 7600, 'SYSTEM length ' + s.length); // chat-12 cap
+  assert.ok(s.length < 7800, 'SYSTEM length ' + s.length); // chat-14 cap
   assert.match(s, /Now: the story was cut off unfinished; first call build_graph with no arguments/);
 });
 
@@ -865,9 +865,9 @@ test('NOW line: a finished graph with no making choice asks what we make first; 
   for (const making of ['comic', 'storyboard', 'video']) assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, making }), COVER, making);
   assert.equal(phaseOf({ project: P, timePoints: 834, finished: false }), COVER, 'not finished: no question');
   const build = { run_id: 'pg_live', project: P, status: 'running' };
-  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)');
+  assert.equal(phaseOf({ project: P, timePoints: 834, finished: true, build }), 'GRAPH (building; hold story writes; no second build; meanwhile the workspace and steps 1-3)');
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: ASK });
-  assert.ok(s.length < 7600, 'SYSTEM length ' + s.length); // chat-12 cap
+  assert.ok(s.length < 7800, 'SYSTEM length ' + s.length); // chat-14 cap
   assert.match(s, /^Now: the story is finished; first the workspace \(what we make, scope, shape\), then the first phase not done/m);
 });
 
@@ -913,7 +913,7 @@ test('unfinished project: the first model call is build_graph, and no read runs 
 test('plain words (chat-6): no narration of lookups, saves or retries, and a held answer is never set, saved or in', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Never narrate lookups, saves or the build; say the result in story words\./);
-  assert.match(s, /A held answer is never set, saved or in; say it is "noted"\./);
+  assert.match(s, /a held answer is never set, saved or in; say it is "noted"\./i);
   assert.doesNotMatch(s, /Lead-ins:/, 'the lead-in rule asked for narration before tool calls; it is gone');
 });
 
@@ -939,13 +939,13 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   assert.doesNotMatch(s, /press Approve/);
   assert.match(s, /graph, held, pipeline, node, time-point counts/);
   // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
-  assert.match(s, /2 WORKSPACE: what we make \(the output they named\), its scope and shape \(aspect\); set it first, even while the story builds\./);
-  assert.match(s, /3 LOOK: \(Style First\) checkpoint 1\./);
-  assert.match(s, /4 COVER: cover gathers settings, cast bases and main places/);
-  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile phases 2-5/);
+  assert.match(s, /0\. STORY: [^\n]*Then the workspace: what we make, which moments, its shape\./);
+  assert.match(s, /1\. STYLE REFERENCE: one picture that sets the look; the person confirms it\./);
+  assert.match(s, /2\. COVER: the person picks the cover picture\./);
+  assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile the workspace and steps 1-3/);
 });
 
-test('N11 caps: SYSTEM under 7000 at every NOW state with every skill, tool JSON under 13000', () => {
+test('N11 caps: SYSTEM under the cap at every NOW state with every skill, tool JSON under 13000', () => {
   const states = [
     phaseOf({ project: P, timePoints: 0 }),
     phaseOf({ project: P, timePoints: 12 }),
@@ -956,7 +956,7 @@ test('N11 caps: SYSTEM under 7000 at every NOW state with every skill, tool JSON
   ];
   for (const now of states) {
     const len = SYSTEM(P, Object.keys(SKILLS), '', { now }).length;
-    assert.ok(len < 7600, len + ' at ' + now);
+    assert.ok(len < 7800, len + ' at ' + now);
   }
 });
 

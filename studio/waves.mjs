@@ -50,7 +50,7 @@ export function waveTableItems(table) {
 
 /**
  * Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice), on the wave's
- * provider: providerArg adds `provider` for a connected account and nothing for the Morpheus Wallet (provider-choice.mjs).
+ * provider: providerArg adds `provider`, morpheus_wallet for the Morpheus Wallet (provider-choice.mjs).
  *   tools.call(name, args) -> raw Morpheus Wire media tool result.
  * The first item is awaited; the rest run in the background (`rest` is that promise). Resolves { code, fix } when the first
  * item was refused for its provider (not connected, sign-in ran out, not taken by the media service): the rest would be

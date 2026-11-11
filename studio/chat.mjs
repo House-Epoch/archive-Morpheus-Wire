@@ -552,7 +552,7 @@ export const GENERIC_QUESTIONS = ['Shall I sketch the first key moment next?', '
 // The NOW phase key (N30: tools.mjs toolsFor reads it) and the NOW line each key writes.
 const PHASE_LINE = {
   GRAPH_WAIT: 'GRAPH (waiting for the person\'s yes)',
-  GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)',
+  GRAPH_BUILD: 'GRAPH (building; hold story writes; no second build; meanwhile the workspace and steps 1-3)',
   UNFINISHED: 'the story was cut off unfinished; first call build_graph with no arguments (it resumes), no reads first',
   STOPPED: 'the last build stopped before the story got in; nothing is building now. Tell the person it stopped (never that it is being made) and offer Try again; on yes call build_graph with no arguments',
   FINISHED: 'the story is finished; first the workspace (what we make, scope, shape), then the first phase not done',

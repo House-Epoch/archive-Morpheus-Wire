@@ -57,20 +57,21 @@ test('no provider named: the wave carries the account\'s selected provider to ev
   t.waves.close();
 });
 
-test('no provider named and the Morpheus Wallet selected: the media request carries no provider (Morpheus Wire hosted routes)', async () => {
+test('no provider named and the Morpheus Wallet selected: the media request names morpheus_wallet (Morpheus Wire hosted routes)', async () => {
   const t = studio({ selected: 'wallet' });
   const run = await runWaveNow({ runWave: t.runWave }, requested, PROJECT);
   assert.equal(run.provider, 'wallet');
   const args = await t.prepared();
   assert.equal(args.length, 2);
-  assert.ok(args.every(a => !('provider' in a)));
+  // Named, because Morpheus Wire runs a call with no provider on the account's selection, which it reads itself.
+  assert.ok(args.every(a => a.provider === 'morpheus_wallet'));
   t.waves.close();
 });
 
 test('a named provider overrides the account selection, both ways', async () => {
   const toWallet = studio({ selected: 'higgsfield' });
   assert.equal((await runWaveNow({ runWave: toWallet.runWave }, requested, PROJECT, 'wallet')).provider, 'wallet');
-  assert.ok((await toWallet.prepared()).every(a => !('provider' in a)));
+  assert.ok((await toWallet.prepared()).every(a => a.provider === 'morpheus_wallet'));
   toWallet.waves.close();
   const toHiggsfield = studio({ selected: 'wallet' });
   assert.equal((await runWaveNow({ runWave: toHiggsfield.runWave }, requested, PROJECT, 'higgsfield')).provider, 'higgsfield');
@@ -123,7 +124,8 @@ test('provider-choice: names, arguments and fixes', () => {
   assert.equal(resolveProvider('higgsfield', 'wallet'), 'higgsfield');
   assert.equal(resolveProvider('stripe', 'higgsfield'), 'higgsfield');
   assert.equal(resolveProvider(undefined, undefined), 'wallet');
-  assert.deepEqual(providerArg('wallet'), {});
+  assert.deepEqual(providerArg('wallet'), { provider: 'morpheus_wallet' }, 'the Wallet is named: a call with no provider runs on the account selection');
+  assert.deepEqual(providerArg(undefined), {});
   assert.deepEqual(providerArg('higgsfield'), { provider: 'higgsfield' });
   assert.deepEqual(providerArg('runway'), { provider: 'runway' });
   assert.match(providerFix('provider_not_connected', 'runway'), /Connect Runway on the Connectors page/);

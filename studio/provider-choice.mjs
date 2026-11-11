@@ -1,7 +1,8 @@
 // Which media provider a job runs on (Nik, D2): the provider selected in the person's account (studio_prefs.payer, set by the
 // Studio's provider picker through POST /studio-api/providers/payer), unless the person or the API caller names one.
 // What reaches Morpheus Wire media is the `provider` argument of prepare_wave_item / prepare_provider_job:
-//   'wallet'     -> no provider argument: Morpheus Wire's own hosted routes (the Morpheus Wallet).
+//   'wallet'     -> provider: 'morpheus_wallet': Morpheus Wire's own hosted routes (the Morpheus Wallet). Named, because a call with no
+//                   provider runs on the account's selection, which Morpheus Wire reads itself (a person who names the Wallet gets it).
 //   'higgsfield' -> provider: 'higgsfield' (the person's connected Higgsfield account).
 //   'runway'     -> provider: 'runway' (the person's connected Runway account; the media service must accept it).
 // Nothing here prices, holds or tracks payment.
@@ -15,9 +16,10 @@ export function resolveProvider(named, selected) {
   return PROVIDERS.includes(selected) ? selected : 'wallet';
 }
 
-/** The fields a Morpheus Wire media call carries for this provider: none for the wallet, { provider } otherwise. */
+/** The fields a Morpheus Wire media call carries for this provider: { provider }, with the wallet named morpheus_wallet; none when unknown. */
 export function providerArg(provider) {
-  return provider && provider !== 'wallet' && PROVIDERS.includes(provider) ? { provider } : {};
+  if (provider === 'wallet') return { provider: 'morpheus_wallet' };
+  return provider && PROVIDERS.includes(provider) ? { provider } : {};
 }
 
 const AUTH = /not[_ ]connected|unauthori[sz]ed|forbidden|auth|grant|token|expired|reconnect|credential|sign[_ -]?in/i;
