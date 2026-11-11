@@ -13,6 +13,7 @@ import { MAKING } from './build-facts.mjs';
 import { workspaceIdOf } from './conversation-runtime.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
 import { writeMode } from './mode.mjs';
+import { PROVIDERS } from './provider-choice.mjs';
 
 
 // ---------------------------------------------------------------- skills
@@ -348,7 +349,7 @@ export function waveCard(out) {
  * A request that came back as a wave (approve.wave_id) runs at once through the server (ctx.runWave): no press.
  * Returns { outcome, state } or { outcome: 'failed', error }; null when there is no wave or the ctx cannot run one.
  */
-export async function runWaveNow(ctx, out, project_id) {
+export async function runWaveNow(ctx, out, project_id, provider) {
   const a = out?.approve;
   if (!a || typeof a !== 'object' || !a.wave_id || typeof ctx.runWave !== 'function') return null;
   // Conversational press (Nik, audit B2): a wave the chat requested in the person's own turn - or an external
@@ -357,8 +358,10 @@ export async function runWaveNow(ctx, out, project_id) {
   // wave for the card, since no person asked for anything in that turn. Payment never gates here.
   if (ctx.noticeTurn === true) return null;
   try {
-    const r = await ctx.runWave({ project_id: a.project_id ?? project_id, workspace_id: a.workspace_id, wave_id: a.wave_id });
-    return { outcome: r?.outcome ?? null, state: r?.state ?? null };
+    // provider: only when the person named one; left out, the server runs the wave on the account's selection.
+    const r = await ctx.runWave({ project_id: a.project_id ?? project_id, workspace_id: a.workspace_id, wave_id: a.wave_id, ...(provider ? { provider } : {}) });
+    return { outcome: r?.outcome ?? null, state: r?.state ?? null, ...(r?.provider ? { provider: r.provider } : {}),
+      ...(r?.fix ? { error: r.error ?? null, tell: r.fix } : {}) };
   } catch (error) {
     return { outcome: 'failed', error: String(error?.code ?? error?.message ?? 'run_failed').slice(0, 200) };
   }
@@ -709,11 +712,12 @@ const BASE_TOOLS = [
     description: 'request_approval: makes and runs the wave now. read: status.',
     params: obj({ action: { type: 'string', enum: ['request_approval', 'read', 'compose_board'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 }, node: { type: 'string', maxLength: 60 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
+      provider: { type: 'string', enum: PROVIDERS, description: 'Only when the person names one; else the account selection.' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 },
       grounding_video: { type: 'object', description: 'Output wave only. Grounding media, e.g. from SpatialLang, if applicable.',
         properties: { time_point: { type: 'string', pattern: '^time_point_[0-9]{4,}$', maxLength: 60 }, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' } }, required: ['time_point', 'media_id'], additionalProperties: false } }, ['action']),
     async handler(ctx, a) {
-      const { action, grounding_video, ...rest } = a;
+      const { action, grounding_video, provider, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       // Morpheus Wire media takes every wave call per workspace (it refuses one without): a call with no id is about the active one.
       if (!args.workspace_id) {
@@ -780,7 +784,7 @@ const BASE_TOOLS = [
       const out = action === 'read' ? await mw(ctx, 'read_wave', waveReadArgs(args)) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
       // waveCard always returns a plain object, so the warnings spread is safe.
       const card = waveCard(out);
-      const run = action === 'read' ? null : await runWaveNow(ctx, out, args.project_id);
+      const run = action === 'read' ? null : await runWaveNow(ctx, out, args.project_id, provider);
       const shown = run ? { ...card, run } : card;
       if (action === 'read' || !warnings.length) return shown;
       return { ...shown, warnings, readiness: { ready: false, story_confirmed: storyConfirmed, needs: [...new Set(readinessNeeds)] } };

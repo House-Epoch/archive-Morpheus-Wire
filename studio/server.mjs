@@ -51,13 +51,14 @@ import { registerEditor } from './editor/routes.mjs';
 import { createMoney } from './money.mjs';
 import { createRest, studioBackend, studioClient } from './db/client.mjs';
 import { higgsfieldAccount, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
+import { resolveProvider } from './provider-choice.mjs';
 import { CAST_EDIT, createImages, jobRouteFrom, makeJobPress, sendImageFile } from './images.mjs';
 import { exploreFile, keepExploreImage, makeExploreImages } from './explore-images.mjs';
 import { createBearerVerifier, mountLocalServe, supabaseConnectionFor } from './local-serve.mjs';
 import { deliveryUrlOf, fetchImageCapped } from './fetch-image.mjs';
 import { extractStoryWorldSummary } from './chat-tools/fill-fields.mjs';
 import { foldCharacters, parentPlaces } from './tool-helpers.mjs';
-import { createWaveApprovals } from './waves.mjs';
+import { createWaveApprovals, prepareWaveItems as prepareItems } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
@@ -1284,12 +1285,14 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     },
     checkIdentities: true,
     // A wave runs at once: no price approval (the cost is information, cost_info). The chat's wave request and review redo call this.
-    runWave: async ({ project_id, workspace_id, wave_id }) => {
+    // provider: the one the person named for this wave; left out, the account's selection (provider-choice.mjs).
+    runWave: async ({ project_id, workspace_id, wave_id, provider }) => {
       const started = Date.now();
-      const body = { project_id: project_id ?? project, workspace_id, wave_id };
+      const body = { project_id: project_id ?? project, workspace_id, wave_id, ...(provider ? { provider } : {}) };
       const out = await waves.run(person, body);
-      await afterWaveApproved(person, body, out, started);
-      return out;
+      // The chat waits for the first item's prepare, so a provider refusal comes back to it with the fix in words.
+      const first = await afterWaveApproved(person, body, out, started);
+      return first?.fix ? { ...out, outcome: 'failed', error: first.code, fix: first.fix } : out;
     },
     approveStoryboard: ({ project_id, workspace_id, storyboard_id, ...rest }) => media.call('approve_storyboard', { project_id: project_id ?? project, workspace_id, ['bo' + 'ard']: storyboard_id ?? rest['bo' + 'ard'] }).then(r => r?.structuredContent ?? r),
     storyContext: () => getProjectStoryContext(person, project),
@@ -1758,47 +1761,34 @@ app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
 // external agent through ctx.runWave. Payment does not gate or track waves (Nik, audit B2): no payer check runs
 // before a preview or a press, and no wallet hold is made when one lands - generation runs on the person's own
 // connected services through Morpheus Wire, and the estimate stays information only (cost_info).
-const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
+// The provider every item runs on: the one named on the request, else the person's selection in the provider picker (studio_prefs.payer).
+const waves = createWaveApprovals({
+  call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)),
+  providerOf: async (person, named) => resolveProvider(named, (await prefs.get(person.id)).payer),
+});
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
-/**
- * A wave's item keys (`<node>:<route>`) read from its table when the result carries no structured items: each row is
- * "<node> · <label> | <route> | ...". Loop 8: read_wave came back with the table only, so nothing was prepared.
- */
-function waveTableItems(table) {
-  return String(table ?? '').split('\n').map(l => l.split('|').map(c => c.trim()))
-    .filter(c => c.length >= 4 && /^[a-z0-9_]+ · /.test(c[1]) && /^[a-z0-9_]+$/.test(c[2]))
-    .map(c => { const parts = c[1].split(' · '); const tp = parts[2]?.split(/\s+/)[0]; return parts[0] + ':' + c[2] + (tp && /^[a-z0-9_]+$/.test(tp) ? ':' + tp : ''); });
-}
-/** Prepares every item of an approved wave in Morpheus Wire (keyed per item, so a repeat prepares nothing twice). */
-async function prepareWaveItems(person, project_id, wave_id, { payer = 'wallet' } = {}) {
-  if (!project_id) return;
-  const tools = mediaTools(person, mcp);
-  const read = await tools.call('read_wave', { project_id, wave_id });
-  const items = read?.structuredContent?.items ?? read?.items ?? waveTableItems(read?._meta?.returnDisplay ?? read?.structuredContent?._meta?.returnDisplay);
-  for (const it of items) {
-    const item = it?.key ?? it;
-    if (typeof item !== 'string') continue;
-    // A refused item is logged with its code (loop 8: every cast sheet was refused, preset_field_missing, and nothing said so).
-    const r = await tools.call('prepare_wave_item', { project_id, wave_id, item, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), idempotency_key: ('prep_' + wave_id + '_' + item).replace(/[^a-z0-9_]/gi, '_').slice(0, 100) })
-      .catch(e => ({ isError: true, structuredContent: { code: e?.message } }));
-    if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
-  }
+/** Prepares an approved wave's items on its provider (waves.mjs prepareWaveItems). */
+function prepareWaveItems(person, project_id, wave_id, { provider = 'wallet' } = {}) {
+  return prepareItems({ tools: mediaTools(person, mcp), project_id, wave_id, provider });
 }
 /** After a wave is approved (or run): its items are prepared. No cost record and no wallet hold: payment is not
  * tracked on waves (Nik, audit B2) - it returns only once the whole flow works end to end. */
 async function afterWaveApproved(person, body, out) {
   // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
   // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
-  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined);
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) {
+    return prepareWaveItems(person, body?.project_id ?? out.project_id, out.wave_id, { provider: out.provider }).catch(() => null);
+  }
+  return null;
 }
 app.post('/studio-api/waves/approve', route(async (req, res) => {
   const person = await personFor(req);
   const started = Date.now();
   const out = await waves.approve(person, req.body || {});
-  await afterWaveApproved(person, req.body || {}, out, started);
-  res.json(out);
+  const first = await afterWaveApproved(person, req.body || {}, out, started);
+  res.json(first?.fix ? { ...out, outcome: 'failed', error: first.code, fix: first.fix } : out);
 }));
 
 // Chat images (studio/images.mjs): GPT Image 2.5 Flare. The saved payer decides the billing and the account: the wallet is
@@ -1813,10 +1803,9 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
 }));
 // The saved payer and whether it can serve this person now. Wallet: the business key is set. Higgsfield: the person has
 // connected Higgsfield through Morpheus Wire. The business key never stands in for a person's own account.
-// A cast edit names its payer (images.mjs CAST_EDIT: always the person's own Higgsfield account); every other card reads the saved choice.
-const imagePayer = async (user, person, { payer: named } = {}) => {
-  const saved = await prefs.get(user);
-  const payer = (named && saved.payer !== 'wallet') ? named : saved.payer;
+// Every card, the cast edit included, runs on the provider selected in the account (chat-13, D2).
+const imagePayer = async (user, person) => {
+  const { payer } = await prefs.get(user);
   if (payer !== 'higgsfield') return { payer, usable: Boolean(env.HIGGSFIELD_API_KEY || env.REPLICATE_API_TOKEN) };
   return { payer, usable: Boolean(person) && (await higgsfieldStatus(person)).connected };
 };

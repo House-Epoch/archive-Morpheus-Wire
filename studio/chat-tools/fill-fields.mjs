@@ -17,6 +17,7 @@ export const FILL_STEPS = [
   'Never say ids, levels or field names. Background work stays silent.',
 ].join('\n');
 import { needProject, obj, sa } from '../tool-helpers.mjs';
+import { providerFix } from '../provider-choice.mjs';
 
 const ACTIONS = ['check', 'explore', 'write', 'receipt'];
 const OPTIONS_MAX = 4;
@@ -1055,8 +1056,12 @@ async function explore(ctx, project, a) {
     }
   } catch (err) {
     if (castEdit) {
+      // A refusal about the account's selected provider comes back with its fix in words (provider-choice.mjs).
       if (err?.code === 'payer_not_connected' || /payer_not_connected/.test(String(err?.message))) {
-        return { ...about, tell: 'Not edited: edits run on the person’s own Higgsfield account, which is not connected. Nothing was charged. Ask them to connect Higgsfield.' };
+        return { ...about, tell: 'Not edited: ' + providerFix('not_connected', 'higgsfield') };
+      }
+      if (/runway_not_supported_yet/.test(String(err?.code ?? '') + ' ' + String(err?.message ?? ''))) {
+        return { ...about, tell: 'Not edited: ' + providerFix('not_supported', 'runway') };
       }
       // Morpheus Wire's own reason rides along (images.mjs keeps it as .code), so a refusal can be traced from the chat record.
       const reason = typeof err?.code === 'string' && err.code && err.code !== err?.message ? ` (${err.code.slice(0, 60)})` : '';
@@ -1078,8 +1083,6 @@ async function explore(ctx, project, a) {
       ...(anthology?.summary ? { anthology_demographics: anthology.summary } : {}),
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
-    // A character picture edit runs at once; its cost is information only.
-    ...(castEdit ? { cost_info: { credits: 1.5, payer: 'higgsfield' } } : {}),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
     ...(warnings.length ? { warnings, readiness } : {}),
     tell: (ctx?.external === true ? (type === 'style' ? 'Here is the style reference picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to use this style, lock it with cover (action "style_ref", explore_id).' : 'Here is the picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to keep it, link it to its node with media (action "link", explore_id, role "icon").') : type === 'style'

@@ -192,17 +192,17 @@ test('higgsfield picked and Morpheus says not connected when the card is frozen:
   assert.equal(mw.count('execute_provider_job'), 0);
 });
 
-test('higgsfield picked but not usable at the press: approve refuses with payer_not_connected and runs nothing', async () => {
+// chat-13 (D3): the press is not re-checked against the account; the frozen job runs and only the provider itself can refuse it.
+test('higgsfield card: a changed connection is not re-checked at the press; the frozen job runs on Morpheus Wire, no wallet hold', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-nc-'));
   const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
   const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', mwStub: mw });
   const v = await ready.images.request('u1', base, { person: 'P' });
-  ready.state.usable = false; // the person's Higgsfield connection is gone before the press
-  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH })), { code: 'payer_not_connected', status: 409 });
-  assert.equal(mw.count('execute_provider_job'), 0);
-  assert.equal(stub.submits().length, 0);
+  ready.state.usable = false;
+  await ready.images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
+  await ready.images.jobOf(v.image_id);
+  assert.equal(mw.count('execute_provider_job'), 1);
   assert.equal(wallet.calls.hold.length, 0);
-  assert.equal((await ready.images.get('u1', v.image_id)).status, 'awaiting_approval');
 });
 
 test('higgsfield picked and the connection is lost before dispatch: failed with no charge, never collected', async () => {
@@ -267,17 +267,16 @@ test('higgsfield picked with no job route set: refused before any card, nothing 
   assert.equal(mw.calls.length, 0);
 });
 
-test('the payer changed after the card was shown: approve refuses with payer_changed, nothing moves', async () => {
+test('a selection changed after the card was shown never refuses the press (no payer_changed): the card runs as made', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-pc-'));
   const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw();
   const { images, state } = await imagesWith({ dir, stub, wallet, payer: 'wallet', mwStub: mw });
   const v = await images.request('u1', base);
   state.payer = 'higgsfield';
-  assert.deepEqual(await codeOf(images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_changed', status: 409 });
-  assert.equal(wallet.calls.hold.length, 0);
-  assert.equal(stub.submits().length, 0);
+  assert.equal((await images.approve('u1', v.image_id, { person: 'p1' })).status, 'running');
+  await images.jobOf(v.image_id);
+  assert.equal(stub.submits().length, 1);
   assert.equal(mw.calls.length, 0);
-  assert.equal((await images.get('u1', v.image_id)).status, 'awaiting_approval');
 });
 
 test('the readiness check receives the person, so it can read their own connection', async () => {
@@ -431,7 +430,7 @@ test('the Higgsfield card route defaults to studio_image (a real paid Morpheus W
   assert.deepEqual(jobRouteFrom({ STUDIO_HF_IMAGE_ROUTE: 'comic_page', STUDIO_HF_IMAGE_TOOL: 'edit_image' }), { route: 'comic_page', tool: 'edit_image' });
 });
 
-// ---- waves: the payer gate runs before any press
+// ---- waves: the account's selected provider rides along; nothing gates the press (chat-13, D2/D3)
 
 const WS = 'ws_main';
 const PROJECT = 'project_abc123';
@@ -440,7 +439,7 @@ const HASH = 'f0'.repeat(32);
 const body = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE };
 const A = { id: 'alice' };
 
-function waveSetup(payerState) {
+function waveSetup(state) {
   const calls = [];
   const argsOf = {};
   const saved = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE, manifest_hash: HASH, version: 3, state: 'pending_approval', estimate_credits: 6, items: [] };
@@ -452,90 +451,65 @@ function waveSetup(payerState) {
     if (name === 'story_atom_press') { saved.state = 'approved'; return { structuredContent: { ok: true } }; }
     throw new Error('unexpected ' + name);
   };
-  const payerCheck = async () => {
-    if (payerState.payer === 'higgsfield' && !payerState.connected) throw Object.assign(new Error('payer_not_connected'), { status: 409 });
-    return payerState.payer;
-  };
-  const waves = createWaveApprovals({ call, payerCheck });
+  const waves = createWaveApprovals({ call, providerOf: async (person, named) => named ?? state.selected });
   return { waves, calls, argsOf, count: name => calls.filter(c => c === name).length };
 }
 
-test('waves: wallet picked passes through unchanged and the press runs once', async () => {
-  const t = waveSetup({ payer: 'wallet' });
-  const p = await t.waves.preview(A, body);
-  assert.equal(p.payer, 'wallet');
+test('waves: the wallet selected passes through and the press runs once', async () => {
+  const t = waveSetup({ selected: 'wallet' });
+  assert.equal((await t.waves.preview(A, body)).provider, 'wallet');
   const v = await t.waves.approve(A, body);
   assert.equal(v.outcome, 'approved');
   assert.equal(t.count('story_atom_press'), 1);
   t.waves.close();
 });
 
-test('waves: higgsfield picked and connected presses once and reports the payer', async () => {
-  const t = waveSetup({ payer: 'higgsfield', connected: true });
+test('waves: higgsfield selected presses once and reports the provider; no payer goes to the approval', async () => {
+  const t = waveSetup({ selected: 'higgsfield' });
   await t.waves.preview(A, body);
   const v = await t.waves.approve(A, body);
-  assert.equal(v.payer, 'higgsfield');
+  assert.equal(v.provider, 'higgsfield');
+  assert.equal(t.count('story_atom_press'), 1);
+  assert.equal('payer' in t.argsOf.story_atom_approve, false);
+  t.waves.close();
+});
+
+test('waves: a selection changed between preview and approve still presses (no payer_changed)', async () => {
+  const state = { selected: 'higgsfield' };
+  const t = waveSetup(state);
+  await t.waves.preview(A, body);
+  state.selected = 'wallet';
+  const v = await t.waves.approve(A, body);
+  assert.equal(v.outcome, 'approved');
+  assert.equal(v.provider, 'wallet');
   assert.equal(t.count('story_atom_press'), 1);
   t.waves.close();
 });
 
-test('waves: the chosen payer is sent to Morpheus with the approval request', async () => {
-  const t = waveSetup({ payer: 'higgsfield', connected: true });
-  await t.waves.preview(A, body);
-  assert.equal(t.argsOf.story_atom_approve.payer, 'higgsfield');
-  t.waves.close();
-});
-
-test('waves: higgsfield picked but disconnected before approve: payer_not_connected, no press', async () => {
-  const state = { payer: 'higgsfield', connected: true };
-  const t = waveSetup(state);
-  await t.waves.preview(A, body);
-  state.connected = false;
-  await assert.rejects(t.waves.approve(A, body), { message: 'payer_not_connected', status: 409 });
-  assert.equal(t.count('story_atom_press'), 0);
-  t.waves.close();
-});
-
-test('waves: higgsfield picked and disconnected at preview: no ticket is minted', async () => {
-  const t = waveSetup({ payer: 'higgsfield', connected: false });
-  await assert.rejects(t.waves.preview(A, body), { message: 'payer_not_connected' });
-  assert.equal(t.count('story_atom_approve'), 0);
-  t.waves.close();
-});
-
-test('waves: a payer changed between preview and approve is refused with payer_changed, no press', async () => {
-  const state = { payer: 'higgsfield', connected: true };
-  const t = waveSetup(state);
-  await t.waves.preview(A, body);
-  state.payer = 'wallet';
-  await assert.rejects(t.waves.approve(A, body), { message: 'payer_changed', status: 409 });
-  assert.equal(t.count('story_atom_press'), 0);
-  t.waves.close();
-});
-
-// Nik 2026-10-30 (option A, "1.a."): a cast picture edit is a card on Morpheus Wire's cast_edit route, always paid on the person's own
-// Higgsfield account (even when their saved payer is the wallet), always 1:1, with the character's picture and the style sheet as inputs.
-test('cast edit: frozen on cast_edit at 1:1 with its two pictures, paid on the person\'s Higgsfield whatever the saved payer', async () => {
+// Nik 2026-10-30 (option A, "1.a."): a cast picture edit is a job on Morpheus Wire's cast_edit route, always 1:1, with the character's picture
+// and the style sheet as inputs. chat-13 (D2): it runs on the provider selected in the account - here the Morpheus Wallet, so no provider.
+test('cast edit: frozen on cast_edit at 1:1 with its two pictures, on the account\'s selected provider (wallet: no provider, no hold)', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-ce-'));
   const stub = stubFetch(), wallet = fakeWallet(), mw = stubMw(), pressed = stubPress({ mw });
   const asked = [];
-  // The saved payer is the wallet; a cast edit names its payer (server.mjs imagePayer).
-  const payerOf = async (user, person, named = {}) => { asked.push(named); return { payer: named.payer ?? 'wallet', usable: true }; };
+  // The saved selection is the wallet; a cast edit reads it like every card (server.mjs imagePayer).
+  const payerOf = async (user, person, named) => { asked.push(named); return { payer: 'wallet', usable: false }; };
   const images = createImages({ dir, wallet, higgsfield: higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl }), mw: mw.mw, jobRoute: ROUTE, press: pressed.press, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
   const pics = ['media_' + 'a'.repeat(32), 'media_' + 'b'.repeat(32)];
   // The style sheet is linked in a tag role, so it names its node; a fresh sketch upload names none.
   const v = await images.request('u1', { ...base, aspect_ratio: CAST_EDIT.aspect_ratio, reference_media_ids: [pics[0], { media_id: pics[1], node: 'media_style_look' }], route: CAST_EDIT.route }, { person: 'P' });
-  assert.deepEqual([v.payer, v.route, v.status], ['higgsfield', 'cast_edit', 'awaiting_approval']);
+  assert.deepEqual([v.payer, v.route, v.status], ['wallet', 'cast_edit', 'awaiting_approval']);
   const prep = mw.calls[0].args;
+  assert.equal('provider' in prep, false, 'the Morpheus Wallet: Morpheus Wire\'s own hosted route');
   assert.deepEqual([prep.route, prep.tool, prep.arguments.params.aspect_ratio], ['cast_edit', 'generate_image', '1:1']);
   assert.deepEqual(prep.inputs, [{ role: 'image_references', media_id: pics[0] }, { role: 'image_references', media_id: pics[1], node: 'media_style_look' }],
     'image 1 the character, image 2 the style sheet under its node');
   assert.equal((await codeOf(images.request('u1', { ...base, reference_media_ids: [{ media_id: pics[0], node: 'bad node!' }], route: CAST_EDIT.route }, { person: 'P' }))).code, 'invalid_references');
-  await images.approve('u1', v.image_id, { person: 'P', manifest_hash: CARD_HASH });
+  await images.approve('u1', v.image_id, { person: 'P' });
   await images.jobOf(v.image_id);
   assert.equal((await images.get('u1', v.image_id)).status, 'done');
-  assert.ok(asked.every(n => n.payer === 'higgsfield'), 'request and press both read the Higgsfield account');
-  assert.equal(wallet.calls.hold.length, 0, 'never the wallet');
+  assert.ok(asked.every(n => n === undefined), 'no payer is named for a cast edit');
+  assert.equal(wallet.calls.hold.length, 0, 'no wallet hold');
   // Only the cast edit route may be named, and it is square.
   assert.equal((await codeOf(images.request('u1', { ...base, route: 'storyboard' }, { person: 'P' }))).code, 'invalid_route');
   assert.equal((await codeOf(images.request('u1', { ...base, aspect_ratio: '16:9', route: CAST_EDIT.route }, { person: 'P' }))).code, 'invalid_aspect_ratio');

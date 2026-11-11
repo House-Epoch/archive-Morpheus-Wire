@@ -398,7 +398,8 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.doesNotMatch(s, /story-atom, morpheus-agents/);
   assert.match(SYSTEM(P, []), /read_skill names: none available\./);
   assert.match(s, /verbatim/);
-  assert.match(s, /No budget, balance check or price approval: paid steps run when asked, on the best payer — the person's Higgsfield credits when they are connected, else the wallet\. A known cost is cost_info only; the provider refusing is the only stop\./);
+  assert.match(s, /Nothing waits on a price or an approval: a yes in words or your own call starts it\. Media runs on the provider selected in the person's account, or one they name \(a connected provider or the Morpheus Wallet\)\. A provider refusal is the only stop: say the fix\./);
+  assert.doesNotMatch(s, /best payer|payer|balance check|Higgsfield credits/i);
   // One image path: the low-quality sketches (EJ). The paid single-image tool is gone.
   assert.doesNotMatch(s, /generate_image|image_status/);
   assert.match(SYSTEM(null, []), /No project is open/);
@@ -463,14 +464,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-12 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-12');
+test('PROMPT_VERSION is chat-13 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-13');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-12');
+  assert.equal(rec.prompt_version, 'chat-13');
 });
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
@@ -741,9 +742,10 @@ test('check guard: does not fire for a note that is not a correction', async () 
   assert.equal(recorded.filter(r => r.kind === 'check_guard').length, 0);
 });
 
-test('SYSTEM: spending runs with no budget or price approval (the best-payer statement, chat-12)', () => {
+test('SYSTEM: nothing waits on a price or approval, and media runs on the account\'s selected provider (chat-13)', () => {
   const s = SYSTEM(P, []);
-  assert.match(s, /No budget, balance check or price approval: paid steps run when asked, on the best payer — the person's Higgsfield credits when they are connected, else the wallet\. A known cost is cost_info only; the provider refusing is the only stop\./);
+  assert.match(s, /Nothing waits on a price or an approval: a yes in words or your own call starts it\. Media runs on the provider selected in the person's account, or one they name \(a connected provider or the Morpheus Wallet\)\. A provider refusal is the only stop: say the fix\./);
+  assert.doesNotMatch(s, /best payer|payer|balance check|Higgsfield credits/i);
   assert.doesNotMatch(s, /you never approve|a chat "yes" is not approval/i);
 });
 
@@ -932,8 +934,9 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Never call a choice the person has not stated noted or set\./);
   assert.match(s, /What they said wins over the script and your proposals: never re-ask or contradict it\./);
-  // Audit B1-B3 (Nik): presses are conversational; only a held result (a Studio notice turn) still waits for a card.
-  assert.match(s, /"press Approve" only for a held build; else act on their yes in words\./);
+  // Audit B1-B3, chat-13 D3 (Nik): presses are conversational; a yes in words is the press, buttons are optional.
+  assert.match(s, /Buttons optional: a yes in words is the press - run the tool, never wait for a card\./);
+  assert.doesNotMatch(s, /press Approve/);
   assert.match(s, /graph, held, pipeline, node, time-point counts/);
   // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
   assert.match(s, /2 WORKSPACE: what we make \(the output they named\), its scope and shape \(aspect\); set it first, even while the story builds\./);

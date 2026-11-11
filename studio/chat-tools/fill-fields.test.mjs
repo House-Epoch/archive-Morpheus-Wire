@@ -1036,7 +1036,7 @@ test('cast edit: no price press is needed: a typed change, an unpaid Not this, o
     assert.equal(out.ready, undefined, JSON.stringify(setup));
     assert.equal(calls.castEdit.length, 1, JSON.stringify(setup));
     assert.equal(calls.explore.length, 0, JSON.stringify(setup));
-    assert.deepEqual(out.cost_info, { credits: 1.5, payer: 'higgsfield' });
+    assert.equal(out.cost_info, undefined, 'no payment tracking (chat-13, D3)');
   }
 });
 
@@ -1070,7 +1070,7 @@ test('cast edit: a fresh picture stays on Z-Image with no press; a person withou
   assert.equal(fresh.calls.explore[0][0].first_base, true, 'first-base Z-Image');
   const off = castEditCtx({ said: paidPress, castEdit: async () => { throw Object.assign(new Error('payer_not_connected'), { status: 409 }); } });
   const out = await tool.handler(off.ctx, { action: 'explore', node: 'character_mei' });
-  assert.match(out.tell, /not connected\. Nothing was charged/);
+  assert.match(out.tell, /not connected.*Connectors page/);
   assert.equal(out.explore, undefined);
 });
 

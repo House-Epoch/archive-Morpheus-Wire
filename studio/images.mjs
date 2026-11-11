@@ -143,8 +143,9 @@ export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinkin
  * hold); the route's real price is recorded beside it as cost_credits, so charging can be switched on without a new route.
  */
 /**
- * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking,
- * always paid on the person's own Higgsfield account whatever their saved payer, and approved by the card's "Make this change" press.
+ * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking.
+ * chat-13 (Nik, D2): it runs as a Morpheus Wire job on the provider selected in the person's account - provider 'higgsfield' for
+ * their Higgsfield account, no provider (Morpheus Wire's own hosted route) for the Morpheus Wallet - never moved to another route.
  */
 export const CAST_EDIT = Object.freeze({ route: 'cast_edit', tool: 'generate_image', aspect_ratio: '1:1' });
 
@@ -390,11 +391,11 @@ export function createImages({
       okUser(user);
       const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [], route: cardRoute = null } = opts;
       if (cardRoute !== null && cardRoute !== CAST_EDIT.route) throw bad('invalid_route');
-      // A cast edit is paid on the person's own Higgsfield account, never the wallet (CAST_EDIT).
+      // A cast edit is a Morpheus Wire job on the account's selected provider (CAST_EDIT); the wallet's job needs no business key.
       const castEdit = cardRoute === CAST_EDIT.route;
       if (castEdit && aspect_ratio !== CAST_EDIT.aspect_ratio) throw bad('invalid_aspect_ratio');
-      const { payer, usable } = await payerOf(user, person, castEdit ? { payer: 'higgsfield' } : {});
-      payerRoute(payer, { usable });
+      const { payer, usable } = await payerOf(user, person);
+      if (!(castEdit && payer === 'wallet')) payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
@@ -411,7 +412,7 @@ export function createImages({
         reference_media_ids: refs.map(r => r.media_id), credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
-      if (payer === 'higgsfield' || (!higgsfield && typeof mw === 'function')) {
+      if (castEdit || payer === 'higgsfield' || (!higgsfield && typeof mw === 'function')) {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
         // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
@@ -462,14 +463,12 @@ export function createImages({
       const rec = await load(user, id);
       // Only the card's owner presses it: the session person must be the person the card belongs to.
       if (person && typeof person === 'object' && person.id !== rec.user) throw fail(404, 'not_found');
-      // The payer is read before the status check below, which then runs synchronously with the status change.
-      const { payer, usable } = await payerOf(user, person, rec.route === CAST_EDIT.route ? { payer: 'higgsfield' } : {});
-      const route = payerRoute(payer, { usable });
+      // The card runs on the provider it was made for: a changed selection never refuses the press (chat-13, D3). A frozen
+      // Morpheus Wire job carries its provider and holds nothing; only a direct (Flare) wallet card keeps its passive hold.
+      const route = { payer: rec.payer || 'wallet', wallet: !rec.job_id && (rec.payer || 'wallet') === 'wallet' };
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
-      // The card the person approved named one payer; a changed choice needs a new card, not this approval.
-      if ((rec.payer || 'wallet') !== route.payer) throw fail(409, 'payer_changed');
       // The press approves the manifest the person was shown; a different or missing hash is a different card.
-      if (route.payer === 'higgsfield' && manifest_hash !== rec.manifest_hash) throw fail(409, 'card_changed');
+      if (rec.payer === 'higgsfield' && manifest_hash !== rec.manifest_hash) throw fail(409, 'card_changed');
       rec.status = 'running'; // synchronous with the check above: a second approve cannot slip in
       people.set(id, person);
       try {
