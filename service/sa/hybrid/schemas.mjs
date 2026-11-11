@@ -11,7 +11,7 @@ export const roster_people = mk('roster_people', { people: arr(obj({ name: S, ki
 export const roster_places = mk('roster_places', { buildings: arr(obj({ building: S, scale: en('region', 'settlement', 'building', 'vehicle', 'open ground'), int_ext: en('INT', 'EXT', 'INT/EXT'), first_tp: S, walls: { anyOf: [walls, { type: 'null' }] },
   rooms: arr(obj({ room: S, int_ext: en('INT', 'EXT', 'INT/EXT'), first_tp: S, walls })) })) });
 export const lane_pool = mk('lane_pool', { lanes: arr(obj({ name: S, period: S, order: I, kind: en('main', 'flashback', 'flashforward', 'dream', 'memory', 'frame', 'parallel', 'other'), first_tp: S })) });
-export const time_graph = mk('time_graph', {
+const timeGraphProps = {
   tp: S,
   location: { anyOf: [obj({ handle: N, new_place: { anyOf: [obj({ room: S, building_handle: N, new_building: N }), { type: 'null' }] }, int_ext: en('INT', 'EXT', 'INT/EXT', 'unknown') }), { type: 'null' }] },
   characters: arr(obj({ handle: N, new_entry: { anyOf: [obj({ slug: S, name: S }), { type: 'null' }] }, kind: en('person', 'group', 'animal'), count: { type: ['integer', 'null'] }, on_screen: B, speaks: B, doing: S })),
@@ -23,7 +23,10 @@ export const time_graph = mk('time_graph', {
   camera: obj({ shot: en('wide', 'medium', 'close', 'insert', 'over the shoulder', 'pov', 'aerial'), angle: en('eye level', 'high', 'low', 'overhead'), move: en('static', 'pan', 'tilt', 'track', 'push in', 'pull out', 'handheld', 'crane'), subject: N }),
   narrative_voice: N,
   story_time: S,
-});
+};
+export const time_graph = mk('time_graph', timeGraphProps);
+// One call answers a small batch of time points (audit #7): the same per-moment shape, one entry per asked tp.
+export const time_graph_batch = mk('time_graph_batch', { answers: arr(obj(timeGraphProps)) });
 export const grouped_a = mk('grouped_a', { space: obj({ name: S, reach: S, quote: S }), genre: arr(item), theme: arr(item), setting: arr(item), era: arr(item), principles: arr(item), tone: arr(item) });
 export const grouped_b = mk('grouped_b', { world: arr(item), existence: arr(item), advancements: arr(item) });
 export const grouped_c = mk('grouped_c', { events: arr(obj({ name: S, summary: S, time_points: S, involves: arr(S), quote: S })) });

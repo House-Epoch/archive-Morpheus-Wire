@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-// The canonical operator flow (skill/OPERATOR-FLOW.md) leads every initialize text.
+// The canonical operator flow (skill/OPERATOR-FLOW.md) leads the full on-demand instruction text.
 const OPERATOR_FLOW = readFileSync(new URL('../../skill/OPERATOR-FLOW.md', import.meta.url), 'utf8').trim();
+// What initialize itself carries (audit #8): the same short CONNECT text the direct host sends (skill/CONNECT.md,
+// at most ~1.5 KB), plus the outside-host approval line. Everything longer - operator flow, Studio body, full
+// skill - is served on demand through get_skill / story_atom_skill / get_workflow_contract, never at connect.
+const CONNECT_TEXT = readFileSync(new URL('../../skill/CONNECT.md', import.meta.url), 'utf8').trim();
+const CONNECT_OUTSIDE_HOST = 'Outside hosts: there are no Studio cards or buttons. Approvals are conversational - story_atom_approval approve (delegated_in_chat:true accepted) or present/confirm - and no price ever blocks. Full instructions on demand: get_skill.';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const visible = tool => tool._meta?.['openai/visibility'] !== 'private'
@@ -95,18 +100,19 @@ export function createHostInstructions({ url, serviceToken, fetchImpl = fetch, n
       'Studio operation map: ' + JSON.stringify(map),
       'Native media name map: ' + JSON.stringify(media),
     ].join('\n');
+    // No string-replace patching of the Studio body (audit #8): the OVERRIDES section in the adaptation above is
+    // the one place outside-host differences live, and it states that it wins wherever the bodies below differ.
+    // The legacy skill text keeps only its terminology normalization: service token slices are not 25-word slices,
+    // and a delegated chat yes is an approval on outside hosts.
     const legacy = skill.replace(/25-word/g, 'service-sliced').replace(/25 words/g, 'the service-defined token slice').replace(/A chat "yes" is never approval to spend credits\./g,
       'An unrelated or blanket chat yes never approves spending; saved-wave approval is the person present/confirm with the canonical presented estimate, or the agent approve action when the person delegated it in the chat.');
-    const studioBody = doc ? doc.content
-      .replace('Only its Approve button counts; you never approve; a chat "yes" is not approval.', 'In Web Studio its Approve button counts; on chat hosts approve via story_atom_approval (action: "approve", delegated_in_chat: true) or present/confirm.')
-      .replace('Picture cards save on their own Approve; never save a picture for the person.', 'In Web Studio picture cards save on their own Approve; on chat hosts show the picture with its 7-day link (display.markdown on ChatGPT, display.link_markdown on Claude) and link/save it when the person wants it.')
-      .replace('Never show or describe the internal frame sheets.', 'On external chat hosts, show every picture, storyboard frame and director board with its 7-day link (display.markdown on ChatGPT, display.link_markdown on Claude).') : 'The full Studio instructions are unavailable. Report that limit; do not claim Studio parity.';
+    const studioBody = doc ? doc.content : 'The full Studio instructions are unavailable. Report that limit; do not claim Studio parity.';
     const text = [OPERATOR_FLOW, adaptation, studioBody,
       'STORY ATOM SERVICE PROCEDURE (MCP bindings above govern tool names and approvals)', legacy,
       'Instruction receipt: ' + JSON.stringify(receipt),
       state.status !== 'current' ? 'The Studio instruction source is not current; read get_workflow_contract before starting guided production and report the source limit if it remains unavailable.' : '',
     ].filter(Boolean).join('\n\n');
-    return { text, studio_policy: receipt, available_tools: available, studio_tool_map: map, media_tool_name_map: media,
+    return { text, connectText: [CONNECT_TEXT, CONNECT_OUTSIDE_HOST].join('\n\n'), studio_policy: receipt, available_tools: available, studio_tool_map: map, media_tool_name_map: media,
       studio_skills: doc?.skill_catalog || [] };
   }
   async function readSkill(name) {

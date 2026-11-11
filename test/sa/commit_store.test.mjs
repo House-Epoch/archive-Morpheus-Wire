@@ -374,6 +374,7 @@ test('a save the base rejects says why: log and readback carry status and detail
   assert.deepEqual(Object.keys(store.stats().apply_errors), [P]);
   assert.equal(persistenceError(first).persistence_error.message,
     `The graph is built but its save to the database is being rejected: ${LANE_DETAIL}. It will retry; a schema or migration fix is needed.`);
+  assert.match(persistenceError(first).persistence_error.next_action, /story_atom_graph_save_recover/);
   assert.deepEqual(persistenceError({ ...first, apply_error: { ...first.apply_error, attempts: 2 } }), {}, 'not before the third failed attempt');
 
   while (applyAttempts(store, P) <= first.apply_error.attempts) await sleep(2);
@@ -426,6 +427,48 @@ test('story_atom_run tells the agent why a built graph is still persistence_pend
   const readback = await callTool({ store }, user, 'story_atom_graph_readback', { project_id });
   assert.equal(readback.status, 'saved');
   assert.equal(readback.persistence_error, undefined);
+});
+
+test('graph_save_recover: orphaned durable commits (no applier running in this process) are applied by an agent call', async () => {
+  const raw = strictMemory();
+  const dying = createCommitStore({ base: crashingBase(raw), retryDelayMs: () => 60000 });
+  await dying.insert('sa_projects', { id: P, name: 'Orphan', owner_id: 'user_orphan' });
+  await dying.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await dying.insert('sa_time_points', { project_id: P, id: 'time_point_0001', order: 1, text: 't', source_span: {} });
+  assert.ok((await graphRuns(raw)).every(r => r.job === 0), 'durable, not applied');
+  assert.equal((await raw.list('sa_nodes', { project_id: P })).length, 0);
+
+  // A new store over the same base, without its start-up recover(): readback can only report pending today.
+  const alive = createCommitStore({ base: raw });
+  const before = await alive.canonicalGraphReadback(P, { waitMs: 5 });
+  assert.equal(before.status, 'pending');
+
+  const out = await callTool({ store: alive }, 'user_orphan', 'story_atom_graph_save_recover', { project_id: P });
+  assert.equal(out.recovery.outcome, 'applied');
+  assert.ok(out.recovery.records > 0);
+  assert.equal(out.status, 'saved');
+  assert.equal(out.graph_status, 'satisfied');
+  assert.match(out.next_action, /saved and readable/);
+  assert.equal(out.counts.nodes, 1);
+  assert.equal(out.counts.time_points, 1);
+  assert.ok((await graphRuns(raw)).every(r => r.job === 1));
+});
+
+test('graph_save_recover: a sleeping retry loop is woken instead of waiting out its backoff', async () => {
+  const { base, accept } = rejectingBase();
+  const store = createCommitStore({ base, retryDelayMs: () => 60000 });
+  await store.insert('sa_projects', { id: P, name: 'Sleeping', owner_id: 'user_sleep' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.insert('sa_time_points', { project_id: P, id: 'time_point_0001', order: 1, text: 't', source_span: {}, lane: 'main' });
+  while (applyAttempts(store, P) < 1) await sleep(2);
+  accept();
+  const t0 = Date.now();
+  const out = await store.recoverProject(P);
+  assert.equal(out.outcome, 'already_retrying');
+  assert.equal(out.woken, true);
+  await flushHeld(store);
+  assert.ok(Date.now() - t0 < 5000, 'the wake cut the 60s backoff');
+  assert.equal((await store.canonicalGraphReadback(P)).status, 'saved');
 });
 
 test('onCommit fires once per durable commit; an excluded project goes straight to base with no sa_runs rows', async () => {

@@ -408,7 +408,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
       if(!m||m.id===undefined)continue;
       const result=(value)=>out.push({jsonrpc:'2.0',id:m.id,result:value});
       try {
-        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:(await instructionState(who)).text+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
+        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:((await instructionState(who)).connectText ?? (await instructionState(who)).text)+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[],studio=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}

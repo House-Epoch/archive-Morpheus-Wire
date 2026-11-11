@@ -300,6 +300,7 @@ test('retired Studio operations are truthful across MCP initialize, contract, an
   assert.deepEqual(listed.find(t=>t.name==='morpheus_plan_trailer').inputSchema,nativePlanner.inputSchema);
   assert.ok(!listed.some(t=>t.name.startsWith('studio_')));
   assert.doesNotMatch(initialize.instructions,/studio_(?:workspace|write_api|get_capabilities)/);
+  assert.ok(initialize.instructions.length < 2048, 'initialize carries the short CONNECT text only; full instructions stay on demand (get_skill), got ' + initialize.instructions.length);
   const contract=(await bridge(x.headers,{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'get_workflow_contract',arguments:{}}})).body.result.structuredContent;
   assert.equal(contract.studio_operations.status,'removed');
   assert.ok(contract.available_tools.includes('morpheus_plan_trailer'));

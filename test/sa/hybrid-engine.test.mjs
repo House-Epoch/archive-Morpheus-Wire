@@ -30,10 +30,10 @@ const answer = task => {
     case 'grouped_b': return single(grouped(['world', 'existence', 'advancements']));
     case 'grouped_c': return single({ events: [{ name: 'e', summary: 's', time_points: '0001-0004', involves: ['P01'], quote: 'q' }] });
     case 'time_of_day': return single({ time_of_day: [{ starts_tp: '0001', time_of_day: 'morning', basis: 'stated', quote: 'q' }] });
-    case 'time_graph': return { tp: task.match(/time point: (\d+)/)[1], location: { handle: 'L02', new_place: null, int_ext: 'INT' },
+    case 'time_graph': return { answers: task.match(/time points: ([\d, ]+)/)[1].split(',').map(s => s.trim()).filter(Boolean).map(tp => ({ tp, location: { handle: 'L02', new_place: null, int_ext: 'INT' },
       characters: [{ handle: 'P01', new_entry: null, kind: 'person', count: 1, on_screen: true, speaks: true, doing: 'talks' }], mentioned: [],
       props: [{ ref: 'lamp', name: 'Lamp', held_by: 'P01' }], wardrobe: [{ who: 'P01', wearing: 'red coat' }], dialogue: [{ speaker: 'P01', line: 'hi' }],
-      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1' };
+      action: 'She walks.', camera: { shot: 'medium', angle: 'eye level', move: 'static', subject: null }, narrative_voice: 'calm', story_time: 'S1' })) };
     case 'culture': return { cultures: [{ name: 'c', world: 'n', description: 'd', members: ['P01'], time_points: '0001-0004', quote: 'q' }] };
     case 'mopup_bind': return { merges: [], parents: [] };
     case 'enrich_entity': return { id: 'P01', count: 1, identity: Object.fromEntries(['gender', 'age', 'build', 'height', 'face', 'hair', 'skin', 'eyes', 'marks', 'voice'].map(k => [k, V])),
@@ -79,7 +79,7 @@ test('a 12-time-point input comes out with all 40 kinds, and every node has time
   assert.equal(g.metrics.failed_calls.length, 0);
   const by = t => log.filter(c => c.callType === t).length;
   assert.equal(by('hybrid_w0'), 3);
-  assert.equal(by('hybrid_w1_time_graph'), N_TP);
+  assert.equal(by('hybrid_w1_time_graph'), Math.ceil(N_TP / 4), 'W1 batches four time points per call');
   assert.equal(by('hybrid_w1_grouped'), 4);   // grouped_a, grouped_b, grouped_c, time_of_day
   assert.equal(by('hybrid_w2'), 1);   // culture only: no new entries and no same-name rooms, so no mopup pack
   assert.equal(by('hybrid_w3_entity'), 1);
@@ -121,15 +121,15 @@ test('a failed call is null and counted, the run still finishes, and the next ru
   const store = createMemoryStore(); let calls = 0, failing = true;
   const flaky = async args => {
     calls++;
-    if (failing && args.prompt.includes('time point: 0005')) throw Object.assign(new Error('The operation was aborted due to timeout'), { transport: true });
+    if (failing && /time points:.*0005/.test(args.prompt)) throw Object.assign(new Error('The operation was aborted due to timeout'), { transport: true });
     return { text: JSON.stringify(answer(args.prompt)), input: 2000, output: 200, cached: 1500 };
   };
   const mk = () => runner({ providerTaskLedger: createProviderTaskLedger({ store, project_id: 'proj', retryFailed: true }), callModel: flaky });
   const R1 = mk();
   const g1 = await runHybrid({ input, runner: R1 });
   assert.equal(R1.metrics.total.failed, 1);
-  assert.equal(g1.metrics.failed_calls[0].job, '0005');
-  assert.equal(g1.tg[4].answer, null);
+  assert.equal(g1.metrics.failed_calls[0].job, '0005-0008');
+  assert.equal(g1.tg[4].answer, null, 'the failed batch answers nothing; its moments are retried as one batch');
   assert.equal(g1.tg[3].tp, '0004');
   assert.ok(g1.nodes.length > 0, 'the build goes on without that moment');
   const before = calls; failing = false;

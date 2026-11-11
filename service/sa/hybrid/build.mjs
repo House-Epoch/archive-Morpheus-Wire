@@ -8,6 +8,7 @@ import { setRunSteps, settled, listRuns, isLive } from '../runs.mjs';
 // the legacy rollback dispatch in hybrid/mode.mjs was retired and this constant lives with the build it names).
 export const HYBRID_STEPS = Object.freeze(['roster', 'time_graph', 'grouped', 'culture_bind', 'enrich', 'l5', 'l6', 'staging', 'compile', 'write']);
 import { loadHybridInput } from './input.mjs';
+import { HYBRID_PROMPT_VERSION } from './engine.mjs';
 import { markHybridBuilt } from './enrich.mjs';
 
 // The sibling modules load on first use; tests pass stand-ins.
@@ -39,7 +40,7 @@ export async function startHybridRun(store, user, project_id, { config = CONFIG,
       const failed_calls = metrics.failed_calls ?? [];
       // calls that never got an answer: the run is blocked, and the next start gives each of them a new try
       if (!failed_calls.length) { await finishPass(store, project_id); await markHybridBuilt(store, project_id); }
-      return { ...(prior ?? {}), hybrid: true, build: 'hybrid', time_points: input.points.length, step_sequence: [...HYBRID_STEPS], written,
+      return { ...(prior ?? {}), hybrid: true, build: 'hybrid', prompt_version: HYBRID_PROMPT_VERSION, time_points: input.points.length, step_sequence: [...HYBRID_STEPS], written,
         wave_metrics: metrics.waves ?? {}, calls: sum(metrics.waves, 'calls'), failed: failed_calls.length, failed_calls,
         ...(metrics.rate ? { rate: { waits_429: metrics.rate.waits_429, waits_5xx: metrics.rate.waits_5xx, waited_ms: metrics.rate.waited_ms, concurrency: metrics.rate.configured, lowest_concurrency: metrics.rate.lowest } } : {}),
         cost_usd: Number(sum(metrics.waves, 'cost_usd').toFixed(4)), wall_ms: sum(metrics.waves, 'wall_ms'),

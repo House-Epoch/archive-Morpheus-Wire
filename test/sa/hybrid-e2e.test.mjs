@@ -39,7 +39,7 @@ test('real hybrid chain through the tools: build, read tools, forced enrichment 
   assert.equal(done.result.build, 'hybrid');
   assert.equal(done.result.failed, 0, JSON.stringify(done.result.failed_calls));
   assert.equal(done.result.time_points, tps.length);
-  assert.ok(done.result.calls > tps.length);
+  assert.equal(log.filter(c => c.callType === 'hybrid_w1_time_graph').length, Math.ceil(tps.length / 4), 'W1 batches four time points per call');
   assert.ok((await callTool(ctx, user, 'story_atom_next', { project_id })).done);
   assert.equal((await store.list('sa_provider_tasks', { project_id })).filter(r => r.state !== 'succeeded').length, 0);
 

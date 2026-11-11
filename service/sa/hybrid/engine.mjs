@@ -8,6 +8,10 @@ import * as SC from './schemas.mjs';
 import * as SB from './schemas-back.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL('./' + rel, import.meta.url)), 'utf8');
+/** The version stamped on every hybrid run result, so a built graph can be tied to the prompts that built it. Bump on any instruction/schema change. */
+export const HYBRID_PROMPT_VERSION = 'hybrid-2';
+/** Time points answered per W1 time_graph call: four moments share one cached front instead of re-sending it per moment. */
+export const W1_TP_BATCH = 4;
 const SOURCE_HEAD = '\n\nSOURCE (the whole source, cut into time points)\n\n';
 /** The two fixed system fronts (W0-W2 and W3-W5): their instructions + the whole marked source. */
 export const hybridFronts = input => ({ front: read('instructions.md') + SOURCE_HEAD + input.marked, back: read('instructions-back.md') + SOURCE_HEAD + input.marked });
@@ -70,15 +74,22 @@ async function runFront({ R, FRONT, TPS, waves, state }) {
 
   if (has('w1')) {
     const grouped = [['grouped_a', SC.single], ['grouped_b', SC.single], ['grouped_c', SC.single], ['time_of_day', SC.single]];
+    // Batched time points (audit #7): W1_TP_BATCH moments per call share the one cached front; a failed batch
+    // answers none of its moments and the next start retries that batch from its ledger receipts.
+    const batches = chunk(TPS, W1_TP_BATCH).map(tps => ({ tps }));
     // one wave, same snapshot: the grouped calls go out right after the Time Graph warm-ups, on the warmed shard keys
     const nShards = Math.min(24, Math.ceil(TPS.length / 30));
-    const jobs = [...TPS.slice(0, nShards).map(tp => ({ tp })), ...grouped.map(([task, schema]) => ({ task, schema })), ...TPS.slice(nShards).map(tp => ({ tp }))];
-    const res = await R.wave('w1', jobs, (j, i) => j.tp
-      ? R.ask({ wave: 'w1_time_graph', front: FRONT, cacheWave: 'w1', job: j.tp.id, snapshot: snapshot0, task: `TASK time_graph\ntime point: ${j.tp.id}`, schema: SC.time_graph, shard: j.tp.n - 1, effort: 'low' })
+    const jobs = [...batches.slice(0, nShards), ...grouped.map(([task, schema]) => ({ task, schema })), ...batches.slice(nShards)];
+    const res = await R.wave('w1', jobs, (j, i) => j.tps
+      ? R.ask({ wave: 'w1_time_graph', front: FRONT, cacheWave: 'w1', job: j.tps.length > 1 ? `${j.tps[0].id}-${j.tps.at(-1).id}` : j.tps[0].id, snapshot: snapshot0, task: `TASK time_graph\ntime points: ${j.tps.map(tp => tp.id).join(', ')}`, schema: SC.time_graph_batch, shard: j.tps[0].n - 1, effort: 'low' })
       : R.ask({ wave: 'w1_grouped', front: FRONT, cacheWave: 'w1_grouped', job: j.task, snapshot: snapshot0, task: `TASK ${j.task}`, schema: j.schema, shard: i }), { shards: nShards });
-    const at = new Map(jobs.map((j, i) => [j.tp ?? j.task, res[i]]));
-    state.tg = TPS.map(tp => ({ tp: tp.id, answer: at.get(tp) ?? null }));
-    state.grouped = { a: at.get('grouped_a') ?? null, b: at.get('grouped_b') ?? null, c: at.get('grouped_c') ?? null, tod: at.get('time_of_day') ?? null };
+    const byTp = new Map(), byTask = new Map();
+    jobs.forEach((j, i) => {
+      if (j.tps) for (const a of res[i]?.answers ?? []) { byTp.set(String(a.tp), a); byTp.set(pad(Number(a.tp)), a); }
+      else byTask.set(j.task, res[i]);
+    });
+    state.tg = TPS.map(tp => ({ tp: tp.id, answer: byTp.get(tp.id) ?? null }));
+    state.grouped = { a: byTask.get('grouped_a') ?? null, b: byTask.get('grouped_b') ?? null, c: byTask.get('grouped_c') ?? null, tod: byTask.get('time_of_day') ?? null };
   }
 
   // index the Time Graph (exact-slug merge = same ref string); `newParent` collects the building of each new room

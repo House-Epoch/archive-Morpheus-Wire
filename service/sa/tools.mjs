@@ -6,7 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, deleteProject, projectDeletionPhase, ownedProject, listProjects, getProject, publicProjectId, publicizeProjectReferences, markStoryConfirmed, storyConfirmed } from './projects.mjs';
 import { startIngest, readRun, listRuns, isLive, interruptRun } from './runs.mjs';
-import { graphReadback, persistenceError } from './graph_readback.mjs';
+import { graphReadback, graphSaveRecovery, persistenceError } from './graph_readback.mjs';
 import { startPregraphRecoveryRun } from './pregraph_runs.mjs';
 import { stagePregraphIngest, promoteStagingProject, stagingStatus, trustOf } from './pregraph_staging.mjs';
 import { startHybridRun, startHybridAddSource } from './hybrid/build.mjs';
@@ -123,7 +123,9 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.'), snap: { type: 'boolean', description: 'Expand window outward so split sentences and multi-TP dialogue blocks stay whole.' } }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_graph', annotations: READ, description: 'Active graph read, sized for an LLM. mode "brief" (about 2K tokens): logline, cast with personas, place tree, scene list. mode "cards" (about 8K tokens): node cards without per-time-point rows, scenes, rosters, story_compass. Lists are paged: page.<list>.next_cursor, pass cursor {<list>: n}. Omit mode for the full raw graph dump (large; prefer brief, cards, scenes or window).',
     inputSchema: obj({ project_id: project, mode: { type: 'string', enum: ['full', 'brief', 'cards'], description: 'brief (2K), cards (8K), or full (raw dump).' }, include_cards: { type: 'boolean', description: 'For mode "cards": also include time_point_cards (no budget).' }, cursor: { type: 'object', description: 'Per-list offsets from page.<list>.next_cursor, e.g. {"node_cards": 120}.' } }, ['project_id']) },
-  { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts; when a save keeps failing, persistence_error says why.',
+  { name: 'story_atom_graph_readback', annotations: READ, description: 'Owner-scoped read-after-write status from the canonical backing tables. Reports saved, empty or persistence_pending with node, edge, time-point and source counts; when a save keeps failing, persistence_error says why and its next_action names the move.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_graph_save_recover', annotations: WRITE, description: 'Retry saving an owned project now: applies its durable unapplied graph commits to the canonical tables (or wakes a sleeping retry), then returns the read-after-write status with graph_status and next_action. Changes no graph meaning and calls no provider. Use when readback or a run says persistence_pending.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
@@ -144,8 +146,8 @@ export const TOOLS = [
     description: 'TRUST GATE readback: a project\u2019s trust state (canonical, or staging with its canonical target and promoted stamp) plus graph counts on both sides, so staging content is provably absent from canonical before promotion and present after.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_pregraph_promote', annotations: WRITE,
-    description: 'TRUST GATE: the single promote action. Copies a reviewed staging graph into its canonical project (a deterministic copy of sources, time points, nodes, edges, node versions and flags) and stamps the staging project promoted. Refuses when the canonical target already holds graph content, when either side has a live run, or when the staging project was already promoted. In build-with-me mode the person approves this call; in just-make-it mode the agent promotes after its own review. Returns the copied counts and the canonical graph counts.',
-    inputSchema: obj({ project_id: project }, ['project_id']) },
+    description: 'TRUST GATE: promote a reviewed staging graph into its canonical project. Without nodes: one deterministic whole-graph copy (sources, time points, nodes, edges, node versions and flags) into an empty canonical, stamping the staging project promoted. With nodes: a partial promote of just those nodes - their born_from ancestors, connecting edges, versions, time points and sources come along - into a canonical that may already hold content; identical rows are skipped, a changed row under a held id refuses (PROMOTE_NODE_EXISTS), and the staging project stays unpromoted for the rest. Review first (story_atom_audit); in build-with-me mode the person approves this call, in just-make-it mode the agent promotes after its own review. Returns the copied counts and the canonical graph counts.',
+    inputSchema: obj({ project_id: project, nodes: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Partial promote: only these staging node ids (plus their closure). Omit for the whole graph.' } }, ['project_id']) },
   { name: 'story_atom_pregraph_recover', annotations: WRITE,
     description: 'Recover a graph_missing run in the same owned project using only succeeded durable provider-task results. Optional source_text imports the exact owner-held Studio source when Story Atom has no source rows. It never calls a provider and refuses if receipts or empty-graph preconditions are missing. Poll story_atom_run {run}.',
     inputSchema: obj({ project_id: project, source_run_id: s('The existing Studio graph_missing run id being recovered.'), source_text: s('Exact source text already stored for this same owner and project; used only when canonical Story Atom source rows are missing.'), source_name: s('Original source filename, when available.') }, ['project_id', 'source_run_id']) },
@@ -304,7 +306,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       return stagePregraphIngest(store, user, { name: a.name ?? null, canonical_project_id: a.canonical_project_id ?? null });
     }
     case 'story_atom_pregraph_staging_status': return stagingStatus(store, user, a.project_id);
-    case 'story_atom_pregraph_promote': return promoteStagingProject(store, user, a.project_id);
+    case 'story_atom_pregraph_promote': return promoteStagingProject(store, user, a.project_id, { nodes: a.nodes ?? null });
     case 'story_atom_pregraph_recover': {
       await owned();
       return startPregraphRecoveryRun(store, user, a.project_id, { config: deps.pregraphConfig, source_run_id: a.source_run_id, source_text: a.source_text, source_name: a.source_name });
@@ -375,6 +377,7 @@ async function callToolCore(ctx, user, name, a = {}) {
       const readback = await graphReadback(store, user, a.project_id);
       return { ...readback, ...persistenceError(readback) };
     }
+    case 'story_atom_graph_save_recover': return graphSaveRecovery(store, user, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
       const r = await readRun(store, a.run);

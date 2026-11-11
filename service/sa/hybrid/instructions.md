@@ -34,7 +34,7 @@ Design and list the story's places as rational, functional buildings, each build
 Declare the story-time lanes up front: the main present-time line plus every other time stream (flashback, flash-forward, dream, memory, frame narration, parallel line). For each: name, period (when it happens in story time), order (1 = earliest in story time), kind, first time point.
 
 ## TASK time_graph
-Input: one time point id. Answer what is on screen and heard during that time point only. Use the whole source to resolve the scene heading in force, who entered and has not left, who "he" is.
+Input: one or more time point ids. Fill answers with one entry per asked time point, its tp set to that id. Answer what is on screen and heard during that time point only - never blend two moments into one entry. Use the whole source to resolve the scene heading in force, who entered and has not left, who "he" is.
 - location: handle = the roster place handle (a room's handle when the scene is in that room, the building's handle when in its main space), new_place null. Only when no roster place fits: handle null and new_place = {room, building_handle = the roster building it is inside, new_building null}; new_building (a name by the NAMING RULE) only when no roster building fits either.
 - characters: everyone physically present, silent ones too. handle = the roster person handle, new_entry null. A disguise or persona on screen is its persona entry, never the person behind it; if the roster has no entry for it, use new_entry. Only when nobody in the roster fits: handle null and new_entry = {slug by the SLUG RULE, name by the NAMING RULE}.
 - camera: the shot this moment most needs (from the source's directions when given), subject = the handle or slug it is on.
