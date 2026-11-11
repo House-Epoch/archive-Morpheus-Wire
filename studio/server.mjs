@@ -857,9 +857,12 @@ app.post('/studio-api/pregraph/resume', route(async (req, res) => {
   if (r.blocked) return res.status(409).json(r.blocked);
   res.json(r.run);
 }));
-app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
-  const person = await personFor(req);
-  const state = await runOf(req.params.id);
+/**
+ * Launches a build held as awaiting_approval: the card's optional press (POST .../approve) and the person's yes in words (the chat's
+ * build_graph on their own turn, ctx.approvePregraph) both land here. Resolves { id, project, status }.
+ */
+async function approveHeldPregraph(person, id) {
+  const state = await runOf(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   // A waiting run restored after a restart lost its launch (never stored): the person's press re-arms it. The build reads the story
   // from Story Atom (story_atom_start took the text when the card was made), so no source text is needed here (EJ loop: a restart
@@ -876,7 +879,10 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   }
   const decision = approveRun(state);
   if (decision.error) throw fail(409, decision.error);
-  res.json({ id: state.id, project: state.project, status: state.status });
+  return { id: state.id, project: state.project, status: state.status };
+}
+app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
+  res.json(await approveHeldPregraph(await personFor(req), req.params.id));
 }));
 app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
   res.json(await resumePregraph(await personFor(req), req.params.id));
@@ -1249,6 +1255,8 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
     resumePregraph: id => resumePregraph(person, id, { approved: context.noticeTurn !== true }),
     resumeProject: project => resumeRun(person, project, { approved: context.noticeTurn !== true }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
+    // The person's yes in words launches a held build, as the card's press does. A turn the Studio started itself launches nothing.
+    approvePregraph: id => (context.noticeTurn === true ? Promise.resolve(null) : approveHeldPregraph(person, id)),
     builds: project => buildsOf(pregraphs, person.id, project),
     triedBuild: project => journal.triedBuild(person.id, project),
     idempotencyKey: () => 'studio_' + randomUUID(),

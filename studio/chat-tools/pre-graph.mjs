@@ -11,10 +11,11 @@ const RESUME_ID = { type: 'string', pattern: '^pg_[0-9a-f-]{36}$', maxLength: 80
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
-  awaiting_approval: () => 'Your story is ready. Press Approve on the card to build your story.',
+  // chat-13 (D3): a yes in words starts a held build (build_graph again on the person's turn); the card is an optional way to do the same.
+  awaiting_approval: () => 'Your story is ready to build. It starts as soon as the person says yes (the card\'s Approve button does the same).',
   awaiting_review: () => 'Your story draft is built and waiting for review before it becomes your story.',
-  // A cut-off build waiting for its press: the card's button is Continue building (the card reads resume: true).
-  resumeReady: () => 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.',
+  // A cut-off build waiting for a yes: the card's optional button is Continue building (the card reads resume: true).
+  resumeReady: () => 'Your story is ready to continue where it stopped. It picks up as soon as the person says yes (the card\'s Continue building button does the same).',
   running: name => `Your story for ${name} is being built. Meanwhile, let's work on the details.`,
   done: name => `Your story for ${name} is ready.`,
   graph_missing: () => 'The build finished, but no saved story facts were found. Your source is still saved; a new approved build may be needed.',
@@ -31,6 +32,8 @@ const TELL = {
   expiredBuilt: () => 'That card ran out, so nothing new was built. Your story is already built. What would you like to change?',
   declined: () => 'The build was declined, so nothing was built.',
 };
+
+const RETRY_READY = 'That failed model task is ready for one more try. It runs as soon as the person says yes (the card\'s Approve button does the same).';
 
 /** A build the engine aborted (result.abort): why it stopped and what to do, in place of the generic failed tell. */
 const ABORT_TELL = {
@@ -93,12 +96,21 @@ async function buildOpenProject(ctx, a, source) {
 }
 
 /**
- * A build is already running for this person (one at a time, any project): no second run starts. The same story (this project, or the
+ * A build is already running or held for this person (one at a time, any project): no second run starts; a held one of the same
+ * story is launched instead (ctx.approvePregraph). The same story (this project, or the
  * same text) is already being built; anything else waits for that build to finish.
  */
-function alreadyBuilding(ctx, a, active, sent) {
+async function alreadyBuilding(ctx, a, active, sent) {
   const target = a.project_id ?? ctx.project ?? null;
-  const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'));
+  const same = (target !== null && active.project === target) || (typeof sent === 'string' && sent !== '' && active.source_hash === createHash('sha256').update(sent).digest('hex'))
+    || (a.run_id !== undefined && a.run_id === active.run_id);
+  // The same story held for a yes (a Studio-started turn held it): this call on the person's own turn is that yes, so it launches.
+  if (same && active.status === 'awaiting_approval' && typeof ctx.approvePregraph === 'function') {
+    const r = await ctx.approvePregraph(active.run_id);
+    if (r && r.status && r.status !== 'awaiting_approval') {
+      return { run_id: r.id ?? active.run_id, project_id: r.project ?? active.project, status: r.status, launched: true, tell: tellOf(r.status, 'your project') };
+    }
+  }
   return same
     ? { status: 'already_building', run_id: active.run_id, project_id: active.project, tell: "Your story is already being built. Let's keep going on the details meanwhile." }
     : { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' };
@@ -170,7 +182,7 @@ export const TOOLS = [
         const r = await ctx.startPregraph({ project_id: input.project_id, retry_task_key: input.retry_task_key });
         const status = r.status ?? 'awaiting_approval';
         return { run_id: r.run_id, project_id: r.project_id, status, retry_task_key: input.retry_task_key,
-          tell: status === 'awaiting_approval' ? 'That failed model task is ready for a manual retry. Press Approve to try it once.' : 'That failed model task is being tried again now.' };
+          tell: status === 'awaiting_approval' ? RETRY_READY : 'That failed model task is being tried again now.' };
       }
       // A run_id resumes that run under the same id (no new project). The server launches it in the person's own turn;
       // on a Studio notice turn it stays held for the card's press, and the tell follows the returned status either way.

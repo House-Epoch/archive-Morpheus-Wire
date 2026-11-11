@@ -504,7 +504,7 @@ test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () =
   const building = 'GRAPH (building; hold story writes; no second build; meanwhile phases 2-5)';
   assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), building);
   assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), building);
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person\'s yes)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
   assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
