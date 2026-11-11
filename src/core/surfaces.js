@@ -120,7 +120,7 @@ export function render({ tool, result, profile, config }) {
 const where = d => (d?.cid ? d.cid + ' (' + (d.scope ?? 'shared') + ')' : 'This node');
 const HUMAN = {
   // THE ONE STORYBOARD GATE (EJ 2026-10-26): every cast member in the board has its full sheet or an explicit skip.
-  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (a references wave), or, only if the person says so, write "skip" in their sheet field.',
+  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Make their cast sheet (a references wave), or link a picture of them with link_node_media {node, media_id, role: "reference"}; frames use that picture until the sheet exists.',
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
   APPROVAL_REQUIRED: d => (d?.reason || 'This job is not started yet: start its wave with Story Atom story_atom_approval action approve') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
@@ -141,8 +141,9 @@ const PLAIN = {
   route_not_card_job: d => 'Job ' + (d?.job_id ?? '') + ' is on route ' + (d?.route ?? 'unknown') + ', which an agent cannot approve by job id (only a Studio cast edit or a single Studio image). Items of a wave are started with their wave (story_atom_approval approve).',
   route_not_ready: d => (d?.reason && d.reason !== 'route_not_ready' ? d.reason : 'This step (' + (d?.route ?? 'route') + ') is not ready yet in Morpheus Wire.') + ' Nothing was started. Tell the person it comes later; do not try it another way.',
   storyboard_not_approved: d => 'The storyboard ' + (d?.board ? d.board + ' ' : '') + 'is not approved yet. Review its frames (review_results, submit_review), then approve_storyboard; the clip can start after that.',
-  preset_field_missing: d => 'The graph does not give ' + ((d?.missing ?? []).join(', ') || 'a field') + ' for ' + (d?.route ?? 'this route') + ', so nothing was started. Add it to the story (Graph Note), then try again.',
-  style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Finish the media style first; references wait for it.',
+  preset_field_missing: d => 'The graph does not give ' + ((d?.missing ?? []).join(', ') || 'a field') + ' for ' + (d?.route ?? 'this route') + (d?.node ? ' of ' + d.node : '') + ', so nothing was started. ' + (d?.fix ?? 'Add it to the story (story_atom_change), then try again.'),
+  previous_frame_not_kept: d => 'Frame ' + (d?.time_point ?? '') + ' waits for the frame before it (' + (d?.item ?? d?.previous ?? 'the previous frame') + ') to be kept. Nothing was started. ' + (d?.next ?? ''),
+  style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Make or link it first (generate_style_reference, then link_node_media role style_ref); without it the look is not anchored.',
   story_not_confirmed: () => 'The story is not confirmed in Story Atom yet. Confirm it there, then ask for references again.',
   wave_not_approved: d => 'This wave is ' + (d?.state ?? 'not started') + '. Start it (story_atom_approval approve) and let it run before its results can be reviewed.',
   wave_not_finished: d => 'This wave is still running' + (d?.open_jobs != null ? ' (' + d.open_jobs + ' of ' + d.jobs + ' jobs open)' : '') + '. Review it when every job has finished.',

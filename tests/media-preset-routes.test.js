@@ -10,10 +10,13 @@ const media = id => ({ role: 'image_references', media_id: id });
 
 test('identity_variant and location_state are code-built preset routes: no caller prompt, their own fields, one base input', () => {
   assert.ok(PRESET_ROUTES.has('identity_variant') && PRESET_ROUTES.has('location_state'));
-  assert.deepEqual(PRESET_FIELDS.identity_variant.required, ['name', 'appearance', 'age', 'wardrobe', 'style_line']);
+  // Owner ruling 2026-11-11: only the subject and what the edit changes are required; descriptive fields and the style line warn.
+  assert.deepEqual(PRESET_FIELDS.identity_variant.required, ['name', 'age']);
+  assert.deepEqual(PRESET_FIELDS.identity_variant.optional, ['appearance', 'wardrobe', 'style_line']);
   assert.deepEqual(PRESET_FIELDS.location_state.required, ['name', 'state']);
   assert.deepEqual(PRESET_STEPS.location_state, ['base']);
-  assert.deepEqual(missingPresetFields('identity_variant', { name: 'EVAN', appearance: 'x', age: '70', wardrobe: 'suit' }), ['style_line']);
+  assert.deepEqual(missingPresetFields('identity_variant', { name: 'EVAN', appearance: 'x', age: '70', wardrobe: 'suit' }), []);
+  assert.deepEqual(missingPresetFields('identity_variant', { name: 'EVAN' }), ['age']);
   assert.deepEqual(missingPresetFields('location_state', { name: 'BAR' }), ['state']);
 });
 

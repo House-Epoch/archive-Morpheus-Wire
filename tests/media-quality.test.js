@@ -98,13 +98,13 @@ test('clip resolution: unset is 720p; the configured value reaches applyVideoDef
   assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '720p');
 });
 
-// 3. Search is opt-in.
-test('nanoBananaInput: search is off by default and on only when params.search is true', () => {
+// 3. Search is on for every call (Nik 2026-10-31); live run 2026-11-11: ungrounded predictions all failed at Replicate.
+test('nanoBananaInput: search is on by default and off only when params.search is false', () => {
   const plain = nanoBananaInput({ prompt: 'Edit image 1. Change only the state.', aspect_ratio: '16:9', resolution: '2k' });
-  assert.deepEqual([plain.google_search, plain.image_search], [false, false]);
-  const grounded = nanoBananaInput({ prompt: 'A lighthouse on a map.', aspect_ratio: '1:1', resolution: '1k', search: true });
-  assert.deepEqual([grounded.google_search, grounded.image_search], [true, true]);
-  assert.equal(nanoBananaInput({ prompt: 'x', search: 'yes' }).google_search, false, 'only the boolean true turns search on');
+  assert.deepEqual([plain.google_search, plain.image_search], [true, true]);
+  const off = nanoBananaInput({ prompt: 'A lighthouse on a map.', aspect_ratio: '1:1', resolution: '1k', search: false });
+  assert.deepEqual([off.google_search, off.image_search], [false, false]);
+  assert.equal(nanoBananaInput({ prompt: 'x', search: 'no' }).google_search, true, 'only the boolean false turns search off');
 });
 
 // 4. The vision verdict hook: not_run without a hook, the named mismatches with one, an error verdict when the hook throws, and a redo
@@ -190,15 +190,14 @@ test('presetPrompt frame_regenerate: an edit of image 1 that repaints one frame 
   assert.deepEqual(missingPresetFields('frame_regenerate', {}), [], 'nothing is required by code');
 });
 
-test('search grounding is added only at the Replicate dispatch, on for location and prop routes and off for identity edits', async () => {
+// Live run 2026-11-11: every cast sheet and storyboard frame sent with grounding off failed at Replicate (RefreshError invalid_grant)
+// while every grounded call succeeded; grounding is on for every route again (Nik 2026-10-31), never a priced argument.
+test('search grounding is added only at the Replicate dispatch, on for every route', async () => {
   const { replicateParams } = await import('../src/core/execution/jobs.js');
   const { providerArguments } = await import('../src/core/execution/routes.js');
-  for (const route of ['location_draft', 'location_icon', 'prop_base']) {
+  for (const route of ['location_draft', 'location_icon', 'prop_base', 'cast_turnaround', 'identity_variant', 'wardrobe', 'cast_state', 'board_frame', 'image_edit']) {
     assert.equal('search' in providerArguments(route).arguments.params, false, route + ': search is not a priced argument');
     assert.equal(replicateParams({ route }, { prompt: 'x' }).search, true, route);
-  }
-  for (const route of ['cast_turnaround', 'identity_variant', 'wardrobe', 'cast_state', 'board_frame', 'storyboard', 'image_edit']) {
-    assert.equal(replicateParams({ route }, { prompt: 'x', search: true }).search, false, route);
   }
 });
 

@@ -76,10 +76,14 @@ Notes that change what you tell the person:
   one is refused with `route_not_ready`. Tell the person that step comes later; never try it another way. `get_workflow_contract` lists any disabled routes in `routes_not_ready`.
 
 - Every image route is Nano Banana 2.1 with `thinking_level=high` (owner rule, 2026-10-29: every image except exploration), at
-  `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) and storyboards at `resolution=2k`
-  (owner rule, 2026-10-31). Higgsfield's `nano_banana_2_1` has no `quality` field. With the service's Replicate key set, every
-  Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on
-  (owner rule, 2026-10-31); the job and its wave are the same.
+  `resolution=1k` except the character reference sheets (`cast_turnaround` and its edits) at `resolution=2k`; storyboard frames
+  are `1k`. Higgsfield's `nano_banana_2_1` has no `quality` field. With the service's Replicate key set, every
+  Nano Banana 2.1 image is made on Replicate `google/nano-banana-2.1` with Google web search and image search grounding on for every
+  route (owner rule, 2026-10-31), whichever provider the job was prepared for; the job and its wave are the same.
+- The STYLE REFERENCE picture is the look: every image route takes it as an input when the workspace has one (several linked
+  pictures go in as one stitched sheet with the STYLE REFERENCE band). The style line is optional text: a missing style line or
+  descriptive field never blocks a job; the result names the node and field (warning graph_field_missing), or says the look is unanchored
+  (`style_unanchored`) when there is neither a style reference nor a style line. Only a missing subject (a name) refuses.
 - A cast member's base sheet in a wave is `cast_turnaround`: one Nano Banana 2.1 edit of the cast guide (image 1), with the style
   reference; a supplied portrait from any workspace of the project goes first, as image 1, ahead of the template.
 - Nano Banana 2.1 makes the first image of a cast member (the turnaround sheet), a prop's base (`prop_base`, text only)
@@ -171,8 +175,10 @@ Call `prepare_provider_job` with:
   after the lease has expired.
 - `provider_contract_changed`: the provider's tool changed since you prepared. Prepare again.
 - `story_atom_unavailable`: Story Atom is reconnecting; nothing new starts. Say so and wait.
-- A provider failure (`provider_failed`): prepare the fallback model of the same route (a new attempt). Never fall back
-  after a timeout or an unknown outcome.
+- A provider failure (`provider_failed`): read the job (`read_provider_job`): `provider_error` is the provider's own reason. Then
+  prepare the item again (`prepare_wave_item`, same wave and item: a new attempt), or on its fallback model where the wave lists one
+  (`prepare_wave_item` with `model`, for example `gpt_image_2_5`; the fallback runs on a connected Higgsfield account, not on the
+  Wallet). An item allows two jobs. Never fall back after a timeout or an unknown outcome.
 
 ### 5. Collect, store and link
 
@@ -183,7 +189,8 @@ status with its read-only status tool: no new job.
 - `ingested`: every result was downloaded from the provider's own servers, checked (type from its bytes, size, SHA-256)
   and stored with provenance. With the default `link: true` it is linked with the job's frozen `association`, a tagged
   copy is kept beside every reference, and the link is handed to Story Atom (held while it is unreachable).
-- `provider_failed`: nothing usable; a flag is already in the bucket. Offer the fallback.
+- `provider_failed`: nothing usable; a flag with the provider's reason is already in the bucket. Prepare a new attempt or the fallback (step 4).
+- A job waiting for a parent picture whose own job failed is `blocked`: `review_results` lists it with the reason; redo it with its parent.
 - An `output_*` error: the result was refused and nothing was stored. Report the code. Do not resubmit.
 - `link: false` stores without linking; link later with `link_node_media`.
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
+import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob, styleReferenceImage } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { CLIP_ASPECT_VERSION, ROUTES, assertRouteReady, beatWindow, clipSeconds, routeOf, BOARD_MAX_FRAMES } from '../execution/routes.js';
 import { assertCastSheets, clipAspectOf, coded, waveItemRequest, validateBoardFrameContext } from '../execution/waves.js';
@@ -16,7 +16,7 @@ import { presetAssociation } from '../execution/preset-links.js';
 import { castCellsRunKey, makeCastCells } from '../compose/cast-cells.js';
 import { ensureLocationWorld } from '../execution/spatial-world.js';
 import { ensureBoardScene } from '../execution/spatial-scene.js';
-import { PRESET_ROUTES } from '../prompts/route-prompts.js';
+import { PRESET_ROUTES, graphAnswerFields } from '../prompts/route-prompts.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 import { GROUNDING_SENTENCE, assertGroundingFits, boardTimePointsOf, groundingMedia, linkGrounding } from '../execution/grounding.js';
@@ -79,7 +79,9 @@ export async function prepareWaveItem(ctx, p) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
   if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
   if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
-  const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  const stored = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  // model: the item's fallback model (the wave lists it), after the route model failed at the provider; route_mismatch for any other.
+  const request = p.model ? { ...stored, arguments: { ...stored.arguments, params: { ...(stored.arguments?.params ?? {}), model: p.model } } } : stored;
   // The same gate as prepare_provider_job: a route not ready is refused before anything is stored.
   assertRouteReady(ctx, request.route);
   // Optional grounding media: refused before anything is stored when a key does not fit the item's route.
@@ -203,6 +205,15 @@ const manifestsOf = bi => {
 };
 const noManifestWarning = time_points => ({ code: 'frame_manifest_missing', message: 'Story Atom sent no frame manifest for these time points, so their cast and props are read from the words: ' + time_points.join(', ') + '.', time_points });
 
+// A person's linked base picture: their current reference or icon that is not a crop of a sheet, the base (rebase) first, then the
+// exploration base. Null when they have none.
+export function basePictureOf(links = []) {
+  const own = (links ?? []).filter(l => ['reference', 'icon'].includes(l.role) && !l.is_stale && l.is_current !== false
+    && !/^(cast_turnaround|wardrobe|cast_state|state_icon)/.test(String(l.slot ?? '')));
+  own.sort((a, b) => Number(b.rebase === true) - Number(a.rebase === true) || Number(b.slot === 'exploration_base') - Number(a.slot === 'exploration_base')
+    || Number(b.role === 'reference') - Number(a.role === 'reference'));
+  return own[0]?.media_id ?? null;
+}
 // The board inputs and cut plan from Story Atom's board read (bi) and each node's current links (slotsOf(node, also) → { slot(name), links }).
 // omitted names the props and sub-locations that go in with no picture (props may be left out, PLAN-007 M4), so the prepare says so.
 export async function storyboardPlan(bi, slotsOf) {
@@ -212,22 +223,23 @@ export async function storyboardPlan(bi, slotsOf) {
   const { manifests, missing: noManifest } = manifestsOf(bi);
   const visibleCast = manifests ? new Set(manifests.flatMap(m => visibleOf(m).cast)) : null;
   const visibleProps = manifests ? new Set(manifests.flatMap(m => visibleOf(m).props)) : null;
-  const sheetless = (bi.cast ?? []).filter(c => !sheetFilled(c) && (!visibleCast || visibleCast.has(c.node)));
   assertCastSheets({ ...bi, cast: (bi.cast ?? []).filter(sheetFilled) });
-  const warnings = [
-    ...(sheetless.length
-      ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
-      : []),
-    ...(noManifest.length ? [noManifestWarning(noManifest)] : []),
-    ...unresolvedPropsWarning(manifests),
-  ];
-  const cast = [], sidebar = [], omitted = [];
+  const cast = [], sidebar = [], omitted = [], sheetless = [], fromBase = [];
   for (const c of bi.cast ?? []) {
     // Skipped by the person's choice: drawn from the words in the cells, no sheet pieces.
     if (c.sheet === 'skip') { omitted.push({ node: c.node, kind: 'cast' }); continue; }
     // On the board but in no frame's visible list: no reference, named as such.
     if (visibleCast && !visibleCast.has(c.node)) { omitted.push({ node: c.node, kind: 'cast', reason: 'not_visible' }); continue; }
-    if (!sheetFilled(c)) { omitted.push({ node: c.node, kind: 'cast', reason: 'sheet_missing' }); continue; }
+    if (!sheetFilled(c)) {
+      // No sheet yet: the person's linked base picture (their reference, e.g. the exploration base) is their reference in each frame
+      // (live run 2026-11-11: frames went out with no picture of either character while both had one linked). None: the words only.
+      const base = basePictureOf((await slotsOf(c.node, c.same_as_members)).links);
+      if (!base) { sheetless.push(c); omitted.push({ node: c.node, kind: 'cast', reason: 'sheet_missing' }); continue; }
+      fromBase.push(c);
+      cast.push({ node: c.node, name: c.name, billing: c.billing, ...(c.people > 1 ? { people: c.people } : {}), images: { front: base } });
+      sidebar.push({ node: c.node, icon: base });
+      continue;
+    }
     const { slot } = await slotsOf(c.node, c.same_as_members);
     const crop = name => slot('cast_turnaround_' + name);
     const images = Object.fromEntries(Object.entries(CAST_CROPS).map(([k, v]) => [k, crop(v)]).filter(([, v]) => v));
@@ -287,6 +299,16 @@ export async function storyboardPlan(bi, slotsOf) {
       if (Object.keys(oPieces).length) sidebar.push({ ...sidebarEntry, state_node: o.node, ...oPieces });
     }
   }
+  const warnings = [
+    ...(sheetless.length
+      ? [{ code: 'CAST_SHEET_MISSING', message: 'These cast members have no cast sheet and no linked picture, so they are drawn from the words only: ' + sheetless.map(c => c.name || c.node).join(', ') + '. Make their cast sheet (references wave), or link a picture with link_node_media {node, media_id, role: "reference"}.', cast: sheetless.map(c => ({ node: c.node, name: c.name ?? null })) }]
+      : []),
+    ...(fromBase.length
+      ? [{ code: 'cast_base_picture_used', message: 'No cast sheet yet for ' + fromBase.map(c => c.name || c.node).join(', ') + ': their linked picture is their reference.', cast: fromBase.map(c => ({ node: c.node, name: c.name ?? null })) }]
+      : []),
+    ...(noManifest.length ? [noManifestWarning(noManifest)] : []),
+    ...unresolvedPropsWarning(manifests),
+  ];
   let location;
   if (bi.location) {
     const { slot } = await slotsOf(bi.location.node, bi.location.same_as_members);
@@ -341,7 +363,7 @@ export async function storyboardPlan(bi, slotsOf) {
   };
   const dissect = { kind: 'storyboard', board: { node: bi.node, time_points: bi.time_points.map(boardCell),
     cast: sidebar, ...(location?.topdown ? { location_topdown: location.topdown } : {}) } };
-  return { compose, dissect, omitted, warnings };
+  return { compose, dissect, omitted, warnings, base_cast: fromBase.map(c => c.node) };
 }
 
 // The approved board is the one priced: its time points are frozen on the wave item, and an item whose board has since moved in the
@@ -412,7 +434,7 @@ export function boardFrameJob({ time_point, render, outline = null, legend, shee
   const cell = cells[index];
   const named = refs => refs.map(({ name, media_id }) => ({ name, image: media_id }));
   return {
-    inputs: [...(render ? [{ media_id: render }] : []), ...(outline ? [{ media_id: outline }] : []), ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
+    inputs: [...(render ? [{ media_id: render }] : []), ...(outline ? [{ media_id: outline }] : []), ...castRefs.map(({ media_id, tag_node }) => ({ media_id, ...(tag_node ? { node: tag_node } : {}) })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
     graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(outline ? { outline: true } : {}), ...(set ? { set: true } : {}), ...(previous ? { previous_frame: true } : {}), ...(groups.length ? { groups } : {}),
       ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}), ...(manifest_staging ? { manifest_staging } : {}),
       ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
@@ -468,6 +490,8 @@ export async function boardSetPicture(ctx, { project_id, workspace_id, wave_id =
   return { set: slot('storyboard_frame') ?? null, waiting: null };
 }
 
+// What the agent does between frames of a board (D1): one sentence, served on the approve result and on the refusal of a frame too early.
+export const FRAME_LOOP_NEXT = 'Frames of a board run one at a time: frame 1 runs now; when it is stored, review it (review_results), keep or redo it (submit_review), then prepare the next frame (prepare_wave_item, same wave) - it carries the kept frame. Repeat to the last frame, then approve_storyboard.';
 // The provider takes at most 14 input images (Nano Banana): a frame's render, style, location sheet and set count too.
 const FRAME_INPUT_CAP = 14;
 async function prepareBoardFrameItem(ctx, p, request) {
@@ -476,8 +500,18 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const frozenContext = validateBoardFrameContext(request, rawBi?.time_points);
   const bi = await composePreStoryboardInputs(rawBi, null /* the slice auditor runs without a model: no paid auditor is wired */);
   if (bi.node !== request.node || !(bi.time_points ?? []).some(t => t.time_point === time_point)) throw coded('board_changed', 409, { board: request.node, time_point });
+  // D1: the frames of a board are made one at a time, each continuing the last KEPT frame. Frame N+1 is not prepared (no job, nothing of
+  // the item's allowance used, nothing staged) until frame N is kept; the refusal says what to do between frames.
+  const order = (bi.time_points ?? []).map(t => t.time_point);
+  const before = order.indexOf(time_point) > 0 ? order[order.indexOf(time_point) - 1] : null;
+  if (before) {
+    const { decisions } = await ctx.repo.wave(ctx.owner, 'review_read', { project_id, workspace_id });
+    if (!(decisions ?? []).some(d => d.item === bi.node + ':' + before && d.decision === 'keep')) {
+      throw coded('previous_frame_not_kept', 409, { board: bi.node, time_point, previous: before, item: bi.node + ':' + before, next: FRAME_LOOP_NEXT });
+    }
+  }
   await ensureBoardScene(ctx, { project_id, workspace_id, bi });
-  const { compose, dissect } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
+  const { compose, dissect, warnings: planWarnings = [], base_cast = [] } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, project_id, node, workspace_id, also));
   const tp = compose.time_points.find(t => t.time_point === time_point);
   if (!tp) throw coded('board_changed', 409, { board: bi.node, time_point });
   // Phase 5: the staged render is the frame's previs reference when the board has one. Without one the frame is
@@ -490,7 +524,10 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const manifest = frameManifestOf(bi, time_point);
   const shown = manifest ? visibleOf(manifest) : null;
   const castNodes = shown ? shown.cast : frameCast(legend, compose.cast, tp.cast);
-  const style = compose.style_ref ? { media_id: compose.style_ref, node: compose.media_style ?? 'media_style' } : null;
+  // The style reference (several linked pictures arrive as their one stitched, banded sheet: jobs.js styleReferenceImage).
+  const style = compose.style_ref
+    ? await styleReferenceImage(ctx, { project_id, workspace_id }, { style_ref: compose.style_ref, media_style: compose.media_style ?? 'media_style' }).then(s => ({ media_id: s.media_id, node: s.node }))
+    : null;
   const first = dissect.board.time_points[0]?.time_point;
   const { set, waiting } = first && first !== time_point ? await boardSetPicture(ctx, { project_id, workspace_id, wave_id: request.wave_id ?? null, first }) : { set: null, waiting: null };
   // Phase 5 sequential chaining: the frame before this one in the board's order, when the person KEPT it (a recorded
@@ -518,7 +555,8 @@ async function prepareBoardFrameItem(ctx, p, request) {
     const img = resolveAt(c, [time_point]).images ?? {};
     let media_id = img.front ?? img.icon ?? null;
     if (!media_id) media_id = (await currentSlots(ctx, project_id, c.node, workspace_id, (bi.cast ?? []).find(x => x.node === c.node)?.same_as_members)).slot('cast_turnaround') ?? null;
-    refs.push({ node: c.node, name: c.name || c.node, media_id });
+    // A person's base picture (no sheet yet) goes in under their node, so it is sent as their name-tagged copy.
+    refs.push({ node: c.node, name: c.name || c.node, media_id, ...(base_cast.includes(c.node) ? { tag_node: c.node } : {}) });
   }
   // The frame takes at most FRAME_INPUT_CAP pictures: the render, its outline, the style, the location sheet, the set
   // and the chained previous frame count too; people, then props, take the rest.
@@ -549,6 +587,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
     manifest_staging: manifest ? manifestStaging(manifest, Object.fromEntries((compose.cast ?? []).map(c => [c.node, c.name || c.node]))) : null,
   });
   const frameWarnings = [
+    ...planWarnings.filter(w => ['CAST_SHEET_MISSING', 'cast_base_picture_used'].includes(w.code)),
     ...(manifest ? [] : [noManifestWarning([time_point])]),
     ...(droppedProps.length ? [{ code: 'references_over_limit', message: 'A frame takes at most ' + FRAME_INPUT_CAP + ' pictures; these props have no picture in this frame: ' + droppedProps.join(', ') + '.', dropped: droppedProps }] : []),
   ];
@@ -740,14 +779,7 @@ export async function itemGraph(ctx, p, request) {
   // missing name while the slice held it).
   // A person's appearance, age, wardrobe and mark come from `identity` too (a cast sheet prepared from a wave was refused,
   // preset_field_missing, while Story Atom held all four; a numeric age is sent as text, as the route takes it).
-  const who = raw.identity ?? {};
-  const wSlice = raw.wardrobe_slice ?? null;
-  const wText = wSlice ? [wSlice.name, wSlice.appearance].filter(Boolean).join(': ') || wSlice.name : null;
-  const answer = { ...raw,
-    name: raw.name ?? raw.location?.name ?? who.character_name ?? wSlice?.name ?? raw.prop_slice?.name,
-    appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
-    wardrobe: raw.wardrobe ?? wText ?? who.wardrobe, mark: raw.mark ?? who.notable_mark, people: raw.people ?? who.people,
-    location_slice: raw.location_slice ?? raw.location };
+  const answer = graphAnswerFields(raw);
   return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
 }
 // The same required-field check prepare_wave_item makes, run before the wave is frozen: null when the item can be prepared, else
@@ -810,6 +842,7 @@ export const executionTools = [
       'Refused when the wave is unknown (WAVE_UNKNOWN), not started (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). A started wave admits the job at once. ' +
       'grounding_media (optional) links grounding pictures or a video to the item\'s node first (location_draft: top_down, left, right; storyboard: cells; clip: video); keys that do not fit the item\'s route are refused. ' + GROUNDING_SENTENCE + ' Submits nothing itself.',
     input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: jobProvider, grounding_media: groundingMedia, idempotency_key: z.string().min(8).max(100),
+      model: z.string().regex(/^[a-z0-9_]{1,64}$/).optional().describe('Optional: the item\'s fallback model (the wave lists it as fallback) after the route model failed at the provider. Runs on a connected Higgsfield account.'),
       prompt_override: z.string().min(1).max(32000).optional(), prompt_append: z.string().min(1).max(4000).optional() }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. response_received does not mean media is ready. A job made on a native route (no connected provider) also shows native and usage: its owner, route, model and the amount the provider reported when it sent one.',

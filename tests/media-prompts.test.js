@@ -24,10 +24,11 @@ test('location step 2 without contents keeps the rest of the sentence, lighting 
     'The reference image is a top-down floor plan of ALLEY. Render a perspective view at eye level inside this exact space, matching the floor plan\'s layout and object placement. Crisp detail, rich real textures, dusk light, no people, no text.');
 });
 
-test('location step 2 refuses a missing lighting (preset_field_missing), never drops the fragment or invents one',()=>{
+test('location step 2 with no lighting drops the fragment and invents none (owner ruling 2026-11-11: a descriptive field never blocks)',()=>{
   for (const lighting of [undefined, null, '', '   ']) {
-    assert.throws(() => P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting}),
-      err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting', String(lighting));
+    const out = P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting});
+    assert.match(out, /Crisp detail, rich real textures, no people, no text\./, String(lighting));
+    assert.ok(!/undefined|null/.test(out));
   }
 });
 

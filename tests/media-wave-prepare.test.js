@@ -112,9 +112,13 @@ test('an approved wave prepares its cast turnaround and identity variant with th
   const variantSpec = h.spec(1);
   assert.equal(variantSpec.route, 'identity_variant', 'the stored route, not the slot cast_turnaround');
   assert.equal(variantSpec.tool, VARIANT.tool);
-  assert.equal(variantSpec.arguments.params.prompt, identityVariantPrompt({ style_line: GRAPH.style_line, name: GRAPH.name, appearance: GRAPH.appearance, age: GRAPH.age, wardrobe: GRAPH.wardrobe, mark: GRAPH.mark }).trim());
-  // The parent's current base sheet is its one input (identity_variant takes no other image).
-  assert.deepEqual(variantSpec.inputs, [{ role: 'image_references', media_id: SHEET, node: 'character_julie' }]);
+  // Owner ruling 2026-11-11: the STYLE REFERENCE goes into every image route; an edit of a sheet takes it as its last image, said in one line.
+  assert.equal(variantSpec.arguments.params.prompt, identityVariantPrompt({ style_line: GRAPH.style_line, name: GRAPH.name, appearance: GRAPH.appearance, age: GRAPH.age, wardrobe: GRAPH.wardrobe, mark: GRAPH.mark }).trim()
+    + '\nImage 2 is the STYLE REFERENCE: take only its colour palette and rendering, never a face, body, object or place from it.');
+  // The parent's current base sheet is image 1, the style reference image 2.
+  assert.deepEqual(variantSpec.inputs[0], { role: 'image_references', media_id: SHEET, node: 'character_julie' });
+  assert.equal(variantSpec.inputs[1].media_id, STYLE);
+  assert.equal(variantSpec.inputs.length, 2);
   assert.equal(h.prepared[1].item_key, VARIANT.key);
   assert.ok(h.waveReads.length >= 2 && h.waveReads.every(p => p.wave_id === WAVE && p.project_id === PROJECT), 'every read is the wave of the project');
 });

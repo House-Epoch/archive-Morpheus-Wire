@@ -47,8 +47,10 @@ export function nanoBananaInput(params, imageUrls = []) {
   const aspect_ratio = params.aspect_ratio ?? (imageUrls.length ? 'match_input_image' : '1:1');
   if (!REPLICATE_ASPECTS.includes(aspect_ratio)) throw fail('aspect_ratio_unsupported', 400, { aspect_ratio });
   if (imageUrls.length > 14) throw fail('too_many_inputs', 400, { inputs: imageUrls.length });
-  // Search grounding is opt-in: on only when the job's params say search: true (location and prop routes, routes.js GROUNDED).
-  const search = params.search === true;
+  // Search grounding is ON unless the params say search: false (Nik 2026-10-31: every call sends both). Live run 2026-11-11: every
+  // google/nano-banana-2.1 prediction sent with grounding off failed on Replicate's side (RefreshError invalid_grant, Invalid JWT
+  // Signature) while every grounded one succeeded, so turning it off per route (WP6) stopped cast sheets and storyboard frames.
+  const search = params.search !== false;
   return { prompt: params.prompt, ...(imageUrls.length ? { image_input: imageUrls } : {}), aspect_ratio, resolution,
     google_search: search, image_search: search, output_format: 'png' };
 }
@@ -70,7 +72,7 @@ export function predictionStatus(id, prediction) {
     const urls = [prediction.output].flat().filter(u => typeof u === 'string' && u.startsWith('https://')).slice(0, 4);
     return { job_id: id, state: 'done', urls, status, metrics };
   }
-  if (status === 'failed' || status === 'canceled') return { job_id: id, state: 'failed', status, metrics, error: typeof prediction?.error === 'string' ? prediction.error.slice(0, 200) : null };
+  if (status === 'failed' || status === 'canceled') return { job_id: id, state: 'failed', status, metrics, error: typeof prediction?.error === 'string' ? prediction.error.slice(0, 300) : null };
   return { job_id: id, state: 'running', status, metrics };
 }
 
@@ -115,8 +117,9 @@ export function replicateImages(env, fetchImpl = globalThis.fetch, log = () => {
     // ONE picture on any Replicate model, waited for (Prefer: wait=60, then polled with reads): { url, prediction_id, metrics }. THE PAID CALL:
     // a failed or unreadable prediction is an error here and is never resubmitted by this routine.
     async generate(model, input, { polls = 40, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-      const { prompt, ...shown } = input;
-      log({ event: 'replicate_generate_submit', model, input: { ...shown, prompt_chars: String(prompt ?? '').length } });
+      // Input pictures are counted, never logged (a data: URI put whole base64 images into the service log).
+      const { prompt, image_input, ...shown } = input;
+      log({ event: 'replicate_generate_submit', model, input: { ...shown, prompt_chars: String(prompt ?? '').length, ...(image_input ? { image_input: [image_input].flat().length } : {}) } });
       const r = await fetchImpl(API + '/models/' + model + '/predictions', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
         headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' }, body: JSON.stringify({ input }) });
       let data = await read(r);

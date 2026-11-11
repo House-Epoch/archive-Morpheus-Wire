@@ -59,7 +59,9 @@ export async function reviewRows(ctx, project_id, wave) {
     if (isRetired(job)) continue;
     const route = job.spec?.route, node = job.spec?.association?.node ?? null;
     const association = job.spec?.association || {};
-    const base = { job_id, item_key: job.item_key ?? null, node, route, state: job.state, checks: checkOf(job), flags: job.error_code ? [job.error_code] : [] };
+    const blocked = wave.blocked?.get(job_id) ?? null;
+    const base = { job_id, item_key: job.item_key ?? null, node, route, state: blocked ? 'blocked' : job.state, checks: blocked ? 'blocked' : checkOf(job),
+      flags: blocked ? [blocked.reason] : job.error_code ? [job.error_code] : [], ...(blocked ? { blocked_by: { ...blocked, message: blockedSentence(blocked) } } : {}) };
     const time_points = (job.spec?.dissect?.board?.time_points ?? []).map(t => t.time_point);
     if (route === 'board_frame') {
       const time_point = job.spec.dissect.time_point;
@@ -120,13 +122,63 @@ const entryOf = (row, decision) => {
   }
 };
 
-// A finished wave: approved (or its approval expired) with every job at a final state. Anything else has nothing to review yet.
+// A job that waits for a parent picture which this wave will not make: the parent's own job in the wave ended without a result
+// (provider_failed, cancelled), or no job of the wave makes it at all. Such a job can never run on its own, so it is SETTLED: it is a
+// review row (checks 'blocked', with the reason) that can be redone, never an open job that holds the wave forever (live run
+// 2026-11-11: two wardrobe jobs waited on failed cast sheets and review_results answered wave_not_finished for good).
+// Returns null while the parent may still come (its job is running or stored), else { node, slot, step, reason, parent_job_id, parent_error }.
+const PARENT_SLOT_ROUTES = Object.freeze({ location_topdown: 'location_final' });
+export async function blockedBy(ctx, project_id, wave, job, readJob = id => ctx.repo.execution(ctx.owner, 'read', { project_id, job_id: id })) {
+  const missing = job?.spec?.waiting_parent?.missing ?? [];
+  if (!missing.length || TERMINAL.has(job.state)) return null;
+  for (const w of missing) {
+    // A frame waiting on another item of this wave (frame 1, or the frame before it).
+    if (w.item) {
+      const last = (wave.jobs ?? []).filter(j => j.item_key === w.item).at(-1);
+      if (!last) return { ...w, reason: 'parent_not_in_wave' };
+      if (last.state === 'ingested' || !TERMINAL.has(last.state)) continue;
+      return { ...w, reason: 'parent_failed', parent_job_id: last.job_id, parent_error: (await readJob(last.job_id).catch(() => null))?.error_code ?? last.state };
+    }
+    // A graph parent (a sheet, a draft): the jobs of this wave that make that slot of that node.
+    const route = PARENT_SLOT_ROUTES[w.slot] ?? w.slot;
+    const makers = [];
+    for (const j of wave.jobs ?? []) {
+      if (j.job_id === job.job_id) continue;
+      const full = await readJob(j.job_id).catch(() => null);
+      if (!full || full.superseded_by) continue;
+      const a = full.spec?.association ?? {};
+      if (a.node === w.node && (a.slot === w.slot || full.spec?.route === route)) makers.push(full);
+    }
+    if (!makers.length) {
+      // Already linked (another wave made it): it is coming, the queue re-prepares this job.
+      const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: w.node }).catch(() => null))?.links ?? [];
+      if (links.some(l => l.slot === w.slot && !l.is_stale)) continue;
+      return { ...w, reason: 'parent_not_in_wave' };
+    }
+    if (makers.some(m => !TERMINAL.has(m.state) || m.state === 'ingested')) continue;
+    const last = makers.at(-1);
+    return { ...w, reason: 'parent_failed', parent_job_id: last.job_id, parent_error: last.error_code ?? last.state };
+  }
+  return null;
+}
+export const blockedSentence = b => 'Waits for ' + (b.step ?? 'its parent') + ' of ' + (b.node ?? 'its parent') + ', which '
+  + (b.reason === 'parent_failed' ? 'failed (' + (b.parent_error ?? 'failed') + ', job ' + b.parent_job_id + ')' : 'this wave does not make')
+  + '. Redo it together with its parent; it never runs on its own.';
+
+// A finished wave: approved (or its approval expired) with every job at a final state or settled as blocked by its parent.
+// The same rule answers every call: rows only when nothing can still change, else wave_not_finished naming the open jobs.
 async function finishedWave(ctx, project_id, wave_id) {
   const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id });
   if (!['approved', 'expired'].includes(wave.state)) throw coded('wave_not_approved', 409, { state: wave.state });
-  const open = wave.jobs.filter(j => !TERMINAL.has(j.state));
-  if (!wave.jobs.length || open.length) throw coded('wave_not_finished', 409, { jobs: wave.jobs.length, open_jobs: open.length });
-  return wave;
+  const blocked = new Map();
+  const open = [];
+  for (const j of wave.jobs.filter(x => !TERMINAL.has(x.state))) {
+    const full = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id: j.job_id }).catch(() => null);
+    const b = full ? await blockedBy(ctx, project_id, wave, full) : null;
+    if (b) blocked.set(j.job_id, b); else open.push(j.job_id);
+  }
+  if (!wave.jobs.length || open.length) throw coded('wave_not_finished', 409, { jobs: wave.jobs.length, open_jobs: open.length, open: open.slice(0, 20) });
+  return Object.assign(wave, { blocked });
 }
 
 // The latest decision for each item of the workspace (keep or redo), as recorded by submitReview.
@@ -218,6 +270,12 @@ export async function submitReview(ctx, { project_id, wave_id, decisions: rawDec
   }
   await ctx.repo.wave(ctx.owner, 'review_record', { project_id, workspace_id: wave.workspace_id, wave_id, redo_wave_id: redo?.wave_id ?? null,
     decisions: decisions.map(d => ({ item: d.item, decision: d.decision, note: d.note ?? null })) });
+  // A job blocked by its failed parent never ran and never will: once the review is recorded it is cancelled (nothing was spent), so
+  // the queue stops waiting on it; a redo of it, decided above, runs in the redo wave with its parent.
+  for (const job_id of wave.blocked?.keys() ?? []) {
+    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id }).catch(() => null);
+    if (job && !TERMINAL.has(job.state)) await ctx.repo.execution(ctx.owner, 'cancel', { project_id, job_id, expected_version: job.version }).catch(() => null);
+  }
   // A board with a frame or the board itself sent back is approved again only after its redo is reviewed.
   for (const board of new Set(rejected.filter(r => r.role === 'frame' || r.role === 'storyboard').map(r => r.node)))
     await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id: wave.workspace_id, board, approved: false });

@@ -40,11 +40,13 @@ test('a cast member with an empty sheet field is left out (omitted, reason sheet
   // The bi here has no frame manifests, so the plan also says so (frame_manifest_missing); the sheet warning is still the one.
   assert.deepEqual(noSheet.warnings.map(w => w.code), ['CAST_SHEET_MISSING', 'frame_manifest_missing']);
   assert.deepEqual(noSheet.warnings[0].cast, [{ node: 'character_new', name: 'New' }]);
-  // Neither 'skip' nor a media id is treated the same way: left out, never thrown.
+  // Neither 'skip' nor a media id, but a linked picture of her (role reference): that picture is her reference until the sheet exists
+  // (live run 2026-11-11 item 8: frames went out with no picture of either character while both had one linked).
   const yes = await storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf);
-  assert.deepEqual(yes.compose.cast, []);
-  assert.ok(yes.omitted.some(o => o.node === 'character_ada' && o.reason === 'sheet_missing'));
-  assert.equal(yes.warnings[0].code, 'CAST_SHEET_MISSING');
+  assert.deepEqual(yes.compose.cast.map(c => [c.node, c.images]), [['character_ada', { front: m('7') }]]);
+  assert.deepEqual(yes.base_cast, ['character_ada']);
+  assert.equal(yes.warnings[0].code, 'cast_base_picture_used');
+  assert.ok(!yes.warnings.some(w => w.code === 'CAST_SHEET_MISSING'));
   const skipped = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
   assert.deepEqual(skipped.compose.cast.map(c => c.node), ['character_ada']);
   assert.ok(skipped.omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));

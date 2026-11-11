@@ -30,8 +30,9 @@ with `prepare_wave_item` and generated on Nano Banana 2.1 (1K, 16:9, thinking hi
    the kept previous frame, then one reference per person the frame shows (their state at the time point, else their identity), then
    the props it shows. A frame without a staged render is made from its references and its staging text; a missing render is a missing
    reference, not a refusal.
-2. **Continuity.** Frame N+1 carries frame N as its continuity reference once the person KEPT frame N (`submit_review`). An undecided or
-   redone frame chains nothing. Frames after the first wait until frame 1 (the set picture) is stored.
+2. **Continuity.** Frame N+1 is prepared only after frame N is KEPT (`submit_review`), and carries it as its continuity reference;
+   preparing it earlier is refused with `previous_frame_not_kept` (nothing is used). Starting the wave prepares frame 1 of each board;
+   the result's `preparation.next` says the loop. A person with no cast sheet yet goes in through their linked picture (role reference).
 3. **The service builds the prompt** (the preset). No one writes a prompt per frame: the service fills the frame's time of day, staging and legend.
    `prompt_append` adds a note; `prompt_override` replaces it (with a warning). The final prompt is returned before the job runs.
 
@@ -59,8 +60,8 @@ To change a finished scene, call it with `edit: true`. You get the stored scene 
 
 1. `request_wave_approval` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `board_frame` item per time point. Show it as
    storyboard FRAMES, grouped by board. Start it with Story Atom `story_atom_approval` action `approve` (your own call or the person's yes in words).
-2. Prepare each frame with `prepare_wave_item` (`wave_id`, the item key, an idempotency key; `provider` only when the person named one).
-   Follow `morpheus_provider_execution`. The queue submits the job.
+2. Starting the wave prepares frame 1 of each board. Prepare each later frame with `prepare_wave_item` (`wave_id`, the item key, an
+   idempotency key; `provider` only when the person named one) once the frame before it is kept. Follow `morpheus_provider_execution`.
 3. Collect each frame until it is `ingested`. It is stored whole and linked to its own time point (slot `storyboard_frame`, snap-back).
    Review every frame against its time point's graph details before the person sees it (`morpheus_visual_review_and_refinement`); put a flag
    in the Story Atom flag bucket (`story_atom_flags`) for anything that contradicts the graph.
@@ -68,7 +69,7 @@ To change a finished scene, call it with `edit: true`. You get the stored scene 
    with a reason; `submit_review` records the decision for each frame (Story Atom `story_atom_frame_review` holds the same decisions).
    A redo is that one frame on `board_frame`, or a single-frame regenerate (`frame_regenerate`) or edit (`frame_edit`) when that route is
    active (not in `routes_not_ready`); its slots appear in `unrouted` with reason `route_not_ready` otherwise. A redo wave starts like any wave.
-   Keep frame N before preparing frame N+1 when continuity matters: the kept frame rides into the next one.
+   Then prepare frame N+1 (`prepare_wave_item`, same wave): it carries the kept frame. Repeat to the last frame of the board.
 5. When every frame of a board is kept, call `approve_storyboard`: it records the approval only (it spends nothing), the director board is composed from the kept frames
    (`compose_director_board`, 1 to 6 frames) and formats the clip's video prompt, and the output generation (video or comic pages) can start. A clip waits, by design, for kept frames and an approved storyboard.
    The director board is that output's first input and is visible to the person.

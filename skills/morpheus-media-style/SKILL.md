@@ -34,9 +34,11 @@ step after the story and the workspace: STYLE REFERENCE, then the cover, then ca
    `idempotency_key`. Nothing is paid.
 4. When the person confirms, link it with `link_node_media`: `role: "style_ref"`, `node` = the workspace id,
    `workspace_id` = the same, and `slot: "style_reference"`. In the SDK, native media names use the `morpheus_` prefix.
-5. Story Atom records the chosen L6 Media Style node. Use `story_atom_workspace` action `style` to set both the real
-   `media_style` node id and the clean `style_ref` media id; the first pick becomes the core default. Read back the
-   workspace and its media links before starting the next stage. The generated picture, the confirmed picture, the
+5. That link is the one path: Story Atom resolves the workspace id to the workspace's media style node (creating it when missing)
+   and records the style reference there; the first pick becomes the core default. Read back the workspace (its brief or form)
+   and its media links before starting the next stage. Several pictures of the look go in as one sheet: compose them with
+   `compose_style_sheet` and link the sheet; pictures linked separately as style references are stitched into one banded sheet.
+   The style reference picture carries the look into every later image; the style line is optional text and never blocks a job. The generated picture, the confirmed picture, the
    linked style reference and the configured workspace are separate states. The tagged STYLE REFERENCE ONLY copy feeds
    generation; show the person the clean copy.
 6. If the person already has a picture of the look (a host file), `import_style_reference` stores it instead:

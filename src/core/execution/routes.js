@@ -255,6 +255,6 @@ export const beatWindow = (idx, clipSeconds, count = null, tpRows = null) => {
   return [idx * SECONDS_PER_TIME_POINT, Math.min((idx + 1) * SECONDS_PER_TIME_POINT, clipSeconds)];
 };
 
-// Location and prop images are grounded with Google web and image search; identity edits and every other image are not. The grounding
-// is never a priced argument: jobs.js executeProviderJob adds search only when it dispatches one of these routes to Replicate.
+// The routes grounded by design (places and props). Since the live run of 2026-11-11 every Replicate dispatch is grounded (jobs.js
+// replicateParams: ungrounded predictions failed at Replicate); this set is kept as the record of which routes need it for their content.
 export const GROUNDED_ROUTES = Object.freeze(new Set(['prop_base', 'prop_grid', 'product_hero', 'location_draft', 'location_icon', 'location_final', 'location_state', 'place_landmark', 'sublocation']));

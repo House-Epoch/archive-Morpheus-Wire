@@ -147,8 +147,11 @@ test('a wardrobe item waits for its wearer\'s cast_turnaround; once it exists th
   assert.equal(h.prepared.length, before + 1);
   const spec = h.prepared.at(-1).spec;
   assert.equal(spec.waiting_parent, undefined);
-  assert.deepEqual(spec.inputs, [{ role: 'image_references', media_id: SHEET, node: 'character_julie' }]);
-  assert.deepEqual(spec.arguments.params.medias, [{ role: 'image_references', value: SHEET }]);
+  // Image 1 is the wearer's sheet; the STYLE REFERENCE rides as the last image (owner ruling 2026-11-11), said in one prompt line.
+  assert.deepEqual(spec.inputs[0], { role: 'image_references', media_id: SHEET, node: 'character_julie' });
+  assert.equal(spec.inputs.length, 2);
+  assert.match(spec.arguments.params.prompt, /Image 2 is the STYLE REFERENCE/);
+  assert.deepEqual(spec.arguments.params.medias[0], { role: 'image_references', value: SHEET });
   assert.equal(spec.route, 'wardrobe');
   assert.deepEqual([spec.association.node, spec.association.role, spec.association.slot], ['wardrobe_red_coat', 'state', 'wardrobe']);
   assert.equal(h.submitted, 0);

@@ -76,10 +76,11 @@ test('cast_turnaround: with no style input, image 2 is the STYLE REFERENCE read 
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: 'character_julie' });
 });
 
-test('a cast with no style input and no STYLE REFERENCE in Story Atom is refused (style_not_confirmed) and nothing is stored', async () => {
+test('owner ruling 2026-11-11: a cast with no style input and no STYLE REFERENCE in Story Atom is prepared and warned, never refused', async () => {
   const h = harness({ sa: { style_ref: null } });
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_turnaround', { node: 'character_julie', graph: CAST })), err => err.message === 'style_not_confirmed');
-  assert.equal(h.byKey.size, 0);
+  const out = await prepareProviderJob(h.ctx, prep('cast_turnaround', { node: 'character_julie', graph: CAST }));
+  assert.ok(out.data.warnings.some(w => ['style_reference_missing', 'style_unanchored'].includes(w.code)), JSON.stringify(out.data.warnings));
+  assert.equal(h.byKey.size, 1);
 });
 
 test('a caller style input wins: Story Atom is not asked for the style reference', async () => {

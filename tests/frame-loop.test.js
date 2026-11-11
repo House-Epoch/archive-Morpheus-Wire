@@ -75,18 +75,18 @@ const inputIds = spec => spec.inputs.map(i => i.media_id);
 
 test('the loop chains only the accepted previous frame into the next frame\'s inputs', async () => {
   const h = harness();
-  // Frame 3 prepared before any decision: frame 1 rides as the set, the undecided frame 2 chains nothing.
-  await call(h, itemOf('t3'), 'loop-0001');
-  assert.ok(inputIds(h.spec()).includes(F1), 'frame 1 rides as the set picture');
-  assert.ok(!inputIds(h.spec()).includes(F2), 'an undecided frame 2 is not chained');
+  // D1 (live run 2026-11-11 item 7): frame 3 is not prepared before frame 2 is kept - no job, nothing of the item's allowance used,
+  // and the refusal says what to do between frames.
+  await assert.rejects(call(h, itemOf('t3'), 'loop-0001'), err => err.message === 'previous_frame_not_kept' && err.details.item === 'board_0001:t2' && /one at a time/.test(err.details.next));
+  assert.equal(h.prepared?.length ?? 0, 0);
   // Frame 2 kept: preparing frame 3 again carries frame 2's accepted output as the continuity reference.
   h.decisions = [{ item: 'board_0001:t2', decision: 'keep' }];
   await call(h, itemOf('t3'), 'loop-0002');
   assert.ok(inputIds(h.spec()).includes(F2), 'the kept frame 2 is chained into frame 3');
   assert.ok(inputIds(h.spec()).includes(F1), 'frame 1 still rides as the set');
-  // Frame 2 sent back instead: nothing chains from a redone frame.
+  // Frame 2 sent back instead: frame 3 waits again for a kept frame 2.
   h.decisions = [{ item: 'board_0001:t2', decision: 'redo' }];
-  await call(h, itemOf('t3'), 'loop-0003');  assert.ok(!inputIds(h.spec()).includes(F2), 'a redone frame 2 is not chained');
+  await assert.rejects(call(h, itemOf('t3'), 'loop-0003'), err => err.message === 'previous_frame_not_kept');
 });
 
 test('when the kept predecessor is frame 1, its picture is sent once, not twice', async () => {

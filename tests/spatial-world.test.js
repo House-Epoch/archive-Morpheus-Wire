@@ -283,7 +283,8 @@ test('a location with a world gets the edit prompt, holding geometry, naming wha
   assert.match(top, /Edit image 1/);
   assert.match(top, /straight down from above/);
   assert.match(top, /A long stone hall/);
-  assert.match(top, /The things in it: Glass doors, Oak table/);
+  // Each thing keeps its descriptor (live run 2026-11-11: cutting it lost the white of the ferry).
+  assert.match(top, /The things in it: Glass doors \(Tall doors\), Oak table \(A long table\)/);
   assert.doesNotMatch(top, /walking stick/);
   assert.doesNotMatch(top, /A001/);
   const inside = presetPrompt('location_icon', { name: 'Hall', lighting: 'warm lamps', contents: [], grounding: 1, groundingLegend: legend });

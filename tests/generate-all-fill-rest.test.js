@@ -64,8 +64,9 @@ test('generate_all explores and links a first picture for each unpictured identi
   assert.equal(g.unit, 'credits');
   assert.equal(g.total.unit, 'credits');
   const late = g.later.find(l => l.item === 'prop_key:prop_base');
-  assert.deepEqual([late.code, late.route, late.details.route, late.details.missing], ['preset_field_missing', 'prop_base', 'prop_base', ['name', 'look']]);
-  assert.match(late.reason, /name, look/);
+  // Only the subject (name) holds an item back; a missing look is a warning at prepare (owner ruling 2026-11-11).
+  assert.deepEqual([late.code, late.route, late.details.route, late.details.missing], ['preset_field_missing', 'prop_base', 'prop_base', ['name']]);
+  assert.match(late.reason, /name/);
   assert.equal(g.total.estimate_credits, g.items.reduce((n, i) => n + i.credits, 0));
   // A retry (same key, and a new key) makes no second picture: both nodes are pictured now.
   assert.equal(ok(await w.call('generate_all', { project_id: PROJECT, workspace_id: w.WS, idempotency_key: 'fillrest-0001' })).wave_id, g.wave_id);
@@ -89,7 +90,7 @@ test('when nothing can be prepared, generate_all freezes nothing and names every
   w.sa.require(users[0], PROJECT, w.WS, [{ node: 'prop_key', slot: 'prop_base', kind: 'prop' }]);
   const r = ok(await w.call('generate_all', { project_id: PROJECT, workspace_id: w.WS, idempotency_key: 'fillrest-0004' }));
   assert.equal(r.state, 'nothing_to_make');
-  assert.deepEqual(r.later[0].details.missing, ['name', 'look']);
+  assert.deepEqual(r.later[0].details.missing, ['name']);
   assert.equal((await w.s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
 });
 
@@ -103,14 +104,16 @@ test('a refused preparation carries code, reason, details.route and details.miss
   const logs = [];
   const ctx = { owner: 'user_julie_writer', config: {}, replicate: {}, higgsfield: {}, log: e => logs.push(e),
     providers: { list: async () => ({ connections: [] }), session: async (_p, _o, fn) => fn({ tools: async () => [tool] }) },
-    storyAtom: { graphFields: async () => ({ style_line: 'Oil paint.', name: 'Julie' }) },
+    storyAtom: { graphFields: async () => ({ style_line: 'Oil paint.' }) },
     repo: { wave: async () => wave(state), approveWave: async () => { state = 'approved'; return wave(state); }, execution: async () => { throw Error('never reached'); }, media: async () => ({ links: [] }) } };
   const w = wave('pending_approval');
   const out = await approveFrozenWave(ctx, { project_id: w.project_id, workspace_id: WS, wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: 1,
     estimate_credits: Number(w.estimate_credits), items_hash: createHash('sha256').update(canonicalJson(w.items)).digest('hex') });
   const r = out.preparation.refused[0];
   assert.deepEqual([r.item, r.error, r.code], [CAST.key, 'preset_field_missing', 'preset_field_missing']);
-  assert.deepEqual(r.details, { route: 'cast_turnaround', missing: ['appearance', 'age', 'wardrobe'] });
-  assert.match(r.reason, /appearance, age, wardrobe/);
+  // Only the subject is required (owner ruling 2026-11-11); the refusal names the node, the field and how to fill it.
+  assert.deepEqual([r.details.route, r.details.node, r.details.missing], ['cast_turnaround', 'character_julie', ['name']]);
+  assert.match(r.details.fix, /Write name on character_julie in Story Atom \(story_atom_change\)/);
+  assert.match(r.reason, /name/);
   assert.deepEqual(logs.find(e => e.event === 'wave_item_prepare_failed').details, r.details);
 });

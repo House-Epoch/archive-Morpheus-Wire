@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {canonicalJson} from '../press.js';
 import {projectId,workspaceId,waveId} from '../ids.js';
 import {unitOf} from './waves.js';
-import {prepareWaveItem} from '../tools/execution.js';
+import {FRAME_LOOP_NEXT,prepareWaveItem} from '../tools/execution.js';
 import {detailsOf} from '../surfaces.js';
 import {beginWavePreparation,completeWavePreparation,startWavePreparationItem,finishWavePreparationItem} from './wave-preparation-status.js';
 const scope={project_id:projectId,workspace_id:workspaceId,wave_id:waveId};
@@ -53,6 +53,11 @@ export async function prepareApprovedWave(ctx,w,{wait=PREPARE_WAIT_MS,provider}=
           results.push(result);
           finishWavePreparationItem(progress,result);
         }catch(error){
+          // A later frame of a board waits for the frame before it to be kept (D1): it is not a refusal; it is prepared after that keep.
+          if(error.message==='previous_frame_not_kept'){
+            const result={item,state:'waits_for_kept_frame',previous:error.details?.item??null};
+            results.push(result);finishWavePreparationItem(progress,result);continue;
+          }
           const details=detailsOf(error);
           const code=error.code??error.message;
           ctx.log?.({event:'wave_item_prepare_failed',wave_id:w.wave_id,item,code,...(details?{details}:{})});
@@ -69,7 +74,10 @@ export async function prepareApprovedWave(ctx,w,{wait=PREPARE_WAIT_MS,provider}=
   let timer;
   const done=await Promise.race([work,new Promise(r=>{timer=setTimeout(()=>r(false),wait);})]);
   clearTimeout(timer);
-  return {complete:done,items:w.items?.length??0,prepared:results.filter(r=>!r.error).length,refused:results.filter(r=>r.error),results:[...results]};
+  const later=results.filter(r=>r.state==='waits_for_kept_frame');
+  const frames=(w.items??[]).some(i=>i?.route==='board_frame');
+  return {complete:done,items:w.items?.length??0,prepared:results.filter(r=>!r.error&&r.state!=='waits_for_kept_frame').length,refused:results.filter(r=>r.error),
+    ...(later.length?{waits_for_kept_frame:later.map(r=>r.item)}:{}),...(frames?{next:FRAME_LOOP_NEXT}:{}),results:[...results]};
 }
 export async function approveFrozenWave(ctx,p){
   const w=await reviewConversationWave(ctx,p);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PROCESS_VERSIONS } from './process-versions.js';
 export { PROCESS_VERSIONS };
-import { CLIP_ASPECT_VERSION, EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE, SEEDANCE_ASPECTS, workspaceAspectOf } from './routes.js';
+import { BOARD_MAX_FRAMES, BOARD_MIN_FRAMES, CLIP_ASPECT_VERSION, EXTEND_TAIL_SECONDS, notReadyOf, notReadyEntry, clipSeconds, routeOf, tablePrice, PRICE_TABLE, SEEDANCE_ASPECTS, workspaceAspectOf } from './routes.js';
 import { reuseFor } from '../compose/reference-sheets.js';
 import { currentSlots } from './links.js';
 import { worldsOn } from './spatial-client.js';
@@ -81,7 +81,8 @@ const jsonSafe = (value, seen = new Set()) => {
 // Nothing is truncated: incomplete or oversized context is refused.
 export function freezeBoardContext(time_points, current_time_point, { origin = 'quoted_board', redo_note } = {}) {
   const unavailable = reason => { throw coded('board_context_unavailable', 409, { reason }); };
-  if (!Array.isArray(time_points) || time_points.length !== 4) unavailable('four_time_points_required');
+  // A board holds 1 to 6 frames (owner decision D1, 2026-11-11); the old fixed four left every 3- and 6-frame board without its context.
+  if (!Array.isArray(time_points) || time_points.length < BOARD_MIN_FRAMES || time_points.length > BOARD_MAX_FRAMES) unavailable('board_frames_out_of_range');
   const seen = new Set();
   const board_context = time_points.map(t => {
     if (!t || typeof t !== 'object' || typeof t.time_point !== 'string' || !t.time_point) unavailable('time_point_missing');
@@ -242,7 +243,7 @@ export function assertCastSheets(bi) {
   const filled = v => v === 'skip' || /^media_[0-9a-f]{32}$/.test(String(v ?? ''));
   const missing = (bi?.cast ?? []).filter(c => !filled(c.sheet)).map(c => ({ node: c.node, name: c.name ?? null }));
   if (!missing.length) return [];
-  return [{ code: 'CAST_SHEET_MISSING', message: 'Cast without a sheet: ' + missing.map(c => c.name || c.node).join(', ') + '. Make their cast sheet, or write skip in the sheet field if the person says so.',
+  return [{ code: 'CAST_SHEET_MISSING', message: 'Cast without a sheet: ' + missing.map(c => c.name || c.node).join(', ') + '. Frames use their linked picture (role reference on their node) until the sheet exists. To fix: make their cast sheet (references wave, cast_turnaround), or link a picture of them with link_node_media {node, media_id, role: "reference"}.',
     cast: missing, board: bi.node ?? null }];
 }
 
@@ -441,6 +442,17 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
       }
     }
   }
+  // An output wave is ready only when what its clips wait for is there: each clip's board approved (its frames kept). Live run 2026-11-11:
+  // readiness said ready with no frame kept and no storyboard approved. Advisory, as every readiness code: the wave is still frozen.
+  if (wave === 'output') {
+    for (const it of unique.filter(i => ['clip', 'music_video_clip'].includes(i.route))) {
+      const board = it.node;
+      const st = await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id, workspace_id, board }).catch(() => null);
+      if (st?.approved === true) continue;
+      warnings.push({ code: 'storyboard_not_approved', board, item: it.key,
+        message: 'The clip of ' + board + ' waits for its storyboard: keep every frame (review_results, submit_review), then approve_storyboard.' });
+    }
+  }
   return { items: await withVideoPrompts(ctx, project_id, workspace_id, buildOrder(unique)), unrouted, reused: reuse.reused, warnings, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
@@ -501,7 +513,7 @@ export async function assertStyleConfirmed(ctx, project_id, workspace_id) {
     if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error;
     return [{ code: 'style_not_confirmed', message: 'The style reference could not be read from Story Atom yet; references wait for it.', workspace_id, reason: 'style_unreadable' }];
   }
-  if (!answer?.style_ref) return [{ code: 'style_not_confirmed', message: 'The project has no confirmed STYLE REFERENCE yet; references wait for it.', workspace_id, reason: 'style_not_confirmed' }];
+  if (!answer?.style_ref) return [{ code: 'style_not_confirmed', message: 'The project has no confirmed STYLE REFERENCE yet: images are made without it, so their look is not anchored. Make or link the style reference first (generate_style_reference, then link_node_media role style_ref).', workspace_id, reason: 'style_not_confirmed' }];
   if (answer.story_confirmed !== true) return [{ code: 'story_not_confirmed', message: 'The story is not confirmed in Story Atom yet; confirm it there.', workspace_id, reason: 'story_not_confirmed' }];
   return [];
 }

@@ -104,11 +104,30 @@ export async function runSceneLoop({ client, luna, bundle, scope, cast, moments,
   }
 }
 
+// Who and what a moment shows, from Story Atom's frame manifest: each visible person with where they stand, face and what they do, the
+// props in view and the camera. Live run 2026-11-11: the manifest said one person left, one right and the letter held out, but staging got
+// only the action line and staged one figure in a close crop. Null when Story Atom sent no manifest for the moment.
+export function manifestLineOf(bi, t) {
+  const m = (t.frame_manifest && typeof t.frame_manifest === 'object' ? t.frame_manifest : null) ?? (bi.frame_manifests ?? []).find((x) => x?.time_point === t.time_point) ?? null;
+  if (!m) return null;
+  const nameOf = (node) => (bi.cast ?? []).find((c) => c.node === node)?.name ?? String(node ?? '').replace(/^character_/, '');
+  const people = (m.visible ?? []).map((v) => {
+    const node = typeof v === 'string' ? v : v?.node;
+    if (!node) return null;
+    const bits = [v?.screen_position, v?.depth, v?.facing ? `facing ${typeof v.facing === 'string' ? v.facing.replace(/^character_/, '') : v.facing}` : null, v?.posture, v?.action].filter((x) => typeof x === 'string' && x.trim());
+    return `${nameOf(node)}${bits.length ? ` (${bits.join(', ')})` : ''}`;
+  }).filter(Boolean);
+  const props = (m.props_visible ?? []).map((p) => (typeof p === 'string' ? p : p?.name ?? p?.node)).filter(Boolean).map((p) => String(p).replace(/^prop_/, '').replace(/_/g, ' '));
+  const cam = [m.camera?.shot, m.camera?.angle].filter(Boolean).join(', ');
+  const parts = [people.length ? `In view: ${people.join('; ')}` : null, props.length ? `Props in view: ${props.join(', ')}` : null, cam ? `Camera: ${cam}` : null].filter(Boolean);
+  return parts.length ? parts.join('. ') + '.' : null;
+}
+
 export function momentsOf(bi) {
   return (bi.time_points ?? []).map((t) => ({
     what: String(t.action || t.source || '').trim(),
     where: t.sublocation_name ?? null,
-    staging: t.staging ?? null,
+    staging: [t.staging, manifestLineOf(bi, t)].filter(Boolean).join(' ') || null,
     dialogue: (Array.isArray(t.dialogue) ? t.dialogue : []).map((d) => (d.speaker ? `${d.speaker}: ${d.line}` : d.line)).join(' ') || null,
   }));
 }
@@ -120,7 +139,8 @@ export const runningScenes = new Map();
 // 3: each look judges the space as a real, working place and fixes what no one would ever see (Nik 2026-11-05: food on the bar floor;
 // "it needs to be functional, it needs to be rational", never a list of things).
 // 4: each moment names the room it plays in, and is staged there (the bar's kitchen moments were staged among the tables).
-export const SCENE_PROCESS = 4;
+// 5: each moment carries its frame manifest (who is in view, where they stand and face, the props in view, the camera).
+export const SCENE_PROCESS = 5;
 export const sceneIsCurrent = (scene, world) => (scene.association_meta?.made_with ?? 0) >= SCENE_PROCESS && (!scene.created_at || !world?.created_at || scene.created_at >= world.created_at);
 export async function worldLinkOf(ctx, project_id, place) {
   const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: place })).links ?? [];

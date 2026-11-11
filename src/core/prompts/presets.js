@@ -83,8 +83,8 @@ export function worldPerspectivePrompt({ name, description, items, lighting, sty
 // A grounding render is the space's real geometry, so the painter is told to hold to it, not take it as inspiration.
 const HOLD_GEOMETRY = 'Treat that render as exact geometry, not inspiration: the same walls, openings, objects, sizes and positions, from the same viewpoint. Add, remove, move or resize nothing; paint only surfaces, materials and light onto what is already there.';
 
+// Lighting is optional text (owner ruling 2026-11-11: a missing descriptive field warns, never blocks): without it the fragment drops out.
 export function locationPerspectivePrompt({ name, contents = [], lighting, styleMatch = false, grounded = false }) {
-  if (!clean(lighting)) throw Object.assign(new Error('preset_field_missing'), { status: 400, details: { route: 'location_icon', missing: ['lighting'] } });
   const c = tags(contents);
   return join(`The reference image is a top-down floor plan of ${clean(name)}.`,
     "Render a perspective view at eye level inside this exact space, matching the floor plan's layout and object placement.",
@@ -92,7 +92,7 @@ export function locationPerspectivePrompt({ name, contents = [], lighting, style
     grounded && HOLD_GEOMETRY,
     c && `${c}.`,
     'Crisp detail, rich real textures,',
-    `${clean(lighting)},`,
+    clean(lighting) && `${clean(lighting)},`,
     'no people, no text.',
     styleMatch && STYLE_MATCH_LINE);
 }
@@ -158,9 +158,9 @@ export function locationContentsTags(slice = {}) {
 // template, no style image. INFERRED: the spec file gives the prop section as a summary; the wording is composed from the
 // same fragments as the earlier grid prompt, and is not yet checked against the Story House prop text (node 168:2311).
 export function propBasePrompt({ style_line, name, look, photo = false }) {
-  if (photo) return join('Edit image 1. Keep the exact product geometry, proportions, brand marks, label typography, and industrial design from image 1.', style_line, `${clean(name)}: ${clean(look)}.`, 'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround. No people.');
+  if (photo) return join('Edit image 1. Keep the exact product geometry, proportions, brand marks, label typography, and industrial design from image 1.', style_line, nameLook(name, look), 'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround. No people.');
   return join(style_line,
-    `${clean(name)}: ${clean(look)}.`,
+    nameLook(name, look),
     'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround.',
     'No people, no text, no labels.');
 }
@@ -174,7 +174,7 @@ export function productHeroPrompt({ name = '', look = '', scene = '', selling_po
   const points = (Array.isArray(selling_points) ? selling_points : [selling_points]).map(clean).filter(Boolean);
   return join(style_line,
     'One product showcase hero image: exactly the product shown, never redesign it - same geometry, proportions, materials, brand marks and label typography.',
-    `${clean(name)}: ${clean(look)}.`,
+    nameLook(name, look),
     clean(scene) && `Setting: ${clean(scene)}.`,
     points.length && `Show, do not write: ${points.join('; ')}.`,
     'The product is the hero: large in frame, sharp, commercially lit, nothing covering or distorting it. No invented text, logos or packaging claims.');
@@ -276,6 +276,8 @@ const CAST_PANELS = [
 ];
 // A field as one sentence: its own closing stop kept, never doubled (a description that ends in a period read "..").
 const sentence = v => clean(v).replace(/[\s.]+$/, '') + '.';
+// A prop's name and look; with no look given the name stands alone.
+const nameLook = (name, look) => (clean(look) ? `${clean(name)}: ${clean(look)}.` : `${clean(name)}.`);
 const notableMark = mark => (clean(mark) && clean(mark) !== 'none' ? clean(mark) : null);
 // GROUP SHEET (Nik 2026-11-05: one sheet per group): a cast entry of several people fills every panel with all of them, inside the
 // template's own lines, so the crops still fall where the guide puts them. One person keeps the sheet above, word for word.
@@ -287,40 +289,47 @@ const groupPanels = n => [
   'Bottom-right strip: E1 their heads in left profile, E2 in right profile, E3 the backs of their heads.',
 ];
 const groupTail = n => `The same ${n} people in every panel and in the same order, each keeping their own face, build and clothes. Fit all of them inside each panel's lines: never add a row, a panel or a line. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.`;
-export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false, people }) {
+// The descriptive cast fields are optional (owner ruling 2026-11-11): a field the graph does not give drops out of its sentence.
+const castWords = (appearance, age, wardrobe, agesWord = 'Age') => [clean(appearance) && sentence(appearance), clean(age) && `${agesWord} ${clean(age)}.`, clean(wardrobe) && `Wearing ${sentence(wardrobe)}`].filter(Boolean).join(' ');
+// The look line: the STYLE REFERENCE picture (image n) carries the look when it is sent; the style line is text after it. With no
+// picture (none confirmed yet) only the style line, if any, is said, and no image number that is not there is named.
+const styleTail = (style_image, n, style_line, photo = false) => (style_image === false ? clean(style_line)
+  : (photo ? `Take only the colour palette and rendering from image ${n}, never a face, body or person.` : `Match the art style, palette and rendering of image ${n} exactly, never a face, body or person from it.`) + (clean(style_line) ? ' ' + clean(style_line) : ''));
+export function castTurnaroundPrompt({ style_line, name, appearance, age, wardrobe, mark, photo = false, people, style_image = true }) {
   const notable = notableMark(mark);
   const group = Number.isFinite(Number(people)) && Number(people) > 1 ? Math.floor(Number(people)) : 0;
+  const words = castWords(appearance, age, wardrobe, group ? 'Ages' : 'Age');
   if (group) return [
     photo
       ? `Edit image 2. Image 2 is a character reference sheet template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the ${group} people of ${clean(name)} from image 1, in the mannequin's framing and scale.`
       : `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the whole group, ${clean(name)}: ${group} different people together, in the mannequin's framing and scale.`,
-    photo ? CAST_IDENTITY : `The group: ${sentence(appearance)} Ages ${clean(age)}. Wearing ${sentence(wardrobe)}`,
-    photo && `Wearing ${sentence(wardrobe)}`,
+    photo ? CAST_IDENTITY : words && `The group: ${words}`,
+    photo && clean(wardrobe) && `Wearing ${sentence(wardrobe)}`,
     ...groupPanels(group),
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     groupTail(group),
     CAST_PRINTS,
-    photo ? `Take only the colour palette and rendering from image 3, never a face, body or person. ${clean(style_line)}` : `Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. ${clean(style_line)}`,
+    styleTail(style_image, photo ? 3 : 2, style_line, photo),
   ].filter(Boolean).map(clean).join('\n').trim();
   if (photo) return [
     'Edit image 2. Image 2 is a character reference sheet template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with the person from image 1, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.',
     CAST_IDENTITY,
     CAST_BUILD,
-    `Wearing ${sentence(wardrobe)}`,
+    clean(wardrobe) && `Wearing ${sentence(wardrobe)}`,
     ...CAST_PANELS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
     CAST_PRINTS,
-    `Take only the colour palette and rendering from image 3, never a face, body or person. ${clean(style_line)}`,
+    styleTail(style_image, 3, style_line, true),
   ].filter(Boolean).map(clean).join('\n').trim();
   return [
     `Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, ${clean(name)}, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.`,
-    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    words && `Character: ${words}`,
     ...CAST_PANELS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,
     CAST_PRINTS,
-    `Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. ${clean(style_line)}`,
+    styleTail(style_image, 2, style_line),
   ].filter(Boolean).map(clean).join('\n').trim();
 }
 
@@ -356,7 +365,7 @@ export function identityVariantPrompt({ style_line, name, appearance, age, wardr
   const notable = notableMark(mark);
   return [
     `${GUIDE_EDIT} repaint the SAME person in image 1, ${clean(name)}, at age ${clean(age)} in every cell, changing only the apparent age.`,
-    `Character: ${sentence(appearance)} Age ${clean(age)}. Wearing ${sentence(wardrobe)}`,
+    `Character: ${castWords(appearance, age, wardrobe)}`,
     ...SHEET_CELLS,
     notable && `${CAST_MARK_SENTENCE} ${notable}.`,
     SHEET_TAIL,

@@ -80,7 +80,10 @@ test('item 1: cast_turnaround prompt is the code template of the graph fields; o
   const params = h.spec().arguments.params;
   assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek' }).trim());
   assert.deepEqual([params.model, params.aspect_ratio], ['nano_banana_2_1', '16:9']);
-  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
+  // Owner ruling 2026-11-11: only the subject (the name) is required; missing descriptive fields are prepared and named in a warning.
+  const partial = await prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] }));
+  assert.deepEqual(partial.data.warnings.find(w => w.code === 'graph_field_missing').fields, ['appearance', 'age', 'wardrobe']);
+  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: {}, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
   // cast_state is a preset route now (its template needs name and state): with neither in the graph and no caller prompt, it is refused.
   await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'preset_field_missing', 'a state route with no graph fields is refused');
   // A state route needs its node and a confirmed state (6.5); its caller prompt stands and its one input is its own identity sheet.
@@ -100,11 +103,16 @@ test('item 1 (round 2): location_icon is the perspective prompt with the style m
   assert.match(h.spec().arguments.params.prompt, /Match the art style, palette and rendering of image 2 exactly\.$/);
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft, style]);
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: null }, 'contents are read from Story Atom when the caller leaves them out');
-  // LIGHTING is required: a perspective without it is refused before any job is written, never sent without the fragment.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
-  // The draft alone: the STYLE REFERENCE is read from Story Atom, and this Story Atom has none, so the route is refused.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', lighting: 'warm amber' }, inputs: [icon[0]] })), err => err.message === 'style_not_confirmed');
+  // Owner ruling 2026-11-11: no lighting is a warning naming the field (the fragment drops out), never a refusal.
+  const dark = await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: icon }));
+  assert.deepEqual(dark.data.warnings.find(w => w.code === 'graph_field_missing').fields, ['lighting']);
+  assert.ok(!/undefined/.test(h.spec().arguments.params.prompt));
+  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' }, inputs: icon }));
+  // The draft alone and no STYLE REFERENCE in Story Atom: prepared without the style line naming an image 2, and warned.
+  const unstyled = await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', lighting: 'warm amber' }, inputs: [icon[0]] }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft]);
+  assert.ok(!/image 2/.test(h.spec().arguments.params.prompt));
+  assert.ok(unstyled.data.warnings.some(w => w.code === 'style_unanchored'));
   await prepareProviderJob(h.ctx, prep('location_final', { inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: media('b'), step: 'perspective' }] }));
   assert.equal(h.spec().arguments.params.prompt, LOCATION_FINAL_PROMPT);
   assert.equal(h.spec().inputs.length, 2, 'step 3 takes the two images only: no style image');
@@ -145,18 +153,21 @@ test('item 2: unset STYLE LINE is read from Story Atom; a caller value wins and 
 
   const caller = harness({ sa: { style_line: 'Should not be used.' } });
   await prepareProviderJob(caller.ctx, prep('location_draft', { graph: { name: 'Diner', style_line: 'Caller style.', contents: [] } }));
-  assert.equal(caller.saCalls.length, 0);
+  // Story Atom is asked once, for the style reference picture only (owner ruling 2026-11-11); the caller's style line stands.
+  assert.equal(caller.saCalls.length, 1);
   assert.match(caller.spec().arguments.params.prompt, /^Caller style\..*Dollhouse cutaway/);
 });
 
-test('item 2: a Story Atom that cannot answer leaves the field missing (refused); unreachable is passed on', async () => {
+test('item 2: a Story Atom that cannot answer leaves the style line missing (prepared, warned: the look is unanchored); unreachable is passed on', async () => {
   const missing = harness({ saError: Object.assign(new Error('story_atom_rejected'), { status: 404 }) });
-  await assert.rejects(prepareProviderJob(missing.ctx, prep('prop_base', { node: 'prop_locket', graph: { name: 'Locket', look: 'gold' } })),
-    err => err.message === 'preset_field_missing' && err.details.missing.join() === 'style_line');
-  assert.equal(missing.prepared.length, 0);
+  const out = await prepareProviderJob(missing.ctx, prep('prop_base', { node: 'prop_locket', graph: { name: 'Locket', look: 'gold' } }));
+  assert.deepEqual(out.data.warnings.find(w => w.code === 'graph_field_missing')?.fields, ['style_line']);
+  assert.ok(out.data.warnings.some(w => w.code === 'style_unanchored'));
+  assert.equal(missing.prepared.length, 1);
   const down = harness({ saError: Object.assign(new Error('story_atom_unavailable'), { status: 503 }) });
   await assert.rejects(prepareProviderJob(down.ctx, prep('location_draft', { graph: { name: 'Diner' } })), err => err.message === 'story_atom_unavailable');
-  assert.deepEqual(missingPresetFields('prop_base', { name: 'Locket', look: 'gold', style_line: '  ' }), ['style_line'], 'a blank field is missing');
+  assert.deepEqual(missingPresetFields('prop_base', { name: '  ', look: 'gold' }), ['name'], 'a blank field is missing');
+  assert.deepEqual(missingPresetFields('prop_base', { name: 'Locket', style_line: '  ' }), [], 'the style line and look never block');
   assert.deepEqual(missingPresetFields('prop_grid', { states: [] }), ['name'], 'the state grid needs no STYLE LINE: its base carries it');
 });
 
@@ -283,7 +294,9 @@ test('round 2: location_icon and sub-location take the draft first and the style
   const s = { role: 'image_references', media_id: media('s'), step: 'style' }, d = { role: 'image_references', media_id: media('d'), step: 'draft' };
   for (const route of ['location_icon', 'sublocation']) {
     assert.deepEqual(orderPresetInputs(route, [s, d]).map(i => i.step), ['draft', 'style'], route);
-    assert.throws(() => orderPresetInputs(route, [d]), err => err.message === route + '_inputs', route);
+    // No style reference yet: the draft alone (owner ruling 2026-11-11); the draft itself is never optional.
+    assert.deepEqual(orderPresetInputs(route, [d]).map(i => i.step), ['draft'], route);
+    assert.throws(() => orderPresetInputs(route, [s]), err => err.message === route + '_inputs', route);
     assert.throws(() => orderPresetInputs(route, [d, s, s]), err => err.message === route + '_inputs', route);
   }
   const b = { role: 'image_references', media_id: media('b'), step: 'base' };

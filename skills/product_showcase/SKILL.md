@@ -10,7 +10,7 @@ Activate this skill when the creator wants to produce a product showcase, commer
 ## 1. Authoring & Arranging Product Beats (Variable-Length Picks & Per-Clip Duration)
 - In Story Atom, author or refine the showcase beats directly with `story_atom_change` (Lane A) or from a brief/script (Lane B). Each `time_point` represents one visual beat or feature callout (`intro`, `hero_reveal`, `feature_callout`, `exploded_detail`, `lifestyle_use`, `cta`).
 - Configure the workspace via `story_atom_workspace` with `output: "product_showcase"` and the target `aspect_ratio` (`"16:9"` for web/keynote, `"9:16"` for vertical social reels, `"1:1"` or `"4:5"` for feed placements).
-- Unlike narrative trailers that group 4 consecutive time points per board, a `product_showcase` workspace arrangement supports **variable-length picks (`1..4` time points per pick)** and **explicit per-pick `duration_seconds`**:
+- Like any board (1 to 6 time points), a `product_showcase` workspace arrangement supports **variable-length picks (`1..6` time points per pick)** and **explicit per-pick `duration_seconds`**:
   - Example arrangement pick: `{ id: "pick_hero", role: "intro", time_points: ["time_point_0001"], duration_seconds: 5, label: "Hero silhouette rim-lit reveal" }`.
   - Short callout shots can run `3` or `5` seconds (`1` time point), while multi-step feature demonstrations can span `2..4` time points at `6..15` seconds.
 

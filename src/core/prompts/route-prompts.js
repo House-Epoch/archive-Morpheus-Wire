@@ -4,34 +4,55 @@ import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownP
 // below and never a prompt. A prompt sent with one replaces the template (prompt_override first), with a warning (agent steer). The other routes keep caller prompts.
 export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'wardrobe', 'prop_base', 'prop_grid', 'product_hero', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame', 'frame_regenerate']));
 
-// The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
-// from Story Atom when the caller leaves them out (STYLE LINE, location CONTENTS).
+// The graph fields each route reads (owner ruling 2026-11-11: a missing style line or descriptive field never blocks a generation).
+// `required`: without it the job has no subject (a name, the state an edit makes, the cells of a grid): refused, preset_field_missing.
+// `optional`: descriptive text the prompt uses when the graph gives it; when it does not, the job is prepared and a warning names the
+// node and field (graph_field_missing). The STYLE REFERENCE picture carries the look; the style line is text beside it.
+// `fromStoryAtom`: read from Story Atom when the caller leaves them out; a node's own answer (identity, location, prop slice) also fills
+// any field the caller did not give (graphAnswerFields), so a partial `graph` argument adds to the graph read, never replaces it.
 export const PRESET_FIELDS = Object.freeze({
-  cast_turnaround: { required: ['name', 'appearance', 'age', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
-  // identity_variant: an edit of the parent's base sheet (image 1 only), so the STYLE LINE is text and the cast fields carry the age.
-  identity_variant: { required: ['name', 'appearance', 'age', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
+  cast_turnaround: { required: ['name'], optional: ['appearance', 'age', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
+  // identity_variant: an edit of the parent's base sheet (image 1 only); the age is what the variant changes.
+  identity_variant: { required: ['name', 'age'], optional: ['appearance', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
   // wardrobe: an edit of the wearer's base sheet (image 1 only) changing only the outfit.
-  wardrobe: { required: ['name', 'wardrobe'], fromStoryAtom: ['style_line', 'wardrobe_slice', 'identity'] },
+  wardrobe: { required: ['name', 'wardrobe'], optional: ['style_line'], fromStoryAtom: ['style_line', 'wardrobe_slice', 'identity'] },
   // cast_state: an edit of the identity sheet (image 1, its base via stateInputs in jobs.js) changing only the state.
-  cast_state: { required: ['name', 'state'], fromStoryAtom: ['style_line'] },
+  cast_state: { required: ['name', 'state'], optional: ['style_line'], fromStoryAtom: ['style_line'] },
   // frame_regenerate: an edit of one storyboard frame (its input is the caller's or the item's, taken as given). Nothing is required by code.
   frame_regenerate: { required: [], fromStoryAtom: [] },
   // prop_slice (Story Atom graph field: name, description, material, details) fills name and look when the caller omits them.
-  prop_base: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
+  prop_base: { required: ['name'], optional: ['look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
   // The product showcase still: the prop slice names and describes the product; scene and selling points are the caller's.
-  product_hero: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
-  // The state grid is an edit of the base: the base is the only image, so the STYLE LINE is not needed here.
+  product_hero: { required: ['name'], optional: ['look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
+  // The state grid is an edit of the base: the base is the only image; its states set the cells.
   prop_grid: { required: ['name', 'states'], fromStoryAtom: ['prop_slice'] },
-  location_draft: { required: ['name', 'style_line'], fromStoryAtom: ['style_line', 'contents'] },
-  // LIGHTING is required for the perspective routes and never defaulted; Story Atom may supply it, a caller may not skip it.
-  location_icon: { required: ['name', 'lighting'], fromStoryAtom: ['contents', 'lighting'] },
+  location_draft: { required: ['name'], optional: ['style_line'], fromStoryAtom: ['style_line', 'contents'] },
+  location_icon: { required: ['name'], optional: ['lighting'], fromStoryAtom: ['contents', 'lighting'] },
   location_final: { required: [], fromStoryAtom: [] },
   // A location state: physical change only, an edit of the base top-down (image 1). No contents or style image: the state is the text.
   location_state: { required: ['name', 'state'], fromStoryAtom: [] },
-  sublocation: { required: ['name', 'lighting'], fromStoryAtom: ['contents', 'lighting'] },
-  storyboard: { required: ['style_line'], fromStoryAtom: ['style_line'] },
+  sublocation: { required: ['name'], optional: ['lighting'], fromStoryAtom: ['contents', 'lighting'] },
+  storyboard: { required: [], optional: ['style_line'], fromStoryAtom: ['style_line'] },
   board_frame: { required: [], fromStoryAtom: [] },
 });
+
+// Story Atom's answer for a node as preset fields: a place answers with `location` (its slice carries the name), a person with
+// `identity` (name, appearance, age, wardrobe, mark, people), a wardrobe with `wardrobe_slice`, a prop with `prop_slice`. Top-level
+// fields win. Used by both doors (prepare_wave_item and prepare_provider_job) so they read the same graph.
+export function graphAnswerFields(raw = {}) {
+  const who = raw.identity ?? {};
+  const wSlice = raw.wardrobe_slice ?? null;
+  const wText = wSlice ? [wSlice.name, wSlice.appearance].filter(Boolean).join(': ') || wSlice.name : null;
+  const out = { ...raw,
+    name: raw.name ?? raw.location?.name ?? who.character_name ?? wSlice?.name ?? raw.prop_slice?.name,
+    appearance: raw.appearance ?? who.appearance, age: raw.age ?? (who.age == null ? undefined : String(who.age)),
+    wardrobe: raw.wardrobe ?? wText ?? who.wardrobe, mark: raw.mark ?? who.notable_mark, people: raw.people ?? who.people,
+    location_slice: raw.location_slice ?? raw.location };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== null));
+}
+
+// The descriptive fields a route reads that are still unset: prepared anyway, named in a warning.
+export const missingOptionalFields = (route, fields) => (PRESET_FIELDS[route]?.optional ?? []).filter(k => !isSet(fields[k]));
 
 // The input steps each preset route takes, in the order its prompt names them (image 1, image 2). Exactly one input per step.
 // location_icon / sublocation: image 1 = step 1 draft, image 2 = style reference. location_final: image 1 = step 2 perspective,
@@ -98,9 +119,9 @@ export function presetPrompt(route, f) {
     case 'location_draft': if (f.groundingLegend) return worldTopDownPrompt(worldFields(f));
       return withLegend(f, locationDraftPrompt({ style_line: f.style_line, name: f.name, contents: f.contents ?? [], exploration: f.exploration === true, grounding: f.grounding ?? 0 }));
     case 'location_icon': if (f.groundingLegend) return worldPerspectivePrompt({ ...worldFields(f), lighting: f.lighting });
-      return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true, grounded: f.grounding > 0 }));
+      return withLegend(f, locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: f.style_image !== false, grounded: f.grounding > 0 }));
     // A sub-location's own step 2: the same perspective sentence, its input the parent's step 1 draft (no top-down of its own).
-    case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: true });
+    case 'sublocation': return locationPerspectivePrompt({ name: f.name, contents: f.contents ?? [], lighting: f.lighting, styleMatch: f.style_image !== false });
     case 'location_final': if (f.groundingLegend) return worldTopDownPrompt({ ...worldFields(f), perspective: true });
       return locationFinalPrompt();
     case 'location_state': return locationStatePrompt({ name: f.name, state: f.state });
@@ -110,7 +131,7 @@ export function presetPrompt(route, f) {
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
     case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, castImages: f.cast_images, propImages: f.prop_images, style: f.style, location: f.location, set: f.set, outline: f.outline, previous: f.previous_frame, action: f.action, staging: f.staging, groups: f.groups, board_context: f.board_context, current_time_point: f.current_time_point, redo_note: f.redo_note, manifestStaging: f.manifest_staging });
-    case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
+    case 'storyboard': return [String(f.style_line ?? '').trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }
 }
@@ -127,7 +148,13 @@ const worldFields = f => ({
   look: worldLook(f.contents),
   reference: f.exploration === true ? 'exploration' : f.style_image === true ? 'style' : null,
   description: (f.contents ?? []).map(c => String(c)).find(c => c.length > 40 && !/^(refers_to|parent|Surrounding)/.test(c)) ?? '',
-  items: String(f.groundingLegend).split('\n').map(l => l.replace(/^[A-Z]\d{3}(?:\S*[A-Z]\d{3})?\s*=\s*/, '').split(' — ')[0].trim()).filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(', '),
+  // Each thing with its descriptor (what it really is: "Small motor ferry (white hull, ...)"): the descriptor is written for the image
+  // model, and cutting it lost story facts such as a ferry's colour (live run 2026-11-11: the white ferry was painted dark).
+  items: String(f.groundingLegend).split('\n').map(l => {
+    const [label, ...rest] = l.replace(/^[A-Z]\d{3}(?:\S*[A-Z]\d{3})?\s*=\s*/, '').split(' — ');
+    const what = rest.join(' — ').trim().slice(0, 140);
+    return label.trim() ? label.trim() + (what && what.toLowerCase() !== label.trim().toLowerCase() ? ' (' + what + ')' : '') : '';
+  }).filter(Boolean).filter((v, i, all) => all.indexOf(v) === i).join(', '),
 });
 
 // The numbers on a grounding picture, told as text: they place things, and are never drawn.
@@ -138,7 +165,8 @@ const withLegend = (f, prompt) => (f.groundingLegend
 export function orderPresetInputs(route, inputs) {
   if (route === 'cast_turnaround') {
     const style = inputs.filter(i => i.step === 'style'), photo = inputs.filter(i => i.step === 'photo');
-    if (style.length !== 1 || photo.length > 1 || inputs.length !== style.length + photo.length) throw coded('cast_turnaround_inputs', { expected: ['style', 'photo?'] });
+    // The style reference is image 2 when one is confirmed; with none the sheet is still made (owner ruling 2026-11-11), with a warning.
+    if (style.length > 1 || photo.length > 1 || inputs.length !== style.length + photo.length) throw coded('cast_turnaround_inputs', { expected: ['style?', 'photo?'] });
     return [...photo, ...style];
   }
   // location_draft: no input (text only), or the one picked exploration picture (image 1) and then up to three grounding images.
@@ -163,7 +191,9 @@ export function orderPresetInputs(route, inputs) {
     if (inputs.some(i => i.step !== undefined)) throw coded('input_step_not_allowed', { route });
     return inputs;
   }
+  // A style step may be absent (no style reference confirmed yet): the job is prepared without it and warned; every other step is exactly one.
   const steps = expected.map(step => inputs.filter(i => i.step === step));
-  if (inputs.length !== expected.length || steps.some(s => s.length !== 1)) throw coded(route + '_inputs', { expected });
-  return steps.map(([input]) => input);
+  const ok = (s, k) => s.length === 1 || (s.length === 0 && expected[k] === 'style');
+  if (inputs.length !== steps.reduce((n, s) => n + s.length, 0) || !steps.every(ok)) throw coded(route + '_inputs', { expected });
+  return steps.flat();
 }

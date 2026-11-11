@@ -173,7 +173,11 @@ export function pollStatuses(result, ids) {
     const e = p.jobs.find(x => x?.job_id === job_id) || p.jobs.find(x => x?.index === index);
     const status = String(e?.status || '').toLowerCase();
     if (DONE.has(status)) return { job_id, state: 'done', urls: resultUrls(e) };
-    if (FAILED.has(status)) return { job_id, state: 'failed', status };
+    // The provider's own reason, when its status entry carries one: it reaches the job view and the flag (jobs.js providerErrorOf).
+    if (FAILED.has(status)) {
+      const why = [e?.error, e?.error_message, e?.message, e?.reason, e?.detail].find(v => typeof v === 'string' && v.trim());
+      return { job_id, state: 'failed', status, ...(why ? { error: why.trim().slice(0, 300) } : {}) };
+    }
     return { job_id, state: 'running', status: status || 'unknown' };
   });
 }

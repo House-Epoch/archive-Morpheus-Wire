@@ -2,18 +2,19 @@ import { createHash } from 'node:crypto';
 import { providerById } from '../providers.js';
 import { canonicalJson } from '../press.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
-import { GROUNDED_ROUTES, EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, providerArguments, routeOf, tablePrice } from './routes.js';
+import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, providerArguments, routeOf, tablePrice } from './routes.js';
 export { WORKSPACE_RATIOS };
 import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
 import { extensionOf } from './provider-output.js';
 import { SEEDANCE_PROMPT_MAX, seedancePrompt } from './native-higgsfield.js';
 import { selectRoute, toolsOf, nativeSpec, usageAtSubmit, usageOf, withSession } from './native.js';
 import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
-import { afterLink, generationInput } from './links.js';
+import { afterLink, generationInput, linkMedia } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
-import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill, wardrobeSliceFill } from '../prompts/route-prompts.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, graphAnswerFields, isSet, missingOptionalFields, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill, wardrobeSliceFill } from '../prompts/route-prompts.js';
+import { makeStyleSheet } from '../compose/style-sheet.js';
 import { locationContentsTags, subtractDialogue } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { EXPLORATION_SLOT } from './exploration-import.js';
@@ -40,6 +41,17 @@ export function waveJobKey(wave_id, item_key, spec) {
   const hash = createHash('sha256').update(canonicalJson(spec)).digest('hex').slice(0, 16);
   return (`prep_${wave_id}_${item_key}_${hash}`).replace(/[^a-z0-9_]/gi, '_').slice(0, 100);
 }
+// A wave job's key hashes its spec, so the same request lands on the same job. When that job already ended without a result
+// (provider_failed or cancelled), preparing the item again is a NEW attempt: the key takes the dead job's id, so the store admits a
+// new job (within the item's max_jobs) instead of handing back the failure. Repeating the call still lands on that new attempt.
+const DEAD_JOB_STATES = new Set(['provider_failed', 'cancelled']);
+export async function prepareWithKey(prepare, key, isWaveJob, attempts = 3) {
+  let job = await prepare(key);
+  for (let i = 0; isWaveJob && i < attempts && DEAD_JOB_STATES.has(job?.state); i++) {
+    job = await prepare((key.slice(0, 60) + '_r' + String(job.job_id).replace(/^job_/, '').slice(0, 16)).replace(/[^a-z0-9_]/gi, '_'));
+  }
+  return job;
+}
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
 const providerFor = id => providerById(id) || (() => { throw fail('invalid_request'); })();
 const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_dispatch_disabled', 503); };
@@ -63,6 +75,14 @@ export const authFix = d => 'The Morpheus Wallet key for ' + (d?.engine === 'hig
 const ERROR_FIX = { [AUTH_FAILED]: authFix };
 // The stored error code of a provider refusal with no job id: a rejected server key keeps its own code; any other is provider_reported_error.
 export const refusalCodeOf = response => (payloadOf(response)?.error === AUTH_FAILED ? AUTH_FAILED : 'provider_reported_error');
+// A refusal's own words (the provider's error code and detail, as it sent them), for the job view and the flag.
+export const refusalErrorOf = response => {
+  if (!response?.isError) return null;
+  const d = payloadOf(response) ?? {};
+  const text = (response.content ?? []).map(c => (c?.type === 'text' ? String(c.text ?? '') : '')).join(' ').trim();
+  const message = [d.error, d.detail ?? d.message].filter(v => typeof v === 'string' && v).join(': ') || text.slice(0, 300) || null;
+  return { status: d.status ?? 'refused', message: message ? String(message).slice(0, 300) : null };
+};
 
 export function jobView(job) {
   return {
@@ -73,6 +93,7 @@ export function jobView(job) {
     output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
+    ...(job.response?.isError ? { provider_error: refusalErrorOf(job.response) } : {}),
     ...(ERROR_FIX[job.error_code] ? { error_fix: ERROR_FIX[job.error_code](payloadOf(job.response)) } : {}),
     // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
     provider_reported_amount: providerReportedAmount(job.response),
@@ -119,13 +140,20 @@ export function routeArguments(name, route, args, promptField) {
   const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
   const ratio = route.args?.aspect_ratio;
   const fields = [];
-  if (params.model !== undefined && params.model !== route.model) fields.push('model');
+  // The route's fallback model is accepted by name (the wave lists it as the item's fallback): it runs with the fallback's own args.
+  const fallback = Boolean(route.fallback) && params.model === route.fallback;
+  if (params.model !== undefined && params.model !== route.model && !fallback) fields.push('model');
   if (params.aspect_ratio !== undefined) {
     const allowed = route.aspect === 'workspace' ? (route.workspace_aspects ?? WORKSPACE_RATIOS).includes(params.aspect_ratio) : params.aspect_ratio === ratio;
     if (!allowed) fields.push('aspect_ratio');
   }
-  if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
+  if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields, models: [route.model, ...(route.fallback ? [route.fallback] : [])] } });
   const aspect = params.aspect_ratio ?? ratio;
+  if (fallback) {
+    // The main model's own arguments (thinking_level, resolution) do not apply to the fallback; its own do.
+    const { thinking_level: _t, resolution: _r, ...rest } = params;
+    return { ...args, params: { ...(route.fallback_args || {}), ...rest, model: route.fallback, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+  }
   return { ...args, params: { ...(route.args || {}), ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
 }
 const VIDEO_TOOL = /video/i;
@@ -154,18 +182,26 @@ async function storyAnswer(ctx, p, node) {
 }
 // Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for whatever
 // is still unset. `style`: the caller leaves the STYLE REFERENCE to the graph, so the answer is read even when every field is set.
+// The node's own answer fills every field the caller left unset (graphAnswerFields): a partial `graph` adds to the graph, never replaces it.
+const NODE_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'people', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
 export async function presetFields(ctx, p, style) {
   const fields = { ...(p.graph ?? {}) };
-  const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
-  const answer = unset.length || style ? await storyAnswer(ctx, p, p.node ?? null) : {};
+  const spec = PRESET_FIELDS[p.route];
+  const unset = spec.fromStoryAtom.filter(k => !isSet(fields[k]));
+  const wanted = [...spec.required, ...(spec.optional ?? [])].filter(k => !isSet(fields[k]));
+  const answer = unset.length || style || (p.node && wanted.length) ? await storyAnswer(ctx, p, p.node ?? null) : {};
   for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
+  const filled = p.node ? graphAnswerFields(answer) : {};
+  for (const k of NODE_FIELDS) if (!isSet(fields[k]) && isSet(filled[k])) fields[k] = filled[k];
   // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
   if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
   // Prop slice and wardrobe slice (Story Atom): name, look, wardrobe when the caller left them out (fB).
   Object.assign(fields, propSliceFill(fields), wardrobeSliceFill(fields));
   const missing = missingPresetFields(p.route, fields);
-  if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
-  return { fields, answer };
+  // Only a field without which the job has no subject refuses it; the message names the node and field to fill.
+  if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, node: p.node ?? null, missing,
+    fix: 'Write ' + missing.join(', ') + ' on ' + (p.node ?? 'the node') + ' in Story Atom (story_atom_change), or pass graph.' + missing[0] + ', then prepare again.' } });
+  return { fields, answer, optional_missing: missingOptionalFields(p.route, fields) };
 }
 
 // The current (not stale) link of one slot on a node: the graph's image for that step, or null.
@@ -179,7 +215,35 @@ async function slotLink(ctx, project_id, node, slot) {
 // image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
 // exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
 const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], prop_base: ['photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS, location_icon: ['draft', 'style', 'grounding'] });
-const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding']);
+const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding', 'style']);
+// Image routes whose own steps do not name the style reference: it is added as their last image (prepareProviderJob).
+const STYLE_APPENDED_ROUTES = new Set(['identity_variant', 'wardrobe', 'cast_state', 'prop_base', 'product_hero', 'location_draft']);
+
+// THE STYLE REFERENCE an image job takes (owner ruling 2026-11-11: the style reference is the style authority): the workspace's confirmed
+// style_ref picture. When several pictures are linked as the style reference of the same media style node, they are stitched into ONE
+// sheet (compose_style_sheet's own compositor) and that sheet is linked there as the style reference; its tagged copy carries the
+// STYLE REFERENCE band like any single picture (links.js). The same set of pictures always gives the same sheet.
+export const STITCHED_STYLE_SLOT = 'style_reference_stitched';
+export async function styleReferenceImage(ctx, p, answer) {
+  const node = answer.media_style ?? null;
+  const one = media_id => ({ role: 'image_references', media_id, ...(node ? { node } : {}), step: 'style' });
+  if (!node) return one(answer.style_ref);
+  let links = [];
+  try { links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node }))?.links ?? []; } catch { links = []; }
+  const here = l => !l.workspace_id || !p.workspace_id || l.workspace_id === p.workspace_id;
+  const live = links.filter(l => l.role === 'style_ref' && !l.is_stale && l.is_current !== false && here(l));
+  if (live.some(l => l.media_id === answer.style_ref && l.slot === STITCHED_STYLE_SLOT)) return one(answer.style_ref);
+  const sources = [...new Set([answer.style_ref, ...live.filter(l => l.slot !== STITCHED_STYLE_SLOT).map(l => l.media_id)])].slice(0, 6);
+  if (sources.length < 2) return one(answer.style_ref);
+  const key = createHash('sha256').update([...sources].sort().join(',')).digest('hex').slice(0, 24);
+  const made = live.find(l => l.slot === STITCHED_STYLE_SLOT && l.association_meta?.sources_key === key);
+  if (made) return one(made.media_id);
+  const sheet = (await makeStyleSheet(ctx, { project_id: p.project_id, ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}),
+    pictures: sources.map(media_id => ({ media_id })), selected_by_person: true, idempotency_key: 'style-stitch-' + key })).data;
+  await linkMedia(ctx, p.project_id, { node, media_id: sheet.media_id, role: 'style_ref', slot: STITCHED_STYLE_SLOT, workspace_id: p.workspace_id ?? null,
+    association_meta: { sources_key: key, stitched: sources.length } }, { idempotency_key: 'style-stitch-link-' + key });
+  return one(sheet.media_id);
+}
 // A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
 // Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
 const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
@@ -260,7 +324,7 @@ export async function worldRouteInputs(ctx, p, answer = {}) {
   }
   const picked = await chainedImage(ctx, p, 'exploration', answer);
   const style = picked.image || answer?.style_ref ? answer : await storyAnswer(ctx, p, p.node ?? null);
-  const look = picked.image ?? (style?.style_ref ? { role: 'image_references', media_id: style.style_ref, ...(style.media_style ? { node: style.media_style } : {}), step: 'style' } : null);
+  const look = picked.image ?? (style?.style_ref ? await styleReferenceImage(ctx, p, style) : null);
   return [...await groundingPictures(ctx, p), ...(look ? [look] : [])];
 }
 
@@ -268,8 +332,9 @@ export async function worldRouteInputs(ctx, p, answer = {}) {
 // reference is Story Atom's: without one the route is refused (style_not_confirmed).
 async function chainedImage(ctx, p, step, answer) {
   if (step === 'style') {
-    if (!answer.style_ref) throw fail('style_not_confirmed', 409);
-    return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
+    // No style reference yet: the job goes ahead without it and says the look is unanchored (owner ruling 2026-11-11).
+    if (!answer.style_ref) return { skip: true };
+    return { image: await styleReferenceImage(ctx, p, answer) };
   }
   // The approved portrait: the person's own picture made the node's base (rebase), linked as its reference or icon in any workspace of
   // the project, never a crop of a sheet made earlier (slot cast_turnaround_*) and never a stale one. A character the graph says is under
@@ -447,6 +512,17 @@ export async function prepareProviderJob(ctx, p) {
     }) : undefined;
     // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
     const chosen = await requestedInputs(ctx, p, answer, warnings);
+    // The STYLE REFERENCE goes in as an input of every image route that edits or draws a look (owner ruling 2026-11-11): a route
+    // whose steps do not name it (a sheet edit, a prop, a text-only draft) takes it as its last image, said in one line of the prompt.
+    let styleAppended = null;
+    if (STYLE_APPENDED_ROUTES.has(p.route) && !chosen.waiting.length && ![...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style')) {
+      const sa = answer?.style_ref || Object.keys(answer ?? {}).length ? answer : await storyAnswer(ctx, p, p.node ?? null);
+      if (sa?.style_ref) {
+        chosen.requested = [...chosen.requested, await styleReferenceImage(ctx, p, sa)];
+        styleAppended = chosen.requested.length;
+        if (!answer?.style_ref) answer = { ...answer, style_ref: sa.style_ref, media_style: sa.media_style };
+      }
+    }
     readInputs = chosen;
     const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
     const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
@@ -454,9 +530,18 @@ export async function prepareProviderJob(ctx, p) {
     const style_image = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style');
     const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
     prompt = override !== undefined ? override : presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
+    if (styleAppended && override === undefined) prompt = `${prompt.trim()}\nImage ${styleAppended} is the STYLE REFERENCE: take only its colour palette and rendering, never a face, body, object or place from it.`;
     if (typeof p.graph?.director_note === 'string' && p.graph.director_note.trim()) {
       prompt = `${prompt.trim()} Director note: ${p.graph.director_note.trim()}`;
     }
+    // Missing descriptive fields and a missing look are warnings that name the node and field, never refusals (owner ruling 2026-11-11).
+    const lacking = (read.optional_missing ?? []).filter(k => !(k === 'style_line' && style_image));
+    if (lacking.length) warnings.push({ code: 'graph_field_missing', node: p.node ?? null, fields: lacking, route: p.route,
+      message: 'The graph gives no ' + lacking.join(', ') + ' for ' + (p.node ?? 'this node') + '; the job was prepared without it. For a closer result write it on ' + (p.node ?? 'the node') + ' (story_atom_change) and prepare again.' });
+    const takesStyle = (CHAINED_STEPS[p.route] ?? []).includes('style') || STYLE_APPENDED_ROUTES.has(p.route);
+    if (takesStyle && !style_image) warnings.push(isSet(fields.style_line)
+      ? { code: 'style_reference_missing', message: 'No style reference is confirmed; the look comes from the style line only. Next: make or link the style reference (generate_style_reference or compose_style_sheet, then link it as style_ref).', route: p.route }
+      : { code: 'style_unanchored', message: 'No style reference and no style line: the look is unanchored. Next: make or link the style reference (generate_style_reference or compose_style_sheet, then link it as style_ref).', route: p.route });
     // A world's perspective is 16:9, whatever an older wave froze.
     if (p.route === 'location_icon' && groundingLegend) {
       route = { ...base, args: { ...base.args, aspect_ratio: WORLD_ASPECT } };
@@ -475,6 +560,11 @@ export async function prepareProviderJob(ctx, p) {
   const onSeedance = ['clip', 'clip_extend'].includes(p.route) || (selection.source === 'native' && VIDEO_MODELS.has(base.model));
   if (onSeedance && prompt.trim().length > SEEDANCE_PROMPT_MAX) warnings.push({ code: 'prompt_truncated', from: prompt.trim().length, to: SEEDANCE_PROMPT_MAX });
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, frozen, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  // The fallback model has no hosted (Wallet) engine: it runs on a connected Higgsfield account only, and is refused here, not at submit.
+  if (selection.source === 'native' && args.params?.model && args.params.model !== base.model) {
+    throw Object.assign(fail('native_route_unavailable', 409), { details: { route: p.route, model: args.params.model,
+      reason: 'The fallback model ' + args.params.model + ' runs on a connected Higgsfield account; pass provider higgsfield, or prepare the item again on the route model.' } });
+  }
   const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer, warnings);
   const inputs = [];
   // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
@@ -513,9 +603,9 @@ export async function prepareProviderJob(ctx, p) {
     ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
     ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
   };
-  const job = await execute(ctx, 'prepare', { project_id: p.project_id,
-    idempotency_key: wave.wave_id ? waveJobKey(wave.wave_id, wave.item_key, spec) : p.idempotency_key, ...wave,
+  const prepareWith = idempotency_key => execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key, ...wave,
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec });
+  let job = await prepareWithKey(prepareWith, wave.wave_id ? waveJobKey(wave.wave_id, wave.item_key, spec) : p.idempotency_key, Boolean(wave.wave_id));
   const readiness = { warnings, readiness: { ready: warnings.length === 0, codes: warnings.map(w => w.code) } };
   if (!waiting.length) return jobResult(job, readiness);
   const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
@@ -525,9 +615,10 @@ export async function prepareProviderJob(ctx, p) {
 
 const CLAIMED_JOB_STATES = new Set(['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed']);
 
-// The params a Replicate (Nano Banana) dispatch sends: the frozen params, with Google search grounding on only for the location and prop
-// routes (routes.js GROUNDED_ROUTES). Search is never a priced argument and is off for identity edits and every other route.
-export const replicateParams = (spec, params) => ({ ...params, search: GROUNDED_ROUTES.has(spec?.route) });
+// The params a Replicate (Nano Banana) dispatch sends: the frozen params with Google search grounding ON for every route (Nik 2026-10-31).
+// Search is never a priced argument. Grounding per route (GROUNDED_ROUTES only) was tried on 2026-11-09 and every ungrounded call then
+// failed at Replicate (live run 2026-11-11: RefreshError invalid_grant on all cast sheets and storyboard frames), so it is on for all.
+export const replicateParams = (_spec, params) => ({ ...params, search: true });
 
 export async function executeProviderJob(ctx, p) {
   enabled(ctx);
@@ -578,8 +669,19 @@ export async function executeProviderJob(ctx, p) {
 }
 
 const flagKind = (ctx, job, kind, message) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node: job.spec.association?.node ?? null, message });
-const flagFailure = (ctx, job, code) => flagKind(ctx, job, 'provider_failure',
-  'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.');
+// The provider's own reason for a failed job, as it reported it: { status, message } from the first failed status that carries one.
+export const providerErrorOf = statuses => {
+  const s = (statuses ?? []).find(x => x?.state === 'failed' && typeof x.error === 'string' && x.error) ?? (statuses ?? []).find(x => x?.state === 'failed');
+  return s ? { provider_job_id: s.job_id ?? null, status: s.status ?? 'failed', message: s.error ?? null } : null;
+};
+// What the agent can do next about a failed job: a new attempt of the same item, or the route's fallback model where one is set.
+export const failureNext = job => {
+  const route = routeOf(job.spec?.route);
+  return 'Prepare the item again (prepare_wave_item, same wave and item: it is a new attempt)'
+    + (route?.fallback ? ', or on its fallback model (prepare_wave_item with model ' + route.fallback + ', on a connected Higgsfield account)' : '') + '.';
+};
+const flagFailure = (ctx, job, code, providerError = null) => flagKind(ctx, job, 'provider_failure',
+  'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + (providerError?.message ? ': ' + providerError.message : '') + '). Nothing was linked. ' + failureNext(job));
 
 // 16: a job still running 15 minutes after its receipt is needs_check. It is never resubmitted; one flag says so.
 // The receipt time is the job's updated_at (set when the response was recorded). ctx.clock is injectable for tests.
@@ -651,7 +753,7 @@ export function expectedRatio(job) {
 // A fallback the approval does not cover (priced above the approved item, or the approval has lapsed) is prepared and
 // waits for a fresh APPROVE, with one flag that says why. If the fallback cannot start, or this job is already a retry,
 // the job fails and is flagged.
-async function failedAtProvider(ctx, p, job, code) {
+async function failedAtProvider(ctx, p, job, code, providerError = null) {
   const route = routeOf(job.spec.route);
   let waiting = null;
   if (expectedKind(job.spec.tool) !== 'image' && !job.retry_of && route?.fallback) {
@@ -665,13 +767,15 @@ async function failedAtProvider(ctx, p, job, code) {
     } catch { /* the fallback did not start: the failure stands */ }
   }
   const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+  const why = providerError ? { provider_error: providerError } : {};
   if (waiting) {
     await flagKind(ctx, failed, 'provider_failure', fallbackWaitingMessage(job, code, waiting));
-    return { ...jobResult(failed, { fallback_job_id: waiting.retry.job_id, fallback_state: waiting.retry.state }),
+    return { ...jobResult(failed, { ...why, fallback_job_id: waiting.retry.job_id, fallback_state: waiting.retry.state }),
       summary: `Job ${job.job_id} failed at the provider. Its fallback ${waiting.retry.job_id} is prepared and waits for a fresh APPROVE.` };
   }
-  await flagFailure(ctx, failed, code);
-  return jobResult(failed);
+  await flagFailure(ctx, failed, code, providerError);
+  return { ...jobResult(failed, { ...why, provider_reported_error: Boolean(providerError?.message) || failed.response?.isError === true, next: failureNext(failed) }),
+    summary: `Job ${job.job_id} failed at the provider${providerError?.message ? ': ' + providerError.message : ''}. ${failureNext(failed)}` };
 }
 function fallbackWaitingMessage(job, code, { prices, covered }) {
   const why = covered ? 'the original approval has lapsed'
@@ -726,7 +830,7 @@ export async function collectProviderJob(ctx, p) {
   const ids = replicate ? (isPredictionId(receipt?.job_id) ? [receipt.job_id] : []) : receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
     // A rejected server key is named (with its fix in error_fix); any other provider refusal stays provider_reported_error.
-    if (job.response?.isError) return failedAtProvider(ctx, p, job, refusalCodeOf(job.response));
+    if (job.response?.isError) return failedAtProvider(ctx, p, job, refusalCodeOf(job.response), refusalErrorOf(job.response));
     throw fail('provider_receipt_unrecognized', 502);
   }
   // A Replicate prediction is read with GET /v1/predictions/{id} (reads only); everything else with the provider's own status tool.
@@ -742,7 +846,7 @@ export async function collectProviderJob(ctx, p) {
   // A native job's id belongs to Morpheus Wire's own account: it is never offered to a person's provider as a reusable job id (provider-io.js).
   const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: (job.spec.native ? 'native:' : '') + (n ? s.job_id + ':' + n : s.job_id), url })) : []));
   if (!outputs.length) {
-    if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed');
+    if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed', providerErrorOf(statuses));
     job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_output_missing' });
     await flagFailure(ctx, job, 'provider_output_missing');
     return jobResult(job);
@@ -867,7 +971,30 @@ export async function checkClipDialogue(ctx, job, file) {
   }
 }
 
-export const readProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'read', p));
+// A job that failed at the provider is read with the provider's own reason: its status is read again (a read, never a submission),
+// since the store keeps only the error code. A reason that cannot be read now leaves provider_error null.
+export async function providerErrorFor(ctx, job) {
+  if (job.state !== 'provider_failed' || job.error_code !== 'provider_job_failed') return null;
+  try {
+    if (job.spec?.dispatch === 'replicate') {
+      const id = payloadOf(job.response)?.job_id;
+      if (!ctx.replicate || !isPredictionId(id)) return null;
+      return providerErrorOf(await ctx.replicate.statuses([id]));
+    }
+    const io = ioFor(job.spec.provider);
+    const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
+    if (!ids.length) return null;
+    return providerErrorOf(await withSession(ctx, job.spec, async session => {
+      const poll = (await session.tools()).find(t => t.name === io.pollTool);
+      return poll ? pollStatuses(await session.call(io.pollTool, { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: 0 }), ids) : [];
+    }));
+  } catch { return null; }
+}
+export const readProviderJob = async (ctx, p) => {
+  const job = await execute(ctx, 'read', p);
+  const why = await providerErrorFor(ctx, job);
+  return why ? { ...jobResult(job, { provider_error: why, provider_reported_error: Boolean(why.message), next: failureNext(job) }) } : jobResult(job);
+};
 
 // A manual image retry creates a fresh frozen job only after a confirmed failure. It never dispatches;
 // the normal wave approval and one-shot execution claim remain the only paid submission path.

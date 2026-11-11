@@ -45,7 +45,10 @@ test('cast inputs: the supplied portrait comes first (optional), then the style 
   const style = { role: 'image_references', media_id: STYLE, step: 'style' }, photo = { role: 'image_references', media_id: PHOTO, step: 'photo' };
   assert.deepEqual(orderPresetInputs('cast_turnaround', [style, photo]), [photo, style], 'the prompt order, not the caller order');
   assert.deepEqual(orderPresetInputs('cast_turnaround', [style]), [style]);
-  for (const bad of [[], [photo], [style, { ...style, media_id: 'media_' + 'x'.repeat(32) }], [style, photo, photo], [{ role: 'image_references', media_id: STYLE }]]) {
+  // Owner ruling 2026-11-11: no style reference yet never blocks the sheet; it is made without one and warned.
+  assert.deepEqual(orderPresetInputs('cast_turnaround', []), []);
+  assert.deepEqual(orderPresetInputs('cast_turnaround', [photo]), [photo]);
+  for (const bad of [[style, { ...style, media_id: 'media_' + 'x'.repeat(32) }], [style, photo, photo], [{ role: 'image_references', media_id: STYLE }]]) {
     assert.throws(() => orderPresetInputs('cast_turnaround', bad), err => err.message === 'cast_turnaround_inputs', JSON.stringify(bad.map(i => i.step)));
   }
 });
@@ -102,11 +105,40 @@ test('prepare without a photo: two inputs (template, style) and no photo line', 
   assert.ok(!h.spec().arguments.params.prompt.includes('image 3'));
 });
 
-test('prepare refuses a cast without its style reference before anything is stored', async () => {
-  // No style input, and Story Atom has no STYLE REFERENCE to read: refused (style_not_confirmed), never guessed.
+test('owner ruling 2026-11-11: a cast with no style reference and no style line is still prepared, with a warning naming the next step', async () => {
   const h = fakeCtx();
-  await assert.rejects(prepareProviderJob(h.ctx, prep({ inputs: [] })), err => err.message === 'style_not_confirmed');
-  assert.equal(h.prepared.length, 0);
+  const out = await prepareProviderJob(h.ctx, prep({ inputs: [], graph: { ...castFields, style_line: undefined } }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE], 'the template alone');
+  assert.ok(!/image 2/.test(h.spec().arguments.params.prompt), 'no image that is not sent is named');
+  const w = out.data.warnings.find(x => x.code === 'style_unanchored');
+  assert.ok(w && /make or link the style reference/.test(w.message));
+  assert.equal(out.data.readiness.ready, false);
+});
+
+test('owner ruling 2026-11-11: a style reference and no style line prepares the sheet with the style picture carrying the look, no refusal', async () => {
+  const h = fakeCtx();
+  const out = await prepareProviderJob(h.ctx, prep({ inputs: [{ role: 'image_references', media_id: STYLE, step: 'style' }], graph: { ...castFields, style_line: undefined } }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE]);
+  assert.ok(h.spec().arguments.params.prompt.endsWith('Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it.'));
+  assert.ok(!out.data.warnings.some(x => ['style_unanchored', 'style_reference_missing', 'graph_field_missing'].includes(x.code)), JSON.stringify(out.data.warnings));
+});
+
+test('live run item 5: a partial graph argument adds to the graph read; a missing descriptive field warns with node and field', async () => {
+  const h = fakeCtx();
+  const media = h.ctx.repo.media;
+  h.ctx.repo.media = async (owner, action, p) => (action === 'node_links' ? { links: [] } : media(owner, action, p));
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE, identity: { character_name: 'Mara', appearance: 'tall, grey coat', age: 52 } }) };
+  const out = await prepareProviderJob(h.ctx, prep({ node: 'character_mara', graph: { style_line: 'Wet harbour noir.' } }));
+  const prompt = h.spec().arguments.params.prompt;
+  assert.match(prompt, /ONE character, Mara,/);
+  assert.match(prompt, /Character: tall, grey coat\. Age 52\./);
+  assert.match(prompt, /Wet harbour noir\./);
+  const w = out.data.warnings.find(x => x.code === 'graph_field_missing');
+  assert.deepEqual([w.node, w.fields], ['character_mara', ['wardrobe']]);
+  // A missing subject still refuses, and says which node and field to fill.
+  h.ctx.storyAtom = { graphFields: async () => ({ style_ref: STYLE }) };
+  await assert.rejects(prepareProviderJob(h.ctx, prep({ node: 'character_mara', graph: {} })),
+    err => err.message === 'preset_field_missing' && err.details.node === 'character_mara' && /story_atom_change/.test(err.details.fix));
 });
 
 // The template as a real Morpheus media item of a real project (the same database as the rest of the suite).

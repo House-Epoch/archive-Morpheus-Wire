@@ -171,7 +171,13 @@ test('frame context refuses changed source, retains redo source, and leaves lega
   assert.equal(validateBoardFrameContext({ ...redo, node: 'board_0001', time_point: 't3' }, BOARD_SOURCE).redo_note, 'Keep it at the chin.');
   assert.notEqual(redo.board_context_sha256, freezeBoardContext(BOARD_SOURCE, 't3').board_context_sha256);
   assert.equal(validateBoardFrameContext({ time_point: 't3' }, changed), null, 'old approved items remain context-free');
-  assert.throws(() => freezeBoardContext(BOARD_SOURCE.slice(0, 3), 't3'), err => err.details.reason === 'four_time_points_required');
+  // D1: a board holds 1 to 6 frames, so a 3-frame board freezes its context (live run 2026-11-11: four_time_points_required on every item).
+  assert.equal(freezeBoardContext(BOARD_SOURCE.slice(0, 3), 't3').board_context.length, 3);
+  assert.equal(freezeBoardContext(BOARD_SOURCE.slice(0, 1), BOARD_SOURCE[0].time_point).board_context.length, 1);
+  const six = [...BOARD_SOURCE, ...BOARD_SOURCE.slice(0, 2).map((t, i) => ({ ...t, time_point: 't_extra_' + i }))];
+  assert.equal(freezeBoardContext(six, 't4').board_context.length, 6);
+  assert.throws(() => freezeBoardContext([...six, { ...BOARD_SOURCE[0], time_point: 't_extra_7' }], 't4'), err => err.details.reason === 'board_frames_out_of_range');
+  assert.throws(() => freezeBoardContext([], 't4'), err => err.details.reason === 'board_frames_out_of_range');
   assert.throws(() => freezeBoardContext(BOARD_SOURCE.map(t => ({ ...t, source: 'x'.repeat(9000) })), 't3'), err => err.details.reason === 'context_too_large');
 });
 
