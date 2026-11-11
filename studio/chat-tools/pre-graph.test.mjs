@@ -11,8 +11,8 @@ const TREATMENT = 'Julie waits in the kitchen while the rain keeps falling. '.re
 const IDEA = 'A woman waits for someone who never comes. It rains all night.';
 
 /** A fake chat ctx: records the calls the tools make and returns canned Story Atom-side answers. */
-function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume, message } = {}) {
-  const calls = { start: [], view: [], sa: [], resume: [], resumeRun: [] };
+function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume, message, startStatus, resumeStatus, staged = false } = {}) {
+  const calls = { start: [], view: [], sa: [], resume: [], resumeRun: [], promote: [] };
   return {
     calls,
     person: { id: 'person_1', email: 'nik@example.test' },
@@ -26,7 +26,13 @@ function fakeCtx({ project = null, source = null, views = {}, overviews = {}, re
     },
     async startPregraph(args) {
       calls.start.push(args);
-      return { run_id: 'run_abc', project_id: args.project_id ?? 'project_new' };
+      return { run_id: 'run_abc', project_id: args.project_id ?? 'project_new', ...(startStatus ? { status: startStatus } : {}),
+        ...(staged ? { staging_project_id: 'project_staging' } : {}) };
+    },
+    async promotePregraph(run_id, nodes) {
+      calls.promote.push([run_id, nodes]);
+      return { id: run_id, project: project ?? 'project_new', staging_project: 'project_staging', status: nodes ? 'awaiting_review' : 'done',
+        result: {}, promotion: { partial: Boolean(nodes), promoted_nodes: nodes ?? ['character_child'], copied: { nodes: 1 } } };
     },
     async pregraphView(id) {
       calls.view.push(id);
@@ -40,7 +46,7 @@ function fakeCtx({ project = null, source = null, views = {}, overviews = {}, re
     // Resume by run id answers like server.mjs resumePregraph (approved: false): the held run itself.
     async resumePregraph(id) {
       calls.resumeRun.push(id);
-      return { id, project: 'project_x', status: 'awaiting_approval' };
+      return { id, project: 'project_x', status: resumeStatus ?? 'awaiting_approval' };
     },
   };
 }
@@ -53,6 +59,48 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
   assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build your story.');
+});
+
+test('a staged build reports its staging project, so the agent can review and correct that graph', async () => {
+  const ctx = fakeCtx({ startStatus: 'running', staged: true });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.equal(out.staging_project_id, 'project_staging');
+  assert.equal(out.project_id, 'project_new', 'the canonical project stays the address of the run');
+});
+
+test('promote: build_graph with run_id and promote promotes the reviewed staging graph, whole or by nodes', async () => {
+  const whole = fakeCtx({ project: 'project_open' });
+  const done = await tool('build_graph').handler(whole, { run_id: 'pg_11111111-1111-4111-8111-111111111111', promote: true });
+  assert.deepEqual(whole.calls.promote, [['pg_11111111-1111-4111-8111-111111111111', null]]);
+  assert.deepEqual(whole.calls.start, [], 'promoting starts no build');
+  assert.equal(done.status, 'done');
+  assert.equal(done.partial, false);
+  assert.match(done.tell, /in place/);
+
+  const partial = fakeCtx({ project: 'project_open' });
+  const part = await tool('build_graph').handler(partial, { run_id: 'pg_11111111-1111-4111-8111-111111111111', promote_nodes: ['character_child'] });
+  assert.deepEqual(partial.calls.promote, [['pg_11111111-1111-4111-8111-111111111111', ['character_child']]]);
+  assert.equal(part.partial, true);
+  assert.deepEqual(part.promoted_nodes, ['character_child']);
+  assert.match(part.tell, /now in your story/);
+  await assert.rejects(tool('build_graph').handler(fakeCtx(), { promote: true }), /promote_run_id_required/);
+});
+
+test('a conversationally launched build (start returns running) is told as building, never as a card press', async () => {
+  const ctx = fakeCtx({ startStatus: 'running' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.equal(out.status, 'running');
+  assert.match(out.tell, /being built/);
+  assert.doesNotMatch(out.tell, /Press Approve|card/);
+});
+
+test('a conversationally launched resume (resume returns running) is told as building, never as Continue building', async () => {
+  const ctx = fakeCtx({ resumeStatus: 'running' });
+  const out = await tool('build_graph').handler(ctx, { run_id: 'pg_11111111-1111-4111-8111-111111111111' });
+  assert.equal(out.status, 'running');
+  assert.equal(out.resume, true);
+  assert.match(out.tell, /being built/);
+  assert.doesNotMatch(out.tell, /Continue building|card/);
 });
 
 test('build_graph retries exactly one reported model task for its project and waits for Approve', async () => {
@@ -189,11 +237,11 @@ test('existing project falls back to the open project when project_id is omitted
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open' }]);
 });
 
-test('no approval input is exposed and the model cannot approve', () => {
+test('no approval input is exposed: calling build_graph is the launch, approval is not a tool argument', () => {
   const params = tool('build_graph').params;
   assert.equal(params.properties.approved, undefined);
   assert.equal(params.properties.approve, undefined);
-  assert.match(tool('build_graph').description, /Approved on the card or via studio_action/);
+  assert.match(tool('build_graph').description, /Calling launches; no card press/);
 });
 
 test('status mapping: each run status gets its plain sentence', async () => {
@@ -533,7 +581,7 @@ test('the build_graph tool JSON stays under the 13500-char cap with from_message
   const json = JSON.stringify(modelTools());
   // 13500 since Phase 7 (2026-11-10): the set_mode tool joined the list; same raise as tools.test.mjs.
   assert.ok(json.length < 13500, 'tool JSON length ' + json.length);
-  assert.match(json, /from_message: true for a script pasted in this message/);
+  assert.match(json, /from_message: a pasted script/);
 });
 
 test('a held script is named by attached: true alone: the descriptions never send the model off to invent an att_ id or fill text', async () => {

@@ -1,9 +1,8 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
-// to fixed Story Atom / Morpheus calls built here. Approvals are made by the server, never by a model tool call: a wave
-// runs at once in just-make-it mode (its cost is information, cost_info, never a condition); in build-with-me mode the
-// wave is not pressed here — it comes back as a card for the person's own press (Phase 7: delegated approval is
-// confined to just-make-it mode). A pregraph waits for the person's Approve button (build, not price). The story
-// skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
+// to fixed Story Atom / Morpheus calls built here. Approvals are conversational (Nik, audit B1-B3): a tool call in the
+// person's own turn - or an external agent's explicit call - is the press, in either mode, and its cost is information
+// (cost_info), never a condition. The cards stay as optional UI presses; only a turn the Studio started itself
+// (ctx.noticeTurn) holds builds and waves for them. The story skills' tools come from studio/chat-tools/ (CHAT_SKILL_TOOLS).
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          idempotencyKey(), graphNote, addSource }
 import { createHash } from 'node:crypto';
@@ -13,7 +12,7 @@ import { allIdentitiesNeeds, describeOnto, importExploration, minorPictureCheck,
 import { MAKING } from './build-facts.mjs';
 import { workspaceIdOf } from './conversation-runtime.mjs';
 import { chatToolFailure, errorBody, logLine } from './toollog.mjs';
-import { readMode, writeMode } from './mode.mjs';
+import { writeMode } from './mode.mjs';
 
 
 // ---------------------------------------------------------------- skills
@@ -352,10 +351,11 @@ export function waveCard(out) {
 export async function runWaveNow(ctx, out, project_id) {
   const a = out?.approve;
   if (!a || typeof a !== 'object' || !a.wave_id || typeof ctx.runWave !== 'function') return null;
-  // Phase 7: pressing a wave is delegated approval, confined to just-make-it mode. In build-with-me mode
-  // (the default) the wave is not pressed here: it comes back as a card and the person presses it on the
-  // page. The payer check inside the press still fails closed in both modes.
-  if (await readMode(ctx.store, ctx.person?.id, a.project_id ?? project_id) !== 'make') return null;
+  // Conversational press (Nik, audit B2): a wave the chat requested in the person's own turn - or an external
+  // agent's explicit tool call - runs at once in either mode; a yes in words is the press and the card stays as
+  // optional UI. Only a turn the Studio started itself (a build notice or late result, ctx.noticeTurn) holds the
+  // wave for the card, since no person asked for anything in that turn. Payment never gates here.
+  if (ctx.noticeTurn === true) return null;
   try {
     const r = await ctx.runWave({ project_id: a.project_id ?? project_id, workspace_id: a.workspace_id, wave_id: a.wave_id });
     return { outcome: r?.outcome ?? null, state: r?.state ?? null };

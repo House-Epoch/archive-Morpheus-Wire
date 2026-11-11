@@ -63,7 +63,7 @@ import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
 import { offersBuild, runStoryAtomBuild } from './story-atom-build.mjs';
 import { RESUMABLE, canResume, createRunJournal, findRun, throttle } from './run-journal.mjs';
-import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, startedFields } from './pregraph-resume.mjs';
+import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runView, stagedSourceBuild, startedFields } from './pregraph-resume.mjs';
 import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
@@ -443,7 +443,9 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
   if (pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id)) throw fail(409, 'pregraph_already_running');
   pregraphActive.add(person.id);
   // The step a failure is logged under (see the catch below); project is set once Story Atom has one.
-  let step = 'overview', project = null;
+  // Staging-first (audit #5): a source build ingests and builds in a staging project; state.project stays the
+  // canonical address of the run and state.build_project is where Story Atom actually builds.
+  let step = 'overview', project = null, buildProject = null, stagingProject = null;
   try {
     let words = null, source = null;
     if (project_id !== undefined) {
@@ -462,6 +464,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         words = Number(overview.words) > 0 ? Number(overview.words) : heldWords > 0 ? heldWords : (Number(overview.time_points) || 0) * 25;
         if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
         project = project_id;
+        buildProject = project_id;
       } else {
         // A script builds into a project with no story yet; a project with time points takes new pages by add_source.
         if ((Number(overview.time_points) || 0) > 0) throw fail(409, 'project_has_story');
@@ -470,10 +473,18 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
         step = 'validate';
         words = checkSource(source);
         const title = (typeof name === 'string' && name.trim()) || overview.name || 'Untitled project';
+        for (const st of pregraphs.values()) {
+          if (st.user === person.id && st.project === project_id && st.status === 'awaiting_review') throw fail(409, 'staging_awaiting_review');
+        }
+        step = 'story_atom_pregraph_stage';
+        const staged = await (await mcp(person, 'sa')).call('story_atom_pregraph_stage', { canonical_project_id: project_id });
+        stagingProject = staged?.structuredContent?.staging_project_id;
+        if (!stagingProject || staged?.structuredContent?.canonical_project_id !== project_id) throw fail(502, 'story_atom_pregraph_stage: ' + resultText(staged).slice(0, 300));
         step = 'story_atom_start';
-        const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
-        project = started?.structuredContent?.project_id;
-        if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+        const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id: stagingProject });
+        if (started?.structuredContent?.project_id !== stagingProject) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+        project = project_id;
+        buildProject = stagingProject;
         await store.putSource(person.id, project, { name: title, text: source }).catch(() => {});
       }
     } else {
@@ -482,22 +493,28 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
       step = 'validate';
       words = checkSource(source);
+      if (!stagedSourceBuild({ text: source, sample, retry_task_key })) throw fail(400, 'text_required');
+      step = 'story_atom_pregraph_stage';
+      const staged = await (await mcp(person, 'sa')).call('story_atom_pregraph_stage', { name: name.trim() });
+      project = staged?.structuredContent?.canonical_project_id;
+      stagingProject = staged?.structuredContent?.staging_project_id;
+      if (!project || !stagingProject) throw fail(502, 'story_atom_pregraph_stage: ' + resultText(staged).slice(0, 300));
       step = 'story_atom_start';
-      const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
-      project = started?.structuredContent?.project_id;
-      if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim(), project_id: stagingProject });
+      if (started?.structuredContent?.project_id !== stagingProject) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      buildProject = stagingProject;
       await store.putSource(person.id, project, { name: name.trim(), text: source }).catch(() => {});
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only),
+    const state = { id, user: person.id, project, ...(stagingProject ? { staging_project: stagingProject, build_project: buildProject } : {}), source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only),
       ...(retry_task_key ? { retry_task_key } : {}), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
-    // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
+    // A held run (approved: false, a Studio notice turn) starts only from the person's Approve press.
     state.launch = () => launchPregraph(person, state);
     persistRun(state);
     if (approved) state.launch();
-    return { id, project, status: state.status };
+    return { id, project, ...(stagingProject ? { staging_project_id: stagingProject } : {}), status: state.status };
   } catch (error) {
     pregraphActive.delete(person.id);
     logLine({ kind: 'pregraph_start_failed', step, status: error.status, error: safeText(error.message), body: errorBody(error), project: project ?? project_id ?? null, user: person.id });
@@ -573,7 +590,7 @@ function launchPregraph(person, state) {
   // the legacy Studio engine, which cannot share the owner-scoped attempt budget or task cache.
   const build = async () => {
     state.remote = await mcp(live, 'sa').then(c => offersBuild(c.tools)).catch(() => false);
-    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.project,
+    if (state.remote) return runStoryAtomBuild({ call: (n, a) => client.call(n, a).then(unwrap), project: state.build_project ?? state.project,
       retryTaskKey: state.retry_task_key ?? null, signal: stop.signal, report });
     const stage = 'story_atom_build_unavailable';
     report({ type: 'blocked', stage, reason: 'Story Atom does not expose the durable graph-build tool.' });
@@ -582,15 +599,19 @@ function launchPregraph(person, state) {
   build()
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null;
-      state.status = statusOf(r);
-      state.finished = new Date().toISOString();
+      // A staged build that saved is a draft for review, not the story yet: it waits for promotion, and
+      // enrichment (which reads the canonical project) does not start until the whole graph is promoted.
+      const stagedDone = Boolean(state.staging_project) && r.graph_status === 'satisfied' && !r.blocked;
+      state.status = stagedDone ? 'awaiting_review' : statusOf(r);
+      state.finished = stagedDone ? null : new Date().toISOString();
       invalidateStoryCache(state.project);
+      if (state.build_project) invalidateStoryCache(state.build_project);
       persistRun(state);
       // The minimum viable graph is built (Binding reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.mvg && !state.remote && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
-      autostartEnrichment(person, state);
+      if (!stagedDone) autostartEnrichment(person, state);
     })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
@@ -738,6 +759,31 @@ async function pregraphView(person, id) {
   const enrichment = skillOps.enrichmentSnapshot(person, state.project);
   return enrichment ? { ...runView(state), enrichment } : runView(state);
 }
+/**
+ * Promotes a staged run's reviewed draft into its canonical project (audit #5): the whole staging graph, or only
+ * the named nodes with their closure when nodes are given. Story Atom owns the copy; this only routes the call for
+ * a run this person owns and keeps the run's state truthful: a partial promote leaves the run awaiting review, a
+ * whole promote finishes it and starts enrichment on the canonical graph.
+ */
+async function promotePregraphRun(person, id, nodes = null) {
+  const state = await runOf(id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (!state.staging_project) throw fail(400, 'not_a_staged_build');
+  if (state.status !== 'awaiting_review') throw fail(409, 'not_awaiting_review');
+  const called = await (await mcp(person, 'sa')).call('story_atom_pregraph_promote', { project_id: state.staging_project, ...(nodes ? { nodes } : {}) });
+  const promotion = called?.structuredContent;
+  if (!promotion?.canonical_project_id) throw fail(502, 'story_atom_pregraph_promote: ' + resultText(called).slice(0, 300));
+  state.promoted_nodes = [...new Set([...(state.promoted_nodes ?? []), ...(promotion.promoted_nodes ?? [])])];
+  state.result = { ...(state.result ?? {}), last_promotion: promotion };
+  if (!promotion.partial) {
+    state.status = 'done';
+    state.finished = new Date().toISOString();
+  }
+  persistRun(state);
+  invalidateStoryCache(state.project);
+  if (!promotion.partial) autostartEnrichment(person, state);
+  return { ...runView(state), promotion };
+}
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
   res.json(await startPregraph(person, req.body || {}));
@@ -833,6 +879,10 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
 }));
 app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
   res.json(await resumePregraph(await personFor(req), req.params.id));
+}));
+// The optional UI press for a reviewed draft: the same promotion the chat performs conversationally.
+app.post('/studio-api/pregraph/:id/promote', route(async (req, res) => {
+  res.json(await promotePregraphRun(await personFor(req), req.params.id, req.body?.nodes ?? null));
 }));
 app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
@@ -1156,7 +1206,9 @@ function createLateToolNotices(runtime) {
     onError: (_error, item) => logLine({ kind: 'chat_late_followup_failed', project: item.project }),
   });
 }
-/** What the chat's tools run against: this person's services only; every start, and every resume, waits for their Approve press. */
+/** What the chat's tools run against: this person's services only. A start or resume from the person's own turn - or an
+ * external agent's explicit tool call (no noticeTurn) - launches at once: a yes in words is the press and the card
+ * stays as optional UI. Only a turn the Studio started itself (noticeTurn, set by runChatTurn) holds the run for it. */
 function chatCtx(person, project, runtime = null, sendEvent = null) {
   const turnStore = runtime?.store ?? store;
   const media = mediaTools(person, mcp);
@@ -1188,12 +1240,13 @@ function chatCtx(person, project, runtime = null, sendEvent = null) {
       const input = args.retry_task_key !== undefined ? { project_id: args.project_id, retry_task_key: args.retry_task_key }
         : args.project_id === undefined ? { name: args.name, text: args.text }
         : args.text === undefined ? { project_id: args.project_id } : { project_id: args.project_id, name: args.name, text: args.text };
-      const r = await startPregraph(person, input, { approved: false });
-      return { run_id: r.id, project_id: r.project, status: r.status };
+      const r = await startPregraph(person, input, { approved: context.noticeTurn !== true });
+      return { run_id: r.id, project_id: r.project, ...(r.staging_project_id ? { staging_project_id: r.staging_project_id } : {}), status: r.status };
     },
+    promotePregraph: (id, nodes) => promotePregraphRun(person, id, nodes),
     pregraphView: id => pregraphView(person, id),
-    resumePregraph: id => resumePregraph(person, id, { approved: false }),
-    resumeProject: project => resumeRun(person, project, { approved: false }),
+    resumePregraph: id => resumePregraph(person, id, { approved: context.noticeTurn !== true }),
+    resumeProject: project => resumeRun(person, project, { approved: context.noticeTurn !== true }),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     triedBuild: project => journal.triedBuild(person.id, project),
@@ -1700,18 +1753,12 @@ app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
   }
 }));
 
-// Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
-// only from the person's own click on the chat card. The chat model has no path to these routes.
-// A wave is priced and billed by Morpheus Wire on the person's own connections, so a saved Higgsfield choice must still be
-// connected here, and a Runway choice has no wave path to bill. The chosen payer is sent to Morpheus with the wave (waves.mjs);
-// the wallet choice is passed through unchanged (see the wave DECISION).
-const wavePayer = async person => {
-  const { payer } = await prefs.get(person.id);
-  if (payer === 'runway') throw fail(501, 'runway_not_supported_yet');
-  if (payer === 'higgsfield' && !(await higgsfieldStatus(person)).connected) throw fail(409, 'payer_not_connected');
-  return payer;
-};
-const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)), payerCheck: wavePayer });
+// Wave approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave. It can be
+// pressed from the person's click on the chat card (these routes, optional UI) or conversationally by the chat / an
+// external agent through ctx.runWave. Payment does not gate or track waves (Nik, audit B2): no payer check runs
+// before a preview or a press, and no wallet hold is made when one lands - generation runs on the person's own
+// connected services through Morpheus Wire, and the estimate stays information only (cost_info).
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
 app.post('/studio-api/waves/preview', route(async (req, res) => {
   res.json(await waves.preview(await personFor(req), req.body || {}));
 }));
@@ -1739,12 +1786,12 @@ async function prepareWaveItems(person, project_id, wave_id, { payer = 'wallet' 
     if (r?.isError) console.error(JSON.stringify({ ts: new Date().toISOString(), event: 'wave_item_prepare_failed', wave_id, item, code: r.structuredContent?.code ?? null }));
   }
 }
-/** After a wave is approved (or run): the cost record, the wallet hold and settle (errors swallowed), then its items prepared. */
-async function afterWaveApproved(person, body, out, started = Date.now()) {
-  await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+/** After a wave is approved (or run): its items are prepared. No cost record and no wallet hold: payment is not
+ * tracked on waves (Nik, audit B2) - it returns only once the whole flow works end to end. */
+async function afterWaveApproved(person, body, out) {
   // An approved wave runs only once each item is prepared (Morpheus Wire prepare_wave_item); the queue then submits them. Loop 8: an
   // approved references wave admitted no jobs because nothing prepared its items. Done here, in the background, item by item.
-  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) { if (out.payer === 'wallet' && Number(out.estimate_credits) > 0) { try { const h = await wallet.hold(person.id, Number(out.estimate_credits), out.wave_id); await wallet.settle(person.id, h.hold_id, Number(out.estimate_credits)); } catch {} } prepareWaveItems(person, body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined); }
+  if (/approved/i.test(String(out.outcome ?? out.state ?? '')) && out.wave_id) prepareWaveItems(person, body?.project_id ?? out.project_id, out.wave_id, { payer: out.payer }).catch(() => undefined);
 }
 app.post('/studio-api/waves/approve', route(async (req, res) => {
   const person = await personFor(req);

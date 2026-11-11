@@ -121,7 +121,8 @@ const SAVE_CLAIM_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|s
 // "set up as", "set aside" and the like are not a save (loop 8: "is set up as a widescreen film" became "is noted for your story, not saved
 // yet up as a widescreen film").
 const SAVE_PHRASE_RE = /\b(is|are|was|were) (already )?(in(?=\s*(:|,|$))|locked|set(?!\s+(?:up|aside|off|out|back|at|in|on|by|for|during|with|to|near)\b)|saved|recorded)\b/gi;
-const MAKING_CLAIM_RE = /\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b/i;
+const FORM_WORD_SRC = 'comic|storyboard|video|film|trailer|social|music[ _-]?video|product[ _-]?showcase';
+const MAKING_CLAIM_RE = new RegExp(`\\b(we['’]re|we are) making (a |an |the )?(${FORM_WORD_SRC})\\b`, 'i');
 const CLAIM_NOUN_RE = /\b(look|looks|making|cover|style|outfit|hair|age|tone|cast|film)\b/i;
 const NEGATED_RE = /\b(not|no|yet)\b|n['’]t\b/i;
 // Tools that only read (a lookup, or a list/open/status action): a turn with only these backs no claim.
@@ -170,7 +171,7 @@ export function capDispatch(text) {
 /** The unbacked claims, locally: a making sentence is dropped; a save becomes "noted for your story, not saved yet". */
 export function localClaims(text, ctx = {}) {
   return String(text ?? '')
-    .replace(/[^.!?\n]*\b(we['’]re|we are) making (a |an |the )?(comic|storyboard|video)\b[^.!?\n]*[.!?]?[ \t]*/gi, m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
+    .replace(new RegExp(`[^.!?\\n]*\\b(we['’]re|we are) making (a |an |the )?(${FORM_WORD_SRC})\\b[^.!?\\n]*[.!?]?[ \\t]*`, 'gi'), m => (unsavedClaim(m, ctx) ? (m.startsWith(' ') ? ' ' : '') : m))
     .replace(/[^.!?\n]+/g, s => (unsavedClaim(s, ctx) ? s.replace(SAVE_PHRASE_RE, (_, verb) => verb + ' noted for your story, not saved yet') : s));
 }
 // A sentence that says a detail was noted (N39). It is a claim when a note, hold or fill call failed in the turn and none succeeded.
@@ -199,7 +200,7 @@ export function localNotes(text, ctx = {}) {
 // A sentence that says the person said, chose or confirmed something (N28). It is backed only when one answer or held note in this chat
 // has every name and topic word of the sentence; a sentence with no name or topic word is not checked.
 const SAID_RE = /\byou(?:['’]ve| have)? (said|chose|chosen|confirmed|told)\b/i;
-const SAID_TOPIC_RE = /\b(look|looks|age|style|outfit|hair|cast|place|comic|storyboard|video|tone)\b/gi;
+const SAID_TOPIC_RE = new RegExp(`\\b(look|looks|age|style|outfit|hair|cast|place|${FORM_WORD_SRC}|tone)\\b`, 'gi');
 /**
  * True when a sentence of the text says the person said, chose or confirmed something that no answer or held note in the chat backs ({ held, pairs }).
  * The attribution phrase ("just as you said") is set aside first (N57, B16): it is checked by dropMadeUpAttribution, and the rest of the line is not a claim.
@@ -277,7 +278,7 @@ export function localSaves(text, { savedEver = false } = {}) {
   return out === src ? src : out.replace(/[ \t]+(\n|$)/g, '$1').trim();
 }
 const CHOICE_RE = /\b(we['’]re making|we are making|set (this|it|that) as|(comic|storyboard|video) it is|so i set|i set (this|it)|i['’]ll make (it|this) a)\b/i;
-const FORM_RE = /\b(comic|storyboard|video)\b/gi;
+const FORM_RE = new RegExp(`\\b(${FORM_WORD_SRC})\\b`, 'gi');
 const TIME_RE = /\b(about|around|roughly|in about|within|under) (a few|a couple of|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|\d+) (seconds?|minutes?|hours?)\b/i;
 /**
  * A reply that states a making choice (comic, storyboard, video) or a time that the person did not say, and no tool result
@@ -315,7 +316,7 @@ const NOTICE_LINES = {
   verifying: NOTICE_STEP_LINE,
   open: 'Greet the person in one short line. Then a short rundown in plain story words: where we left off (what is decided so far) and, as a short list, what is still needed. End by proposing one named option for the first thing still needed, asking only to confirm or change it.',
   // EJ loop (gate 1): the greeting after the build acknowledges the story and suggests the next creative step, warmly.
-  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the look (style, genre, tone, setting) is not settled, suggest one from the world of the story and ask if it feels right; else, if what we are making is not chosen, ask one question with two options listed above it: a video or a comic.',
+  complete: 'The build is complete. Say so warmly in one plain line that names who and where the story is about, only from names already in this chat or its facts. Then suggest the next creative step in one line. If the look (style, genre, tone, setting) is not settled, suggest one from the world of the story and ask if it feels right; else, if what we are making is not chosen, propose one named output that fits the story and ask to confirm or change it.',
   'skill-success': 'A background step has returned a successful result. Read that exact result in the conversation, report only what it verifies, and continue to the next useful action or missing choice. Do not rerun the step. If it claims a save, require the tool result or readback to verify the save.',
   'skill-pending': 'A background step returned a pending status or receipt, not a terminal result. Tell the person exactly what is still waiting and whether their input is needed. Do not say the work is complete or saved, and do not repeat the action. Give the next safe check or action available.',
   'skill-failure': 'A background step has returned a failed or refused result. Explain the failure in plain words, do not claim it was saved, and give one safe recovery action or the exact choice needed to proceed. Do not rerun the step without the person asking.',
@@ -492,7 +493,7 @@ export const NEXT_QUESTION = 'Shall I sketch what comes next in the story?';
 // The fallback questions, one per gap (see fallbackQuestion). The second wording of an item is used when the first repeats.
 // EJ: the question names finished products only. A storyboard is a production step after the look, cover, cast and places, so it is
 // never offered as what we make first ("storyboard" stays a valid making when the person asks for one outright).
-export const MAKING_QUESTION = 'What are we making in the end: a video or a comic?';
+export const MAKING_QUESTION = 'What are we making in the end - a film, a trailer, a music video, a product showcase, a comic, or something else?';
 export const LOOK_QUESTION = 'Shall I sketch a few looks from the world of the story, so you can pick one?';
 export const PLACE_QUESTION = 'Shall I sketch the main place of the story first?';
 export const PLACE_QUESTION_2 = 'Shall I sketch the place the story keeps returning to?';
@@ -591,13 +592,31 @@ const unwrapOutput = content => String(content ?? '').replace(/^<tool_output>\n?
 // N30: the history sends the last HISTORY_ENTRIES entries in full; the person answers before them are one summary line.
 export const HISTORY_ENTRIES = 20;
 const SUMMARY_CHARS = 300;
-/** One system line with the person answers older than the window (question -> answer), or null when there are none. */
-function olderSummary(older) {
+/**
+ * One system line with the person answers older than the window (question -> answer), plus how many settled pairs it
+ * shows. Pairs are included whole, earliest first, inside SUMMARY_CHARS; any left out are named as a count in the line
+ * itself ("(+N more)"), so an older answer is never dropped silently. Null message when there are no older pairs.
+ */
+function olderSummaryParts(older) {
   const pairs = settledPairs(older);
-  if (!pairs.length) return null;
-  const line = 'Earlier in this chat, the person answered: ' + pairs.map(p => `"${clip(p.topic, 80)}" -> "${clip(p.answer, 100)}"`).join('; ') + '.';
-  return { role: 'system', content: clip(line, SUMMARY_CHARS) };
+  if (!pairs.length) return { message: null, shownAt: new Set(), total: 0 };
+  const head = 'Earlier in this chat, the person answered: ';
+  const rendered = pairs.map(p => `"${clip(p.topic, 80)}" -> "${clip(p.answer, 100)}"`);
+  const shownAt = new Set();
+  let body = '';
+  for (let i = 0; i < rendered.length; i++) {
+    const cand = body ? body + '; ' + rendered[i] : rendered[i];
+    const left = rendered.length - (i + 1);
+    const suffix = left > 0 ? ` (+${left} more).` : '.';
+    if ((head + cand + suffix).length > SUMMARY_CHARS) break;
+    body = cand;
+    shownAt.add(pairs[i].at);
+  }
+  const dropped = pairs.length - shownAt.size;
+  const content = body ? head + body + (dropped > 0 ? ` (+${dropped} more).` : '.') : head + `(+${dropped} more).`;
+  return { message: { role: 'system', content: clip(content, SUMMARY_CHARS) }, shownAt, total: pairs.length };
 }
+const olderSummary = older => olderSummaryParts(older).message;
 
 /**
  * Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired.
@@ -653,6 +672,49 @@ export function buildModelHistory(entries, { maxEntries = HISTORY_ENTRIES, oldTo
     i = j - 1;
   }
   return out;
+}
+
+/**
+ * Counts-only accounting for one model call's conversation context: how many stored entries the history window
+ * covers, how many settled answers the model can actually see (in the window, in the older summary line, or in the
+ * answered note), how many fall out of every one of those, and how many tool outputs were truncated. Invariant:
+ * shownAnswers + droppedAnswers === settledAnswers, so context loss is measured, never silent. No message text,
+ * answers or arguments are included, so the report is safe to log (see turn-log.mjs).
+ */
+export function historyWindowReport(entries, held = [], { maxEntries = HISTORY_ENTRIES } = {}) {
+  const list = entries ?? [];
+  const rawIndex = new Map(list.map((e, i) => [e, i]));
+  const kept = list.filter(e => e && ['user', 'assistant', 'tool'].includes(e.role));
+  let anchor = kept.findLastIndex(e => e.role === 'user' && !e.notice);
+  if (anchor < 0) anchor = kept.findLastIndex(e => e.role === 'user');
+  let start = anchor < 0 ? kept.length : anchor;
+  if (anchor >= 0) {
+    for (let i = Math.max(0, anchor - maxEntries); i < anchor; i++) if (kept[i].role === 'user') { start = i; break; }
+  }
+  const older = anchor < 0 ? [] : kept.slice(0, start);
+  const olderParts = olderSummaryParts(older);
+  const noteParts = answeredNoteParts(held, list);
+  const pairs = settledPairs(list);
+  const inWindow = new Set((anchor < 0 ? [] : kept.slice(start)).map(e => rawIndex.get(e)));
+  // olderParts indexes its pairs into `older`, a prefix of `kept`; map those entries back to raw-list indexes.
+  const olderShown = new Set([...olderParts.shownAt].map(at => rawIndex.get(kept[at])));
+  const shownAnswers = pairs.filter(p => inWindow.has(p.at) || olderShown.has(p.at) || noteParts.shownAt.has(p.at)).length;
+  const history = buildModelHistory(list, { maxEntries });
+  return {
+    entries: kept.length,
+    windowEntries: anchor < 0 ? 0 : kept.length - start,
+    olderEntries: older.length,
+    messages: history.length,
+    settledAnswers: pairs.length,
+    shownAnswers,
+    droppedAnswers: pairs.length - shownAnswers,
+    olderTotal: olderParts.total,
+    olderShown: olderParts.shownAt.size,
+    olderDropped: olderParts.total - olderParts.shownAt.size,
+    answeredShown: noteParts.shownAt.size,
+    answeredDropped: noteParts.dropped,
+    truncatedTools: history.filter(m => m.role === 'tool' && String(m.content).includes('[truncated]')).length,
+  };
 }
 
 const dataObject = data => (data && typeof data === 'object' ? data : null);
@@ -874,8 +936,10 @@ async function withConvertedText(store, user, project, files) {
 }
 
 
-// The settled answers, as one extra message before each model call: never persisted, never shown. Capped in total and per line.
-export const ANSWERED_CHARS = 600;
+// The settled answers, as one compact index message before each model call: never persisted, never shown. The cap
+// (~1K tokens) is the owner-chosen settled-index budget (audit #4): a 30-decision project fits whole, where the old
+// 600-char note showed 2 and dropped the rest silently. Held-note lines keep their per-line cap below.
+export const ANSWERED_CHARS = 4000;
 const ANSWERED_LINE = 300;
 const ANSWERED_HEAD = 'Already answered in this chat - do not ask again:';
 const clip = (text, max) => (text.length > max ? text.slice(0, max - 3) + '...' : text);
@@ -892,7 +956,7 @@ const TOPIC_KEYS = [
   ['look', /\blooks?\b|appearance|style|palette|tone|\bthe (feel|mood)\b/i],
   ['place', /\bplaces?\b|\blocations?\b|\bsettings?\b|lighting/i],
   ['opening', /\bopening\b|\bmoments?\b|\bscenes?\b|\bfirst (shot|page)\b/i],
-  ['form', /\bmaking\b|\bcomic\b|\bstoryboard\b|\bvideo\b/i],
+  ['form', new RegExp(`\\bmaking\\b|\\b(${FORM_WORD_SRC})\\b`, 'i')],
   ['change', /\bwant to change\b|\bchange before we go on\b/i],
   // N64 (A5, A8): the cover is a topic; a yes to a cover proposal answers it, and questions about the cover are then not asked again.
   ['cover', /\bcover\b/i],
@@ -905,12 +969,12 @@ const pairKeys = pair => (forwardStep(pair.topic) ? [] : topicKeys(pair.topic));
 const QUESTION_WORDS = new Set(['Shall', 'Should', 'How', 'Does', 'Do', 'Would', 'Could', 'Can', 'Will', 'Is', 'Are', 'We', 'Let', 'Which', 'What', 'Where', 'Who']);
 const questionNames = text => [...String(text ?? '').matchAll(/\b[A-Z][a-z]+\b/g)].map(m => m[0]).filter(w => !NOT_NAMES.has(w) && !QUESTION_WORDS.has(w));
 // The person's own messages that name the form (N58, B16): a making word counts once the person has said it, stored or not.
-const MAKING_WORD_RE = /\b(comic|storyboard|video)\b/i;
+const MAKING_WORD_RE = new RegExp(`\\b(${FORM_WORD_SRC})\\b`, 'i');
 // A question mark anywhere in a sentence does not turn an earlier request into a question about its format.
 // Only a sentence that asks about the format itself remains unanswered.
-const FORM_QUESTION_RE = /^(?:(?:what|which|who|where|when|why|how|is|are|do|does|did|shall we make|could it be|can it be|should it be|would it be|can we|could we|should we|shall we|would we|can i|could i)\b|(?:comic|storyboard|video)\s*\?$)/i;
+const FORM_QUESTION_RE = new RegExp(`^(?:(?:what|which|who|where|when|why|how|is|are|do|does|did|shall we make|could it be|can it be|should it be|would it be|can we|could we|should we|shall we|would we|can i|could i)\\b|(?:${FORM_WORD_SRC})\\s*\\?$)`, 'i');
 const FORM_UNCERTAIN_RE = /^(?:maybe|perhaps|possibly|not sure(?: whether| if| about)?|i(?:'m| am) not sure(?: whether| if| about)?|i(?:'m| am) undecided(?: whether| about)?|i haven't decided(?: whether| on| about)?|i have not decided(?: whether| on| about)?)\b/i;
-const FORM_NEGATION_RE = /\b(?:don't|do not|never)\s+(?:want|need|plan to|prefer|choose)\s+(?:to\s+)?(?:make\s+)?(?:a\s+|an\s+|the\s+)?(?:comic|storyboard|video)\b/i;
+const FORM_NEGATION_RE = new RegExp(`\\b(?:don't|do not|never)\\s+(?:want|need|plan to|prefer|choose)\\s+(?:to\\s+)?(?:make\\s+)?(?:a\\s+|an\\s+|the\\s+)?(?:${FORM_WORD_SRC})\\b`, 'i');
 const FORM_ALTERNATIVES_RE = /\b(?:either|or)\b/i;
 const sentencesOfInput = text => String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 const clausesOfInput = text => String(text ?? '').split(/[,;]|\b(?:but|however|instead)\b/i).map(s => s.trim()).filter(Boolean);
@@ -1164,14 +1228,18 @@ const ageFromScript = (name, script = '') => new RegExp(`\\b${name}\\b[^.\\n]{0,
 function settledPairs(entries = []) {
   const pairs = [];
   let asked = null;
-  for (const e of entries ?? []) {
+  const list = entries ?? [];
+  for (let at = 0; at < list.length; at++) {
+    const e = list[at];
     if (e?.role === 'assistant' && String(e.content ?? '').trim()) asked = String(e.content).trim();
     else if (e?.role === 'user' && !e.notice && !e.attachment && asked) {
       const answer = String(e.display ?? e.content ?? '').trim();
       const topic = asked.split(/(?<=[.!?])\s+/).pop();
       const proposal = isYes(answer) ? proposalOf(asked) : null;
-      if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true });
-      else if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer });
+      // `at` is the index of the answering person entry in the list given here, so callers can tell which
+      // settled answers a bounded view of that same list actually shows (history window observability).
+      if (proposal) pairs.push({ topic: proposal, question: asked, answer, proposed: true, at });
+      else if (topic.endsWith('?')) pairs.push({ topic, question: asked, answer, at });
       asked = null;
     }
   }
@@ -1207,7 +1275,13 @@ export function describes(name, entries = []) {
   });
 }
 
-export function answeredNote(held = [], entries = []) {
+/**
+ * The answered note plus which settled answers it shows. Held-note lines first, then settled answers newest first,
+ * inside ANSWERED_CHARS as before; settled answers that do not fit are named as a count in the note itself
+ * ("Plus N more settled answers beyond this note."), trading the last included line for that marker when the cap
+ * leaves no room, so a settled answer is never dropped from the note silently.
+ */
+function answeredNoteParts(held = [], entries = []) {
   const lines = [];
   for (const n of held ?? []) {
     const parts = Object.entries(n?.fields ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`);
@@ -1217,13 +1291,44 @@ export function answeredNote(held = [], entries = []) {
   }
   const carried = unsavedNote(entries);
   if (carried) lines.push(carried);
-  const answers = settledPairs(entries).map(p => clip(`- Asked: "${clip(p.topic, 120)}" -> Answered: "${clip(p.answer, 200)}"`, ANSWERED_LINE));
-  let out = ANSWERED_HEAD;
-  for (const line of [...lines, ...answers.reverse()]) {
-    if ((out + '\n' + line).length > ANSWERED_CHARS) break;
-    out += '\n' + line;
+  const pairs = settledPairs(entries);
+  // Compact settled index (audit #4): one short line per distinct settled pair, newest first. An identical
+  // question+answer repeated is indexed once (all of its entry indexes count as shown); a changed answer to the
+  // same question is a different pair and keeps its own line, latest first.
+  const byPair = new Map();
+  for (const p of pairs) {
+    const key = `${String(p.topic).trim().toLowerCase()}\n${String(p.answer).trim().toLowerCase()}`;
+    const heldPair = byPair.get(key);
+    if (heldPair) heldPair.ats.push(p.at);
+    else byPair.set(key, { p, ats: [p.at] });
   }
-  return out === ANSWERED_HEAD ? '' : out;
+  const items = [
+    ...lines.map(text => ({ text, ats: [] })),
+    ...[...byPair.values()].reverse().map(({ p, ats }) => ({ text: `- ${clip(p.topic, 60)} -> ${clip(p.answer, 80)}`, ats })),
+  ];
+  const render = inc => [ANSWERED_HEAD, ...inc.map(i => i.text)].join('\n');
+  const accounted = inc => inc.reduce((n, i) => n + i.ats.length, 0);
+  const included = [];
+  for (const item of items) {
+    if ((render(included) + '\n' + item.text).length > ANSWERED_CHARS) break;
+    included.push(item);
+  }
+  let dropped = pairs.length - accounted(included);
+  if (dropped > 0) {
+    for (;;) {
+      const marker = `- Plus ${dropped} more settled answers beyond this note.`;
+      if ((render(included) + '\n' + marker).length <= ANSWERED_CHARS) { included.push({ text: marker, ats: [] }); break; }
+      const removed = included.pop();
+      if (!removed) break;
+      dropped += removed.ats.length;
+    }
+  }
+  const shownAt = new Set(included.flatMap(i => i.ats));
+  return { text: included.length ? render(included) : '', shownAt, total: pairs.length, dropped: pairs.length - shownAt.size };
+}
+
+export function answeredNote(held = [], entries = []) {
+  return answeredNoteParts(held, entries).text;
 }
 
 // The forward step a reply's last sentence asks ('cast_looks' | 'world' | 'storyboard'), or null.
@@ -1317,7 +1422,7 @@ export function forwardState({ held = [], entries = [], making = null, graphGate
   });
   return { phases, looked, placed, lookless };
 }
-const STEP_VERB = { storyboard: 'start', comic: 'lay out', video: 'start' };
+const STEP_VERB = { storyboard: 'start', comic: 'lay out', video: 'start', film: 'start', trailer: 'start', social: 'start', music_video: 'start', product_showcase: 'start', custom: 'start' };
 const sceneNames = (script = '') => {
   const out = [];
   for (const line of String(script ?? '').split('\n')) {
@@ -1338,7 +1443,7 @@ export function stepQuestions({ making = null, held = [], entries = [], script =
 // N65 (item 1): the production plan. The scenes come in script order (the scene headings), else the held places. Each scene is one step:
 // the first is the start question, the next ones are moment questions. A step is done when the person said yes to its question or picked it, or
 // said yes or "your call" to its proposal ("Shall we go with <scene>?"). Done steps are read from the stored chat each turn, so a reload keeps them.
-const UNIT_OF = { storyboard: 'frame', comic: 'page', video: 'shot' };
+const UNIT_OF = { storyboard: 'frame', comic: 'page', video: 'shot', film: 'shot', trailer: 'shot', social: 'shot', music_video: 'shot', product_showcase: 'shot', custom: 'shot' };
 const productionScenes = (held = [], script = '') => {
   const fromScript = sceneNames(script);
   if (fromScript.length) return fromScript;
@@ -1410,12 +1515,14 @@ export function earliestGap({ making = null, held = [], entries = [], script = '
   if (!a.place) return PLACE_QUESTION;
   return productionSteps({ making, held, entries, script })[0]?.question ?? null;
 }
-/** A question sentence in the wrong form's words is said in the set form's words (N65, item 3): storyboard/comic/video and frame/page/shot. */
+/** A question sentence in the wrong form's words is said in the set form's words (N65, item 3): every making form and frame/page/shot. */
+const FORM_DISPLAY = { music_video: 'music video', product_showcase: 'product showcase' };
 export function fixFormWords(text, making) {
   if (!MAKING.includes(making)) return String(text ?? '');
   const unit = UNIT_OF[making];
+  const display = FORM_DISPLAY[making] ?? making;
   return String(text ?? '').replace(/[^.!?\n]+[.!?]?/g, s => (s.includes('?')
-    ? s.replace(/\b(storyboard|comic|video)\b/gi, making).replace(/\b(frame|page|shot)s?\b/gi, unit)
+    ? s.replace(new RegExp(`\\b(${FORM_WORD_SRC})\\b`, 'gi'), display).replace(/\b(frame|page|shot)s?\b/gi, unit)
     : s));
 }
 // Every fallback question with a fixed wording (the "How does <name> look?" ones are built from the held notes).
@@ -1970,6 +2077,8 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     return taken.map(n => n.step);
   };
   let lastText = '', failed = false, turn = 0;
+  // The history_window log fires once per turn, on its first model call (the entries that turn starts from).
+  let historyLogged = false;
   // The text streamed so far in the model call in progress: a call cut mid-stream keeps it, marked interrupted.
   let partial = '';
   // The text a timed-out call streamed, shown on the page until the reply that follows replaces it (N47): not stored beside that reply.
@@ -2006,6 +2115,16 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
     const imgNote = uploadedImagesNote(entries);
     const messages = [{ role: 'system', content: SYSTEM(project, skillNames, '', { now, mode: turnMode }) }, ...(storyBlock ? [{ role: 'system', content: storyBlock }] : []), ...(imgNote ? [{ role: 'system', content: imgNote }] : []),
       ...buildModelHistory(entries, { live: userEntry, liveContent }), ...settled, ...steps, ...extra];
+    if (!historyLogged) {
+      historyLogged = true;
+      const win = historyWindowReport(entries, heldNotes);
+      log({
+        event: 'history_window', turn_id: turnId, entries: win.entries, window_entries: win.windowEntries,
+        older_entries: win.olderEntries, settled_answers: win.settledAnswers, shown_answers: win.shownAnswers,
+        dropped_answers: win.droppedAnswers, older_dropped: win.olderDropped, answered_dropped: win.answeredDropped,
+        truncated_tools: win.truncatedTools, messages: messages.length,
+      });
+    }
     for (let tries = 0; ; tries++) {
       const attempt = Date.now();
       try { return await callModel({ messages, tools, signal: sig, cacheKey: promptCacheKey(user, project), onText: d => { partial += d; if (stream) send('text', { delta: d }); } }); }
@@ -2260,6 +2379,11 @@ async function runTurn({ person, project, text, attachment = null, files = [], n
   for (; turn < maxTurns; turn++) {
     if (signal?.aborted) break;
     // The tool work is bounded by rounds and by time: past either, no new model call, and the final no-tools call writes the reply.
+    if (!timeUp && (toolRounds >= maxToolRounds || outOfTime())) {
+      // The cut-off receipt (audit B10): counts only, so a turn stopped by its budget is measurable, never silent.
+      log({ event: 'turn_budget', turn_id: turnId, mode: turnMode, reason: toolRounds >= maxToolRounds ? 'rounds' : 'tool_budget',
+        tool_rounds: toolRounds, max_tool_rounds: maxToolRounds, tool_budget_ms: toolBudgetMs, elapsed_ms: elapsed() });
+    }
     if (timeUp || toolRounds >= maxToolRounds || outOfTime()) { timeUp = true; break; }
     const started = Date.now();
     const guard = [];

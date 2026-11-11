@@ -5,6 +5,16 @@ import { seenKey, seenList } from './pregraph-record.mjs';
 import { RESUMABLE } from './run-journal.mjs';
 
 /**
+ * Whether a startPregraph input ingests source material and therefore stages (audit #5): text or a sample, or a
+ * brand-new project (which cannot start without one). A project-only continuation and a task retry build where
+ * that graph already lives - canonical for an old build, the staging project itself when it is named.
+ */
+export function stagedSourceBuild({ text, sample, retry_task_key } = {}) {
+  if (retry_task_key !== undefined) return false;
+  return (typeof text === 'string' && Boolean(text)) || (typeof sample === 'string' && Boolean(sample));
+}
+
+/**
  * The refusal for a resume while the person has a build in hand, or null when none applies. `busy` is the person's slot
  * (a run starting or running, or a source being added); `active` is their live run (awaiting approval or running), or null.
  * With the same project's live run, the answer carries its id, so the card polls that run instead of starting another.

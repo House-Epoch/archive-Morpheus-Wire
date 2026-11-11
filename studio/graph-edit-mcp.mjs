@@ -107,18 +107,22 @@ export async function graphEnrichment({ ctx, action, force, project_id } = {}) {
 }
 
 // ---------------------------------------------------------------- Graph Edit (MCP-backed via story_atom_change)
-export const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias'];
+// Mirrors Story Atom GRAPH_OPS (service/sa/graph-ops.mjs) exactly; graph-edit-ops.test.mjs is the copy-test tripwire.
+export const OPS = ['rename', 'fold', 'nest', 'link', 'unlink', 'retire', 'move', 'place', 'alias', 'unalias', 'persona', 'unpersona'];
 const LIVE = new Set(['awaiting_approval', 'running']);
 const PLAN_MS = 30 * 60 * 1000;
 const FILLER = new Set(['the', 'one', 'in', 'of', 'a', 'an']);
 const norm = s => String(s ?? '').trim().toLowerCase();
 const choose = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
-const keepInput = ({ op, node, target, name, relation, time_point, time_points, reason, pins, forms }) => ({
+const keepInput = ({ op, node, target, name, relation, time_point, time_points, reason, pins, forms, physical, revealed_at, project_id }) => ({
   ...(op ? { op } : {}),
+  ...(project_id !== undefined ? { project_id } : {}),
   ...(node !== undefined ? { node } : {}),
   ...(target !== undefined ? { target } : {}),
   ...(name !== undefined ? { name } : {}),
   ...(relation !== undefined ? { relation } : {}),
+  ...(physical !== undefined ? { physical } : {}),
+  ...(revealed_at !== undefined ? { revealed_at } : {}),
   ...(time_point !== undefined ? { time_point } : {}),
   ...(time_points !== undefined ? { time_points } : {}),
   ...(reason !== undefined ? { reason } : {}),
@@ -172,7 +176,9 @@ export async function graphEdit(input = {}) {
   const hasForms = Boolean(input.forms && typeof input.forms === 'object' && !Array.isArray(input.forms));
   if (!resolvedOp && !hasForms) throw new Error('unknown_op');
   if (resolvedOp && !OPS.includes(resolvedOp)) throw new Error('unknown_op');
-  const project = ctx?.project;
+  // A staged draft is corrected under its own project id (audit #5): an explicit project_id names the graph to
+  // edit (Story Atom still checks ownership); without one the open canonical project is edited as before.
+  const project = typeof input.project_id === 'string' && /^project_[a-z0-9_]{1,160}$/.test(input.project_id) ? input.project_id : ctx?.project;
   if (!project) throw new Error('no_project');
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
   let a = resolvedOp !== input.op ? { ...input, op: resolvedOp } : input;

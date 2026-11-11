@@ -180,9 +180,9 @@ test('explore makes one picture per call (the first option) and returns id and l
   }
   assert.deepEqual(out.explore, [{ id: 'explore_1', label: 'Early 30s' }, { id: 'explore_2', label: 'Mid 30s' }]);
   assert.doesNotMatch(JSON.stringify(out), /url|studio-api|\.png/);
-  assert.match(out.tell, /^Here is one picture\. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids\./);
-  // The card's Approve saves it (card-decision.mjs); the chat links it only on a yes in words.
-  assert.match(out.tell, /Approve on the card saves it on its story card by itself; never link it for them\. Only if they say yes in words: media link, explore_id, role icon\./);
+  assert.match(out.tell, /^Here is one picture\. It also shows on its card, whose Approve and Not this buttons are optional; never write links, image addresses or ids\./);
+  // A yes in words is the press (audit B3): the chat links it itself; the card buttons stay as optional UI.
+  assert.match(out.tell, /A yes in words is the press: link it yourself with media, action "link", explore_id, role "icon"; do not wait for the card\./);
   assert.doesNotMatch(out.tell, /only for choosing/);
 });
 

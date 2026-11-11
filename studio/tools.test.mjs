@@ -196,7 +196,6 @@ test('wave: request_approval runs the wave through ctx.runWave: no price refusal
     async morpheus(native, args) { ctx.calls.push(['morpheus', native, args]); return ok({ wave_id: WAVE, workspace_id: 'ws_1', wave: 'references', state: 'pending_approval', approve }); },
     async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
   });
-  await ctx.store.setProject('u1', P, { mode: 'make' }); // Phase 7: the self-press is delegated approval, just-make-it only
   const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', workspace_id: 'ws_1' }));
   assert.equal(r.ok, true);
   assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);
@@ -211,14 +210,13 @@ test('wave: a runWave error comes back as run.outcome failed with its code, not 
     async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
     async runWave() { throw Object.assign(new Error('payer_not_connected'), { code: 'payer_not_connected' }); },
   });
-  await ctx.store.setProject('u1', P, { mode: 'make' }); // Phase 7: the self-press is delegated approval, just-make-it only
   const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.run, { outcome: 'failed', error: 'payer_not_connected' });
   assert.deepEqual(r.data.cost_info, { estimate_credits: 6 });
 });
 
-test('wave: in build-with-me mode (the default) the chat does NOT press the wave: the card comes back for the person', async () => {
+test('wave: in build-with-me mode (the default) the chat presses the wave itself: a yes in words is the press, the card is optional', async () => {
   const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
   const runs = [];
   const ctx = stubCtx({
@@ -227,9 +225,24 @@ test('wave: in build-with-me mode (the default) the chat does NOT press the wave
   });
   const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(r.ok, true);
-  assert.deepEqual(runs, [], 'no self-press outside just-make-it mode (Phase 7)');
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }], 'the chat presses conversationally in either mode');
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.approve, approve, 'the card binding still comes back as optional UI');
+});
+
+test('wave: a Studio notice turn never presses: the card comes back for the person', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const runs = [];
+  const ctx = stubCtx({
+    noticeTurn: true,
+    async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
+    async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [], 'no self-press on a turn the Studio started itself');
   assert.equal(r.data.run, undefined);
-  assert.deepEqual(r.data.approve, approve, 'the card binding still comes back for the person to press');
+  assert.deepEqual(r.data.approve, approve);
 });
 
 test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
@@ -432,7 +445,6 @@ test('review tool: a redo wave runs at once through ctx.runWave, with no press',
       approve: { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'h', expected_version: 3, estimate_credits: 4 } }),
     runWave: async args => { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
   });
-  await ctx.store.setProject('u1', P, { mode: 'make' }); // Phase 7: the redo self-press is delegated approval, just-make-it only
   const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:back', decision: 'redo', note: 'wrong coat' }] }));
   assert.equal(r.ok, true);
   assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);

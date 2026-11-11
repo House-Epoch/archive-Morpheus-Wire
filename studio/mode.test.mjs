@@ -61,11 +61,15 @@ test('conversation, build-with-me: stepwise — the tool rounds stop at the cap 
   const seen = [];
   const script = [listRound(1), listRound(2), listRound(3), { text: 'I found your projects. Shall we set the workspace next?', calls: [], usage: {} }, listRound(5)];
   const callModel = async ({ messages, tools }) => { seen.push({ messages, tools }); return script.shift(); };
-  const base = { person, project: P, store, ctx: mkCtx(store), callModel, model: 'm' };
+  const logs = [];
+  const base = { person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', log: e => logs.push(e) };
   await runChatTurn({ ...base, text: 'Start my story.' });
   const entries = await store.readChat('u1', P);
   const toolRows = entries.filter(e => e.role === 'tool');
   assert.equal(toolRows.length, 3, 'build mode stops taking new tool calls after 3 rounds');
+  const budget = logs.filter(e => e.event === 'turn_budget');
+  assert.equal(budget.length, 1, 'the cut-off leaves one counts-only budget receipt, never a silent stop');
+  assert.deepEqual([budget[0].reason, budget[0].tool_rounds, budget[0].max_tool_rounds, budget[0].mode], ['rounds', 3, 3, 'build']);
   assert.equal(script.length, 1, 'the fifth scripted step never ran');
   assert.match(seen[0].messages[0].content, /BUILD WITH ME/);
   const last = entries.filter(e => e.role === 'assistant').at(-1);

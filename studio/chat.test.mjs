@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMPT_VERSION, STILL_RUNNING, WORDS_RE, contradicts, createLateToolNoticeScheduler, fallbackQuestion, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
+import { CAST_FORWARD, FORWARD_QUESTION, WORLD_FORWARD, acceptedSteps, dropForward, forwardState, forwardStep, ANSWERED_CHARS, APPROVE_TELL_RE, BUILDING_NOW, CARD_QUESTION, answeredNote, FINAL_REPLY, LOOK_QUESTION, MAKING_QUESTION, NEXT_QUESTION, OPENING_QUESTION, PLACE_QUESTION, PLACE_QUESTION_2, PROMPT_VERSION, STILL_RUNNING, WORDS_RE, contradicts, createLateToolNoticeScheduler, fallbackQuestion, fixFormWords, GENERIC_QUESTIONS, passiveQuestion, inventedClaim, localClaims, oneQuestion, readOnlyCall, unsavedClaim, unsaidClaim, localSaid, SYSTEM, buildModelHistory, loadSkillNotes, phaseOf, runChatTurn, transcript } from './chat.mjs';
 import { createMemoryStore } from './store.mjs';
 import { SKILLS } from './tools.mjs';
 
@@ -417,7 +417,7 @@ test('SYSTEM carries the media rules: storyboard review in the Studio, reference
 test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
   const s = SYSTEM(P, ['story-atom']);
   // EJ 2026-10-25 production order: workspace, look (checkpoint 1), cover as detail gathering, gaps, then the storyboard.
-  const labels = ['1 STORY:', '2 WORKSPACE:', '3 LOOK:', '4 COVER:', '5 GAPS:', '6 STORYBOARD:', '7 VIDEO + FINAL CUT:'];
+  const labels = ['1 STORY:', '2 WORKSPACE:', '3 LOOK:', '4 COVER:', '5 GAPS:', '6 STORYBOARD:', '7 OUTPUT:'];
   const at = labels.map(l => s.indexOf('\n' + l));
   assert.ok(at.every(i => i > 0), 'every phase line present: ' + at);
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'in order');
@@ -461,14 +461,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-10 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-10');
+test('PROMPT_VERSION is chat-11 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-11');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-10');
+  assert.equal(rec.prompt_version, 'chat-11');
 });
 
 test('persona: the chat leads with the smallest missing decision and preserves stated facts', () => {
@@ -808,6 +808,11 @@ test('fallback question: an answered topic is skipped (place, look, each charact
   assert.equal(fallbackQuestion({ finished: true, making: 'storyboard', cover: true, held: [JULIE], entries: all }), 'Shall we start the storyboard with the opening scene?');
   assert.equal(fallbackQuestion({ finished: true, making: 'comic', cover: true, held: [JULIE], entries: all }), 'Shall we start the first page with the opening scene?');
   assert.equal(fallbackQuestion({ finished: true, making: 'video', cover: true, held: [JULIE], entries: all }), 'Shall we start the first shot with the opening scene?');
+  // Every workspace output is a making, not only comic/storyboard/video (audit #10).
+  for (const making of ['film', 'trailer', 'social', 'music_video', 'product_showcase', 'custom'])
+    assert.equal(fallbackQuestion({ finished: true, making, cover: true, held: [JULIE], entries: all }), 'Shall we start the first shot with the opening scene?', making);
+  assert.equal(fixFormWords('Shall we start the first frame of the video?', 'product_showcase'), 'Shall we start the first shot of the product showcase?');
+  assert.match(MAKING_QUESTION, /music video, a product showcase/);
   // Characters without a look are asked one by one, unless the person already answered how that character looks.
   const EVAN = { name: 'Evan', fields: { role: 'lead' } };
   assert.equal(fallbackQuestion({ cover: true, held: [JULIE, EVAN], entries: all }), 'Shall I sketch how Evan looks?');
@@ -925,11 +930,11 @@ test('N11 wording: no invented choices, no repeats, the making question waits fo
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Never call a choice the person has not stated noted or set\./);
   assert.match(s, /What they said wins over the script and your proposals: never re-ask or contradict it\./);
-  // EJ loop (gate 1): the build card made this turn also counts; the NOW line still reads STORY until the next turn.
-  assert.match(s, /Say "press Approve" only when the NOW line or this turn's build_graph result says a build waits for it\./);
+  // Audit B1-B3 (Nik): presses are conversational; only a held result (a Studio notice turn) still waits for a card.
+  assert.match(s, /"press Approve" only for a held build; else act on their yes in words\./);
   assert.match(s, /graph, held, pipeline, node, time-point counts/);
   // EJ 2026-10-25 production order: workspace first, then the look (checkpoint 1), then the cover gathers the details.
-  assert.match(s, /2 WORKSPACE: what we make \(a video or a comic\), its scope and its shape \(aspect\); set it first, even while the story builds\./);
+  assert.match(s, /2 WORKSPACE: what we make \(the output they named\), its scope and shape \(aspect\); set it first, even while the story builds\./);
   assert.match(s, /3 LOOK: \(Style First\) checkpoint 1\./);
   assert.match(s, /4 COVER: making the cover gathers the settings, cast bases and main places/);
   assert.match(phaseOf({ project: P, timePoints: 4, build: { project: P, status: 'running' } }), /meanwhile phases 2-5/);
@@ -962,12 +967,12 @@ test('answeredNote: held notes and the answers to a question, capped, empty when
   const note = answeredNote(held, entries);
   assert.match(note, /^Already answered in this chat - do not ask again:/);
   assert.match(note, /Julie: appearance: seventeen, thin, wet ponytail/);
-  assert.match(note, /Who is Aunt Mary to Julie\?" -> Answered: "Her aunt\."/);
+  assert.match(note, /Who is Aunt Mary to Julie\? -> Her aunt\./);
   assert.match(note, /Cold or warm\?/);
   assert.ok(note.indexOf('Aunt Mary') < note.indexOf('Cold or warm'), 'newest answer first');
   const big = Array.from({ length: 40 }, (_, i) => ({ role: 'assistant', content: `Q${i}?` }));
   big.forEach((e, i) => big.push({ role: 'user', content: `answer ${i} ${'x'.repeat(150)}` }));
-  assert.ok(answeredNote(held, big).length <= 600);
+  assert.ok(answeredNote(held, big).length <= ANSWERED_CHARS);
 });
 
 test('fallback question (N34): a name described in any free message is answered; only character names are asked how they look', () => {
