@@ -36,8 +36,11 @@ test('chat: no tool description, role help or wave enum names a director board',
 });
 
 test('chat: the system prompt and the server speak of storyboard frames, never a board', () => {
+  // chat-12 (Nik, 2026-11-11): the agent IS the person's co-director — a role, in the role line only.
+  // What stays banned in these files is the composed board artifact (a director board, a board link/route).
+  const BOARD_ARTIFACT = /\bdirector board\b|\bboards?\b/i;
   for (const rel of ['studio/chat.mjs', 'studio/chat-instructions.mjs', 'studio/server.mjs']) {
-    assert.equal(BOARD.test(read(rel)), false, rel + ': ' + read(rel).match(BOARD)?.[0]);
+    assert.equal(BOARD_ARTIFACT.test(read(rel)), false, rel + ': ' + read(rel).match(BOARD_ARTIFACT)?.[0]);
   }
   // TASK-215: the shape is asked with its workspace (one per output and shape), never guessed.
   assert.match(read('studio/chat-instructions.mjs'), /ask the shape unless said/);

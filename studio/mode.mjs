@@ -35,11 +35,13 @@ export async function writeMode(store, user, project, mode) {
 
 /**
  * The turn budgets of a mode. Build keeps the shipped constants: a person waits on the reply, so a
- * turn is short. Make is an autonomous run — a chain of tool calls across the whole flow — so the
- * deadline, tool budget, rounds and per-call wait are sized for work, not for a chat reply. The
- * final-reply reserve scales with the deadline so the reply always has room.
+ * turn is short. Make carries NO budget allotment (Nik, 2026-11-11: no gates around budget — the
+ * run just runs to the end of the flow; the person manages their own credits, and the only stop is
+ * a provider refusing). Its deadline, tool budget, rounds and turns are therefore effectively
+ * unbounded (a day, a hundred thousand); the per-call wait stays, as a hang guard on a single call
+ * that never returns — it is not a budget and never stops work that is still returning.
  */
 export function modeBudgets(mode) {
-  if (mode === 'make') return { deadlineMs: 300000, toolBudgetMs: 240000, maxToolRounds: 16, toolWaitMs: 120000, maxTurns: 24 };
+  if (mode === 'make') return { deadlineMs: 86400000, toolBudgetMs: 86340000, maxToolRounds: 100000, toolWaitMs: 120000, maxTurns: 100000 };
   return { deadlineMs: DEADLINE_MS, toolBudgetMs: TOOL_BUDGET_MS, maxToolRounds: TOOL_ROUNDS, toolWaitMs: TOOL_WAIT_MS, maxTurns: 12 };
 }
