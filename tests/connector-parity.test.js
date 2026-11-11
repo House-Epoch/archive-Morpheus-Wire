@@ -9,7 +9,7 @@ import { canonicalJson } from '../src/core/press.js';
 import { verifyOutput } from '../src/core/execution/provider-output.js';
 import { replicateImages, REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL } from '../src/core/execution/replicate-images.js';
 import { NATIVE_MEDIA_TOOLS } from '../src/core/native-media.js';
-import { approveFrozenWave, confirmConversationWave, prepareApprovedWave, prepareKey } from '../src/core/execution/conversation-approval.js';
+import { approveFrozenWave, approveWaveInput, confirmConversationWave, prepareApprovedWave, prepareKey } from '../src/core/execution/conversation-approval.js';
 import { waveJobKey } from '../src/core/execution/jobs.js';
 import { readWavePreparation } from '../src/core/execution/wave-preparation-status.js';
 import { priceSlot } from '../src/core/execution/waves.js';
@@ -174,6 +174,24 @@ test('approve (delegated) prepares every approved item with no provider argument
   assert.equal(h.prepared[0].idempotency_key, waveJobKey(WAVE, CAST.key, h.prepared[0].spec));
   assert.equal(prepareKey(WAVE, 'character_julie:cast_turnaround'), ('prep_' + WAVE + '_character_julie:cast_turnaround').replace(/[^a-z0-9_]/gi, '_').slice(0, 100), 'the Studio\'s key (server.mjs prepareWaveItems)');
   assert.equal(h.prepared[0].spec.provider, 'higgsfield');
+});
+
+// Owner decision (D2): the account's selection is the default; a provider the person names on approve overrides it for every prepared item.
+test('approve carries a named provider into the server-side preparation, both ways; with none named the account selection decides', async () => {
+  const run = async (account, provider) => {
+    const h = fakeCtx();
+    h.ctx.repo.accountProvider = async () => account;
+    h.ctx.providers = { ...h.ctx.providers, list: async () => ({ connections: [{ provider: 'higgsfield' }] }) };
+    const out = await approveFrozenWave(h.ctx, { ...frozen(h), ...(provider ? { provider } : {}) });
+    assert.deepEqual([out.state, out.preparation.prepared, out.preparation.refused.length], ['approved', 1, 0], JSON.stringify(out.preparation.refused));
+    return h.prepared[0].spec.native ? 'hosted' : 'connected:' + h.prepared[0].spec.provider;
+  };
+  assert.equal(await run('higgsfield', 'morpheus_wallet'), 'hosted', 'account Higgsfield, approve names the Wallet: hosted routes');
+  assert.equal(await run('wallet', 'higgsfield'), 'connected:higgsfield', 'account Wallet, approve names Higgsfield: the connected account');
+  assert.equal(await run('higgsfield'), 'connected:higgsfield', 'none named: the account selection');
+  assert.equal(await run('wallet'), 'hosted');
+  assert.equal(approveWaveInput.parse({ ...frozen(fakeCtx()), provider: 'morpheus_wallet' }).provider, 'morpheus_wallet');
+  assert.throws(() => approveWaveInput.parse({ ...frozen(fakeCtx()), provider: 'stripe' }));
 });
 
 test('confirm (person answered) runs the same prepare path after the one-use grant is consumed', async () => {
