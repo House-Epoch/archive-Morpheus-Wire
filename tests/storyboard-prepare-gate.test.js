@@ -66,9 +66,9 @@ test('an approved board feeds only its own clip: a board input must be linked un
 
 // Every clip-making route is gated: a route whose provider tool makes a video (generate_video) must be in the gate's set.
 // clip_extend is the sibling that makes a new clip from a clip's tail; it is refused without an approved board too.
-test('every route that makes a video is gated (clip and clip_extend, pinned against the route table)', async () => {
+test('every route that makes a video is gated (clip, clip_extend and music_video_clip, pinned against the route table)', async () => {
   const videoRoutes = Object.entries(ROUTES).filter(([, r]) => r.tool === 'generate_video').map(([name]) => name).sort();
-  assert.deepEqual(videoRoutes, ['clip', 'clip_extend']);
+  assert.deepEqual(videoRoutes, ['clip', 'clip_extend', 'music_video_clip']);
   for (const name of videoRoutes) assert.ok(STORYBOARD_GATED_ROUTES.has(name), name);
   const { ctx, reads } = ctxWith(false);
   // The automatic extension is strict: it is refused, not advised, while its board is not approved.

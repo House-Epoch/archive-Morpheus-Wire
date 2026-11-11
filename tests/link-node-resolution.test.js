@@ -91,7 +91,8 @@ test('input_node_not_linked names the node, the input role and the media in the 
   await s.media(users[0], 'node_link', { project_id: PROJECT, node: 'character_julie', media_id: style, role: 'reference', idempotency_key: 'link-julie-ref-1' });
   const error = await generationInput(ctx, PROJECT, style, { node: 'character_elsewhere', role: 'image_references' }).catch(e => e);
   assert.equal(error.message, 'input_node_not_linked');
-  assert.deepEqual(errorDetail(error).details, { node: 'character_elsewhere', role: 'image_references', input: style });
+  assert.deepEqual(errorDetail(error).details, { node: 'character_elsewhere', role: 'image_references', input: style,
+    fix: `link_node_media {node: "character_elsewhere", media_id: "${style}", role: "reference" (or icon/state/sheet/style_ref)}, then prepare again` });
   assert.equal(errorDetail(error).code, 'input_node_not_linked');
 });
 

@@ -157,6 +157,8 @@ const PLAIN = {
   story_atom_unavailable: () => 'Story Atom is reconnecting. Nothing new was started; try again in a minute.',
   not_found: () => 'Not found for this person and project. Check the ids (project_id, workspace_id, wave_id, job_id, media_id).',
   idempotency_conflict: () => 'This idempotency_key was already used for a different request. Use a new key for a new request.',
+  input_node_required: () => 'A tagged reference picture was sent without its node: name the node (the character, place or prop it belongs to) on the input - its name is burned into the copy sent to the model - then prepare again.',
+  input_node_not_linked: d => 'This picture is not linked to ' + (d?.node ?? 'that node') + ' under a tag role, so it cannot carry that name. Link it first with link_node_media (that node, this media, role reference, icon, state, sheet or style_ref), then prepare again.',
 };
 // The plain sentence for a refusal code, or null when none is written (the caller then shows the code).
 export const plainOf = (code, details) => (PLAIN[code] ? PLAIN[code](details) : null);

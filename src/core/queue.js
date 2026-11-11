@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, readProviderJob } from './execution/jobs.js';
 import { frameOneDone, prepareWaveItem } from './tools/execution.js';
 
@@ -33,8 +34,10 @@ export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: q.project_id, node: w.node })).links ?? [];
     if (!links.some(l => l.slot === w.slot && !l.is_stale)) return { waiting: w.step + ' of ' + w.node };
   }
+  // A fresh key per re-prepare attempt: the spec changes as parents land, so reusing one key across attempts is a
+  // same-key/different-spec idempotency_conflict, not a retry. The new job still supersedes by output in SQL.
   const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.native ? undefined : old.provider,
-    idempotency_key: ('reprep_' + q.job_id).slice(0, 100) })).data;
+    idempotency_key: ('reprep_' + q.job_id + '_' + randomUUID().slice(0, 8)).slice(0, 100) })).data;
   tried?.delete(q.job_id);
   return { replaced_by: fresh.job_id, state: fresh.state };
 }

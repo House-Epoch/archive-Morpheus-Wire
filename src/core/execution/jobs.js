@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { providerById } from '../providers.js';
+import { canonicalJson } from '../press.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
 import { GROUNDED_ROUTES, EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, WORKSPACE_RATIOS, clipResolutionOf, providerArguments, routeOf, tablePrice } from './routes.js';
 export { WORKSPACE_RATIOS };
@@ -26,6 +28,18 @@ export const TURNAROUND_ROUTES = new Set(['cast_turnaround', 'identity_variant',
 const dissectFor = p => p.dissect ?? (TURNAROUND_ROUTES.has(p.route) ? { kind: 'turnaround' } : null);
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
+
+/**
+ * The one idempotency key of a wave job (audit B6): derived from the wave, the item and the frozen spec itself, so
+ * whoever prepares the same request - approval, the Studio, an agent by hand, the queue - lands on the same key and
+ * the SQL prepare returns the job that already exists instead of admitting a duplicate for the same output. A spec
+ * that changed (a parent landed, a steer was added) hashes differently and is a new request: it supersedes by
+ * output_key in SQL, never a same-key/different-spec conflict. Caller keys on wave jobs are therefore advisory only.
+ */
+export function waveJobKey(wave_id, item_key, spec) {
+  const hash = createHash('sha256').update(canonicalJson(spec)).digest('hex').slice(0, 16);
+  return (`prep_${wave_id}_${item_key}_${hash}`).replace(/[^a-z0-9_]/gi, '_').slice(0, 100);
+}
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
 const providerFor = id => providerById(id) || (() => { throw fail('invalid_request'); })();
 const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_dispatch_disabled', 503); };
@@ -473,23 +487,25 @@ export async function prepareProviderJob(ctx, p) {
   const found = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
   // What made this: a rebuild wave reads it to find work an older process made.
   const association = found && PROCESS_VERSIONS[p.route] ? { ...found, association_meta: { ...found.association_meta, made_with: PROCESS_VERSIONS[p.route] } } : found;
-  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
-    ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
-      kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
-      arguments: args, prompt_field: p.prompt_field, schema_hash: toolContractHash(tool),
-      // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
-      ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
-      ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
-      ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
-      ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
-      // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
-      ...(p.video_prompt ? { video_prompt: p.video_prompt } : {}),
-      // A board frame's manifest (who and what its picture shows): the vision verdict checks the frame against it.
-      ...(p.frame_manifest ? { frame_manifest: p.frame_manifest } : {}),
-      // The board a gated clip was approved under: the automatic extension is gated on the same board later.
-      ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
-      ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
-    } });
+  const spec = {
+    kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
+    arguments: args, prompt_field: p.prompt_field, schema_hash: toolContractHash(tool),
+    // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
+    ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
+    ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
+    ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
+    ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+    // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
+    ...(p.video_prompt ? { video_prompt: p.video_prompt } : {}),
+    // A board frame's manifest (who and what its picture shows): the vision verdict checks the frame against it.
+    ...(p.frame_manifest ? { frame_manifest: p.frame_manifest } : {}),
+    // The board a gated clip was approved under: the automatic extension is gated on the same board later.
+    ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
+    ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
+  };
+  const job = await execute(ctx, 'prepare', { project_id: p.project_id,
+    idempotency_key: wave.wave_id ? waveJobKey(wave.wave_id, wave.item_key, spec) : p.idempotency_key, ...wave,
+    ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec });
   const readiness = { warnings, readiness: { ready: warnings.length === 0, codes: warnings.map(w => w.code) } };
   if (!waiting.length) return jobResult(job, readiness);
   const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');

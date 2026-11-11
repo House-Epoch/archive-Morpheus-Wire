@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executionTools } from '../src/core/tools/execution.js';
+import { waveJobKey } from '../src/core/execution/jobs.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { castTurnaroundPrompt, identityVariantPrompt } from '../src/core/prompts/presets.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
@@ -100,7 +101,9 @@ test('an approved wave prepares its cast turnaround and identity variant with th
   assert.equal(h.prepared[0].wave_id, WAVE);
   assert.equal(h.prepared[0].item_key, CAST.key);
   assert.equal(h.prepared[0].workspace_id, WS, 'the workspace is the wave\'s');
-  assert.equal(h.prepared[0].idempotency_key, 'wave-prepare-0001');
+  // One canonical key per wave item + frozen spec (audit B6): the caller's key no longer decides, so approval,
+  // Studio and a manual agent prepare of the same request all land on the job that already exists.
+  assert.equal(h.prepared[0].idempotency_key, waveJobKey(WAVE, CAST.key, castSpec));
 
   await call(h, { item: VARIANT.key, idempotency_key: 'wave-prepare-0002' });
   const variantSpec = h.spec(1);

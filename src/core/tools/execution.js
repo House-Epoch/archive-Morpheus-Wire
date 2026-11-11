@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, presetFields, executeProviderJob, executionUpdates, manualRetryImageJob, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
@@ -8,7 +9,7 @@ import { resolveAt, reuseFor } from '../compose/reference-sheets.js';
 import { NO_MOUTHING, audioWindow, cutAudio, deliveryOf, lipsyncFor } from '../execution/audio-segment.js';
 import { currentSlots, linkMedia } from '../execution/links.js';
 import { refuseSafetyMark } from '../execution/exploration-import.js';
-import { subtractDialogue, clipPromptPieces, budgetClipPrompt, imageEditPrompt, GROUNDING_VIDEO_DECOUPLE_PREPROMPT } from '../prompts/presets.js';
+import { subtractDialogue, clipPromptPieces, budgetClipPrompt, imageEditPrompt, outputFraming, GROUNDING_VIDEO_DECOUPLE_PREPROMPT } from '../prompts/presets.js';
 import { SEEDANCE_PROMPT_MAX } from '../execution/native-higgsfield.js';
 import { assertStoryboardApproved } from '../execution/review.js';
 import { presetAssociation } from '../execution/preset-links.js';
@@ -92,7 +93,7 @@ export async function prepareWaveItem(ctx, p) {
     const { edit: { change, media_id, association }, ...job } = request;
     return prepareProviderJob(ctx, { ...job, prompt: imageEditPrompt(change), inputs: [{ role: 'image_references', media_id }], association, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt', ...steerOf(p, request) });
   }
-  if (request.route === 'clip') return prepareClipItem(ctx, p, request);
+  if (request.route === 'clip' || request.route === 'music_video_clip') return prepareClipItem(ctx, p, request);
   if (request.route === 'cast_cells') {
     // A cast sheet has no prompt: a steer sent with it is not used, and the result says so.
     const started = await startCastCellsItem(ctx, p, request);
@@ -157,6 +158,35 @@ export function visibleOf(manifest) {
   const prop_names = [...new Set(props.map(v => (v && typeof v === 'object' && !v.node && typeof v.name === 'string' ? v.name.trim() : null)).filter(Boolean))];
   return { cast: [...new Set([...unique(visible), ...performers])], performers, props: unique(props), prop_names };
 }
+/**
+ * The manifest as prompt staging (audit #9): one compact line naming, per visible person, where they stand on
+ * screen, what they face, their posture, speech and occlusion, then the camera. Names come from the board's cast
+ * (namesByNode); an unnamed node keeps its id. Empty string when the manifest carries none of it.
+ */
+export function manifestStaging(manifest, namesByNode = {}) {
+  if (!manifest) return '';
+  const people = (manifest.visible ?? []).map(v => {
+    const node = (typeof v === 'string' ? v : v?.node) || null;
+    if (!node) return null;
+    const bits = [v?.screen_position, v?.facing ? `facing ${v.facing}` : null, v?.posture, v?.speaking ? 'speaking' : null,
+      v?.occluded ? 'partly hidden' : null, v?.coverage].filter(Boolean);
+    return bits.length ? `${namesByNode[node] || node}: ${bits.join(', ')}` : null;
+  }).filter(Boolean);
+  const cam = manifest.camera ?? {};
+  const camera = [cam.shot, cam.angle, cam.pose].filter(Boolean);
+  return [...people, ...(camera.length ? [`Camera: ${camera.join(', ')}`] : [])].join('; ');
+}
+
+// Board sheets for one compose are built once per call context (audit #9): an approval preparing every frame of a
+// wave reuses the identical sheets instead of recomposing them per frame. Keyed by the full compose arguments, so
+// a different cast, layout or time-point set never reads another frame's sheets. A failed compose is not kept.
+async function composeBoardSheetsCached(ctx, args) {
+  const cache = ctx._boardSheetsCache ??= new Map();
+  const key = createHash('sha256').update(JSON.stringify(args)).digest('hex');
+  if (!cache.has(key)) cache.set(key, composeBoardSheets(ctx, args).catch(error => { cache.delete(key); throw error; }));
+  return cache.get(key);
+}
+
 export const unresolvedPropsWarning = manifests => {
   const names = [...new Set((manifests ?? []).flatMap(m => visibleOf(m).prop_names))];
   return names.length ? [{ code: 'props_unresolved', message: 'These props are in the frame manifest but match no prop node, so they have no reference and are drawn from the words only: ' + names.join(', ') + '.', props: names }] : [];
@@ -375,7 +405,7 @@ async function fillStyleRef(ctx, { project_id, workspace_id }, compose) {
 // castRefs / propRefs: { name, media_id } per visible person (their front crop) and per visible prop (its cell), in the order they are sent.
 // Input order: render (when staged), its depth outline (when the render has one), each cast crop, the cast overflow
 // sheet (sheets.cast), style, location sheet, each prop cell, the accepted previous frame (when chained), set.
-export function boardFrameJob({ time_point, render, outline = null, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, previous = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null }) {
+export function boardFrameJob({ time_point, render, outline = null, legend, sheets, castRefs = [], propRefs = [], style = null, set = null, previous = null, dissect, workspace_id, groups = [], board_context = null, redo_note = null, manifest_staging = null }) {
   const cells = dissect.board.time_points;
   const index = cells.findIndex(t => t.time_point === time_point);
   const cell = cells[index];
@@ -383,7 +413,7 @@ export function boardFrameJob({ time_point, render, outline = null, legend, shee
   return {
     inputs: [...(render ? [{ media_id: render }] : []), ...(outline ? [{ media_id: outline }] : []), ...castRefs.map(({ media_id }) => ({ media_id })), sheets.cast && { media_id: sheets.cast }, style, sheets.location && { media_id: sheets.location }, ...propRefs.map(({ media_id }) => ({ media_id })), previous && { media_id: previous }, set && { media_id: set }].filter(Boolean).map(({ media_id, node }) => ({ media_id, role: 'image_references', ...(node ? { node } : {}) })),
     graph: { ...(cell.where ? { where: cell.where } : {}), ...(cell.time_of_day ? { time_of_day: cell.time_of_day } : {}), ...(cell.action ? { action: cell.action } : {}), ...(cell.staging ? { staging: cell.staging } : {}), frame_legend: legend, cast: Boolean(sheets.cast), style: Boolean(style), location: Boolean(sheets.location), ...(outline ? { outline: true } : {}), ...(set ? { set: true } : {}), ...(previous ? { previous_frame: true } : {}), ...(groups.length ? { groups } : {}),
-      ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}),
+      ...(castRefs.length ? { cast_images: named(castRefs) } : {}), ...(propRefs.length ? { prop_images: named(propRefs) } : {}), ...(manifest_staging ? { manifest_staging } : {}),
       ...(board_context ? { board_context, current_time_point: time_point, ...(redo_note ? { redo_note } : {}) } : {}) },
     dissect: { kind: 'board_frame', time_point, cell: index + 1, board: dissect.board },
     association: { node: dissect.board.node, role: 'board', workspace_id, association_meta: { time_point } },
@@ -504,7 +534,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
     if (room > 0) { propRefs.push({ name: pr.name || pr.node, media_id: pr.cell }); room -= 1; }
     else droppedProps.push(pr.name || pr.node);
   }
-  const { sheets } = await composeBoardSheets(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: overflowNodes }] });
+  const { sheets } = await composeBoardSheetsCached(ctx, { project_id, workspace_id, ...compose, layout: 'single', time_points: [{ ...tp, cast: overflowNodes }] });
   const promptDissect = frozenContext
     ? { ...dissect, board: { ...dissect.board, time_points: frozenContext.board_context } }
     : dissect;
@@ -515,6 +545,7 @@ async function prepareBoardFrameItem(ctx, p, request) {
   const job = boardFrameJob({
     time_point, render: tp.grounding_media, outline: tp.outline_media ?? null, legend: frameLegend, sheets, castRefs, propRefs, style, set, previous, dissect: promptDissect, workspace_id,
     groups: frameGroups(frameLegend, compose.cast), board_context: frozenContext?.board_context ?? null, redo_note: frozenContext?.redo_note ?? null,
+    manifest_staging: manifest ? manifestStaging(manifest, Object.fromEntries((compose.cast ?? []).map(c => [c.node, c.name || c.node]))) : null,
   });
   const frameWarnings = [
     ...(manifest ? [] : [noManifestWarning([time_point])]),
@@ -565,7 +596,7 @@ async function prepareClipItem(ctx, p, request) {
   const frozen = request.video_prompt?.text ? request.video_prompt : null;
   if (frozen && frozen.director_board !== dirBoard) throw coded('board_changed', 409, { reason: 'director_board_changed', approved: frozen.director_board ?? null, now: dirBoard ?? null });
   const { compose } = await storyboardPlan(bi, (node, also) => currentSlots(ctx, p.project_id, node, request.workspace_id, also));
-  const sheets = await composeBoardSheets(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
+  const sheets = await composeBoardSheetsCached(ctx, { project_id: p.project_id, workspace_id: request.workspace_id, ...compose });
   for (const [idx, media_id] of (sheets.video_inputs_after_board ?? []).entries()) {
     await linkMedia(ctx, p.project_id, { node: bi.node, media_id, role: 'board', slot: 'director_board_ref_' + (idx + 1), workspace_id: request.workspace_id ?? null }, { idempotency_key: 'clip-ref-' + bi.node + '-' + media_id });
   }
@@ -613,7 +644,7 @@ async function prepareClipItem(ctx, p, request) {
   // The style line is first; the fixed [ImageN] header is the part cut first when the prompt is over Seedance's limit, then the beats.
   const pieces = clipPromptPieces({
     header: refHeader,
-    action: [beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
+    action: [outputFraming(bi.workspace_output ?? (request.route === 'music_video_clip' ? 'music_video' : null)), beats, song && lipsync === null ? NO_MOUTHING : ''].filter(Boolean).join(' '),
     lipsync,
     maintain_sample_audio: Boolean(song),
     grounding_video: hasGrounding,

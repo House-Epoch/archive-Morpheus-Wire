@@ -1,4 +1,4 @@
-import { ROUTES_NOT_READY, CLIP_NEEDS_NATIVE_KEY, VIDEO_RESOLUTION } from './execution/routes.js';
+import { ROUTES_NOT_READY, NATIVE_VIDEO_ROUTES, VIDEO_RESOLUTION } from './execution/routes.js';
 import { OUTPUT_HOSTS } from './execution/provider-output.js';
 
 export const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
@@ -74,7 +74,7 @@ export function loadConfig(env, service) {
     serviceToken: serviceToken(env.SERVICE_TOKEN),
     queueRunner: service.role === 'mcp' && env.QUEUE_RUNNER_ENABLED === 'true',
     // Routes the agent cannot start yet (routes.js ROUTES_NOT_READY): that default (plus clip while HIGGSFIELD_API_KEY is unset), or the comma list ROUTES_NOT_READY names ('' = none).
-    routesNotReady: env.ROUTES_NOT_READY === undefined ? (env.HIGGSFIELD_API_KEY ? ROUTES_NOT_READY : new Set([...ROUTES_NOT_READY, CLIP_NEEDS_NATIVE_KEY])) : new Set(env.ROUTES_NOT_READY.split(',').map(s => s.trim()).filter(Boolean)),
+    routesNotReady: env.ROUTES_NOT_READY === undefined ? (env.HIGGSFIELD_API_KEY ? ROUTES_NOT_READY : new Set([...ROUTES_NOT_READY, ...NATIVE_VIDEO_ROUTES])) : new Set(env.ROUTES_NOT_READY.split(',').map(s => s.trim()).filter(Boolean)),
     outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
     // The clip resolution (routes.js setClipResolution, applied by app.js). 720p is the default. A resolution with no PRICE_TABLE entry is
     // never refused: its cost is reported as not known (no price blocking, owner decision 2026-11-09).

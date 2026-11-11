@@ -119,6 +119,10 @@ test('a frame with two visible characters sends exactly those two characters’ 
   assert.match(prompt, /Image 3 shows Bo Birch/);
   assert.match(prompt, /Image 5 shows table/);
   assert.doesNotMatch(prompt, /Cy Cole/);
+  // The manifest is more than a filter (audit #9): its per-person staging and camera reach the prompt.
+  assert.match(prompt, /Frame manifest: Ada Ash: left, facing toward camera, standing/);
+  assert.match(prompt, /Bo Birch: left, facing toward camera, standing/);
+  assert.match(prompt, /Camera: medium, eye level/);
 });
 
 test('the grid: a cast member on the board but in no frame’s visible list is in no cell and no reference, and is named not_visible', async () => {

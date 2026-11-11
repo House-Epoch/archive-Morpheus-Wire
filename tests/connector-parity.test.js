@@ -10,6 +10,7 @@ import { verifyOutput } from '../src/core/execution/provider-output.js';
 import { replicateImages, REPLICATE_NANO_MODEL, REPLICATE_ZIMAGE_MODEL } from '../src/core/execution/replicate-images.js';
 import { NATIVE_MEDIA_TOOLS } from '../src/core/native-media.js';
 import { approveFrozenWave, confirmConversationWave, prepareApprovedWave, prepareKey } from '../src/core/execution/conversation-approval.js';
+import { waveJobKey } from '../src/core/execution/jobs.js';
 import { readWavePreparation } from '../src/core/execution/wave-preparation-status.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
@@ -168,7 +169,9 @@ test('approve (delegated) prepares every approved item with no provider argument
   assert.equal(out.state, 'approved');
   assert.deepEqual([out.preparation.complete, out.preparation.items, out.preparation.prepared, out.preparation.refused.length], [true, 1, 1, 0]);
   assert.equal(h.prepared.length, 1, 'one job prepared by the approval itself');
-  assert.equal(h.prepared[0].idempotency_key, prepareKey(WAVE, CAST.key));
+  // Approval passes the canonical prep_ key into prepareWaveItem; the job store then keys the frozen spec itself
+  // (waveJobKey, audit B6), so the recorded prepare carries that one key whoever prepared it.
+  assert.equal(h.prepared[0].idempotency_key, waveJobKey(WAVE, CAST.key, h.prepared[0].spec));
   assert.equal(prepareKey(WAVE, 'character_julie:cast_turnaround'), ('prep_' + WAVE + '_character_julie:cast_turnaround').replace(/[^a-z0-9_]/gi, '_').slice(0, 100), 'the Studio\'s key (server.mjs prepareWaveItems)');
   assert.equal(h.prepared[0].spec.provider, 'higgsfield');
 });

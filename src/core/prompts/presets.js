@@ -165,6 +165,33 @@ export function propBasePrompt({ style_line, name, look, photo = false }) {
     'No people, no text, no labels.');
 }
 
+/**
+ * Product hero (audit #10): the showcase still. The product input, when one is given, is the truth: its geometry,
+ * proportions, brand marks and label typography are never redesigned. Selling points are shown, never lettered
+ * onto the picture.
+ */
+export function productHeroPrompt({ name = '', look = '', scene = '', selling_points = [], style_line = '' }) {
+  const points = (Array.isArray(selling_points) ? selling_points : [selling_points]).map(clean).filter(Boolean);
+  return join(style_line,
+    'One product showcase hero image: exactly the product shown, never redesign it - same geometry, proportions, materials, brand marks and label typography.',
+    `${clean(name)}: ${clean(look)}.`,
+    clean(scene) && `Setting: ${clean(scene)}.`,
+    points.length && `Show, do not write: ${points.join('; ')}.`,
+    'The product is the hero: large in frame, sharp, commercially lit, nothing covering or distorting it. No invented text, logos or packaging claims.');
+}
+
+/**
+ * Music video clip (audit #10): performance and rhythm lead; dialogue and plot do not. The frozen clip prompt
+ * still comes from the board - this preset is the direct-route prompt for a caller-named music-video generation.
+ */
+export function musicVideoPrompt({ performance = '', beat = '', motif = '', style_line = '' }) {
+  return join(style_line,
+    'Music video clip: performance energy over plot, cuts and camera moves on the beat.',
+    clean(performance),
+    clean(beat) && `Rhythm: ${clean(beat)}.`,
+    clean(motif) && `Repeating visual motif: ${clean(motif)}.`);
+}
+
 // Prop state grid (round 2): an EDIT of the base; image 1 = the base is the ONLY image, no style image. The prompt lists the
 // state deltas and the rows x cols. INFERRED (see propBasePrompt). Cell 1 is the base unchanged; states follow in order.
 export function propGridEditPrompt({ name, states = [] }) {
@@ -418,7 +445,21 @@ const FRAME_PERSON = /^\S+ = .+? \(person\)/;
 const LIP_SYNC = /,? is (?:not )?lip-syncing/g;
 // castImages / propImages: { name, image } per picture sent, in the order the inputs are sent (image numbers follow that order): each person's
 // crop and each prop's cell, named so the prompt says which of them each image shows.
-export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, castImages = [], propImages = [], style = false, location = false, set = false, outline = false, previous = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '' }) {
+/**
+ * One framing line for a named output that is not a story film (audit #10). Story forms need no framing: the
+ * beats already carry them. The line only steers presentation; it never invents story content.
+ */
+export function outputFraming(output) {
+  switch (output) {
+    case 'product_showcase': return 'Product showcase: the product is the hero - clean composition, it stays large and legible in frame, no story beat may hide or distort it.';
+    case 'music_video': return 'Music video: cut and move on the beat; performance energy over dialogue, repeating visual motifs over plot.';
+    case 'social': return 'Social cut: the first second hooks - subject readable at a glance, one clear idea per clip.';
+    case 'trailer': return 'Trailer: each clip is a hook - the most striking moment first, tension over exposition.';
+    default: return '';
+  }
+}
+
+export function boardFramePrompt({ where = '', time_of_day = '', legend = '', cast = false, castImages = [], propImages = [], style = false, location = false, set = false, outline = false, previous = false, action = '', staging = '', groups = [], board_context = null, current_time_point = '', redo_note = '', manifestStaging = '' }) {
   const lines = String(legend).split('\n').map(clean).filter(Boolean);
   const people = lines.some(l => FRAME_PERSON.test(l)) || castImages.length > 0;
   const objects = lines.filter(l => !FRAME_PERSON.test(l)).map(l => l.split(' — ')[0].trim());
@@ -468,6 +509,7 @@ export function boardFramePrompt({ where = '', time_of_day = '', legend = '', ca
     !board_context && objects.length && "Each object's number label means:\n" + objects.join('\n') + '.',
     clean(staging) && `The camera, the framing and every ${people ? "figure's place stay exactly as image 1 has them, and every grey figure is still painted as its actor" : 'place stay exactly as image 1 has them'}. From this staging take only how each person sits or stands, where they face and look, what they do and wear: ${clean(String(staging).replace(LIP_SYNC, ''))}`,
     clean(action) && `In this moment: ${clean(action)}`,
+    clean(manifestStaging) && `Frame manifest: ${clean(manifestStaging)}.`,
     frameStory,
     correction,
     spatialLegend,

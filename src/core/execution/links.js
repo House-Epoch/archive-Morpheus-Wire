@@ -117,11 +117,19 @@ export async function tagLinkOf(ctx, project_id, node, media_id, opts) {
   return (await tagLinkFor(ctx, project_id, node, media_id, opts))?.role ?? null;
 }
 
-// The refusal for a tag-role input whose node holds no tag link: names the node, the input's role and the media, in the log and the error.
+// The refusals for a tag-role input: they name the fix an agent can act on (audit B5), in the details and the log -
+// link the picture under its node with link_node_media, or name that node on the input. The node decides whose name
+// is burned into the tagged copy, so an input is never auto-linked to a node it might not belong to.
 export function notLinked(ctx, { node, role = null, media_id }) {
-  const details = { node, role, input: media_id };
+  const details = { node, role, input: media_id, fix: `link_node_media {node: "${node}", media_id: "${media_id}", role: "reference" (or icon/state/sheet/style_ref)}, then prepare again` };
   ctx.log?.({ level: 'warn', event: 'input_node_not_linked', ...details });
   return coded('input_node_not_linked', 409, details);
+}
+
+export function nodeRequired(ctx, { role = null, media_id }) {
+  const details = { role, input: media_id, fix: 'Add node: the character, place or prop this picture belongs to (it must already be linked there under a tag role), then prepare again' };
+  ctx.log?.({ level: 'warn', event: 'input_node_required', ...details });
+  return coded('input_node_required', 400, details);
 }
 
 // What a stored tagged copy carries: the tag (style band, or the label under its node) and the clean original it was stamped from.
@@ -180,7 +188,7 @@ export async function generationInput(ctx, project_id, media_id, { node = null, 
   const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
   if (media.status !== 'ready') throw coded('media_not_ready');
   if (media.variant === 'clean' && media.needs_tag) {
-    if (!node) throw coded('input_node_required', 400);
+    if (!node) throw nodeRequired(ctx, { role, media_id });
     if (!await tagLinkOf(ctx, project_id, node, media_id, { also })) throw notLinked(ctx, { node, role, media_id });
   }
   return media.media_id;

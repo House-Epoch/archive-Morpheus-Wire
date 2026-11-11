@@ -151,6 +151,11 @@ export const ROUTES = Object.freeze({
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
     args: clipArgs('video_edit'), fallback: null, max_jobs: 1, per_second: true },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
+  // Dedicated non-story outputs (audit #10): first-class routes with built-in prompts, not story routes borrowed
+  // under another name. product_hero is grounded like a prop (GROUNDED_ROUTES below); music_video_clip is the clip
+  // engine under its own route so a wave item can name it and preparation uses the clip path.
+  product_hero: edit('workspace', { wave: 'output', size: SQUARE, max_jobs: 2 }),
+  music_video_clip: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: 'output', model: SEEDANCE, args: clipArgs('omni_reference'), aspect: 'workspace', workspace_aspects: SEEDANCE_ASPECTS, fallback: null, max_jobs: 2, per_second: true, ref_priority: ['previs', 'location', 'character', 'previous_frame', 'outline'] },
 });
 // NOT READY YET (EJ 2026-10-27): routes with no built-in prompt that the first end-to-end test (graph, style, cast, one location,
 // four storyboard frames) does not use. They stay in the table (prices, history), but the agent cannot start them: a wave leaves
@@ -161,6 +166,8 @@ export const ROUTES_NOT_READY = Object.freeze(new Set(['clip_extend']));
 // The clip route (native Seedance on Morpheus Wire's own Higgsfield account) is ready exactly when the server key is set: config.js adds 'clip'
 // to the default list when HIGGSFIELD_API_KEY is absent (reason: higgsfield_key_not_configured). clip_extend stays not ready (no tested extension path).
 export const CLIP_NEEDS_NATIVE_KEY = 'clip';
+// Every route on the native video model shares clip's key gate: ready exactly when the server key is set.
+export const NATIVE_VIDEO_ROUTES = Object.freeze(['clip', 'music_video_clip']);
 export const notReadyOf = ctx => ctx?.config?.routesNotReady ?? new Set();
 // One plain sentence per route that is not ready: the reason every refusal (prepare, wave exclusion, frame redo) gives, whatever the surface.
 export const ROUTE_NOT_READY_REASONS = Object.freeze({
@@ -173,11 +180,12 @@ export const ROUTE_NOT_READY_REASONS = Object.freeze({
   comic_page: 'Comic pages are not available yet: no tested page engine on the native route.',
   clip_extend: 'Clip extension is not available yet: no tested video-extension path on the native route.',
   clip: 'Clips are not available on this server right now: the native video key is not configured.',
+  music_video_clip: 'Music video clips are not available on this server right now: the native video key is not configured.',
 });
 export const routeNotReadyReason = name => ROUTE_NOT_READY_REASONS[name] ?? 'This step is not available yet: no tested engine on the native route.';
 // The refusal as data: a wave's unrouted row and a thrown refusal carry the same code, route and reason.
 export const notReadyEntry = name => ({ code: 'route_not_ready', route: name, reason: routeNotReadyReason(name) });
-export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { route: name, reason: routeNotReadyReason(name), ...(name === CLIP_NEEDS_NATIVE_KEY ? { missing: 'native_video_key' } : {}) } });
+export const routeNotReady = name => Object.assign(Error('route_not_ready'), { status: 409, category: 'invalid_input', details: { route: name, reason: routeNotReadyReason(name), ...(NATIVE_VIDEO_ROUTES.includes(name) ? { missing: 'native_video_key' } : {}) } });
 export function assertRouteReady(ctx, name) { if (notReadyOf(ctx).has(name)) throw routeNotReady(name); }
 export const VIDEO_MODELS = new Set([SEEDANCE]);
 export const routeOf = name => {
@@ -247,4 +255,4 @@ export const beatWindow = (idx, clipSeconds, count = null, tpRows = null) => {
 
 // Location and prop images are grounded with Google web and image search; identity edits and every other image are not. The grounding
 // is never a priced argument: jobs.js executeProviderJob adds search only when it dispatches one of these routes to Replicate.
-export const GROUNDED_ROUTES = Object.freeze(new Set(['prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'place_landmark', 'sublocation']));
+export const GROUNDED_ROUTES = Object.freeze(new Set(['prop_base', 'prop_grid', 'product_hero', 'location_draft', 'location_icon', 'location_final', 'location_state', 'place_landmark', 'sublocation']));

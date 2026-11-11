@@ -20,8 +20,14 @@ test('input refusals pass node, role and input', () => {
   assert.deepEqual(d.details, { node: 'character_ada', role: 'reference', input: 'media_x' });
 });
 
+test('input refusals name the fix an agent can act on', () => {
+  assert.match(errorDetail(refusal('input_node_not_linked', { node: 'character_ada', role: 'reference', input: 'media_x' })).message, /link_node_media/);
+  assert.match(errorDetail(refusal('input_node_not_linked', { node: 'character_ada', role: 'reference', input: 'media_x' })).message, /character_ada/);
+  assert.match(errorDetail(refusal('input_node_required', { role: 'image_references', input: 'media_x' })).message, /name the node/);
+});
+
 test('a code with no written sentence shows the code; problems still win', () => {
-  assert.equal(errorDetail(refusal('input_node_not_linked', { node: 'n' })).message, 'input_node_not_linked');
+  assert.equal(errorDetail(refusal('some_unwritten_code', { node: 'n' })).message, 'Operation failed; retry or reconnect.');
   const p = errorDetail(Object.assign(new Error('story_atom_rejected'), { problems: ['bad'] }));
   assert.equal(p.message, 'story_atom_rejected: bad');
 });

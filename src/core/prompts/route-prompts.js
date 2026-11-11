@@ -1,8 +1,8 @@
-import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castStatePrompt, castTurnaroundPrompt, frameRegeneratePrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
+import { LOCATION_FINAL_INPUTS, worldLook, worldPerspectivePrompt, worldTopDownPrompt, boardEditPrompt, boardFramePrompt, castStatePrompt, castTurnaroundPrompt, frameRegeneratePrompt, identityVariantPrompt, locationDraftPrompt, locationFinalPrompt, locationPerspectivePrompt, locationStatePrompt, productHeroPrompt, propBasePrompt, propGridEditPrompt, wardrobePrompt } from './presets.js';
 
 // Route prompts built by code (04: schema → media, no agent judgement). For these routes the caller gives the graph fields
 // below and never a prompt. A prompt sent with one replaces the template (prompt_override first), with a warning (agent steer). The other routes keep caller prompts.
-export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'wardrobe', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame', 'frame_regenerate']));
+export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'wardrobe', 'prop_base', 'prop_grid', 'product_hero', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard', 'board_frame', 'frame_regenerate']));
 
 // The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
 // from Story Atom when the caller leaves them out (STYLE LINE, location CONTENTS).
@@ -18,6 +18,8 @@ export const PRESET_FIELDS = Object.freeze({
   frame_regenerate: { required: [], fromStoryAtom: [] },
   // prop_slice (Story Atom graph field: name, description, material, details) fills name and look when the caller omits them.
   prop_base: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
+  // The product showcase still: the prop slice names and describes the product; scene and selling points are the caller's.
+  product_hero: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line', 'prop_slice'] },
   // The state grid is an edit of the base: the base is the only image, so the STYLE LINE is not needed here.
   prop_grid: { required: ['name', 'states'], fromStoryAtom: ['prop_slice'] },
   location_draft: { required: ['name', 'style_line'], fromStoryAtom: ['style_line', 'contents'] },
@@ -90,6 +92,7 @@ export function presetPrompt(route, f) {
   switch (route) {
     case 'cast_turnaround': return castTurnaroundPrompt({ ...f, photo: f.photo === true });
     case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look, photo: f.photo === true });
+    case 'product_hero': return productHeroPrompt({ style_line: f.style_line, name: f.name, look: f.look, scene: f.scene, selling_points: f.selling_points ?? [] });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
     case 'location_draft': if (f.groundingLegend) return worldTopDownPrompt(worldFields(f));
@@ -106,7 +109,7 @@ export function presetPrompt(route, f) {
     case 'identity_variant': return identityVariantPrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     case 'wardrobe': return wardrobePrompt({ style_line: f.style_line, name: f.name, appearance: f.appearance, age: f.age, wardrobe: f.wardrobe, mark: f.mark });
     // The style is a sentence in the prompt, not an image (the board's style reference is retired).
-    case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, castImages: f.cast_images, propImages: f.prop_images, style: f.style, location: f.location, set: f.set, outline: f.outline, previous: f.previous_frame, action: f.action, staging: f.staging, groups: f.groups, board_context: f.board_context, current_time_point: f.current_time_point, redo_note: f.redo_note });
+    case 'board_frame': return boardFramePrompt({ where: f.where, time_of_day: f.time_of_day, legend: f.frame_legend, cast: f.cast, castImages: f.cast_images, propImages: f.prop_images, style: f.style, location: f.location, set: f.set, outline: f.outline, previous: f.previous_frame, action: f.action, staging: f.staging, groups: f.groups, board_context: f.board_context, current_time_point: f.current_time_point, redo_note: f.redo_note, manifestStaging: f.manifest_staging });
     case 'storyboard': return [f.style_line.trim(), boardEditPrompt({ frames: f.frames, grounded: Boolean(f.board_legend), legend: f.board_legend ?? '' })].join(' ');
     default: throw coded('preset_route_unknown', { route });
   }

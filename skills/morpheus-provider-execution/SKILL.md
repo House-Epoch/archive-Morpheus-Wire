@@ -42,6 +42,7 @@ MCP catalog ids.
 | `cast_turnaround` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | — | — |
 | `prop_base` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
 | `prop_grid` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
+| `product_hero` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | `gpt_image_2_5` | variant=flare, quality=high |
 
 `prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
 | `identity_variant` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=2k, aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=high, aspect_ratio=16:9 |
@@ -66,6 +67,7 @@ MCP catalog ids.
 | `image_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k | — | — |
 | `cast_edit` | `generate_image` | `nano_banana_2_1` | thinking_level=high, resolution=1k, aspect_ratio=1:1 | — | — |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=720p, bitrate_mode=standard, generate_audio=true | — | — |
+| `music_video_clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=720p, bitrate_mode=standard, generate_audio=true | — | — |
 | `clip_extend` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=720p, bitrate_mode=standard, generate_audio=true | — | — |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | — | — |
 

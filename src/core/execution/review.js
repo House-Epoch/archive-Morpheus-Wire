@@ -20,7 +20,7 @@ const TERMINAL = new Set(['ingested', 'provider_failed', 'cancelled']);
 const FRAME_ROUTE = 'frame_regenerate';
 // Routes that produce a new clip (provider tool generate_video, routes.js): the board must be approved before one starts.
 // clip_extend is the automatic dialogue extension of a clip; it is gated like the clip itself. Pinned by a test that walks ROUTES.
-export const STORYBOARD_GATED_ROUTES = new Set(['clip', 'clip_extend']);
+export const STORYBOARD_GATED_ROUTES = new Set(['clip', 'clip_extend', 'music_video_clip']);
 const round2 = n => Math.round(n * 100) / 100;
 const byItem = (a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0);
 

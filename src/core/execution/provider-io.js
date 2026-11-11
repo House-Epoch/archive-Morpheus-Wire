@@ -13,7 +13,7 @@
 // stored in the private mwcp-media bucket and finalized with provenance and the job's frozen association.
 
 import { validateProviderArguments } from './provider-session.js';
-import { generationCopy, notLinked, tagLinkFor } from "./links.js";
+import { generationCopy, nodeRequired, notLinked, tagLinkFor } from "./links.js";
 // A link handed to a provider is fetched during the same call: it stays short, unlike the owner's links.
 const PROVIDER_LINK_TTL_SECONDS = 300;
 
@@ -83,7 +83,7 @@ export async function bridgeInputs(ctx, session, tools, job, execute, { upload =
     const tag = asset.variant === 'clean' && asset.needs_tag ? await tagLinkFor(ctx, job.project_id, input.node, input.media_id, { also: job.workspace_id ? [job.workspace_id] : [] }) : null;
     if (asset.variant === 'clean' && asset.needs_tag && !tag) {
       if (input.node) throw notLinked(ctx, { node: input.node, role: input.role, media_id: input.media_id });
-      throw fail('input_node_required', 409);
+      throw nodeRequired(ctx, { role: input.role, media_id: input.media_id });
     }
     if (tag) {
       const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tag.role, node: tag.node ?? input.node, label: tag.label ?? undefined });

@@ -68,8 +68,8 @@ test('item 1: a caller prompt on a preset route replaces the template (warning p
   assert.equal(h.prepared.length, 2);
 });
 
-test('item 1: the preset routes are the fourteen that build their prompt in code', () => {
-  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_state', 'cast_turnaround', 'frame_regenerate', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
+test('item 1: the preset routes are the fifteen that build their prompt in code', () => {
+  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_state', 'cast_turnaround', 'frame_regenerate', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'product_hero', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
 });
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {
