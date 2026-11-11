@@ -2,15 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import express from 'express';
-import { SYSTEM, OPEN_SYSTEM, FINAL_REPLY, PROMPT_VERSION, APPROVAL_STATEMENT, mountStudioInstructionRoutes } from './chat-instructions.mjs';
+import { SYSTEM, OPEN_SYSTEM, FINAL_REPLY, PROMPT_VERSION, APPROVAL_STATEMENT, SHARED_CONTRACT, mountStudioInstructionRoutes } from './chat-instructions.mjs';
 import { mountExternalAgent } from './external-agent.mjs';
 
 test('built instructions (chat and external catalog): one approval statement, no "you never approve", a recommended flow with no order mandate', () => {
   const chat = SYSTEM(null, ['story-atom']);
   const external = mountExternalAgent(express(), { json: express.json(), serviceToken: 'x'.repeat(32), verifyPerson: async () => null,
     modelTools: () => [], executeTool: async () => null, publicOrigin: 'https://studio.test', loopbackOrigin: 'http://127.0.0.1:1', sourceCommit: 'test' }).catalog().instructions;
+  assert.ok(chat.includes(APPROVAL_STATEMENT), 'approval statement present');
+  // The external catalog no longer carries its own rule set: the shared contract and a pointer to the Story Atom connector.
+  assert.ok(external.startsWith(SHARED_CONTRACT));
   for (const text of [chat, external]) {
-    assert.ok(text.includes(APPROVAL_STATEMENT), 'approval statement present');
     assert.doesNotMatch(text, /you never approve/i);
     assert.doesNotMatch(text, /a chat "yes" is not approval/i);
   }
@@ -18,7 +20,7 @@ test('built instructions (chat and external catalog): one approval statement, no
   assert.match(flow, /a default, not a gate; out-of-order steps only warn/);
   assert.doesNotMatch(flow, /exactly|in this order|must .* before|only after/i);
   assert.doesNotMatch(external, /in this order|must [^.]* before/i);
-  assert.match(external, /Recommended flow \(advice, not a gate/);
+  assert.doesNotMatch(external, /Recommended flow/);
 });
 
 test('authenticated export serves the full actual prompts and registered skills; skill reads cannot select execution', async t => {

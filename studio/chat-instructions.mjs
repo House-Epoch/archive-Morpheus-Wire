@@ -12,7 +12,7 @@ export const PROMPT_VERSION = 'chat-14';
 export const SHARED_CONTRACT = readFileSync(new URL('./shared-contract.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n').trim();
 export const STUDIO_STEP_TOOLS = 'Tools by step here: 0 build_graph, projects confirm_story, workspace; 1 fill_fields explore, cover style_ref; 2 cover; 3 wave references; 4 wave storyboards, review; 5 wave compose_board; 6 wave output; 7 workspace assemble.';
 
-// The one approval statement, used by the chat and by the external agent instructions (external-agent.mjs imports it).
+// The one approval statement of the Studio chat. (The external catalog, external-agent.mjs, serves the shared contract instead.)
 // chat-13 (Nik, D2/D3): media runs on the provider selected in the person's account; no price, approval or payment wording.
 export const APPROVAL_STATEMENT = 'Nothing waits on a price or an approval: a yes in words or your own call starts it. Media runs on the provider selected in the person\'s account, or one they name (a connected provider or the Morpheus Wallet). A provider refusal is the only stop: say the fix.';
 
@@ -56,7 +56,7 @@ const RULES = [
   'Never ask which provider. One the person names: pass it (provider) on the waves they meant.',
   'Buttons optional: a yes in words is the press - run the tool, never wait for a card.',
   'Looks (outfits, injuries): use states; offer suggested looks in plain words; make only the chosen.',
-  'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Never show internal frame sheets. Fix any picture: media edit_image.',
+  'Finished pictures and frames: review results lists them; the person keeps or redoes each (review submit). Fix any picture: media edit_image.',
   'Fill-in (direct call): how a character, place or prop looks or wears, an undecided look ("make her older"), or picture details: fill_fields at once, no graph_find. To show a look: explore with node at once. A picked sketch or given picture goes on its card at once (media link, by name). Write back only what the person confirms.',
   'Workspaces: read the selected workspace before asking; reuse saved output/aspect. Save confirmed values; ask the shape unless said. Runtime is not a workspace field; do not say it is saved.',
   'Source dialogue: quote verbatim, never paraphrase.',

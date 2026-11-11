@@ -367,8 +367,8 @@ export async function runWaveNow(ctx, out, project_id, provider) {
   }
 }
 
-// Roles and id shapes match the live Morpheus Wire schema of link_node_media, less 'board': the composed director board is
-// internal only, so the chat never links, offers or names one. The chat works in storyboard frames (role 'frame').
+// Roles and id shapes match the live Morpheus Wire schema of link_node_media, less 'board': Morpheus Wire links each director board it
+// composes itself, so the chat never links one by hand; the board is shown like every other picture (owner decision 2026-11-11).
 // The help text is what the chat agent reads.
 export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
 // Grounding media (optional, from outside the Studio): linked with the internal role 'board' to these slots only. 'board' is not a
@@ -384,11 +384,6 @@ export function linkKey(project, node, media_id, role, time_point) {
   return 'link_' + createHash('sha256').update([project, node, media_id, role, time_point ?? ''].join('|')).digest('hex').slice(0, 24);
 }
 
-/** A media row of the director board (internal to the studio): its role or kind names the board or a director. */
-export function isDirectorRow(m) {
-  const role = String(m?.role ?? ''), kind = String(m?.kind ?? '');
-  return role === 'board' || /director/i.test(role) || /director/i.test(kind);
-}
 
 // Morpheus rejects time point sub-ids (time_point_NNNN_KK), so they are refused here before any call.
 function timePointId(id) {
@@ -701,8 +696,8 @@ const BASE_TOOLS = [
       // answered twice with another upload). The names come from the chat's own attachment notes.
       const listed = await mw(ctx, 'list_media', args);
       if (!Array.isArray(listed?.media)) return listed;
-      // The director board is internal: its rows never reach the person (a row with role board, or any director role or kind).
-      const shown = ctx.external ? listed.media : listed.media.filter(m => !isDirectorRow(m));
+      // Every picture is listed, director boards included: they are shown like every other result (owner decision 2026-11-11).
+      const shown = listed.media;
       const [names, on] = await Promise.all([attachedNames(ctx, args.project_id), linkedOn(ctx, args.project_id).catch(() => new Map())]);
       return { ...listed, media: shown.map(m => ({ ...m, ...(names.has(m?.media_id) ? { name: names.get(m.media_id) } : {}), ...(on.has(m?.media_id) ? { on: on.get(m.media_id) } : {}) })) };
     },

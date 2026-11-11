@@ -582,7 +582,7 @@ test('media link: a picked sketch on a cast member or place is imported by Morph
   assert.equal(old.calls.at(-1)[1], 'link_node_media');
 });
 
-test('media list: director board rows never reach the person; a frame row is kept', async () => {
+test('media list: director board rows reach the person like every other picture (owner decision 2026-11-11)', async () => {
   const board = 'media_' + 'a'.repeat(32), frame = 'media_' + 'c'.repeat(32);
   const ctx = stubCtx({ async morpheus(native) {
     if (native === 'list_media') return ok({ media: [
@@ -593,7 +593,7 @@ test('media list: director board rows never reach the person; a frame row is kep
   } });
   const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
   assert.equal(r.ok, true);
-  assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
+  assert.deepEqual(r.data.media.map(m => m.media_id), [board, frame]);
 });
 
 test('wave: storyboards and output waves are advisory until all cast and location nodes have a locked identity picture (WP3)', async () => {

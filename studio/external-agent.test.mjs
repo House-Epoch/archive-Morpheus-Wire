@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { createHash } from 'node:crypto';
 import { modelTools, runTool } from './tools.mjs';
+import { SHARED_CONTRACT } from './chat-instructions.mjs';
 import { EXTERNAL_PERSON, EXTERNAL_BEARER, executeExternalTool, createExternalIdentity, mountExternalAgent, resolveOperation, apiCatalog } from './external-agent.mjs';
 const secret='s'.repeat(40),token='t'.repeat(43),scopes=['projects:read','projects:write','media:read','media:write'];
 const person={id:'owner',email:'owner@example.test',scopes,[EXTERNAL_BEARER]:token};
@@ -110,7 +111,10 @@ test('external workspace plan_trailer uses the registered typed tool and preserv
   const workspace=schemas.find(t=>t.name==='workspace');
   assert.ok(workspace);assert.ok(workspace.parameters.properties.action.enum.includes('plan_trailer'));
   assert.ok(!schemas.some(t=>['studio_workspace','morpheus_plan_trailer'].includes(t.name)));
-  assert.match(catalog.instructions,/registered Studio workspace tool with action: "plan_trailer"/);
+  // One contract (owner decision 2026-11-11): the catalog's instructions are the shared contract plus a pointer to the Story Atom connector.
+  assert.ok(catalog.instructions.startsWith(SHARED_CONTRACT));
+  assert.match(catalog.instructions,/Story Atom connector: its contract \(get_workflow_contract, get_skill\) is the one rule set/);
+  assert.doesNotMatch(catalog.instructions,/Recommended flow|Three-layer model|Pre-graph & direct graph/);
   const invoke=async()=>fetch(origin+'/studio-api/external/tool',{method:'POST',headers:auth,body:JSON.stringify({name:'workspace',project_id:'project_1',arguments:{action:'plan_trailer',runtime_seconds:60}})});
   let response=await invoke(),value=await response.json();
   assert.equal(response.status,200);assert.equal(value.data.status,'running');assert.equal(value.data.poll_after_seconds,9);assert.equal(value.data.next_action,'poll_plan');
