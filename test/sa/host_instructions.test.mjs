@@ -9,7 +9,7 @@ const document = (version = 'chat-8') => {
   return { id: 'storyhouse.studio-agent-instructions', version, source: 'studio/chat-instructions.mjs', source_commit: 'studio-commit',
     prompts, content, sha256: createHash('sha256').update(content).digest('hex'), tools: [{ function: { name: 'fill_fields' } }, { function: { name: 'skill' } }], skill_catalog: [{ name: 'story-first' }] };
 };
-const tools = ['open_workspace', 'story_atom_projects', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'get_studio_skill', 'morpheus_start_assembly', 'morpheus_read_assembly'].map(name => ({ name }));
+const tools = ['open_workspace', 'story_atom_projects', 'story_atom_pregraph_stage', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'story_atom_pregraph_promote', 'get_studio_skill', 'morpheus_start_assembly', 'morpheus_read_assembly'].map(name => ({ name }));
 
 test('MCP serves the Story Atom skill and the exact tool list, not the Studio body; Studio skills stay readable', async () => {
   const doc = document(), urls = [];

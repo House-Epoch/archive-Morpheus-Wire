@@ -25,10 +25,12 @@ test('after the living stage, nodes without born_from do not gate: next is done/
  assert.equal(r.accepted,true);
  assert.equal(r.next.done,true);assert.equal(r.next.stage,'satisfied');
  assert.equal(r.done,true);assert.equal(r.loop_status,'SATISFIED');
- assert.ok(r.next.validation.problems.some(p=>p.node==='goal_escape'&&p.kind==='missing_born_from'),'finding kept as information');
+ // an empty born_from is a readiness count, not a finding (live run 2026-11-11, item 9)
+ assert.ok(!r.next.validation.problems.some(p=>p.node==='goal_escape'),'not listed as a failure');
+ assert.ok(r.next.validation.readiness.born_from_pending>=1,'kept as a readiness count');
  const again=await currentJob(store,project.id);
  assert.deepEqual([again.done,again.stage,again.job],[true,'satisfied',null]);
- assert.ok(again.validation.problems.length>=1);
+ assert.ok(again.validation.readiness.born_from_pending>=1);
  assert.doesNotMatch(JSON.stringify(r),/"repair"|NOT SATISFIED until zero/);
 });
 test('extract prompt carries the full-names line',()=>{

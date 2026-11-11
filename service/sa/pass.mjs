@@ -16,7 +16,7 @@ import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair
 import { loadGraph, validateProject } from './validator.mjs';
 import { buildTimePointForm, submitTimePointForm, precreateTimePoints } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
-import { FLAG_FORM, submitFlagForm } from './flags.mjs';
+import { FLAG_FORM, submitFlagForm, isCountedNotice } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
 import { invalidateStoryMapCache } from './reads.mjs';
 import { runEvents } from './runs.mjs';
@@ -71,7 +71,11 @@ export async function currentJob(store, project_id) {
     // The pass is done when the living stage finishes. Validator findings are information only (no gate, no repair loop);
     // read without mutating flags.
     const validation = await validateProject(store, project_id, { raiseFlags: false });
-    return { done: true, stage: 'satisfied', job: null, validation: { checked: validation.checked, rejects: validation.problems.length, problems: validation.problems } };
+    // Pending born_from and empty optional fields are readiness counts (the same split story_atom_flags makes), never findings.
+    const problems = validation.problems.filter(p => !isCountedNotice(p.kind, p.message));
+    const pending = validation.problems.length - problems.length;
+    return { done: true, stage: 'satisfied', job: null, validation: { checked: validation.checked, rejects: problems.length, problems,
+      ...(pending ? { readiness: { born_from_pending: pending, note: 'Parents not yet linked: a readiness count, not a failure.' } } : {}) } };
   }
   const job = window.length ? `${stage}_${window[0].id}` : stage;
   return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
@@ -364,7 +368,9 @@ async function submitLocked(store, { project_id, job, forms = {}, written_by = '
     p.rehydrate = true;   // from now on new source ends in REHYDRATE
   }
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
-  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
+  const pendingCount = validation ? validation.problems.filter(x => isCountedNotice(x.kind, x.message)).length : 0;
+  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length - pendingCount, flags: validation.flags,
+    ...(pendingCount ? { readiness: { born_from_pending: pendingCount } } : {}) } } : {}),
     next: await issueJob(store, project_id, { includeLast: false }) };
 }
 

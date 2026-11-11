@@ -45,7 +45,8 @@ test('story_atom_graph over HTTP: short text content, payload in structuredConte
     const start=await sa.call(nik.token,'story_atom_start',{text:Array.from({length:60},(_,i)=>'w'+i).join(' '),name:'Julie'});
     const r=await sa.tool(nik.token,'story_atom_graph',{project_id:start.project_id});
     assert.match(r.content[0].text,new RegExp(`^Graph ${start.project_id}: \\d+ time points, 0 nodes`));
-    assert.ok(r.content[0].text.length<120);
+    assert.ok(r.content[0].text.length<300);
+    assert.match(r.content[0].text, /mode "brief" or "cards"/, 'the full dump text points a text-only host at the readable modes');
     assert.deepEqual(Object.keys(r.structuredContent).sort(),['counts','nodes','parents','project_id','semantic','time_points']);
   } finally { await sa.close(); }
 });

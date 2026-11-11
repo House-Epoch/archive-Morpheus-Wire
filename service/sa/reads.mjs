@@ -564,9 +564,7 @@ export async function readGraph(store, project_id, { mode, include_cards = false
       { key: 'node_cards', items: nodes.filter(n => !n.fields?._retired && !LINE_LEVEL_KINDS.has(n.kind)).map(n => brief(n, tpToScene)) },
       { key: 'scenes', items: map.scenes.map(toSceneTocItem) },
     ], include_cards ? Infinity : (budget ?? READ_BUDGETS.cards), cursor);
-    Object.defineProperty(cardsOut, 'content_text', {
-      value: `Graph cards ${project_id}: ${map.scenes.length} scenes, ${map.cast_roster.length} cast, ${tps.length} time points, ${nodes.length} nodes.`,
-    });
+    // No content_text: the model-visible text is this budgeted JSON itself (many hosts show the model only the text block).
     return cardsOut;
   }
 
@@ -614,7 +612,7 @@ export async function readGraph(store, project_id, { mode, include_cards = false
     writable: true,
   });
   // one-line text for the MCP content (non-enumerable: the payload travels in structuredContent only)
-  Object.defineProperty(out, 'content_text', { value: `Graph ${project_id}: ${tps.length} time points, ${nodes.length} nodes, ${born_from} born_from, ${semantic.length} semantic facts.` });
+  Object.defineProperty(out, 'content_text', { value: `Graph ${project_id}: ${tps.length} time points, ${nodes.length} nodes, ${born_from} born_from, ${semantic.length} semantic facts. The full dump is in structured content only; for readable text use mode "brief" or "cards", story_atom_window or story_atom_node.` });
   return out;
 }
 
@@ -629,7 +627,7 @@ async function fullStoryMap(store, project_id) {
 }
 
 /** story_map: compact table of contents (scenes, rosters, spoiler_line, board_ids, story_compass, output_guides) by default; pass include_details: true for full board_candidates, time_points, time_point_cards, and indexes. */
-export async function readStoryMap(store, project_id, { include_details = false, include_cards = false } = {}) {
+export async function readStoryMap(store, project_id, { include_details = false, include_cards = false, cursor = {}, budget } = {}) {
   const out = await fullStoryMap(store, project_id);
   if (include_details) {
     Object.defineProperty(out, 'content_text', {
@@ -645,16 +643,10 @@ export async function readStoryMap(store, project_id, { include_details = false,
         restricted_count: out.spoiler_line.restricted_time_points?.length ?? 0,
       }
     : null;
-  const compactOut = {
+  const compactBase = {
     project_id: out.project_id,
     total_time_points: out.total_time_points,
-
-
     spoiler_line: compactSpoiler,
-    scenes: out.scenes.map(toSceneTocItem),
-    cast_roster: out.cast_roster.filter(c => !c.is_extra),
-    location_roster: out.location_roster,
-    board_ids: out.board_candidates.map(b => b.board_id ?? b.candidate_id),
     board_candidates_count: out.board_candidates.length,
     complete_boards_count: out.board_candidates.filter(b => b.complete_beat).length,
     ...(out.lanes?.length ? { lanes: out.lanes } : {}),
@@ -663,9 +655,13 @@ export async function readStoryMap(store, project_id, { include_details = false,
     output_guides: out.output_guides,
     ...(include_cards ? { time_point_cards: out.time_point_cards } : {}),
   };
-  Object.defineProperty(compactOut, 'content_text', {
-    value: `Story map ${project_id}: ${out.scenes.length} scenes, ${out.board_candidates.length} board candidates (${out.total_time_points} time points).`,
-  });
+  // Sized like mode "cards" (8K tokens) and paged the same way (page.<list>.next_cursor); the model-visible text is this JSON.
+  const { out: compactOut } = fitBudget(compactBase, [
+    { key: 'scenes', items: out.scenes.map(toSceneTocItem) },
+    { key: 'cast_roster', items: out.cast_roster.filter(c => !c.is_extra) },
+    { key: 'location_roster', items: out.location_roster },
+    { key: 'board_ids', items: out.board_candidates.map(b => b.board_id ?? b.candidate_id) },
+  ], include_cards ? Infinity : (budget ?? READ_BUDGETS.cards), cursor);
   return compactOut;
 }
 
@@ -796,15 +792,20 @@ export async function overview(store, project_id) {
   const rSummary = map?.indexes?.readiness_report?.summary ?? null;
 
   let phase = 'empty';
-  let next_step = 'Upload or add a source script with story_atom_start.';
-  let recommended_tools = ['story_atom_start'];
+  let next_step = project.staging_of ? 'Ingest the source into this staging project with story_atom_start.'
+    : 'Stage a source with story_atom_pregraph_stage and ingest it into its staging_project_id with story_atom_start, or write the story with story_atom_change.';
+  let recommended_tools = project.staging_of ? ['story_atom_start'] : ['story_atom_pregraph_stage', 'story_atom_start', 'story_atom_change'];
   if (tps.length > 0 && nodes.length === 0) {
     phase = 'ingested_unbuilt';
     next_step = 'Build the Story Atom graph with story_atom_pregraph_start, then poll story_atom_run.';
     recommended_tools = ['story_atom_pregraph_start', 'story_atom_run'];
+  } else if (project.staging_of && project.living_stage_completed_at && !project.promoted_at) {
+    phase = 'review_staging';
+    next_step = 'Review and correct this staging graph (story_atom_audit lens "beat", story_atom_change on this id), then story_atom_pregraph_promote.';
+    recommended_tools = ['story_atom_audit', 'story_atom_change', 'story_atom_pregraph_promote'];
   } else if (tps.length > 0 && !project.living_stage_completed_at) {
     phase = 'building_graph';
-    next_step = 'Finish or poll the graph build (story_atom_run / story_atom_next) until living_stage_complete is true.';
+    next_step = 'Poll the graph build (story_atom_run {run}) until graph_status is satisfied.';
     recommended_tools = ['story_atom_run', 'story_atom_projects'];
   } else if (project.living_stage_completed_at && !storyConfirmedFlag) {
     phase = 'confirm_story';
@@ -906,6 +907,6 @@ function graphBrief({ project_id, nodes, map, counts, cursor = {}, budget }) {
   const base = { project_id, mode: 'brief', logline, counts: { nodes: counts.nodes, scenes: counts.scenes, cast: cast.length, places: places.length },
     next: 'mode cards (8K) for node cards; story_atom_projects scenes / story_atom_window for a span; story_atom_node for one node' };
   const { out } = fitBudget(base, [{ key: 'cast', items: cast }, { key: 'places', items: places }, { key: 'scenes', items: scenes }], budget, cursor);
-  Object.defineProperty(out, 'content_text', { value: `Brief ${project_id}: ${cast.length} cast, ${places.length} places, ${scenes.length} scenes.` });
+  // No content_text: the model-visible text is this budgeted JSON itself (many hosts show the model only the text block).
   return out;
 }

@@ -8,6 +8,10 @@ import { workspaceId, isTimePoint } from './ids.mjs';
 import { getProject } from './projects.mjs';
 import { raiseFlag } from './flags.mjs';
 import { currentLinks } from './stale.mjs';
+import { READ_BUDGETS, fitBudget } from './budget.mjs';
+
+// The one place the pick shape is written down (the arrangement field, the form and the INVALID_WORKSPACE problems quote it).
+export const PICK_SHAPE = 'arrangement = {picks: [{time_points: [1 to 6 consecutive time point ids in one place], duration_seconds?, role?, beat?, pick_id?}], target_seconds?, narration_script?}; pick_id is built when left out';
 
 export const WORKSPACE_OUTPUTS = Object.freeze(['film', 'trailer', 'social', 'comic', 'music_video', 'product_showcase', 'custom']);
 export const MEDIA_ID_RE = /^media_[0-9a-f]{32}$/;   // Morpheus Wire mints media ids: media_<32 hex>
@@ -20,7 +24,7 @@ export const WORKSPACE_FIELDS = Object.freeze({
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'The moments it uses, in its own running order; empty = every time point in story order.' },
   media_style: { type: 'ref', kinds: ['media_style'], description: 'The L6 media style node for this output; empty = the core default. Its style reference image is linked on that node.' },
   aspect_ratio: { type: 'enum', enum: ASPECT_RATIOS, description: 'The shape of this output, chosen by the person in conversation (wide 16:9 film, tall 9:16 social, square 1:1...). Empty = 16:9.' },
-  arrangement: { type: 'object', description: 'Optional cut arrangement ({target_seconds, picks, narration_script}) scoping picks and board splits on this workspace without touching the core story graph.' },
+  arrangement: { type: 'object', description: `Optional cut arrangement scoping picks and board splits on this workspace without touching the core story graph: ${PICK_SHAPE}.` },
   overrides: { type: 'object', description: 'Optional per-workspace overrides ({nodes: {[id]: {...}}, time_points: {[id]: {...}}}) layered over the core graph for this workspace only.' },
 });
 
@@ -49,8 +53,27 @@ export function buildWorkspaceForm({ timePoints = null, mediaStyles = null, stor
   };
 }
 
+/**
+ * The workspace form as the story_atom_workspace "form" action serves it to an agent: the same fields, with the long lists
+ * (scenes, board candidates, time point ids) compact and paged to the cards budget (8K tokens; page.<list>.next_cursor).
+ */
+export function workspaceFormRead({ timePoints = [], mediaStyles = [], storyMap = null, cursor = {}, budget = READ_BUDGETS.cards } = {}) {
+  const full = buildWorkspaceForm({ mediaStyles });
+  full.fields.time_points.options_count = timePoints.length;
+  const scenes = (storyMap?.scenes ?? []).map(s => ({ scene_id: s.scene_id, place: s.location_name ?? s.location ?? null,
+    from: s.start_time_point, to: s.end_time_point }));
+  const boards = (storyMap?.board_candidates ?? []).map(b => ({ board_id: b.board_id ?? b.candidate_id, ...(b.scene_id ? { scene_id: b.scene_id } : {}),
+    time_points: b.time_points, ...(b.complete_beat ? { complete_beat: true } : {}), ...(b.past_spoiler_line ? { past_spoiler_line: true } : {}),
+    ...(b.suggested_role ? { role: b.suggested_role } : {}) }));
+  const base = { form: full.form, fields: full.fields,
+    ...(storyMap?.spoiler_line ? { spoiler_line: { before_time_point: storyMap.spoiler_line.before_time_point ?? null, cutoff_index: storyMap.spoiler_line.cutoff_index ?? null } } : {}),
+    how: 'One entry per workspace. Each board_candidates item is a ready pick. ' + PICK_SHAPE + '. To change one, give workspace (its id) and the fields to change. Lists are paged: pass cursor {<list>: page.<list>.next_cursor}.' };
+  const { out } = fitBudget(base, [{ key: 'scenes', items: scenes }, { key: 'board_candidates', items: boards }, { key: 'time_point_options', items: timePoints }], budget, cursor);
+  return out;
+}
+
 const fail = code => { throw new Error(code); };
-const STYLE_REF_ON_NODE = 'style_ref is not a workspace field: link the style reference image on the media_style node (role style_ref)';
+const STYLE_REF_ON_NODE = 'style_ref is not a workspace field: link the picture with morpheus_link_node_media {node: <workspace id>, media_id, role: "style_ref"}; it is filed on the media style node this workspace uses';
 
 async function checkFields(store, project_id, values) {
   const problems = [];
@@ -67,7 +90,7 @@ async function checkFields(store, project_id, values) {
   if ('arrangement' in values && values.arrangement != null) {
     const arr = values.arrangement;
     if (typeof arr !== 'object' || Array.isArray(arr) || !Array.isArray(arr.picks) || !arr.picks.length) {
-      problems.push('arrangement must be an object with a non-empty picks list');
+      problems.push(`arrangement must be an object with a non-empty picks list: ${PICK_SHAPE}`);
     } else {
       const known = await getKnownTps();
       const seen = new Set();
@@ -290,6 +313,8 @@ function normalizeWorkspaceOverrideWrite(arrangement, previous, overrides) {
 }
 
 export async function createWorkspace(store, { project_id, name, output, time_points, media_style = null, aspect_ratio = null, arrangement = null, overrides }) {
+  // create takes the arrangement in the same shapes the arrangement action takes (pick_id is built when left out)
+  if (arrangement !== null && arrangement !== undefined) arrangement = await coerceArrangementInput(store, project_id, { arrangement });
   const values = { name, output, ...(time_points !== undefined ? { time_points } : {}), media_style, aspect_ratio, ...(arrangement !== null && arrangement !== undefined ? { arrangement } : {}), ...(overrides !== undefined ? { overrides } : {}) };
   const problems = await checkFields(store, project_id, values);
   if (problems.length) throw Object.assign(new Error('INVALID_WORKSPACE'), { problems });

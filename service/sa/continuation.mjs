@@ -70,8 +70,9 @@ export function withContinuation(result, { then = null } = {}) {
     next_action = action('poll', 'story_atom_next', scope, { after_ms: wait });
     instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
     // Ingest-only starts hand over to the one-call graph build: the next step is story_atom_pregraph_start, not the window loop.
+    // The poll tool is story_atom_run with the run; the build call comes after the ingest is done.
     if (then) {
-      next_action = action('poll', then, scope, { after_ms: wait });
+      next_action = action('poll', 'story_atom_run', run ? { run } : {}, { after_ms: wait, after: { tool: then, arguments: scope } });
       instruction = 'NOT SATISFIED — continue the Story Atom flow. Ingestion is running; poll story_atom_run with the returned run about every ' + Math.max(1, Math.round(wait / 1000)) + ' s until the ingest is done, then call ' + then + ' with this project_id. Do not start or ingest this source again.';
     }
   } else if (graphDone) {

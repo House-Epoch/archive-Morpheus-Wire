@@ -71,7 +71,7 @@ test('WORKSPACE FORM: create + change by form; code builds the id; empty optiona
   ] });
   assert.deepEqual(r.written.map(w => w.workspace), ['workspace_trailer', 'workspace_comic']);
   assert.equal(r.rejected.length, 2);
-  assert.match(r.rejected[1].problems[0], /media_style node/);
+  assert.match(r.rejected[1].problems[0], /morpheus_link_node_media \{node: <workspace id>, media_id, role: "style_ref"\}/);
   const up = await submitWorkspaceForm(store, { project_id, entries: [{ workspace: 'workspace_trailer', media_style: 'media_style_ink_wash' }] });
   assert.equal(up.written[0].created, false);
   // WP4: the empty optional fields of the workspaces (media_style, style_ref) are counted, never stored as flags

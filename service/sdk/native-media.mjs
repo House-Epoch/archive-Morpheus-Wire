@@ -80,7 +80,7 @@ export const PROVIDER_NOTE='The provider argument is optional: leave it out and 
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
   get_media_delivery:' Delivers a saved image or video clip: the MCP App view renders the contained picture or video player inline, and display.link_markdown provides the plain clickable link (use display.link_markdown on Claude and for all videos; use display.markdown on ChatGPT for images; never wrap URLs in <...>).',
-  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and link it as the media_style node role style_ref only after the person confirms. '+PROVIDER_NOTE,
+  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and only after the person confirms link it with morpheus_link_node_media {node: <workspace id>, media_id, role: "style_ref"} (filed on that workspace\'s media style node). '+PROVIDER_NOTE,
   generate_all:' One call that plans every missing cast, place and board picture and returns a wave handle. Start that wave_id with story_atom_approval approve. '+PROVIDER_NOTE,
   prepare_provider_job:' '+PROVIDER_NOTE,
   custom_world:' Optional: regular runs build worlds on their own. Send the newest session back with each reply; the image blocks are the pictures to check.',

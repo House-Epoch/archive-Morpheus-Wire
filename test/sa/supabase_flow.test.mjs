@@ -69,7 +69,7 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
     assert.deepEqual(stages, ['extract', 'cleanup', 'l5_pass', 'living_stage']);
     assert.equal(job.done,true);
     assert.equal(job.stage,'satisfied');
-    assert.ok(job.validation.rejects>0);
+    assert.ok(job.validation.rejects+(job.validation.readiness?.born_from_pending??0)>0);
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     const user = nik.user;
     const req = await sa.internal('/internal/required_media', { project_id, workspace_id: ws.id }, { user });

@@ -18,6 +18,15 @@ const defaults = {
   writeHybridGraph: async (...args) => (await import('./writer.mjs')).writeHybridGraph(...args),
 };
 
+// What a run shows as its stage is a documented step name, never an engine wave name (w0, w3_entity, w4b_l6...). Display only:
+// the waves themselves are unchanged.
+const WAVE_STEP = Object.freeze({ w0: 'roster', w1: 'time_graph', w2: 'culture_bind', w3: 'enrich', w4: 'l5', w4b: 'l6', w5: 'staging', compile: 'compile' });
+export const stepOfWave = name => {
+  const s = String(name ?? '');
+  if (HYBRID_STEPS.includes(s)) return s;
+  return WAVE_STEP[s] ?? WAVE_STEP[s.split('_')[0]] ?? 'compile';
+};
+
 const sum = (waves, key) => Object.values(waves ?? {}).reduce((a, w) => a + (Number(w?.[key]) || 0), 0);
 
 export async function startHybridRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, retryAll = false, kind = 'pregraph_build', before = null, deps = {}, recoveryOnly = false, recoveryOf = null } = {}) {
@@ -26,7 +35,7 @@ export async function startHybridRun(store, user, project_id, { config = CONFIG,
     work: async ({ report, run, config: runConfig }) => {
       setRunSteps(run, HYBRID_STEPS);
       const prior = before ? await before({ run }) : null;
-      const wave = name => report({ type: 'hybrid_wave', wave: name });
+      const wave = name => report({ type: 'hybrid_wave', wave: stepOfWave(name) });
       await waitForIngest(store, project_id, runConfig);
       const input = await loadHybridInput(store, project_id);
       wave('roster');

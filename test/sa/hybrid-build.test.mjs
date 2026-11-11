@@ -56,7 +56,7 @@ test('story_atom_pregraph_start in the default mode starts a hybrid run', async 
   const live = await callTool(ctx, user, 'story_atom_run', { run: started.run });
   assert.equal(live.done, false);
   assert.deepEqual(live.steps, [...HYBRID_STEPS], 'a running hybrid build shows the hybrid steps');
-  assert.equal(live.stage, 'w1', 'the stage is the last finished wave');
+  assert.equal(live.stage, 'time_graph', 'the stage is the last finished wave, by its documented step name (w1)');
   assert.ok(live.job >= 2);
   release(); await settled(started.run);
 

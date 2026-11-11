@@ -15,7 +15,7 @@ const skillBody = skill => String(skill || '').replace(/^---\r?\n[\s\S]*?\r?\n--
 // names a Studio operation. Only bindings appear in the map; Studio-only operations with no tool here are left out.
 const bindings = {
   projects: ['open_workspace', 'story_atom_projects'],
-  build_graph: ['story_atom_start', 'story_atom_pregraph_start', 'story_atom_run'],
+  build_graph: ['story_atom_pregraph_stage', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'story_atom_pregraph_promote'],
   build_graph_status: ['story_atom_run', 'get_project_state'],
   graph_note: ['story_atom_graph_note_write', 'story_atom_graph_note_inbox'],
   graph_find: ['story_atom_find'], graph_node: ['story_atom_node'], graph_window: ['story_atom_window'],

@@ -10,7 +10,9 @@
 //   continuity  one person wearing two outfits at the same time point
 import { foldSameAs, personaOf } from './same-as.mjs';
 
-export const AUDIT_LENSES = Object.freeze(['identity', 'presence', 'place', 'wardrobe', 'state', 'continuity']);
+//   beat        (asked for by name only) each time point's verbatim text beside what the graph stored for it: place, cast, props
+//               with their kinds, worn wardrobe, action and who does it. Organizing only: the agent compares and decides (D4).
+export const AUDIT_LENSES = Object.freeze(['identity', 'presence', 'place', 'wardrobe', 'state', 'continuity', 'beat']);
 const asIds = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).filter(x => typeof x === 'string');
 const words = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/).filter(Boolean);
 const compact = s => words(s).filter(w => !['the', 'a', 'an'].includes(w)).join('');
@@ -27,10 +29,11 @@ const FEELINGS = /\b(?:angry|anger|sad|sadness|happy|happiness|nervous|anxious|a
 const LOOKS = /\b(?:wet|soaked|bloody|blood|bruise|bruised|torn|ripped|dirty|muddy|bandage|bandaged|cut|scar|burn|burned|haircut|dyed|makeup|tears on|crying|red-eyed|pale|sweat|sweating|broken|cast on|limp)\b/i;
 
 /** story_atom_audit: the candidates of one lens (or every lens), with their source slices. Read only. */
-export async function auditGraph(store, project_id, { lens = null, limit = 50 } = {}) {
+export async function auditGraph(store, project_id, { lens = null, limit = 50, from = null, to = null } = {}) {
   if (lens && !AUDIT_LENSES.includes(lens)) throw new Error('UNKNOWN_LENS');
   const [rawNodes, rawTps] = await Promise.all([store.list('sa_nodes', { project_id }, { order: 'id.asc' }), store.list('sa_time_points', { project_id }, { order: 'order.asc' })]);
   const live = rawNodes.filter(n => !n.fields?._retired);
+  if (lens === 'beat') return beatRows(project_id, live, rawTps, { from, to, limit });
   const { nodes, canonOf } = foldSameAs(live, rawTps);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const tpById = new Map(rawTps.map(t => [t.id, t]));
@@ -41,7 +44,7 @@ export async function auditGraph(store, project_id, { lens = null, limit = 50 } 
   const onScreenPlace = new Set(rawTps.map(t => t.location && canonOf(t.location)).filter(Boolean));
   const chars = nodes.filter(n => n.kind === 'characters'), places = nodes.filter(n => n.kind === 'locations');
   const out = [];
-  const want = l => !lens || lens === l;
+  const want = l => !lens || lens === l;   // 'beat' returned above: it is never part of "all"
   const cand = (l, ns, reason, suggested_op, tps = ns.flatMap(id => byId.get(id)?.time_points ?? [])) =>
     out.push({ lens: l, nodes: ns.map(id => ({ node: id, kind: byId.get(id)?.kind, name: byId.get(id)?.name })), source: slices(tps), reason, suggested_op: { tool: 'story_atom_change', args: { project_id, ...suggested_op } } });
 
@@ -102,4 +105,45 @@ export async function auditGraph(store, project_id, { lens = null, limit = 50 } 
   const cap = Math.max(1, Math.min(200, Number(limit) || 50));
   return { project_id, lens: lens ?? 'all', count: out.length, candidates: out.slice(0, cap), ...(out.length > cap ? { more: out.length - cap } : {}),
     how: 'Candidates only: nothing was changed. Read each with the person (skills/sa-groom); apply the ones they agree with through story_atom_change (the suggested_op is a starting point; fill <...> placeholders).' };
+}
+
+/**
+ * lens beat: one row per time point (from..to, at most `limit`), its verbatim text beside what the graph stored for it.
+ * Deterministic organizing only (D4): no row is judged right or wrong. The one note is structural: a props entry whose node
+ * is not a prop (a place or an outfit stored as a prop), or a prop that shares its name with an outfit worn at that point.
+ */
+function beatRows(project_id, live, tps, { from = null, to = null, limit = 50 } = {}) {
+  const byId = new Map(live.map(n => [n.id, n]));
+  const label = id => { const n = byId.get(id); return n ? { node: id, name: n.name, kind: n.kind } : { node: id, kind: null }; };
+  const orderOf = id => tps.find(t => t.id === id)?.order;
+  const lo = from ? orderOf(from) : -Infinity, hi = to ? orderOf(to) : Infinity;
+  if ((from && lo === undefined) || (to && hi === undefined)) throw new Error('NO_SUCH_TIME_POINT');
+  const span = tps.filter(t => t.order >= lo && t.order <= hi);
+  const cap = Math.max(1, Math.min(200, Number(limit) || 50));
+  const doneBy = new Map(), worn = new Map();
+  for (const n of live) {
+    for (const r of Array.isArray(n.fields?._semantic_relations) ? n.fields._semantic_relations : []) {
+      if (r?.relation !== 'done_by' || typeof r.target !== 'string') continue;
+      for (const tp of asIds(r.time_points?.length ? r.time_points : n.time_points)) (doneBy.get(tp) ?? doneBy.set(tp, []).get(tp)).push(byId.get(r.target)?.name ?? r.target);
+    }
+    if (n.kind === 'wardrobe') for (const tp of asIds(n.time_points)) (worn.get(tp) ?? worn.set(tp, []).get(tp)).push(n);
+  }
+  const beats = span.slice(0, cap).map(t => {
+    const props = asIds(t.props).map(label);
+    const outfits = worn.get(t.id) ?? [];
+    const outfitWords = outfits.map(w => compact(String(w.name ?? '').replace(/^[^:]*:\s*/, '')));
+    const notes = [
+      ...props.filter(p => p.kind && p.kind !== 'props').map(p => `props lists ${p.name ?? p.node}, a ${p.kind} node`),
+      ...props.filter(p => { const c = compact(p.name); return p.kind === 'props' && c.length >= 3 && outfitWords.some(w => w.length >= 3 && (w.includes(c) || c.includes(w))); })
+        .map(p => `prop ${p.name} shares its name with an outfit worn here`),
+    ];
+    return { time_point: t.id, text: t.text ?? null,
+      place: t.location ? label(t.location) : null,
+      cast: asIds(t.cast).map(id => byId.get(id)?.name ?? id),
+      props, wardrobe_worn: outfits.map(w => w.name),
+      action: t.action ?? null, action_by: [...new Set(doneBy.get(t.id) ?? [])],
+      ...(notes.length ? { notes } : {}) };
+  });
+  return { project_id, lens: 'beat', count: span.length, beats, ...(span.length > cap ? { more: span.length - cap, next_from: span[cap].id } : {}),
+    how: 'Nothing was judged or changed. For each row, compare place, props, cast and action_by with the text: does the text put this moment here, are these the objects in it, who does the action? Correct what is wrong with story_atom_change (op place / move / link, the time_point form), then read the row again.' };
 }

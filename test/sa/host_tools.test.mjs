@@ -44,8 +44,11 @@ test('HTTP /mcp: claude does not see next/submit and is refused with WINDOW_FLOW
 
     const start = await claude.tool('story_atom_start', { name: 'Hosted', text: 'Ren waits by the door.' });
     const data = start.structuredContent;
-    assert.equal(data.next_action.tool, 'story_atom_pregraph_start');
-    assert.deepEqual(data.next_action.arguments, { project_id: data.project_id });
+    // the poll is story_atom_run {run}; the build call comes after the ingest
+    assert.equal(data.next_action.kind, 'poll');
+    assert.equal(data.next_action.tool, 'story_atom_run');
+    assert.deepEqual(data.next_action.arguments, { run: data.run });
+    assert.deepEqual(data.next_action.after, { tool: 'story_atom_pregraph_start', arguments: { project_id: data.project_id } });
     assert.match(data.continuation, /story_atom_pregraph_start/);
     assert.doesNotMatch(data.continuation + data.next, /story_atom_next|story_atom_submit/);
 
@@ -69,7 +72,8 @@ test('story_atom_add_source points at pregraph_start / addsource_build, not the 
     const claude = await sa.session(nik.token, 'claude');
     const start = (await claude.tool('story_atom_start', { name: 'Hosted', text: 'Ren waits by the door.' })).structuredContent;
     const add = (await claude.tool('story_atom_add_source', { project_id: start.project_id, text: 'The rain stops.' })).structuredContent;
-    assert.equal(add.next_action.tool, 'story_atom_pregraph_start');
+    assert.equal(add.next_action.tool, 'story_atom_run');
+    assert.equal(add.next_action.after.tool, 'story_atom_pregraph_start');
     assert.match(add.next, /story_atom_pregraph_start/);
     assert.match(add.next, /story_atom_addsource_build/);
     const tools = (await claude.mcp('tools/list', {})).tools;

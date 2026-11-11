@@ -104,13 +104,14 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.match(r.next.instructions, /core memory/);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'living_stage', forms: {} });
     assert.equal(r.accepted, true);
-    // characters / locations have empty born_from: the living stage validator flags them
-    assert.ok(r.validation.rejects >= 2);
+    // characters / locations have empty born_from: a readiness count, not a failure (live run 2026-11-11, item 9)
+    assert.ok(r.validation.readiness.born_from_pending >= 2);
     assert.equal(r.next.done, true);
     assert.equal(r.next.stage, 'satisfied');
     assert.equal(r.done, true);
     assert.doesNotMatch(r.continuation, /[Rr]epair/);
-    assert.ok(r.next.validation.rejects >= 2);
+    assert.ok(r.next.validation.readiness.born_from_pending >= 2);
+    assert.equal(r.next.validation.rejects, r.next.validation.problems.length);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
     // the same name twice in a window is one node with both time points
