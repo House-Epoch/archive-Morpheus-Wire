@@ -26,6 +26,9 @@ const PREDICTION = /^[a-z0-9]{10,64}$/;
 const FILE_ID = /^[A-Za-z0-9_.-]{1,128}$/;
 export const fileUrl = id => API + '/files/' + id;
 const fail = (message, status = 502, details) => Object.assign(Error(message), { status, ...(details ? { details } : {}) });
+// A rejected server key (401/403, e.g. an invalid or expired token) is named, with the fix, instead of a bare status code.
+const AUTH = new Set([401, 403]);
+const authFailed = status => fail('native_provider_auth_failed', 502, { engine: 'replicate', status });
 
 // A job frozen for Replicate never falls back to another provider: without the token it is refused, before any claim.
 export function viaReplicate(ctx, spec) {
@@ -87,6 +90,7 @@ export function replicateImages(env, fetchImpl = globalThis.fetch, log = () => {
       form.append('content', new Blob([await src.arrayBuffer()], { type }), 'input.' + (type.split('/')[1] || 'bin'));
       const r = await fetchImpl(API + '/files', { method: 'POST', headers: auth, body: form, redirect: 'error', signal: AbortSignal.timeout(60000) });
       const data = await read(r);
+      if (AUTH.has(r.status)) throw authFailed(r.status);
       if (!r.ok || !FILE_ID.test(String(data?.id))) throw fail('replicate_upload_failed', 502, { status: r.status });
       return data.id;
     },
@@ -101,7 +105,9 @@ export function replicateImages(env, fetchImpl = globalThis.fetch, log = () => {
       if (r.status >= 500) throw fail('replicate_unavailable', 502, { status: r.status });
       if (!r.ok || !isPredictionId(data?.id)) {
         log({ event: 'replicate_image_refused', status: r.status, detail: typeof data?.detail === 'string' ? data.detail.slice(0, 200) : null });
-        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: 'replicate_' + r.status }) }] };
+        // Nothing was made or charged: Replicate refused the request itself. A rejected key says so, and how to fix it.
+        const error = AUTH.has(r.status) ? 'native_provider_auth_failed' : 'replicate_' + r.status;
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error, ...(AUTH.has(r.status) ? { engine: 'replicate', status: r.status } : {}) }) }] };
       }
       log({ event: 'replicate_image_submitted', model: REPLICATE_NANO_MODEL, prediction_id: data.id, status: data.status ?? null });
       return replicateReceipt(data);
@@ -115,6 +121,7 @@ export function replicateImages(env, fetchImpl = globalThis.fetch, log = () => {
         headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' }, body: JSON.stringify({ input }) });
       let data = await read(r);
       if (r.status >= 500) throw fail('replicate_unavailable', 502, { status: r.status });
+      if (AUTH.has(r.status)) throw authFailed(r.status);
       if (!r.ok || !isPredictionId(data?.id)) throw fail('replicate_' + r.status, 502);
       for (let i = 0; i < polls && ['starting', 'processing'].includes(data.status); i++) {
         await sleep(1500);

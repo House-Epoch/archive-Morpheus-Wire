@@ -165,7 +165,7 @@ test('plan_trailer: selects complete beats without mid-sentence or split-dialogu
   assert.ok(afterUnlink.some(l => l.link_id === trailerClipLink.link_id && l.is_current), 'trailer workspace link remains intact when film workspace recuts');
 });
 
-test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unexplained-jump wave guards', async t => {
+test('9-step trailer board model (1 to 6 frames) and broken-beat / unexplained-jump wave notes', async t => {
   const { call } = await wired(t);
   const eightTps = Array.from({ length: 8 }, (_, i) => ({
     time_point: `time_point_007${i}`,
@@ -184,27 +184,27 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
     time_points: eightTps,
   }));
   assert.ok(planned.picks.length >= 1);
-  assert.equal(planned.picks[0].time_points.length, 4, 'a pick in a >=4-TP scene expands to a full 4-cell board');
-  assert.equal(planned.picks[0].cells_filled, '4/4');
+  assert.ok(planned.picks[0].time_points.length >= 1 && planned.picks[0].time_points.length <= 6, 'a pick is a board of 1 to 6 frames');
+  assert.equal(planned.picks[0].frames, planned.picks[0].time_points.length);
   assert.ok(!planned.picks[0].reason.includes('32s'), 'pick reason never forces 32s per board');
   assert.ok(Number(planned.picks[0].duration_seconds) > 0 && planned.picks[0].duration_seconds < 32, 'board duration_seconds is sized to target_seconds, not locked to 32s');
   assert.ok(planned.brief && typeof planned.brief.spoiler_line === 'string');
   assert.ok(Array.isArray(planned.approval_table) && planned.approval_table.length === planned.picks.length);
 
-  // Underfilled trailer board in a >= 4 TP scene is advisory: BOARD_UNDERFILLED is a warning unless allow_underfilled: true
-  const underfilled = inspectBoardManifest({
+  // A short trailer board is never a warning (owner decision 2026-11-11: no 4/4 rule)
+  const short = inspectBoardManifest({
     node: 'time_point_0074',
     workspace_output: 'trailer',
     scene_time_points_count: 4,
     time_points: [
       { time_point: 'time_point_0074', action: 'Milo bumps the tap.' },
-      { time_point: 'time_point_0076', action: 'Evan shuts the tap.' },
+      { time_point: 'time_point_0075', action: 'Evan shuts the tap.' },
     ],
   });
-  assert.deepEqual(underfilled.warnings.map(w => [w.code, w.cells_filled, w.expected_cells]), [['BOARD_UNDERFILLED', 2, 4]]);
-  assert.deepEqual(underfilled.board_warnings.underfilled_warning, ['time_point_0074 has 2 of 4 cells']);
+  assert.equal(short.warnings, undefined);
+  assert.equal(short.board_warnings, undefined);
 
-  // With allow_underfilled: true, it passes and reports arrangement_preview + board_warnings for skipped & non-adjacent cells
+  // It reports arrangement_preview + board_warnings for skipped & non-adjacent cells
   const manifest = inspectBoardManifest({
     node: 'time_point_0074',
     workspace_output: 'trailer',
@@ -218,7 +218,7 @@ test('9-step trailer board-of-4 model and BOARD_UNDERFILLED / broken-beat / unex
       { time_point: 'time_point_0076', action: 'Evan shuts the tap.' },
     ],
   });
-  assert.equal(manifest.arrangement_preview?.cells_filled, '2/4');
+  assert.equal(manifest.arrangement_preview?.frames, 2);
   assert.ok(manifest.board_warnings?.broken_beat_warning?.some(w => w.includes('time_point_0075')));
   assert.ok(manifest.board_warnings?.unexplained_jump_warning?.some(w => w.includes('time_point_0074 -> time_point_0076')));
 

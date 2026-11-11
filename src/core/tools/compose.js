@@ -11,6 +11,7 @@ import { currentSlots } from '../execution/links.js';
 import { exportComicBundle } from '../execution/comic.js';
 import { planTimelineEdit, renderTimelineEdit } from '../execution/editor.js';
 import { storyboardPlan } from './execution.js';
+import { BOARD_MAX_FRAMES, BOARD_MIN_FRAMES, DEFAULT_BOARD_FRAMES } from '../execution/routes.js';
 import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
 
 // The compositors and code jobs Morpheus owns (01 §2, 12 MEDIA WIRING, MOVED TO CODE): board planning, the shot layout and
@@ -40,11 +41,12 @@ export const composeTools = [
   exploreImageTool,
   {
     ...read, name: 'plan_boards', title: 'Plan storyboards',
-    description: 'One board per 4 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 4; ' +
-      'a sublocation (parent_location given) stays on its parent location\'s board. Writes nothing.',
-    input: z.object({ ...scope, time_points: z.array(z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional() }).strict()).min(1).max(600) }).strict(),
+    description: 'Groups workspace time points into boards in workspace order. A board holds 1 to 6 frames (one per time point); frames_per_board sets the size (default 4). ' +
+      'ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer; a sublocation (parent_location given) stays on its parent location\'s board. Writes nothing.',
+    input: z.object({ ...scope, time_points: z.array(z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional() }).strict()).min(1).max(600),
+      frames_per_board: z.number().int().min(BOARD_MIN_FRAMES).max(BOARD_MAX_FRAMES).default(DEFAULT_BOARD_FRAMES) }).strict(),
     run: async (_ctx, p) => {
-      const boards = splitBoards(p.time_points);
+      const boards = splitBoards(p.time_points, p.frames_per_board);
       return { data: { project_id: p.project_id, workspace_id: p.workspace_id, boards }, summary: plural(boards.length, 'storyboard') + ' for ' + plural(p.time_points.length, 'time point') + '.' };
     },
   },
@@ -69,8 +71,8 @@ export const composeTools = [
       media_style: nodeId.optional(),
       // The project STYLE LINE, as the sentence the board prompt carries.
       style_line: z.string().trim().min(1).max(2000).optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point')
-      // Shots are a 2×2 storyboard: 4 time points at most (Nik 2026-10-31); comic page panels (up to 6) are unchanged.
-      .refine(v => v.layout !== 'shots' || v.time_points.length <= 4, 'a storyboard takes at most 4 time points'),
+      // A board holds 1 to 6 frames (owner decision 2026-11-11); comic page panels (up to 6) are unchanged.
+      .refine(v => v.layout !== 'shots' || v.time_points.length <= BOARD_MAX_FRAMES, 'a board takes at most ' + BOARD_MAX_FRAMES + ' time points'),
     run: async (ctx, p) => {
       const data = await composeBoardSheets(ctx, p);
       return { data, summary: 'Built the ' + p.layout + ' layout sheet and ' + plural(Object.keys(data.sheets).length - 1, 'reference sheet') + ' for ' + p.node + '.' };
@@ -78,9 +80,9 @@ export const composeTools = [
   },
   {
     ...write, name: 'compose_director_board', title: 'Compose storyboard',
-    description: 'Recompose a board\'s 5040×2160 director board from its current frames (after a frame was edited or regenerated, or after board text/cast changed): four frames 1568×882 with dialogue, ' +
+    description: 'Recompose a board\'s 5040×2160 director board from its current frames (after a frame was edited or regenerated, or after board text/cast changed): its 1 to 6 frames with dialogue, ' +
       'verbatim source and time point under each, the cast sidebar by tier and the location top-down. When frames are omitted, reads the board\'s current frames, cast crops and location top-down from the graph. Linked to the board node (role board, slot director_board); listed, previewable and deliverable like any other media.',
-    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId, action: z.string().max(4000).optional(), shot: z.string().max(2000).optional() })).min(1).max(4).optional(), cast: z.array(sidebarCast).max(18).default([]),
+    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId, action: z.string().max(4000).optional(), shot: z.string().max(2000).optional() })).min(BOARD_MIN_FRAMES).max(BOARD_MAX_FRAMES).optional(), cast: z.array(sidebarCast).max(18).default([]),
       location_topdown: mediaId.optional() }).strict(),
     run: async (ctx, p) => {
       let payload = p;
@@ -109,14 +111,14 @@ export const composeTools = [
     ...write, name: 'prepare_style_transfer', title: 'Prepare style transfer', openWorld: true,
     description: 'Style transfer for a workspace whose media style differs from the core default: one image edit per core reference (the reference as image 1, the workspace ' +
       'style reference as image 2) on the style_transfer route, stored as that workspace\'s style variant of the node; a turnaround sheet is cut again at its known lines. ' +
-      'With wave_id (an approved references wave) each job is admitted under it; otherwise each waits for approval. Does not submit paid work.',
+      'Pass wave_id (a started references wave) and each job is admitted under it, ready for execute_provider_job; without wave_id the jobs are only prepared. Submits nothing itself.',
     input: z.object({ ...scope, style_ref: mediaId, references: z.array(z.object({ node: nodeId, media_id: mediaId, role: z.enum(['reference', 'icon', 'state']).default('reference'),
       label: name.optional(), turnaround: z.boolean().default(false) }).strict()).min(1).max(100), wave_id: waveId.optional(), idempotency_key: z.string().min(8).max(80) }).strict(),
     run: async (ctx, p) => {
       const jobs = [];
       for (const req of styleTransferRequests(p)) jobs.push((await prepareProviderJob(ctx, req)).data);
       return { data: { project_id: p.project_id, workspace_id: p.workspace_id, jobs: jobs.map(j => ({ job_id: j.job_id, state: j.state, node: j.association?.node, item_key: j.item_key })) },
-        summary: 'Prepared ' + plural(jobs.length, 'style transfer') + (p.wave_id ? ' under the approved wave.' : '; each waits for APPROVE.') };
+        summary: 'Prepared ' + plural(jobs.length, 'style transfer') + (p.wave_id ? ' under the started wave.' : '; pass wave_id of a started references wave to run them.') };
     },
   },
   {

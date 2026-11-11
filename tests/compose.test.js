@@ -251,7 +251,7 @@ test('director board composed at 5040×2160: frames in place, cast sidebar, loca
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
   assert.deepEqual(await pixel(board.bytes, BOARD.location.x + 700, BOARD.location.y + 400), [255, 0, 255], 'location top-down');
   await assert.rejects(composeDirectorBoard({ frames: [] }), /invalid_board/);
-  await assert.rejects(composeDirectorBoard({ frames: [1, 2, 3, 4, 5].map(TP) }), /invalid_board/, 'at most 4 frames');
+  await assert.rejects(composeDirectorBoard({ frames: [1, 2, 3, 4, 5, 6, 7].map(TP) }), /invalid_board/, 'at most 6 frames');
 });
 
 test('the cell guide holds each cell number and its verbatim source text', async () => {

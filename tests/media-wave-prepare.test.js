@@ -72,8 +72,11 @@ const code = (promise, expected) => assert.rejects(promise, err => err.message =
 // ---------------------------------------------------------------- the caller supplies no route, node, inputs, fields or arguments
 test('the schema takes the wave, the item, the provider and an idempotency key; nothing the graph should supply', () => {
   const base = { project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001' };
-  assert.equal(prepareTool.input.parse(base).provider, undefined, 'the provider is optional: left out, the server picks the native route');
-  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'runway' }).success, false, 'Runway has no input/output bridge: refused at the schema');
+  assert.equal(prepareTool.input.parse(base).provider, undefined, 'the provider is optional: left out, the account selection or the Morpheus Wallet');
+  // Runway is a choice the Studio can send: accepted at the schema, then refused as provider_not_supported (board-size-provider.test.js).
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'runway' }).success, true, 'runway reaches the service and gets a coded refusal');
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'morpheus_wallet' }).success, true);
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'nowhere' }).success, false);
   for (const field of ['route', 'node', 'parent_node', 'inputs', 'graph', 'arguments', 'prompt', 'prompt_field', 'tool', 'time_point', 'association', 'output_key']) {
     assert.equal(prepareTool.input.safeParse({ ...base, [field]: 'caller value' }).success, false, field + ' is not a caller field');
   }

@@ -40,12 +40,14 @@ export const VIDEO_RESOLUTION = '720p';
 let clipResolution = VIDEO_RESOLUTION;
 export const clipResolutionOf = () => clipResolution;
 export function setClipResolution(value) { clipResolution = value ?? VIDEO_RESOLUTION; }
-// 1 time point (25-token window) = 8 s; a board is 4 cells (2x2), so a clip is at most 4 x 8 = 32 s (Nik 2026-10-31).
-export const SECONDS_PER_TIME_POINT = 8, BOARD_CELLS = 4, EXTEND_TAIL_SECONDS = 3;
-// Seedance's documented provider limit is 30 s; raise to 32 when Seedance is verified to accept it. Until then a 4-point board (32 s of story)
-// is a clip of 30 s and its last time point gets 6 s; boards are never split (Nik 2026-10-31).
+// 1 time point (25-token window) = 8 s. A board is the unit a clip is made from; its storyboard frames are generated one at a time,
+// one per time point, and a board holds 1 to 6 frames (owner decision 2026-11-11: no fixed 4-cell size). BOARD_MAX_FRAMES is the
+// structural cap; DEFAULT_BOARD_FRAMES is only how many consecutive time points plan_boards groups when nobody chose a size.
+export const SECONDS_PER_TIME_POINT = 8, EXTEND_TAIL_SECONDS = 3;
+export const BOARD_MIN_FRAMES = 1, BOARD_MAX_FRAMES = 6, DEFAULT_BOARD_FRAMES = 4;
+// Seedance's documented provider limit is 30 s: a longer board is one clip of 30 s with its time windows scaled to fit; boards are never split.
 export const SEEDANCE_MAX_SECONDS = 30;
-export const CLIP_MAX_SECONDS = Math.min(BOARD_CELLS * SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS);
+export const CLIP_MAX_SECONDS = Math.min(BOARD_MAX_FRAMES * SECONDS_PER_TIME_POINT, SEEDANCE_MAX_SECONDS);
 export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
 export const SEEDANCE_ASPECTS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
 export const CLIP_ASPECT_VERSION = 1;

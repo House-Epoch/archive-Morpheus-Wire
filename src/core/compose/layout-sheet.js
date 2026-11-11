@@ -81,7 +81,11 @@ export async function layoutSheet(timePoints, grid, guide = null, images = null)
   return { bytes, mime_type: 'image/png', width: grid.width, height: grid.height, cells };
 }
 
-export const shotLayoutSheet = (timePoints, images) => layoutSheet(timePoints, SHOT_LAYOUT, 'storyboard_grid', images);
+// A board of 5 or 6 time points (a board holds 1 to 6) gets a 3 × 2 cell guide of the same 16:9 cells, drawn by the program.
+export const SHOT_LAYOUT_SIX = Object.freeze({ cols: 3, rows: 2, width: 3024, height: 1134 });
+export const shotLayoutSheet = (timePoints, images) => (timePoints?.length > SHOT_LAYOUT.cols * SHOT_LAYOUT.rows
+  ? layoutSheet(timePoints, SHOT_LAYOUT_SIX, null, images)
+  : layoutSheet(timePoints, SHOT_LAYOUT, 'storyboard_grid', images));
 export const singleCellSheet = (timePoint, images) => layoutSheet([timePoint], SINGLE_LAYOUT, 'storyboard_single', images);
 export const panelGrid = n => (n <= 1 ? { cols: 1, rows: 1 } : { cols: 2, rows: Math.ceil(n / 2) });
 export const panelLayoutSheet = (timePoints, images) => { const g = panelGrid(timePoints.length); return layoutSheet(timePoints, { ...PANEL_PAGE, ...g }, 'comic_page_' + g.cols * g.rows, images); };

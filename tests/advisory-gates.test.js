@@ -154,18 +154,16 @@ test('assertStyleConfirmed returns advisory warnings for a missing style or stor
   await assert.rejects(assertStyleConfirmed(down, PROJECT, WS), err => err.message === 'story_atom_unavailable');
 });
 
-test('inspectBoardManifest: an underfilled trailer board returns a BOARD_UNDERFILLED warning and an underfilled_warning line', () => {
+test('inspectBoardManifest: a short trailer board is not a warning (a board holds 1 to 6 frames, owner decision 2026-11-11)', () => {
   const out = inspectBoardManifest({
     node: 'time_point_0074',
     workspace_output: 'trailer',
     scene_time_points_count: 4,
-    time_points: [{ time_point: 'time_point_0074', action: 'Milo bumps the tap.' }, { time_point: 'time_point_0076', action: 'Evan shuts the tap.' }],
+    time_points: [{ time_point: 'time_point_0074', action: 'Milo bumps the tap.' }, { time_point: 'time_point_0075', action: 'Evan shuts the tap.' }],
   });
-  assert.deepEqual(out.warnings, [{ code: 'BOARD_UNDERFILLED', board: 'time_point_0074', cells_filled: 2, expected_cells: 4, time_points: ['time_point_0074', 'time_point_0076'] }]);
-  assert.deepEqual(out.board_warnings, { underfilled_warning: ['time_point_0074 has 2 of 4 cells'] });
-  const allowed = inspectBoardManifest({ node: 'time_point_0074', workspace_output: 'trailer', scene_time_points_count: 4, allow_underfilled: true,
-    time_points: [{ time_point: 'time_point_0074', action: 'a' }] });
-  assert.equal('warnings' in allowed, false);
+  assert.equal('warnings' in out, false);
+  assert.equal('board_warnings' in out, false);
+  assert.equal(out.arrangement_preview.frames, 2);
 });
 
 test('assertCastSheets returns a CAST_SHEET_MISSING warning naming who has no sheet; a complete board returns none', () => {

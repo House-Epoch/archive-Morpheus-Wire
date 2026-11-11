@@ -76,7 +76,7 @@ export function internalRoutes(app, deps) {
   app.post('/internal/native_media', serviceAuth(config), run((req,res) => {
     const p=nativeMediaRequest.parse(req.body);
     return p.action==='catalog' ? nativeMediaCatalog(p.scopes)
-      : callNativeMedia(deps,{owner:res.locals.owner,scopes:p.scopes},p.name,p.arguments);
+      : callNativeMedia(deps,{owner:res.locals.owner,scopes:p.scopes,selectedProvider:p.selected_provider??null},p.name,p.arguments);
   }));
   app.get('/internal/providers', serviceAuth(config), run((_req,res) => deps.providers.list(res.locals.owner)));
   app.post('/internal/rebase_choices', serviceAuth(config), run((req, res) => {

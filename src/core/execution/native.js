@@ -31,13 +31,28 @@ export async function isConnected(ctx, provider) {
   return connections.some(c => c.provider === provider);
 }
 
-// THE route choice. provider (optional) is honoured only when the person connected it; otherwise the route's native engine is used.
+// The Morpheus Wallet: the hosted APIs (the native routes below), choosable by name like a connected provider (owner decision 2026-11-11).
+export const WALLET = 'morpheus_wallet';
+// The providers a job can run on here (PROVIDER_IO has an input/output bridge only for Higgsfield).
+export const SERVED_PROVIDERS = Object.freeze(new Set(['higgsfield']));
+// THE route choice (owner decision 2026-11-11, D2). The provider is, in order: the one the call names; else the one currently selected in
+// the person's account, when the caller passed it (ctx.selectedProvider, from /internal/native_media selected_provider); else the Wallet.
+// A named provider is honoured only when the person connected it; the Wallet (or no choice) uses the route's native engine.
 // Returns { source: 'connected', provider } | { source: 'native', provider, engine, tools }.
-export async function selectRoute(ctx, { route, provider }) {
+export async function selectRoute(ctx, { route, provider: named }) {
   const r = routeOf(route);
+  const chosen = named ?? ctx?.selectedProvider ?? null;
+  const provider = chosen === WALLET ? null : chosen;
   if (provider) {
+    // A provider the person may pick but this service cannot make media on (Runway has no input/output bridge here) is named, not guessed around.
+    if (!SERVED_PROVIDERS.has(provider)) throw coded('provider_not_supported', 409, { provider, served: [...SERVED_PROVIDERS, WALLET] });
     if (!providerById(provider)) throw coded('invalid_request', 400);
-    if (await isConnected(ctx, provider)) return { source: 'connected', provider };
+    // A chosen provider is used or refused, never silently swapped for the Wallet: a missing or expired grant is provider_not_connected.
+    const { connections } = await ctx.providers.list(ctx.owner);
+    const grant = connections.find(c => c.provider === provider);
+    const expired = grant?.expires_at && Date.parse(grant.expires_at) <= Date.now() && !grant.refreshable;
+    if (!grant || expired) throw coded('provider_not_connected', 409, { provider, grant: grant ? 'expired' : 'missing' });
+    return { source: 'connected', provider };
   }
   const native = ENGINES[r?.tool];
   if (!native) throw coded('native_route_unavailable', 409, { route, tool: r?.tool ?? null, reason: 'No native engine makes this route; connect a provider that does.' });

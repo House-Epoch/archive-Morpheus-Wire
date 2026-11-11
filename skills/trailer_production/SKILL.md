@@ -24,10 +24,10 @@ Activate this skill when the creator wants to cut a theatrical trailer, teaser, 
 
 ### 3. Candidate Selection & Shared Pool Reuse
 - Inspect `story_map.board_candidates` or the output of `plan_trailer` to select high-tension beats before the `spoiler_line`.
-- Check `list_media` / `list_node_media` for existing approved frames and clips in the project's shared media pool. When a chosen board already has approved media in another workspace with matching boundaries, import it via `import_workspace_media` rather than paying to regenerate it.
+- Check `list_media` / `list_node_media` for existing approved frames and clips in the project's shared media pool. When a chosen board already has approved media in another workspace with matching boundaries, import it via `import_workspace_media` rather than making it again.
 
 ### 4. Contiguous Single-Location Board Units
-- Standard trailer boards group `4` consecutive `time_points` in a single top-level location (`4/4` cells), starting at a clean sentence/quote boundary and ending at a complete thought (`snap: true`). Time points have no fixed duration in the graph; each board pick carries its own `duration_seconds` (e.g., 4–8 boards in a 60s teaser at 8s–15s per board).
+- Trailer boards group 1 to 6 consecutive `time_points` in a single top-level location, sized to the beat, starting at a clean sentence/quote boundary and ending at a complete thought (`snap: true`). Time points have no fixed duration in the graph; each board pick carries its own `duration_seconds` (e.g., 4–8 boards in a 60s teaser at 8s–15s per board).
 - If the creator explicitly designs a short stinger or custom beat pick, record the explicit `time_points` (`1..4` cells) and `duration_seconds` (`4s..30s`) on that pick in the workspace `arrangement`:
   - **Fast Hook / Stinger (`1–2` cells):** `4s–6s` (one arresting image or quick cause-and-effect impact).
   - **Kinetic Montage / Action Turn (`4` cells, minimal dialogue):** `8s–10s` (`2s–2.5s` per cell window so action stays punchy).
@@ -37,8 +37,8 @@ Activate this skill when the creator wants to cut a theatrical trailer, teaser, 
 - Order the selected picks for maximum dramatic escalation—trailer order does not need to follow chronological scene order.
 - Write a dedicated `narration_script` (`[{ board, text, start_sec }]`) where narrator voiceover bridges the non-linear cuts. Never repeat verbatim on-camera dialogue inside the narrator V.O. lines.
 
-### 6. Present & Save Arrangement Before Paid Waves
-- Present the complete trailer arrangement table (`board -> time_points -> trailer role -> story reason -> on-camera dialogue -> narrator V.O. line`) to the creator and save it with `story_atom_workspace` (`action: "arrangement"`) before freezing any paid wave.
+### 6. Present & Save Arrangement Before the Waves
+- Present the complete trailer arrangement table (`board -> time_points -> trailer role -> story reason -> on-camera dialogue -> narrator V.O. line`) to the creator and save it with `story_atom_workspace` (`action: "arrangement"`) before freezing any wave.
 
 ### 7. Scoped References, Storyboards & Video Clips
 - Request `request_wave_approval` for `references` (scoped only to cast, states, and locations appearing in the trailer's picked time points), review and keep them (`review_results` / `submit_review`).

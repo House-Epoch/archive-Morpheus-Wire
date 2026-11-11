@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { BOARD_CELLS, SECONDS_PER_TIME_POINT } from './routes.js';
+import { BOARD_MAX_FRAMES, DEFAULT_BOARD_FRAMES, SECONDS_PER_TIME_POINT } from './routes.js';
+// The deterministic fallback planner (no model answer) picks windows of the default board size; a model's pick keeps its own size (1 to 6 frames).
+const FALLBACK_BOARD_FRAMES = DEFAULT_BOARD_FRAMES;
 import { linkMedia } from './links.js';
 
 export const TRAILER_MODEL = 'gpt-6-luna', TRAILER_EFFORT = 'high';
@@ -64,9 +66,9 @@ export function openaiTrailerPlanner(env, fetchImpl = globalThis.fetch) {
 }
 
 export const TRAILER_PLANNER_INSTRUCTIONS = [
-  'You are a trailer editor selecting complete 4-cell board beats for a trailer workspace.',
-  'A board is 4 cells (4 consecutive time points in the same top-level location), and 1 clip comes from 1 full board. Time points are sequential narrative beats with no fixed duration in the graph; clip duration_seconds belongs to each board pick so the board_budget picks sum to target_seconds.',
-  'Always pick in 4-time-point board units whenever the scene has at least 4 time points.',
+  'You are a trailer editor selecting complete board beats for a trailer workspace.',
+  'A board is 1 to 6 consecutive time points in the same top-level location, one storyboard frame per time point, and 1 clip comes from 1 board. Time points are sequential narrative beats with no fixed duration in the graph; clip duration_seconds belongs to each board pick so the board_budget picks sum to target_seconds.',
+  'Size each pick to its beat: as many time points (1 to 6) as the moment needs.',
   'Structure picks in trailer arc order: hook -> setup/world/inciting -> turn -> escalation -> button, stopping before the spoiler_line unless allow_late_story is true.',
   'Never cut a beat mid-sentence or split a spoken dialogue line across a pick boundary.',
   'Never repeat any time point across picks.',
@@ -130,11 +132,11 @@ const tpNum = id => Number(/^time_point_(\d+)$/.exec(String(id || ''))?.[1] || 0
 const areConsecutiveTps = (tpA, tpB) => { const a = tpNum(tpA?.id ?? tpA), b = tpNum(tpB?.id ?? tpB); return !a || !b || (b - a === 1); };
 
 /**
- * Expands a seed index (or range) into a complete beat of up to maxLen (default 4) consecutive time points in the same location.
+ * Expands a seed index (or range) into a complete beat of up to maxLen (1 to 6; default 4) consecutive time points in the same location.
  * First heals any split sentence/dialogue boundary; then, if fillFullBoard is true, expands within the same scene up to maxLen
- * so a pick in a >= 4 time-point scene always fills all 4 cells of its board.
+ * (used by the deterministic fallback planner; a model pick is passed with fillFullBoard false and keeps its own size).
  */
-export function expandCompleteBeat(tps, startIdx, endIdx = startIdx, maxLen = BOARD_CELLS, used = new Set(), fillFullBoard = true) {
+export function expandCompleteBeat(tps, startIdx, endIdx = startIdx, maxLen = DEFAULT_BOARD_FRAMES, used = new Set(), fillFullBoard = true) {
   let lo = startIdx, hi = Math.min(tps.length - 1, Math.max(startIdx, endIdx));
   if (lo < 0 || lo >= tps.length) return [];
   if ((hi - lo + 1) > maxLen) hi = lo + maxLen - 1;
@@ -215,12 +217,12 @@ function selectCandidateWindows(eligibleTps, maxWindows = 12) {
   const segments = groupContiguousSegments(eligibleTps);
   const windows = [];
   for (const seg of segments) {
-    if (seg.length < BOARD_CELLS) continue;
+    if (seg.length < FALLBACK_BOARD_FRAMES) continue;
     let bestInSeg = null;
-    for (let s = 0; s <= seg.length - BOARD_CELLS; s++) {
-      const win = seg.slice(s, s + BOARD_CELLS);
+    for (let s = 0; s <= seg.length - FALLBACK_BOARD_FRAMES; s++) {
+      const win = seg.slice(s, s + FALLBACK_BOARD_FRAMES);
       const openStart = s > 0 && splitsSentenceOrDialogue(seg[s - 1], win[0]);
-      const openEnd = (s + BOARD_CELLS < seg.length) && splitsSentenceOrDialogue(win[BOARD_CELLS - 1], seg[s + BOARD_CELLS]);
+      const openEnd = (s + FALLBACK_BOARD_FRAMES < seg.length) && splitsSentenceOrDialogue(win[FALLBACK_BOARD_FRAMES - 1], seg[s + FALLBACK_BOARD_FRAMES]);
       const score = 10 + (win[0].location ? 20 : 0) + (win.some(t => t.dialogue?.length > 0) ? 25 : 0) + (win.every(t => (t.action || t.verbatim).length >= 10) ? 20 : 0) + (!openStart && !openEnd ? 25 : 0) + (win.some(t => t.cast?.length > 0) ? 10 : 0);
       if (!bestInSeg || score > bestInSeg.score) bestInSeg = { win, score };
     }
@@ -256,7 +258,7 @@ function deterministicTrailerPlan(eligible, targetCount, includeNarration, targe
   const used = new Set();
   const picks = [];
   const n = eligible.length;
-  const boardBudget = Number(explicitBoardBudget) > 0 ? Number(explicitBoardBudget) : Math.max(1, Math.ceil(targetCount / BOARD_CELLS));
+  const boardBudget = Number(explicitBoardBudget) > 0 ? Number(explicitBoardBudget) : Math.max(1, Math.ceil(targetCount / FALLBACK_BOARD_FRAMES));
   const perPickSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, boardBudget))));
   const candWindows = selectCandidateWindows(eligible, Math.max(boardBudget, DEFAULT_TRAILER_ARC.length));
   if (candWindows.length >= 1) {
@@ -264,7 +266,7 @@ function deterministicTrailerPlan(eligible, targetCount, includeNarration, targe
     const windowSeconds = Math.max(4, Math.min(30, Math.round(Number(targetSeconds || 60) / Math.max(1, count))));
     for (let i = 0; i < count; i++) {
       const idx = count === 1 ? 0 : Math.round((i / (count - 1)) * (candWindows.length - 1));
-      const beat = candWindows[idx].filter(b => !used.has(b.id)).slice(0, BOARD_CELLS);
+      const beat = candWindows[idx].filter(b => !used.has(b.id)).slice(0, FALLBACK_BOARD_FRAMES);
       if (!beat.length) continue;
       for (const b of beat) used.add(b.id);
       const role = DEFAULT_TRAILER_ARC[Math.min(picks.length, DEFAULT_TRAILER_ARC.length - 1)];
@@ -274,7 +276,7 @@ function deterministicTrailerPlan(eligible, targetCount, includeNarration, targe
         beat: beat[0].action || beat[0].verbatim || `${role} beat`,
         time_points: beat.map(b => b.id),
         duration_seconds: windowSeconds,
-        reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${windowSeconds}s).`,
+        reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length} frames, ${windowSeconds}s).`,
       });
     }
     if (picks.length) return { picks, narration_script: includeNarration ? [] : [] };
@@ -295,7 +297,7 @@ function deterministicTrailerPlan(eligible, targetCount, includeNarration, targe
       if (seed < 0) break;
     }
     const remainingBudget = Math.max(1, targetCount - totalTps);
-    const maxForPick = Math.min(BOARD_CELLS, remainingBudget);
+    const maxForPick = Math.min(FALLBACK_BOARD_FRAMES, remainingBudget);
     const beat = expandCompleteBeat(eligible, seed, seed, maxForPick, used, true);
     if (!beat.length) continue;
     for (const b of beat) used.add(b.id);
@@ -308,7 +310,7 @@ function deterministicTrailerPlan(eligible, targetCount, includeNarration, targe
       beat: beat[0].action || beat[0].verbatim || `${role} beat`,
       time_points: beat.map(b => b.id),
       duration_seconds: perPickSeconds,
-      reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length}/${BOARD_CELLS} cells, ${perPickSeconds}s).`,
+      reason: `Complete ${role} beat at ${beat[0].location || 'scene'} (${beat.length} frames, ${perPickSeconds}s).`,
     });
   }
 
@@ -327,9 +329,10 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
     const firstIdx = idxById.get(reqIds[0]);
     const lastIdx = idxById.get(reqIds.at(-1));
     const remainingBudget = Math.max(1, targetCount - used.size);
-    const maxForPick = Math.min(BOARD_CELLS, Math.max(reqIds.length, remainingBudget));
-    const beat = expandCompleteBeat(tps, firstIdx, lastIdx, maxForPick, used, true);
-    const finalBeat = beat.filter(b => !used.has(b.id)).slice(0, BOARD_CELLS);
+    // The model's pick keeps its own size (1 to 6 frames); it is only healed where it splits a sentence or a spoken line, never padded to a size.
+    const maxForPick = Math.min(BOARD_MAX_FRAMES, Math.max(reqIds.length, remainingBudget));
+    const beat = expandCompleteBeat(tps, firstIdx, lastIdx, maxForPick, used, false);
+    const finalBeat = beat.filter(b => !used.has(b.id)).slice(0, BOARD_MAX_FRAMES);
     if (!finalBeat.length) continue;
     for (const b of finalBeat) used.add(b.id);
     const role = TRAILER_ROLES.includes(rp.role) ? rp.role : DEFAULT_TRAILER_ARC[Math.min(picks.length, DEFAULT_TRAILER_ARC.length - 1)];
@@ -352,9 +355,7 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
       role,
       beat: beatSummary,
       time_points: finalBeat.map(b => b.id),
-      cell_count: finalBeat.length,
-      cells_filled: `${finalBeat.length}/${BOARD_CELLS}`,
-      full_board: finalBeat.length === BOARD_CELLS,
+      frames: finalBeat.length,
       cells,
       location,
       cast,
@@ -362,7 +363,7 @@ function finalizePicks(rawPicks, tps, targetCount, includeNarration, rawNarratio
       duration_seconds: Number(rp.duration_seconds) > 0 ? Number(rp.duration_seconds) : defaultPickSeconds,
       reason: typeof rp.reason === 'string' && rp.reason.trim()
         ? rp.reason.trim()
-        : `Complete ${role} beat (${finalBeat.length}/${BOARD_CELLS} cells, ${Number(rp.duration_seconds) > 0 ? Number(rp.duration_seconds) : defaultPickSeconds}s).`,
+        : `Complete ${role} beat (${finalBeat.length} frames, ${Number(rp.duration_seconds) > 0 ? Number(rp.duration_seconds) : defaultPickSeconds}s).`,
     });
     if (used.size >= targetCount) break;
   }
@@ -437,7 +438,7 @@ async function findReuseCandidates(ctx, project_id, workspace_id, picks) {
 
 async function computeTrailerArrangement(ctx, { project_id, workspace_id, target_seconds = 60, board_budget = null, include_narration = true, time_points = [], nodes = [], spoiler_line = null, allow_late_story = false }, runId) {
   const requestedBoards = Number(board_budget) > 0 ? Math.max(1, Math.min(16, Math.round(Number(board_budget)))) : Math.max(1, Math.min(8, Math.round(Number(target_seconds || 60) / 15)));
-  const targetCount = Math.max(BOARD_CELLS, requestedBoards * BOARD_CELLS);
+  const targetCount = Math.max(FALLBACK_BOARD_FRAMES, requestedBoards * FALLBACK_BOARD_FRAMES);
   let rawTps = Array.isArray(time_points) ? time_points : [];
   let rawNodes = Array.isArray(nodes) ? nodes : [];
   const callerPassedTps = rawTps.length > 0;
@@ -540,7 +541,7 @@ async function computeTrailerArrangement(ctx, { project_id, workspace_id, target
     pick_id: p.pick_id,
     role: p.role,
     time_points: p.time_points,
-    cells_filled: `${p.time_points.length}/${BOARD_CELLS}`,
+    frames: p.time_points.length,
     duration_seconds: p.duration_seconds,
     beat: p.beat,
     reason: p.reason,

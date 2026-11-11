@@ -74,6 +74,6 @@ test('errors carry the contract envelope', () => {
   assert.deepEqual(envelope('story_atom_unavailable'), { kind: 'morpheus.error/v1', code: 'story_atom_unavailable', message: 'Story Atom is reconnecting. Nothing new was started; try again in a minute.', retryable: false });
   assert.deepEqual(envelope('media_not_tagged'), { kind: 'morpheus.error/v1', code: 'media_not_tagged', message: 'media_not_tagged', retryable: false });
   const compact = JSON.parse(renderError({ tool: { name: 'prepare_provider_job' }, message: 'WAVE_ITEM_USED', profile: { surface: 'compact_receipt' }, error: { details: { item_key: 'k', max_jobs: 2 } } }).content[0].text);
-  assert.equal(compact.message, 'k already ran its approved 2 job(s); a new run needs a new approval.');
-  assert.match(renderError({ message: 'APPROVAL_REQUIRED', profile: { surface: 'chat_exposed' }, error: {} }).content[0].text, /waits for approval/);
+  assert.equal(compact.message, 'k already ran its approved 2 job(s); a new run needs a new wave.');
+  assert.match(renderError({ message: 'APPROVAL_REQUIRED', profile: { surface: 'chat_exposed' }, error: {} }).content[0].text, /not started yet: start its wave with Story Atom story_atom_approval action approve/);
 });

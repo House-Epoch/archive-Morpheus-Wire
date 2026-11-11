@@ -38,7 +38,7 @@ const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_m
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
   // Round 2 review and storyboard refusals (review.js, waves.js): the person is told the reason, not a retry.
   'storyboard_not_approved', 'storyboard_not_found', 'style_not_confirmed', 'story_not_confirmed', 'preset_field_missing', 'wave_not_approved', 'wave_not_finished', 'review_incomplete', 'unknown_item', 'duplicate_item', 'not_keepable', 'frames_not_approved', 'no_route',
-  'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required', 'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed',
+  'providers_not_configured', 'native_provider_auth_failed', 'provider_not_supported', 'provider_not_connected', 'provider_reconnect_required', 'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed',
   'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error', 'unknown_tool', 'provider_dispatch_disabled',
   'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found', 'provider_prompt_field_invalid', 'video_resolution_above_default',
   'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid', 'provider_io_unsupported', 'provider_import_failed', 'provider_inputs_unbound',
@@ -70,20 +70,20 @@ const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
-  const base = 'Morpheus Wire is the media layer of Story House: it prices, makes, stores and links the media of a Story Atom project. Story Atom owns the story graph, ' +
+  const base = 'Morpheus Wire is the media layer of Story House: it makes, stores and links the media of a Story Atom project. Story Atom owns the story graph, ' +
     'projects, workspaces and the flag bucket; use its tools for those. Here, one workspace at a time: request_wave_approval counts what the workspace still needs (required_media) ' +
-    'or what went stale and freezes it; show the person the items (a known cost is information only: no price ever blocks). They approve in chat (Story Atom story_atom_approval present, then confirm). ' +
-    'If they told you in chat that you may approve, call story_atom_approval approve yourself (delegated_in_chat: true); nothing is stored server-side and every approval returns the items and any known cost. A preview or an unclear yes never approves. ' +
+    'or what went stale and freezes it; show the person the items (a known cost is information only: nothing waits on a price). ' +
+    'Start it with Story Atom story_atom_approval approve (delegated_in_chat: true): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Every start returns the items and any known cost. ' +
     'Each job reports the provider\'s own amount (provider_reported_amount). ' +
-    'Approved jobs run in the queue; results are linked to their nodes and time points and handed to Story Atom. A newer request for the same output wins; earlier results stay in version history. ' +
-    'Every failure raises a flag (raise_flag). Rebase answers go to rebase_choices. Frame decisions: review_results, submit_review (keep or redo each frame), then approve_storyboard. Video renders at 720p by default. ' +
-    'Show each item\'s final prompt (read_wave item.final_prompt; a clip item.video_prompt) and any known cost before approval. Secrets and keys stay private. Never claim a result, a state or a cost that a tool did not return.';
-  // The Studio runs its own prompt, and one-call-per-turn hosts use the run_* macros. Every other host gets the operator flow first, then the outside-host flow (the full text: get_agent_policy, skill morpheus_workflow_orchestrator).
+    'The jobs of a started wave run in the queue; results are linked to their nodes and time points and handed to Story Atom. A newer request for the same output wins; earlier results stay in version history. ' +
+    'Every failure raises a flag in the Story Atom flag bucket. Storyboard frames are made one at a time (a board holds 1 to 6), each carrying the kept frame before it. Frame decisions: review_results, submit_review (keep or redo each frame), then approve_storyboard. Video renders at 720p by default. ' +
+    'Show each item\'s final prompt (read_wave item.final_prompt; a clip item.video_prompt) before it runs. Secrets and keys stay private. Never claim a result, a state or a cost that a tool did not return.';
+  // The Studio runs its own prompt, and one-call-per-turn hosts use the run_* macros. Every other host gets the operator flow first, then the outside-host flow (the full text: skill morpheus_workflow_orchestrator; outside hosts also read Story Atom's get_workflow_contract).
   const outside = profile.host === 'studio' || profile.orchestrate === 'server_batched' ? '' : '\n\nOutside hosts: connect with Story Atom open_workspace or story_atom_projects. Story first: interview the person (goal, audience, place, what changes; one question per reply), write the treatment ' +
     '(Title, the story beat by beat in 25-word time points, Cast, Places, Look and style, Key moments), build only on clear approval. Ingest with story_atom_start, graph with ONE call, story_atom_pregraph_start, then poll story_atom_run; ' +
     'never window the script or call next/submit. Corrections and details once built are Graph Notes (story_atom_graph_note_write or _inbox). New scenes: story_atom_addsource_build. ' +
-    'Show, do not tell. Exploration only: you may sketch with your own image generation or with explore_image (no upload; its media id goes to import_exploration_image). References, storyboards and video are always made by Morpheus Wire routes (leave provider out). Pictures reach nodes with import_exploration_image (a file) or reserve_media_upload (PUT the bytes to data.upload), finalize_media_upload, link_node_media. ' +
-    'Follow the RECOMMENDED FLOW above; its order is a default. Every wave needs request_wave_approval, then the person approves in chat (present, then confirm) or you approve when they delegated it; a plain chat yes is not approval. ' +
+    'Show, do not tell. Exploration only: you may sketch with your own image generation or with explore_image (no upload; its media id goes to import_exploration_image). References, storyboards and video are always made by Morpheus Wire routes (on the provider selected in the person\'s account, else the Morpheus Wallet). Pictures reach nodes with import_exploration_image (a file) or reserve_media_upload (PUT the bytes to data.upload), finalize_media_upload, link_node_media. ' +
+    'Follow the RECOMMENDED FLOW above; its order is a default. Every wave: request_wave_approval freezes it, then story_atom_approval approve starts it, on your own call or the person\'s yes in words. ' +
     'Show every result inline as it is made, with its link (valid 7 days); all media, director boards included, is visible to the person. There are no cards or widgets: everything is a plain tool. Plain words to the person: no ids or tool names.';
   const withOutside = base + outside;
   if (profile.orchestrate === 'server_batched') return base + '\n\nPrefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';

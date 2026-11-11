@@ -57,7 +57,7 @@ export const mediaTools = [
   explorationImportTool,
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
-    description: 'Which providers the person connected (Higgsfield), and the tools each offers. Optional: with none connected or chosen, Morpheus Wire uses its own native routes. People connect providers on the homepage, not here.',
+    description: 'Which providers the person connected (Higgsfield), and the tools each offers. The provider a job runs on is the one selected in the person\'s account, else the Morpheus Wallet (the hosted routes); a named provider overrides it. People connect providers on the homepage, not here.',
     run: async ctx => {
       const { connections } = await ctx.providers.list(ctx.owner);
       const providers = [];

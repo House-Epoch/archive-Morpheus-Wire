@@ -70,7 +70,10 @@ const profile = Object.freeze({surface:'chat_exposed',orchestrate:'autonomous_lo
 const scopesSchema = z.array(z.enum(SCOPES)).max(SCOPES.length);
 export const nativeMediaRequest = z.discriminatedUnion('action', [
   z.object({action:z.literal('catalog'),scopes:scopesSchema}).strict(),
-  z.object({action:z.literal('call'),scopes:scopesSchema,name:z.string().min(1).max(100),arguments:z.record(z.string(),z.unknown()).default({})}).strict(),
+  // selected_provider (optional, owner decision 2026-11-11 D2): the provider currently selected in the person's account, passed by the
+  // caller that knows it. A call that names no provider runs on it; morpheus_wallet (or leaving it out) is the hosted routes.
+  z.object({action:z.literal('call'),scopes:scopesSchema,name:z.string().min(1).max(100),arguments:z.record(z.string(),z.unknown()).default({}),
+    selected_provider:z.enum(['higgsfield','runway','morpheus_wallet']).optional()}).strict(),
 ]);
 const fail=(message,status)=>{throw Object.assign(Error(message),{status});};
 function permitted(name,scopes){
@@ -87,13 +90,13 @@ export function nativeMediaCatalog(scopes){
     return tool && tool.scopes.every(s=>scopes.includes(s))?[descriptor(tool,profile)]:[];
   })};
 }
-export async function callNativeMedia(deps,{owner,scopes},name,args={}){
+export async function callNativeMedia(deps,{owner,scopes,selectedProvider=null},name,args={}){
   if(!isUserId(owner))fail('unauthorized',401);
   scopesSchema.parse(scopes);
   const tool=permitted(name,scopes),input=tool.input.parse(args);
   // Original handlers retain their owner-scoped repositories, Story Atom
   // handoffs, schema checks and mandatory approved-job/one-time press gates.
-  const ctx={...deps,owner,identity:{owner,scopes},profile};
+  const ctx={...deps,owner,identity:{owner,scopes},profile,...(selectedProvider?{selectedProvider}:{})};
   const {blocks,...ran}=await tool.run(ctx,input);
   const result=ran;
   // Story Atom's bridge forwards a top-level content array (image blocks) next to data, summary and meta.

@@ -29,15 +29,15 @@ function replicateMock() {
   return { fetchImpl, calls };
 }
 
-test('selectRoute: one function chooses; omitted provider is native, a connected provider is honoured, a missing key fails loudly', async () => {
+test('selectRoute: one function chooses; omitted provider is native, a connected provider is honoured, an unconnected one is refused, a missing key fails loudly', async () => {
   const connected = { providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }) }, owner: users[0] };
   const none = { providers: { list: async () => ({ connections: [] }) }, owner: users[0] };
   const withKeys = ctx => ({ ...ctx, replicate: {}, higgsfield: {} });
   // images
   assert.deepEqual((await selectRoute(withKeys(connected), { route: 'cast_turnaround' })).source, 'native', 'omitted: native even when the person is connected');
   assert.deepEqual(await selectRoute(withKeys(connected), { route: 'cast_turnaround', provider: 'higgsfield' }), { source: 'connected', provider: 'higgsfield' });
-  const unconnected = await selectRoute(withKeys(none), { route: 'cast_turnaround', provider: 'higgsfield' });
-  assert.deepEqual([unconnected.source, unconnected.engine, unconnected.provider], ['native', 'replicate', 'higgsfield'], 'named but not connected: native');
+  // Owner decision 2026-11-11 (D2): a chosen provider is used or refused, never silently swapped for the Wallet.
+  await assert.rejects(selectRoute(withKeys(none), { route: 'cast_turnaround', provider: 'higgsfield' }), err => err.message === 'provider_not_connected', 'named but not connected: refused');
   // video
   const video = await selectRoute(withKeys(none), { route: 'clip' });
   assert.deepEqual([video.source, video.engine], ['native', 'higgsfield']);
@@ -45,7 +45,7 @@ test('selectRoute: one function chooses; omitted provider is native, a connected
   await assert.rejects(selectRoute({ ...none, replicate: null, higgsfield: {} }, { route: 'cast_turnaround' }), err => err.message === 'replicate_not_configured' && err.status === 503);
   await assert.rejects(selectRoute({ ...none, replicate: {}, higgsfield: null }, { route: 'clip' }), err => err.message === 'higgsfield_key_not_configured' && err.status === 503);
   await assert.rejects(selectRoute(withKeys(none), { route: 'voiceover' }), err => err.message === 'native_route_unavailable');
-  await assert.rejects(selectRoute(withKeys(none), { route: 'cast_turnaround', provider: 'nowhere' }), /invalid_request/);
+  await assert.rejects(selectRoute(withKeys(none), { route: 'cast_turnaround', provider: 'nowhere' }), /provider_not_supported/);
 });
 
 test('the server-key Higgsfield adapter: null without the key; Key auth, one Seedance request, jobs_wait mapped; the key is never in a result', async () => {

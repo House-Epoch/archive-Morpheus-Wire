@@ -70,7 +70,7 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     for (const [name, required] of [
       ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
       ['morpheus_generate_references', ['cast_turnaround', 'Nano Banana 2.1', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
-      ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
+      ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'board_frame', 'frame_regenerate']],
       ['morpheus_video', ['omni_reference', '720p', 'Finish scene dialogue.', 'grounding video']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],
       ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'cost_info', 'execute_provider_job', 'collect_provider_job', 'request_wave_approval']],

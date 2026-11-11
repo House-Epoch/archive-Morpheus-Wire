@@ -1,4 +1,5 @@
 import { DOMAIN_CODES } from './db.js';
+import { authFix } from './execution/jobs.js';
 import { DISPLAY, markdown } from './markdown.js';
 
 export const DIRECTIVE = '<mcp_display_directive>Show the person the tables, diagram and links below exactly as written. Do not summarize, reorder or drop rows.</mcp_display_directive>';
@@ -119,15 +120,15 @@ export function render({ tool, result, profile, config }) {
 const where = d => (d?.cid ? d.cid + ' (' + (d.scope ?? 'shared') + ')' : 'This node');
 const HUMAN = {
   // THE ONE STORYBOARD GATE (EJ 2026-10-26): every cast member in the board has its full sheet or an explicit skip.
-  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (wave references, the person approves the card), or, only if the person says so, write "skip" in their sheet field.',
+  CAST_SHEET_MISSING: d => 'Not made yet: ' + ((d?.cast ?? []).map(c => c.name || c.node).join(', ') || 'a cast member') + ' in this storyboard has no cast sheet. Fix it before asking again: make their cast sheet (a references wave), or, only if the person says so, write "skip" in their sheet field.',
   REVISION_CONFLICT: d => (d?.path || 'This item') + ' changed since you read it' + (d?.current_version != null ? ' (now version ' + d.current_version + ')' : '') + '. Re-read it and retry.',
-  APPROVAL_REQUIRED: d => (d?.reason || 'This job waits for approval through Story Atom story_atom_approval') + '.',
+  APPROVAL_REQUIRED: d => (d?.reason || 'This job is not started yet: start its wave with Story Atom story_atom_approval action approve') + '.',
   PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
-  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not approved') + '; it needs approval first: the person (contextual chat/voice confirmation through Story Atom story_atom_approval), or the agent calling approve itself if the person delegated it in chat.',
+  WAVE_NOT_APPROVED: d => 'Wave ' + (d?.wave_id || '') + ' is ' + (d?.state || 'not started') + '; start it first with Story Atom story_atom_approval action approve (your own call, or the person\'s yes in words).',
   WAVE_ITEM_UNKNOWN: d => (d?.item_key || 'This item') + ' is not part of wave ' + (d?.wave_id || '') + '.',
   WAVE_ITEM_MISMATCH: d => (d?.item_key || 'This item') + ' was approved for ' + (d?.models || []).filter(Boolean).join(' or ') + ' on route ' + (d?.route || '') + '; the job asked for ' + (d?.job_model || 'another model') + '.',
-  WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new approval.',
-  EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new approval.',
+  WAVE_ITEM_USED: d => (d?.item_key || 'This item') + ' already ran its approved ' + (d?.max_jobs || 1) + ' job(s); a new run needs a new wave.',
+  EXTENSION_USED: () => 'This clip already had its one automatic dialogue extension; another needs a new wave.',
 };
 // Graceful chat intake (EJ Q1): the refusals a chat meets most often, in plain words it can act on, with the details the
 // refusal carries (coded() in waves.js). A code not listed here keeps its code as its message.
@@ -137,13 +138,13 @@ const PLAIN = {
     : d?.reason === 'no_workspace' ? 'This project has no workspace yet. Open or create one in Story Atom, then send its workspace_id.'
     : 'Send workspace_id: the workspace of this project could not be looked up.',
   graph_notes_not_available: () => 'Story Atom answered not_found: it does not take graph notes from Morpheus Wire yet (its graph-note routes are not deployed), or this project is not the person\'s. Nothing was written.',
-  route_not_card_job: d => 'Job ' + (d?.job_id ?? '') + ' is on route ' + (d?.route ?? 'unknown') + ', which an agent cannot approve by job id (only a Studio cast edit or a single Studio image). Items of a wave are approved with their wave.',
+  route_not_card_job: d => 'Job ' + (d?.job_id ?? '') + ' is on route ' + (d?.route ?? 'unknown') + ', which an agent cannot approve by job id (only a Studio cast edit or a single Studio image). Items of a wave are started with their wave (story_atom_approval approve).',
   route_not_ready: d => (d?.reason && d.reason !== 'route_not_ready' ? d.reason : 'This step (' + (d?.route ?? 'route') + ') is not ready yet in Morpheus Wire.') + ' Nothing was started. Tell the person it comes later; do not try it another way.',
   storyboard_not_approved: d => 'The storyboard ' + (d?.board ? d.board + ' ' : '') + 'is not approved yet. Review its frames (review_results, submit_review), then approve_storyboard; the clip can start after that.',
   preset_field_missing: d => 'The graph does not give ' + ((d?.missing ?? []).join(', ') || 'a field') + ' for ' + (d?.route ?? 'this route') + ', so nothing was started. Add it to the story (Graph Note), then try again.',
   style_not_confirmed: () => 'The project has no confirmed STYLE REFERENCE yet. Finish the media style first; references wait for it.',
   story_not_confirmed: () => 'The story is not confirmed in Story Atom yet. Confirm it there, then ask for references again.',
-  wave_not_approved: d => 'This wave is ' + (d?.state ?? 'not approved') + '. It needs the person\'s approval before its results can be reviewed.',
+  wave_not_approved: d => 'This wave is ' + (d?.state ?? 'not started') + '. Start it (story_atom_approval approve) and let it run before its results can be reviewed.',
   wave_not_finished: d => 'This wave is still running' + (d?.open_jobs != null ? ' (' + d.open_jobs + ' of ' + d.jobs + ' jobs open)' : '') + '. Review it when every job has finished.',
   review_incomplete: d => 'Every row needs keep or redo. Missing: ' + (d?.missing ?? []).slice(0, 12).join(', ') + '.',
   not_keepable: d => (d?.item ?? 'This row') + ' did not pass its checks (' + (d?.checks ?? 'failed') + '), so it can only be redone.',
@@ -152,7 +153,11 @@ const PLAIN = {
   unknown_item: d => (d?.item ?? 'This item') + ' is not a row of this wave. Read review_results for the row items.',
   duplicate_item: d => (d?.item ?? 'This item') + ' was decided twice in one call. Send one decision per row.',
   no_route: d => 'Morpheus Wire has no route for ' + ((d?.items ?? []).join(', ') || 'this item') + '.',
-  provider_not_connected: () => 'No media provider is connected for this account. The person connects Higgsfield or Runway on the Morpheus Wire Connectors page.',
+  native_provider_auth_failed: d => authFix(d),
+  provider_not_connected: d => (d?.provider
+    ? 'The person\'s ' + (d.provider === 'higgsfield' ? 'Higgsfield' : d.provider) + ' connection is ' + (d.grant === 'expired' ? 'expired' : 'missing') + ', so nothing was started. They reconnect it on the Morpheus Wire Connectors page, or leave provider out to use the Morpheus Wallet.'
+    : 'No media provider is connected for this account. The person connects Higgsfield on the Morpheus Wire Connectors page, or leave provider out to use the Morpheus Wallet.'),
+  provider_not_supported: d => 'Morpheus Wire cannot make media on ' + (d?.provider === 'runway' ? 'Runway' : (d?.provider ?? 'that provider')) + ' yet, so nothing was started. Leave provider out to use the Morpheus Wallet, or choose Higgsfield if it is connected.',
   provider_dispatch_disabled: () => 'Provider jobs are switched off on this server, so nothing was sent and nothing was spent.',
   story_atom_unavailable: () => 'Story Atom is reconnecting. Nothing new was started; try again in a minute.',
   not_found: () => 'Not found for this person and project. Check the ids (project_id, workspace_id, wave_id, job_id, media_id).',

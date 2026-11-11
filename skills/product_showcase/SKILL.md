@@ -1,11 +1,11 @@
 ---
 name: morpheus_product_showcase
-description: Produce product showcases, commercials, and feature reels using variable-length beat picks (1..4 time points), prop/state grids, 3D spatial staging, and timeline assembly.
+description: Produce product showcases, commercials, and feature reels using variable-length beat picks (boards of 1 to 6 time points), prop/state grids, 3D spatial staging, and timeline assembly.
 ---
 
 # Product Showcase & Commercial Production (`morpheus_product_showcase`)
 
-Activate this skill when the creator wants to produce a product showcase, commercial spot, brand reveal, hardware/software feature tour, or e-commerce highlight reel (`output: "product_showcase"` or `custom`). Product showcases use the same Story Atom graph and Morpheus Wire media pipeline as narrative films, but organize sequential `time_points` around product features, callouts, hero angles, and lifestyle demonstrations rather than 4-cell narrative film scenes.
+Activate this skill when the creator wants to produce a product showcase, commercial spot, brand reveal, hardware/software feature tour, or e-commerce highlight reel (`output: "product_showcase"` or `custom`). Product showcases use the same Story Atom graph and Morpheus Wire media pipeline as narrative films, but organize sequential `time_points` around product features, callouts, hero angles, and lifestyle demonstrations rather than narrative film scenes.
 
 ## 1. Authoring & Arranging Product Beats (Variable-Length Picks & Per-Clip Duration)
 - In Story Atom, author or refine the showcase beats directly with `story_atom_change` (Lane A) or from a brief/script (Lane B). Each `time_point` represents one visual beat or feature callout (`intro`, `hero_reveal`, `feature_callout`, `exploded_detail`, `lifestyle_use`, `cta`).

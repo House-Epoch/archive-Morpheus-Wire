@@ -35,7 +35,7 @@ test('prepare_provider_job refuses a route not ready, in plain words; a clip wit
   assert.equal(r.structuredContent.code, 'route_not_ready');
   assert.match(r.content[0].text, /^route_not_ready: Comic pages are not available yet: no tested page engine on the native route\. Nothing was started/);
   assert.deepEqual(r.structuredContent.details, { route: 'comic_page', reason: ROUTE_NOT_READY_REASONS.comic_page });
-  const clip = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', node: 'board_0001', tool: 'generate_video', prompt: 'x', idempotency_key: 'not-ready-0002' });
+  const clip = await s.call('prepare_provider_job', { project_id: PROJECT, workspace_id: WS, route: 'clip', node: 'board_0001', tool: 'generate_video', prompt: 'x', idempotency_key: 'not-ready-0002' });
   // The unapproved board is an advisory now (storyboard_not_approved is a warning, not a refusal): the clip gets past the gate
   // and stops at the provider's own key check, which this harness has no key for.
   assert.equal(clip.structuredContent.code, 'higgsfield_key_not_configured');

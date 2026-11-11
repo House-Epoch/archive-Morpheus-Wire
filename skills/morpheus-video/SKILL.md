@@ -9,19 +9,19 @@ Each approved storyboard becomes one clip of at most 30 seconds (sized by the bo
 native audio. Dialogue rides inside the source text; it is neither pre-split nor pre-stretched. Comic workspaces make
 comic pages instead (`morpheus_output_routing`).
 
-## How to Size Variable Boards (Cells `1..4`) & Clip Duration (`duration_seconds` `4s..30s`)
+## How to Size Boards (1 to 6 frames) & Clip Duration (`duration_seconds` `4s..30s`)
 
-Because `time_points` in the graph represent **what happens in sequence** (zero fixed duration), a board's **cell count (`1..4` time points)** and **clip `duration_seconds` (`4s..30s`)** are chosen in `workspace.arrangement.picks` to match what the shot showcases:
+Because `time_points` in the graph represent **what happens in sequence** (zero fixed duration), a board's **frame count (1 to 6 time points, one frame each)** and **clip `duration_seconds` (`4s..30s`)** are chosen in `workspace.arrangement.picks` to match what the shot showcases. No size is required: size each board to its beat.
 
-1. **Match Cell Count (`1..4` time points) to Visual State Transitions in One Location:**
-   - **1-Cell Board (`1/4` — Single Hero Moment / Stinger / Establishing Hold):** Use for one sustained image, title/button stinger, quick reaction, or hero product reveal (`4s–6s`).
-   - **2-Cell Board (`2/4` — Cause & Effect / Setup & Payoff):** Use for a 2-state transition (`Before -> After`, `Approach -> Stop`, `Question -> Reaction`, `Action -> Impact`) (`6s–10s`, ~3s–5s per cell).
-   - **3-Cell Board (`3/4` — Beginning, Turn, Resolution):** Use for a 3-beat exchange or physical turn (`9s–15s`, ~3s–5s per cell).
-   - **4-Cell Board (`4/4` — Full Multi-Beat Sequence / Choreographed Scene):** Use when a location beat has 4 distinct sequential poses/moments (`8s–30s` depending on speech and motion density).
+1. **Match the Frame Count to Visual State Transitions in One Location:**
+   - **1 frame (Single Hero Moment / Stinger / Establishing Hold):** one sustained image, title/button stinger, quick reaction, or hero product reveal (`4s–6s`).
+   - **2 frames (Cause & Effect / Setup & Payoff):** a 2-state transition (`Before -> After`, `Approach -> Stop`, `Question -> Reaction`, `Action -> Impact`) (`6s–10s`, ~3s–5s per frame).
+   - **3 to 4 frames (Beginning, Turn, Resolution / Multi-Beat Sequence):** a 3- or 4-beat exchange or physical turn (`9s–24s`, ~3s–6s per frame).
+   - **5 to 6 frames (Choreographed Scene):** a location beat with 5 or 6 distinct sequential poses or moments (`15s–30s`; at 30 s the clip limit gives each frame about 5 s, so keep fast beats short).
 2. **Apply the 3 Duration Sizing Laws per Board (`pick.duration_seconds`):**
-   - **Dialogue Floor (Never Starve Speech):** Spoken dialogue requires ~**2.5–3 words/sec** plus **2s** of acting/reaction breathing room (`min_seconds = Math.ceil(spoken_words / 2.8) + 2`). Never set `duration_seconds` below `min_seconds`.
-   - **Kinetic vs. Dramatic Tempo (Prevent Slow-Motion Drift):** Fast physical action or montage boards with no dialogue should run **2s–3s per cell** (`8s–12s` for a 4-cell board) so Seedance renders crisp motion rather than drifting in slow motion. Deliberate dramatic blocking or atmospheric holds run **4s–7s per cell** (`15s–28s` for a 4-cell board).
-   - **Format Cut Rhythm:** Trailers/teasers (`30s–90s`) use `4–8` boards at `6s–15s` each (mixing fast `4s–6s` hooks/stingers with `8s–15s` dramatic 4-cell turns); narrative film scenes size each board bottom-up (`12s–30s`) from its dialogue and staging weight.
+   - **Dialogue Floor (Never Starve Speech):** Spoken dialogue requires ~**2.5–3 words/sec** plus **2s** of acting/reaction breathing room (`min_seconds = Math.ceil(spoken_words / 2.8) + 2`). Never set `duration_seconds` below `min_seconds`; when a board's dialogue cannot fit in 30 s, split it into two boards.
+   - **Kinetic vs. Dramatic Tempo (Prevent Slow-Motion Drift):** Fast physical action or montage boards with no dialogue run **2s–3s per frame** (`8s–12s` for 4 frames, `12s–18s` for 6) so Seedance renders crisp motion rather than drifting in slow motion. Deliberate dramatic blocking or atmospheric holds run **4s–7s per frame**, capped by the 30 s clip (`15s–28s` for 4 frames; 5 or 6 slow frames fill the full 30 s).
+   - **Format Cut Rhythm:** Trailers/teasers (`30s–90s`) use `4–8` boards at `6s–15s` each (mixing fast `4s–6s` hooks/stingers of 1 or 2 frames with `8s–15s` dramatic turns of 3 to 6 frames); narrative film scenes size each board bottom-up (`12s–30s`) from its dialogue and staging weight.
 
 ## When
 
@@ -38,15 +38,15 @@ Because `time_points` in the graph represent **what happens in sequence** (zero 
   (`audio_references`) follows the six slots when the workspace has a song.
 - The prompt: do not write it. One model call per board writes it from the director board picture and the time points
   (characters by name, motion and storytelling, dialogue exact) and freezes it on the item. `read_wave` shows it as
-  `item.video_prompt` before approval; prepare uses it as written.
+  `item.video_prompt` before the clip runs; prepare uses it as written.
 
 ## Run
 
 1. `request_wave_approval` with `project_id`, `workspace_id` and `wave: "output"`: one `clip` item per board, with its
-   known cost as information (the table prices only 480p, 3 credits a second; 720p shows as not known). Show it. Nothing runs until the person approves the frozen wave (in chat: Story Atom `story_atom_approval` present, then confirm), or the agent approves it when the person delegated that in chat.
-2. When `read_wave` says `approved`, prepare each clip with `prepare_provider_job`: `route: "clip"`, the `wave_id` and
-   `item_key`, the inputs in slot order (the board node's current `director_board` link from `list_node_media`, then the
-   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board, then the style reference and the grounding video when present), the frozen `video_prompt`, and:
+   known cost as information only. Show it. Start it with Story Atom `story_atom_approval` action `approve` (your own call or the person's yes in words).
+2. When the wave has started (`read_wave`), prepare each clip with `prepare_wave_item` (`wave_id`, the item key, an idempotency key; `provider`
+   only when the person named one). The service fills the inputs in slot order (the board's current director board, its location, cast
+   and prop sheets, the style reference and the grounding video when present) and the frozen `video_prompt`; the job also carries:
    - `association`: `role: "clip"`, `targets` = every time point of the board with its `time_point` (snap-back: the clip
      links to its original time points), `workspace_id`;
    - `dialogue`: each time point's dialogue lines, in clip order;
@@ -57,21 +57,20 @@ Because `time_points` in the graph represent **what happens in sequence** (zero 
    - every time point whose dialogue is fully present is struck (succeeded);
    - at the first time point whose dialogue is missing or cut off, the service makes ONE automatic extension: the last 3
      seconds of the clip as the input video of a Seedance edit with the clip's settings, prompt "Finish scene dialogue."
-     followed by the unstruck dialogue and the tag details. It is covered by the clip's approval (available when the `clip_extend` route is ready).
+     followed by the unstruck dialogue and the tag details. It runs under the clip's started wave (available when the `clip_extend` route is ready).
    - if the dialogue is still missing after the extension, a flag tells the person that one extension was tried, the
-     dialogue is still incomplete, and no further extension runs until they approve one.
+     dialogue is still incomplete, and no further extension runs unless a new wave starts one.
    Report what the check found; never claim a line was spoken that the check did not strike.
-4. Review the clip against its board and the graph before the person sees it; raise a flag with `raise_flag` for
-   anything that contradicts the graph. The person chooses keep or redo per clip; a redo is a new request for the same
+4. Review the clip against its board and the graph before the person sees it; put a flag in the Story Atom flag bucket
+   (`story_atom_flags`) for anything that contradicts the graph. The person chooses keep or redo per clip; a redo is a new request for the same
    output (the newest request wins; the earlier clip stays in version history).
 
 ## Fixing one moment
 
 The editor (never final) fixes one moment without remaking the whole clip: a clip window rerun or a timeline edit,
-priced as it runs ("about X"). A change to the story itself goes through Story Atom: the base changes, everything built on
-it goes stale, and the person answers the rebase choices; `rebase_choices` records the answers and the `rebuild` wave remakes
-what is stale, in order. The person's confirmation through Story Atom starts that rebuild (the editor has no approval form; it is paid
-as it runs).
+run as its own small wave. A change to the story itself goes through Story Atom: the base changes, everything built on
+it goes stale, and the person answers the rebase choices; Story Atom `story_atom_rebase` records the answers and the `rebuild` wave remakes
+what is stale, in order. It starts like any wave (`story_atom_approval` action `approve`).
 
 ## Done
 
@@ -81,10 +80,10 @@ kept it. Then audio and assembly follow (`morpheus_audio_and_assembly`).
 ## Never
 
 - Never change the six inputs' order.
-- Never run a second automatic extension; never extend without the clip's approval.
+- Never run a second automatic extension; never extend outside the clip's started wave.
 - Never present a provider receipt as a clip.
 
 
-## Saved-wave approval options
+## Starting a wave
 
-The person approves a frozen saved wave by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Single-job chat confirmation is unsupported; use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.
+Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat: true) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.

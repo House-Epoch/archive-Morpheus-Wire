@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { mediaId, timePoint } from '../ids.js';
-import { BOARD_CELLS } from './routes.js';
+import { BOARD_MAX_FRAMES } from './routes.js';
 import { linkMedia } from './links.js';
 import { coded } from './waves.js';
 
@@ -20,7 +20,7 @@ export const groundingMedia = z.object({
   top_down: mediaId.optional().describe('location_draft only: a top-down grounding picture of the place. Lands in the location node slot grounding_top_down and goes to the provider as an untagged image reference after the exploration picture (if any). ' + GROUNDING_SENTENCE),
   left: mediaId.optional().describe('location_draft only: a left perspective grounding picture of the place (slot grounding_left, after the top-down one). ' + GROUNDING_SENTENCE),
   right: mediaId.optional().describe('location_draft only: a right perspective grounding picture of the place (slot grounding_right, after the left one). ' + GROUNDING_SENTENCE),
-  cells: z.array(z.object({ time_point: timePoint, media_id: mediaId }).strict()).min(1).max(BOARD_CELLS).optional()
+  cells: z.array(z.object({ time_point: timePoint, media_id: mediaId }).strict()).min(1).max(BOARD_MAX_FRAMES).optional()
     .describe('board_frame only: one grounding picture per time point of the board. Lands in that time point node slot grounding_frame and becomes the staged render of that frame (image 1 of its job). ' + GROUNDING_SENTENCE),
   video: mediaId.optional().describe('clip only: a grounding video. Lands in the board node slot grounding_media and goes to the provider as the sixth clip input (video_references, "Grounding Video"). ' + GROUNDING_SENTENCE),
 }).strict().optional().describe('Optional grounding media for this route; every key must fit the route or the call is refused (grounding_media_route_mismatch). When absent nothing changes. ' + GROUNDING_SENTENCE);

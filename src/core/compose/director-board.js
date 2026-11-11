@@ -1,11 +1,12 @@
 import { subtractDialogue } from '../prompts/presets.js';
 import sharp from 'sharp';
 import { fitText, svgText } from './text.js';
+import { BOARD_MAX_FRAMES, BOARD_MIN_FRAMES } from '../execution/routes.js';
 
 // DIRECTOR BOARD (04, 12 D3 · DIRECTOR BOARD TEMPLATE 5040×2160, exact px, 21:9). Composed by the program, never generated,
-// so its text is always exact. Visible like any other media (board-policy.js): composed from the four kept frames and shown with
-// its video prompt; it is also the first input of the board's video clip. Read order 1 → 2, then 3 → 4 (2×2; Nik 2026-10-31). The two columns are centered in the left area (0..3544).
-// Four 16:9 frames of 1568 × 882 (the stored 1088 × 612 frame is resized to it), a 150 px text band under each, 32 px margins and gaps.
+// so its text is always exact. Visible like any other media (board-policy.js): composed from the board's kept frames (1 to 6) and shown with
+// its video prompt; it is also the first input of the board's video clip. Up to 4 frames: read order 1 → 2, then 3 → 4 (2×2; Nik 2026-10-31), the two columns centered in the left area (0..3544).
+// Up to four 16:9 frames of 1568 × 882 (the stored 1088 × 612 frame is resized to it), a 150 px text band under each, 32 px margins and gaps.
 export const BOARD = Object.freeze({
   width: 5040, height: 2160,
   frame: { w: 1568, h: 882 }, frame_x: [188, 1788], frame_y: [32, 1096], band: 150, band_pad: 12, band_text_max: 28,
@@ -15,8 +16,13 @@ export const BOARD = Object.freeze({
   location: { x: 3574, y: 1346, w: 1419, h: 798 },
   max_cast: 18,
 });
-export const frameRect = i => ({ x: BOARD.frame_x[i % 2], y: BOARD.frame_y[Math.floor(i / 2)], width: BOARD.frame.w, height: BOARD.frame.h });
-export const bandRect = i => { const f = frameRect(i); return { x: f.x, y: f.y + f.height, width: f.width, height: BOARD.band }; };
+// A board of 5 or 6 frames (a board holds 1 to 6): three columns of 1104 × 621 (16:9) in two rows, centered in the same left area,
+// each with the same 150 px text band; 1 to 4 frames keep the 2 × 2 geometry above.
+export const BOARD_SIX = Object.freeze({ frame: { w: 1104, h: 621 }, frame_x: [84, 1220, 2356], frame_y: [293, 1096] });
+export const frameRect = (i, n = 4) => (n > 4
+  ? { x: BOARD_SIX.frame_x[i % 3], y: BOARD_SIX.frame_y[Math.floor(i / 3)], width: BOARD_SIX.frame.w, height: BOARD_SIX.frame.h }
+  : { x: BOARD.frame_x[i % 2], y: BOARD.frame_y[Math.floor(i / 2)], width: BOARD.frame.w, height: BOARD.frame.h });
+export const bandRect = (i, n = 4) => { const f = frameRect(i, n); return { x: f.x, y: f.y + f.height, width: f.width, height: BOARD.band }; };
 
 const r = (x, y, width, height) => ({ x, y, width, height });
 const GAP = 3;
@@ -98,14 +104,14 @@ const piece = async (cast, name) => {
 };
 const fitInto = (bytes, w, h) => sharp(bytes).resize(w, h, { fit: 'contain', background: '#fff' }).png().toBuffer();
 
-// frames: up to four { image (any size, resized to the 1568×882 board frame), time_point, verbatim, dialogue:[{speaker, line}] } in board
+// frames: 1 to 6 { image (any size, resized to the board frame), time_point, verbatim, dialogue:[{speaker, line}] } in board
 // order. cast: [{ node, name, images: { front, back, icon, eyes, strip, sheet } }] in billing order. location: top-down bytes.
 export async function composeDirectorBoard({ frames, cast = [], location = null }) {
-  if (!Array.isArray(frames) || !frames.length || frames.length > 4) throw Object.assign(Error('invalid_board'), { status: 400 });
+  if (!Array.isArray(frames) || frames.length < BOARD_MIN_FRAMES || frames.length > BOARD_MAX_FRAMES) throw Object.assign(Error('invalid_board'), { status: 400 });
   const layers = [];
   let svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + BOARD.width + '" height="' + BOARD.height + '">';
   for (const [i, f] of frames.entries()) {
-    const fr = frameRect(i), band = bandRect(i);
+    const fr = frameRect(i, frames.length), band = bandRect(i, frames.length);
     if (f.image) layers.push({ input: await sharp(f.image).resize(fr.width, fr.height, { fit: 'fill' }).png().toBuffer(), left: fr.x, top: fr.y });
     svg += '<rect x="' + fr.x + '" y="' + fr.y + '" width="64" height="64" fill="#000"/>' + svgText({ font_size: 44, lines: [String(i + 1)] }, { x: fr.x, y: fr.y, width: 64, height: 64, color: '#fff', weight: 'bold' });
     const pad = BOARD.band_pad, inner = { x: band.x + pad, y: band.y + pad, width: band.width - 2 * pad, height: band.height - 2 * pad };

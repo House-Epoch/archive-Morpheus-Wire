@@ -28,8 +28,11 @@ const boardWarningsOf = items => (items ?? [])
   .map(i => ({ item: i.key, node: i.node, ...i.board_warnings }));
 // Advisory warnings of a wave: ready when none is open; codes name what is still open (the wave can be approved anyway).
 const readinessOf = warnings => ({ ready: warnings.length === 0, codes: [...new Set(warnings.map(w => w.code))] });
-// No price blocking (owner decision 2026-11-09): items with no table price are counted at 0 and named here; the cost is information only.
-const unknownCostSentence = items => { const n = (items ?? []).filter(i => i.cost_info?.known === false).length; return n ? ' ' + plural(n, 'item') + ' with no known cost (not counted in the total; nothing is refused for it).' : ''; };
+// No price blocking and no approval press (owner decisions 2026-11-09, 2026-11-11): a known cost is information only, and the agent's own call
+// or the person's yes in words starts a wave through Story Atom story_atom_approval approve.
+const costNote = w => (Number(w?.estimate_credits) > 0 ? ' (known cost about ' + fmt(Number(w.estimate_credits)) + ' credits, information only)' : '');
+export const START_RULE = 'Start it with Story Atom story_atom_approval action approve (delegated_in_chat: true): your own call, or the person\'s yes in words, is enough; present then confirm is optional. Nothing waits on a price.';
+const START_SENTENCE = 'Start it with story_atom_approval approve.';
 const warningSentence = warnings => (warnings.length ? ' Not ready yet: ' + readinessOf(warnings).codes.join(', ') + ', which the person should settle before the clips run.' : '');
 
 async function count(ctx, p) {
@@ -105,7 +108,7 @@ async function generateAll(ctx, p) {
   }
   const laterText = later.map(l => l.item ? l.item + ' (' + l.code + ': ' + l.details.missing.join(', ') + ')' : l.wave + ' (' + l.reason + ')').join(', ');
   if (!unique.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, state: 'nothing_to_make', items: [], later, unrouted, warnings, readiness: readinessOf(warnings), ...(identities ? { identities } : {}) },
-    summary: (later.length ? 'Nothing can be priced yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' No approval is needed.' + warningSentence(warnings) };
+    summary: (later.length ? 'Nothing can be counted yet. Not counted: ' + laterText + '.' : 'Nothing is missing.') + ' Nothing to start.' + warningSentence(warnings) };
   // The wave is labelled by what it holds: the one kind its items share, else the earliest kind among them (items keep their own stage).
   const kind = GENERATE_ALL_WAVES.find(k => unique.some(i => i.wave_kind === k));
   const frozen = unique.map(({ wave_kind: _kind, ...item }) => item);
@@ -114,48 +117,48 @@ async function generateAll(ctx, p) {
   const lines = w.items.map(i => '- ' + i.label + ': ' + fmt(i.credits) + ' credits');
   return { data: { ...w, handle: w.wave_id, unit: e.unit, total: { estimate_credits: Number(w.estimate_credits), unit: e.unit, items: w.items.length }, counts, later, unrouted, warnings, readiness: readinessOf(warnings), ...(identities ? { identities } : {}),
     price_source: e.price_source, list: lines, approve: approve(w) },
-  summary: 'Generate the rest: ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits in total.' + unknownCostSentence(w.items) + String.fromCharCode(10) + lines.join(String.fromCharCode(10)) +
+  summary: 'Generate the rest: ' + plural(w.items.length, 'item') + costNote(w) + '.' + String.fromCharCode(10) + w.items.map(i => '- ' + i.label).join(String.fromCharCode(10)) +
     (identities?.explored.length ? String.fromCharCode(10) + 'First pictures made and linked: ' + identities.explored.map(e => e.node).join(', ') + '.' : '') +
     (identities?.failed.length ? String.fromCharCode(10) + 'First picture not made: ' + identities.failed.map(f => f.node + ' (' + f.code + ')').join(', ') + '.' : '') +
     (later.length ? String.fromCharCode(10) + 'Not counted yet: ' + laterText + '.' : '') +
-    String.fromCharCode(10) + 'Nothing runs until the whole list is approved (handle ' + w.wave_id + ').' + warningSentence(warnings) };
+    String.fromCharCode(10) + 'Start the whole list with Story Atom story_atom_approval action approve (handle ' + w.wave_id + ').' + warningSentence(warnings) };
 }
 
 export const waveTools = [
   {
     name: 'request_image_edit', title: 'Regenerate an image', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Regenerate one existing image: the original goes into Nano Banana 2.1 with a prompt that opens with "Edit image" and says what to change and how to correct it. The result takes the original\'s place. Name a storyboard frame by time_point, or any linked image by node (and media_id). Returns one wave with its price; the person approves it like any wave. Recompose the director board afterwards.',
+    description: 'Regenerate one existing image: the original goes into Nano Banana 2.1 with a prompt that opens with "Edit image" and says what to change and how to correct it. The result takes the original\'s place. Name a storyboard frame by time_point, or any linked image by node (and media_id). Returns one frozen wave; start it like any wave (Story Atom story_atom_approval action approve). Recompose the director board afterwards.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId, time_point: z.string().max(40).optional(), node: nodeId.optional(), media_id: mediaId.optional(),
       change: z.string().min(3).max(2000), aspect_ratio: z.enum(WORKSPACE_RATIOS).optional(), idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
       const w = await requestImageEdit(ctx, p);
-      return { data: { ...w, approve: approve(w) }, summary: 'Image edit: about ' + fmt(w.estimate_credits) + ' credits. Waiting for approval; nothing is spent until the person approves.' };
+      return { data: { ...w, approve: approve(w) }, summary: 'Image edit frozen as wave ' + w.wave_id + costNote(w) + '. ' + START_SENTENCE };
     },
   },
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) and return its items and price; show both to the person. The person approves in chat (Story Atom story_atom_approval present, then confirm with their words). If the person told the agent in chat it may approve on their behalf, the agent may call story_atom_approval action approve itself; every approval returns the price and items, and the person can withdraw this any time in chat. ' +
-      'After approval each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
+    description: 'Freeze one wave of a workspace (recounted by the service, never taken from the caller) and return its items; show them to the person. ' + START_RULE + ' ' +
+      'Once started, each item\'s jobs are admitted without another call for 24 hours. A newer request for the same wave of the workspace replaces one not started yet. A known cost is returned as information only.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
       const warnings = p.wave === 'references' ? await assertStyleConfirmed(ctx, p.project_id, p.workspace_id) : [];
       const e = await count(ctx, p);
       warnings.push(...e.warnings);
       if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make', warnings, readiness: readinessOf(warnings) },
-        summary: 'Nothing in this wave is missing; no approval is needed.' + warningSentence(warnings) };
+        summary: 'Nothing in this wave is missing; nothing to start.' + warningSentence(warnings) };
       const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
       const issues = promptIssuesOf(w.items ?? e.items);
       const arrangement_preview = arrangementPreviewOf(w.items ?? e.items);
       const board_warnings = boardWarningsOf(w.items ?? e.items);
       return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, warnings, readiness: readinessOf(warnings), ...(issues.length ? { video_prompt_issues: issues } : {}), ...(arrangement_preview.length ? { arrangement_preview } : {}), ...(board_warnings.length ? { board_warnings } : {}), approve: approve(w) },
-        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits.' + unknownCostSentence(w.items) + ' Waiting for approval: the person (button, or present then confirm via story_atom_approval) or the agent calling approve itself if the person delegated it in chat.' + warningSentence(warnings) };
+        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ' frozen as wave ' + w.wave_id + costNote(w) + '. ' + START_SENTENCE + warningSentence(warnings) };
     },
   },
   {
     name: 'generate_all', title: 'Generate the rest of the workspace', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'The Studio "Generate the rest" as one call: automatically generates and links first identity pictures (via explore_image on Z-Image / Nano Banana 2.1) for all remaining unpictured cast members and locations, counts every wave the workspace still lacks (references for cast & locations, storyboards, output clips; props are optional and excluded from auto-generation unless chosen), and freezes them as ONE wave with ONE item list, ONE total price and ONE handle (wave_id). ' +
-      'Show the list and the total to the person; one approval (handle + manifest_hash + expected_version from approve) approves the whole list. Text only. Repeat the same idempotency_key to read the same wave back. ' +
-      'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Clips are counted but wait, by design, for kept frames and an approved storyboard. Does not submit paid work.',
+    description: 'The Studio "Generate the rest" as one call: automatically generates and links first identity pictures (via explore_image on Z-Image / Nano Banana 2.1) for all remaining unpictured cast members and locations, counts every wave the workspace still lacks (references for cast & locations, storyboards, output clips; props are optional and excluded from auto-generation unless chosen), and freezes them as ONE wave with ONE item list and ONE handle (wave_id). ' +
+      'Show the list to the person; one story_atom_approval approve (handle + manifest_hash + expected_version from approve) starts the whole list. Text only. Repeat the same idempotency_key to read the same wave back. ' +
+      'Waves that cannot be counted yet (storyboards before the cast sheets exist) are named in later; call again after the references are made. Clips are counted but wait, by design, for kept frames and an approved storyboard. Submits nothing itself.',
     input: z.object({ ...scope, idempotency_key: z.string().min(8).max(100) }).strict(), run: generateAll,
   },
   {
@@ -188,31 +191,31 @@ const decision = z.object({ item: z.string().min(1).max(200), decision: z.enum([
 export const reviewTools = [
   {
     name: 'review_results', title: 'Review results of a wave', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
-    description: 'One finished wave\'s results as one list: every output to review, with its checks, flags and decision so far. References show a preview; a storyboard row shows its four frames; the composed director board is a visible media item (list_media). ' +
-      'One total: rows, passed, flagged, credits spent, and the credits of the redo already proposed for this wave. Writes nothing. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
+    description: 'One finished wave\'s results as one list: every output to review, with its checks, flags and decision so far. References show a preview; a storyboard row shows its frames (1 to 6); the composed director board is a visible media item (list_media). ' +
+      'One total: rows, passed, flagged, and the redo already proposed for this wave (any known cost is information only). Writes nothing. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides keep or redo; never auto-keep or redo on your own.',
     input: z.object(reviewScope).strict(),
     run: async (ctx, p) => {
       const data = await reviewResults(ctx, p);
       return { data: { ...data, ...(data.redo ? { approve: approve(data.redo) } : {}) },
-        summary: data.title + ': ' + plural(data.total.rows, 'row') + ', ' + data.total.flagged + ' flagged, about ' + fmt(data.total.credits_spent) + ' credits spent' +
-          (data.total.redo_rows ? '; redo of ' + plural(data.total.redo_rows, 'row') + ', about ' + fmt(data.total.redo_credits) + ' credits, waiting for approval.' : '.') };
+        summary: data.title + ': ' + plural(data.total.rows, 'row') + ', ' + data.total.flagged + ' flagged' +
+          (data.total.redo_rows ? '; redo of ' + plural(data.total.redo_rows, 'row') + ' frozen, not started yet (story_atom_approval approve starts it).' : '.') };
     },
   },
   {
     name: 'submit_review', title: 'Submit review of a wave', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, each item priced from the route table and waiting for approval (story_atom_approval). ' +
-      'Nothing runs before approval. A keep is only for a row whose checks passed. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
+    description: 'Record keep or redo for every row of one finished wave, in one batch. The redo rows become ONE redo wave, started like any wave (Story Atom story_atom_approval action approve). ' +
+      'Nothing runs until it is started. A keep is only for a row whose checks passed. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides keep or redo; never auto-keep or redo on your own.',
     input: z.object({ ...reviewScope, decisions: z.array(decision).min(1).max(500).optional(), keep_all_clean: z.boolean().optional() }).strict(),
     run: async (ctx, p) => {
       const data = await submitReview(ctx, p);
       return { data: { ...data, ...(data.redo ? { approve: approve(data.redo) } : {}) },
-        summary: 'Recorded ' + plural(data.decided, 'decision') + (data.redo ? '; redo of ' + plural(data.rejected, 'item') + ' waiting for approval.' : '; nothing to redo.') +
+        summary: 'Recorded ' + plural(data.decided, 'decision') + (data.redo ? '; redo of ' + plural(data.rejected, 'item') + ' frozen, not started yet (story_atom_approval approve starts it).' : '; nothing to redo.') +
           (data.warnings.length ? ' Advisory: ' + data.warnings.map(w => w.code).join(', ') + '.' : '') };
     },
   },
   {
     name: 'approve_storyboard', title: 'Approve a storyboard', bucket: 'media_drive', scope: ['projects:write'], render: 'wave', mutation: true,
-    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start. The director board is then composed and formats the clip prompt. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides; never auto-keep or spend on your own.',
+    description: 'Approve one storyboard board once every frame of it is kept in review. Records the approval only: it spends nothing, and a clip of the board can then start. The director board is then composed and formats the clip prompt. REVIEW ASSIST: review each item against the time point verbatim text, the sheets and their states, the style reference, continuity and the final_prompt; tell the person per item what matches and what contradicts, and propose keep or redo with a note. Advisory: the person decides keep or redo; never auto-keep or redo on your own.',
     input: z.object({ project_id: projectId, workspace_id: workspaceId, board: nodeId }).strict(),
     run: async (ctx, p) => {
       const data = await approveStoryboard(ctx, p);

@@ -139,6 +139,7 @@ export function nativeHiggsfield(env, fetchImpl = globalThis.fetch, log = () => 
     // THE PAID CALL. A thrown network error or a 5xx is an unknown outcome: the caller records it uncertain and never resubmits.
     const r = await request('POST', SEEDANCE_ENDPOINT, body, { 'Idempotency-Key': randomUUID() });
     if (r.status >= 500) throw Object.assign(Error('higgsfield_unavailable'), { status: r.status });
+    if (r.status === 401 || r.status === 403) return refusal('native_provider_auth_failed', { engine: 'higgsfield', status: r.status });
     if (!r.ok) return refusal('higgsfield_' + r.status, { detail: typeof r.data?.detail === 'string' ? r.data.detail.slice(0, 200) : null });
     const id = r.data?.request_id;
     if (typeof id !== 'string' || !UUID.test(id)) throw Error('higgsfield_receipt_unrecognized');

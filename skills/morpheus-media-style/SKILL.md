@@ -13,9 +13,9 @@ step after the story and the workspace: STYLE REFERENCE, then the cover, then ca
 - **Story Atom** keeps the truth: the L6 Media Style node (preset words and description), the workspace's `media_style`
   and `style_ref`, and the core default (the first pick). Write those through Story Atom's forms.
 - **The style reference is free and native.** `generate_style_reference` makes ONE Z-Image picture from a description
-  of the look; the person looks at it and confirms or asks for a change. No approval and no paid job is involved.
+  of the look; the person looks at it and confirms or asks for a change. No wave and no provider job is involved.
 - **Morpheus Wire** stores the chosen images, links them to the workspace as its `style_ref`, keeps the tagged copy of
-  each (a diagonal yellow band reading STYLE REFERENCE ONLY) for generation, and runs the paid style transfer of core
+  each (a diagonal yellow band reading STYLE REFERENCE ONLY) for generation, and runs the style transfer of core
   references when the workspace's style differs from the core default.
 
 ## When
@@ -49,7 +49,7 @@ step after the story and the workspace: STYLE REFERENCE, then the cover, then ca
 
 When a workspace's style differs from the core default, its references are style-transferred from the core references
 (never regenerated from text): `request_wave_approval` with `wave: "references"` freezes the `style_transfer` slots Story Atom
-asks for, priced on Nano Banana 2.1 (1.5 credits each). After approval, `prepare_style_transfer` prepares one job per core
+asks for, on Nano Banana 2.1. Once the wave has started, `prepare_style_transfer` prepares one job per core
 reference (the reference as image 1, the workspace's style reference as image 2, a fixed edit prompt) under the wave;
 a cast turnaround sheet (`turnaround: true`) is cut again at its known lines. Follow `morpheus_provider_execution` for
 collecting. Each result is stored as that workspace's style variant of the reference; the core reference is
@@ -65,11 +65,11 @@ never replaced.
 ## Never
 
 - Never use the host's own image generation for the style reference; exploration pictures are for exploring only.
-- Never run a paid job for the style reference, and never move on to the cover or cast images without the person's confirmation.
+- Never run a provider job for the style reference, and never move on to the cover or cast images without the person's confirmation.
 - Never call an exploration picture a reference: only promoted, linked images are references.
 - Never link an unconfirmed image as the style reference.
 
 
-## Saved-wave approval options
+## Starting a wave
 
-The person approves a frozen saved wave by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Single-job chat confirmation is unsupported; use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.
+Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat: true) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.

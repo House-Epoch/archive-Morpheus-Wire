@@ -249,18 +249,7 @@ export function assertCastSheets(bi) {
 export function inspectBoardManifest(bi) {
   if (!bi || typeof bi !== 'object') return {};
   const tps = Array.isArray(bi.time_points) ? bi.time_points : [];
-  const isTrailerOrPicked = bi.workspace_output === 'trailer' && !bi.pick;
-  const underfilled = [];
-  if (
-    isTrailerOrPicked &&
-    tps.length > 0 &&
-    tps.length < 4 &&
-    (bi.scene_time_points_count ?? 0) >= 4 &&
-    bi.pick?.allow_underfilled !== true &&
-    bi.allow_underfilled !== true
-  ) {
-    underfilled.push({ code: 'BOARD_UNDERFILLED', board: bi.node ?? null, cells_filled: tps.length, expected_cells: 4, time_points: tps.map(t => t.time_point) });
-  }
+  // A board holds 1 to 6 frames (owner decision 2026-11-11): no fixed size, and no rule that a trailer pick fills a board.
   const broken_beat = [];
   if (Array.isArray(bi.skipped) && bi.skipped.length > 0) {
     broken_beat.push(`Skipped in-scene time points inside board ${bi.node ?? ''}: ${bi.skipped.map(s => s.time_point).join(', ')}`);
@@ -287,7 +276,7 @@ export function inspectBoardManifest(bi) {
       board: bi.node ?? null,
       role: bi.pick?.role ?? null,
       reason: bi.pick?.reason ?? null,
-      cells_filled: `${tps.length}/4`,
+      frames: tps.length,
       cells: tps.map((t, i) => ({
         cell: i + 1,
         time_point: t.time_point,
@@ -295,15 +284,12 @@ export function inspectBoardManifest(bi) {
       })),
     };
   }
-  const underfilled_warning = underfilled.length ? [`${bi.node ?? ''} has ${tps.length} of 4 cells`] : [];
-  if (broken_beat.length > 0 || unexplained_jump.length > 0 || underfilled_warning.length > 0) {
+  if (broken_beat.length > 0 || unexplained_jump.length > 0) {
     out.board_warnings = {
       ...(broken_beat.length > 0 ? { broken_beat_warning: broken_beat } : {}),
       ...(unexplained_jump.length > 0 ? { unexplained_jump_warning: unexplained_jump } : {}),
-      ...(underfilled_warning.length > 0 ? { underfilled_warning } : {}),
     };
   }
-  if (underfilled.length) out.warnings = underfilled;
   return out;
 }
 
@@ -432,7 +418,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   // The caller's include / exclude is applied here, before the video prompts: a clip the person did not select costs no model call.
   const unique = selected([...new Map(scoped.map(i => [i.key, i])).values()], { include, exclude });
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
-  // A storyboards wave is held at the gate before any card: every board's cast has its sheet or a skip, and trailer boards are 4/4 cells.
+  // A storyboards wave carries advisory warnings per board: a cast member without a sheet or a skip, and arrangement notes. A board of 1 to 6 frames is never held for its size.
   if (wave === 'storyboards') {
     for (let i = 0; i < unique.length; i++) {
       const bi = await ctx.storyAtom.boardInputs(ctx.owner, { project_id, workspace_id, time_point: unique[i].time_point ?? unique[i].node });

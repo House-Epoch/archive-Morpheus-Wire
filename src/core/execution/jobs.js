@@ -55,6 +55,15 @@ export function finalPromptOf(spec) {
   return spec.native?.engine === 'higgsfield' ? seedancePrompt(value) : value;
 }
 
+// What to do about a failed job, in plain words, for the codes that have a known fix.
+export const AUTH_FAILED = 'native_provider_auth_failed';
+export const authFix = d => 'The Morpheus Wallet key for ' + (d?.engine === 'higgsfield' ? 'video (Higgsfield, HIGGSFIELD_API_KEY)' : 'images (Replicate, REPLICATE_API_TOKEN)') +
+  ' was rejected' + (d?.status ? ' (HTTP ' + d.status + ')' : '') + ': the server key is invalid or expired. Nothing was made. Fix: the Morpheus Wire operator replaces that key on the server; ' +
+  'meanwhile prepare the item again with provider higgsfield if the person has connected a Higgsfield account.';
+const ERROR_FIX = { [AUTH_FAILED]: authFix };
+// The stored error code of a provider refusal with no job id: a rejected server key keeps its own code; any other is provider_reported_error.
+export const refusalCodeOf = response => (payloadOf(response)?.error === AUTH_FAILED ? AUTH_FAILED : 'provider_reported_error');
+
 export function jobView(job) {
   return {
     kind: 'morpheus.provider_job/v2', final_prompt: finalPromptOf(job.spec), job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
@@ -64,6 +73,7 @@ export function jobView(job) {
     output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
+    ...(ERROR_FIX[job.error_code] ? { error_fix: ERROR_FIX[job.error_code](payloadOf(job.response)) } : {}),
     // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
     provider_reported_amount: providerReportedAmount(job.response),
     // What the dispatch itself reported (a prompt cut to the model's limit on a job prepared before the prepare-time warning existed).
@@ -715,7 +725,8 @@ export async function collectProviderJob(ctx, p) {
   const receipt = replicate ? payloadOf(job.response) : null;
   const ids = replicate ? (isPredictionId(receipt?.job_id) ? [receipt.job_id] : []) : receiptJobIds(job.response).slice(0, io.maxJobs);
   if (!ids.length) {
-    if (job.response?.isError) return failedAtProvider(ctx, p, job, 'provider_reported_error');
+    // A rejected server key is named (with its fix in error_fix); any other provider refusal stays provider_reported_error.
+    if (job.response?.isError) return failedAtProvider(ctx, p, job, refusalCodeOf(job.response));
     throw fail('provider_receipt_unrecognized', 502);
   }
   // A Replicate prediction is read with GET /v1/predictions/{id} (reads only); everything else with the provider's own status tool.

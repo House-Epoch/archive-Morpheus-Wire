@@ -12,7 +12,7 @@ const CUT = { turnaround: 'g' + GUIDES.cast_turnaround.sha256.slice(0, 8), story
 import { mp4Info } from './assembly.js';
 import { boardInputOrder } from '../prompts/presets.js';
 import { GUIDES } from './guides.js';
-import { BOARD_CELLS } from '../execution/routes.js';
+import { DEFAULT_BOARD_FRAMES } from '../execution/routes.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -46,14 +46,14 @@ export async function storeDerived(ctx, project_id, { bytes, mime_type = 'image/
   return slot.media_id;
 }
 
-// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to 4 consecutive (2×2 cells, Nik 2026-10-31) workspace time points, split where the
-// location changes. A sublocation stays on its parent location's board (parent_location names the parent).
-export function splitBoards(timePoints) {
+// ONE LOCATION PER BOARD (03 §8, decided with Nik): boards of up to `size` consecutive workspace time points (1 to 6 frames, default 4),
+// split where the location changes. A sublocation stays on its parent location's board (parent_location names the parent).
+export function splitBoards(timePoints, size = DEFAULT_BOARD_FRAMES) {
   const boards = [];
   let current = null;
   for (const tp of timePoints) {
     const where = tp.parent_location || tp.location || null;
-    if (!current || current.time_points.length === BOARD_CELLS || current.location !== where) boards.push(current = { location: where, time_points: [] });
+    if (!current || current.time_points.length === size || current.location !== where) boards.push(current = { location: where, time_points: [] });
     current.time_points.push(tp.time_point);
   }
   return boards.map((b, i) => ({ board: i + 1, ...b }));
