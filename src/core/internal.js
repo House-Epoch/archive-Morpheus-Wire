@@ -4,6 +4,7 @@ import { coded, UNIT } from './execution/waves.js';
 import { tablePrice } from './execution/routes.js';
 import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
+import { providerSelection } from './execution/native.js';
 import { isUserId, jobId, projectId, waveId, workspaceId } from './ids.js';
 import { withPress } from './press.js';
 import { USER_HEADER, serviceAuth } from './story-atom.js';
@@ -78,7 +79,9 @@ export function internalRoutes(app, deps) {
     return p.action==='catalog' ? nativeMediaCatalog(p.scopes)
       : callNativeMedia(deps,{owner:res.locals.owner,scopes:p.scopes,selectedProvider:p.selected_provider??null},p.name,p.arguments);
   }));
-  app.get('/internal/providers', serviceAuth(config), run((_req,res) => deps.providers.list(res.locals.owner)));
+  // Story Atom's list_media_providers (bridge.mjs mediaRead '/internal/providers'): the connections, plus what a job runs on when the call
+  // names no provider (selected_provider, selected_in_account, selection_error), from the same code as this service's own list_media_providers.
+  app.get('/internal/providers', serviceAuth(config), run(async (_req,res) => ({ ...await deps.providers.list(res.locals.owner), ...await providerSelection(ctxFor(res)) })));
   app.post('/internal/rebase_choices', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = rebasePress.parse(req.body);
     return withPress(ctx, { action: 'rebase', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, () => rebaseChoices(ctx, p, { pressed: true }));

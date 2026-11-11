@@ -1,6 +1,6 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
-import { WALLET, accountProvider } from '../execution/native.js';
+import { WALLET, providerSelection } from '../execution/native.js';
 import { styleImportTool } from '../execution/host-style-import.js';
 import { explorationImportTool, refuseSafetyMark } from '../execution/exploration-import.js';
 import { checkImage } from '../execution/provider-output.js';
@@ -70,12 +70,11 @@ export const mediaTools = [
       }
       const on = providers.filter(p => p.connected).map(p => p.name);
       // The provider a job runs on when the call names none (D2): the one selected in the person's account, else the Wallet.
-      let chosen = null, selection_error = null;
-      try { chosen = ctx.selectedProvider ?? await accountProvider(ctx); } catch (e) { selection_error = e.message; }
-      const selected = chosen ?? WALLET;
-      const selectedLine = 'Jobs run on ' + (selected === WALLET ? 'the Morpheus Wallet (hosted routes)' : selected) + (chosen ? ' (selected in the account)' : ' (no account selection)') + '; name morpheus_wallet or a connected provider to override.';
+      const selection = await providerSelection(ctx);
+      const selected = selection.selected_provider;
+      const selectedLine = 'Jobs run on ' + (selected === WALLET ? 'the Morpheus Wallet (hosted routes)' : selected) + (selection.selected_in_account ? ' (selected in the account)' : ' (no account selection)') + '; name morpheus_wallet or a connected provider to override.';
       return {
-        data: { providers, selected_provider: selected, selected_in_account: chosen !== null, ...(selection_error ? { selection_error } : {}), connect_at: (ctx.config.homepage || ctx.config.issuer) + '/#/connectors?tab=media' },
+        data: { providers, ...selection, connect_at: (ctx.config.homepage || ctx.config.issuer) + '/#/connectors?tab=media' },
         summary: (on.length ? 'Connected: ' + on.join(', ') + '. ' : 'No media providers connected yet. Connect them on the Morpheus Wire Connectors page. ') + selectedLine,
       };
     },

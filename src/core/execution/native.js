@@ -41,6 +41,14 @@ export async function accountProvider(ctx) {
   const payer = typeof ctx?.repo?.accountProvider === 'function' ? await ctx.repo.accountProvider(ctx.owner) : null;
   return payer === 'wallet' ? WALLET : payer === 'higgsfield' || payer === 'runway' ? payer : null;
 }
+// What a job runs on when the call names no provider, as readers see it: list_media_providers and GET /internal/providers (the read
+// Story Atom's list_media_providers serves) both answer from here, so the two cannot disagree. A failed read of the account's selection
+// is reported as selection_error beside the Wallet default, never thrown, so the connections still read.
+export async function providerSelection(ctx) {
+  let chosen = null, selection_error = null;
+  try { chosen = ctx?.selectedProvider ?? await accountProvider(ctx); } catch (e) { selection_error = e.message; }
+  return { selected_provider: chosen ?? WALLET, selected_in_account: chosen !== null, ...(selection_error ? { selection_error } : {}) };
+}
 // THE route choice (owner decision 2026-11-11, D2). The provider is, in order: the one the call names; else the one a caller passed as the
 // account's selection (ctx.selectedProvider, from /internal/native_media selected_provider); else the one currently selected in the person's
 // account, read here (accountProvider); else the Wallet.
