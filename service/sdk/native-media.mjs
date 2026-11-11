@@ -53,7 +53,6 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "generate_all",
   "request_image_edit",
   "send_graph_note",
-  "assemble_workspace",
   "export_comic_bundle",
   "plan_timeline_edit",
   "render_timeline_edit",
@@ -65,12 +64,25 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "custom_world",
   "custom_scene"
 ]);
+// Native names this SDK does not offer to outside hosts under the morpheus_ prefix, and the offered tool that does the job:
+// five have an unprefixed bridge tool of the same name; Morpheus's own policy, doctrine and contract readers are replaced by the
+// one contract, get_workflow_contract. The bridge still calls them internally (get_skill reads Morpheus skills through them).
+export const NATIVE_REPLACED=Object.freeze({get_skill:'get_skill',list_media:'list_media',list_node_media:'list_node_media',
+  list_media_providers:'list_media_providers',get_media_delivery:'get_media_delivery',get_agent_policy:'get_workflow_contract',
+  get_stage_doctrine:'get_workflow_contract',list_workflow_instructions:'get_workflow_contract',read_workflow_instruction:'get_workflow_contract',
+  get_workflow_contract:'get_workflow_contract'});
+const REPLACED_RE=new RegExp('\\b(?:morpheus_)?('+Object.keys(NATIVE_REPLACED).filter(n=>NATIVE_REPLACED[n]!==n).join('|')+')\\b|\\bmorpheus_('+Object.keys(NATIVE_REPLACED).join('|')+')\\b','g');
+// Points a native description at the tool an outside host can call instead of a replaced native name.
+export const toOfferedNames=text=>String(text??'').replace(REPLACED_RE,(_,a,b)=>NATIVE_REPLACED[a||b]);
+// Owner decision 2026-11-11 (D2): the provider is whatever the person has selected in their account; they may choose among their
+// connected providers or the Morpheus Wallet.
+export const PROVIDER_NOTE='The provider argument is optional: leave it out and the provider selected in the person\'s account is used; pass one only when the person chooses among their connected providers or the Morpheus Wallet.';
 // Accuracy notes appended to the native description for tools whose use depends on this SDK's flow. Text only.
 export const NATIVE_NOTES=Object.freeze({
   get_media_delivery:' Delivers a saved image or video clip: the MCP App view renders the contained picture or video player inline, and display.link_markdown provides the plain clickable link (use display.link_markdown on Claude and for all videos; use display.markdown on ChatGPT for images; never wrap URLs in <...>).',
-  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and link it as the media_style node role style_ref only after the person confirms. No provider argument is needed: native routes are the default.',
-  generate_all:' One call that plans the whole production with a single frozen price and returns a wave handle. Approve that wave_id through story_atom_approval (present then confirm, or approve when the person delegated it in chat). No provider argument is needed.',
-  prepare_provider_job:' The provider argument is optional: leave it out and the native route is used (Seedance for clips). Name a provider only when the person asks for one.',
+  generate_style_reference:' Makes the style reference picture from the confirmed story; show it to the person (on ChatGPT use display.markdown; on Claude use display.link_markdown since the MCP App view renders the picture) and link it as the media_style node role style_ref only after the person confirms. '+PROVIDER_NOTE,
+  generate_all:' One call that plans every missing cast, place and board picture and returns a wave handle. Start that wave_id with story_atom_approval approve. '+PROVIDER_NOTE,
+  prepare_provider_job:' '+PROVIDER_NOTE,
   custom_world:' Optional: regular runs build worlds on their own. Send the newest session back with each reply; the image blocks are the pictures to check.',
   custom_scene:' Optional: regular runs stage scenes on their own. Send the newest session back with each reply; the image blocks are the snapshots to check.',
   explore_image:' Makes one exploration picture from words on the service image route (no host upload, free to the person) and returns a media id. Show it to the person (display.markdown on ChatGPT, display.link_markdown on Claude); the one the person picks goes to morpheus_import_exploration_image or morpheus_link_node_media.',
@@ -81,7 +93,7 @@ export const NATIVE_NOTES=Object.freeze({
 const allow=new Set(NATIVE_MEDIA_NAMES);
 const PREFIX='morpheus_';
 export const APPROVAL_RECOVERY_GUIDANCE='After uncertain delivery, read status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery forward the unchanged saved decision again. Ambiguous delivery and consumed grants cannot be retried; retry_delivery never records new person evidence or submits provider work.';
-const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (text only: it returns the items and the price). Saved waves support story_atom_approval present/confirm/status/retry_delivery, and approve in one call when the person delegated approval in the chat (delegated_in_chat:true). Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
+const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Start a wave or job with story_atom_approval approve; nothing waits on a price or a button. story_atom_approve is a text preview, and present/confirm/status is an optional way to ask the person first. '+APPROVAL_RECOVERY_GUIDANCE;
 // Non-text MCP content blocks Morpheus Wire returns beside its data (pictures, links) cross unchanged; text stays in data/summary.
 const PASS_BLOCKS=new Set(['image','resource_link','resource']);
 const blocksOf=content=>Array.isArray(content)?content.filter(b=>b&&typeof b==='object'&&PASS_BLOCKS.has(b.type)&&(b.type!=='image'||(typeof b.data==='string'&&typeof b.mimeType==='string'))):[];
@@ -95,7 +107,7 @@ const fail=code=>{throw Object.assign(Error(code),{code});};
 // whole production: every cast member, place and board, and its price), so they get minutes; quick reads keep a short wait.
 // A wait that runs out is MORPHEUS_TIMEOUT: Morpheus may still be working, so the caller reads the saved outcome before retrying.
 export const LONG_MEDIA_OPS=Object.freeze(new Set(['generate_all','plan_boards','plan_trailer','compose_board_sheets','compose_director_board','compose_style_sheet',
-  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene','assemble_workspace','export_comic_bundle','render_timeline_edit']));
+  'prepare_style_transfer','generate_style_reference','request_wave_approval','prepare_wave_item','prepare_provider_job','explore_image','custom_world','custom_scene','start_assembly','export_comic_bundle','render_timeline_edit']));
 export const mediaTimeoutMs=body=>body?.action==='catalog'?5000:body?.name==='import_audio'?45000:LONG_MEDIA_OPS.has(body?.name)?300000:20000;
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
@@ -271,5 +283,5 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     return {result,tool,nativeData:out.data,blocks};
   }
-  return {catalog,invoke,status:()=>({...health,...(lastRequest?{last_request:{...lastRequest}}:{})}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
+  return {catalog,invoke,status:()=>({...health,...(lastRequest?{last_request:{...lastRequest}}:{})}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,NATIVE_REPLACED[name]||PREFIX+name])),...health})};
 }

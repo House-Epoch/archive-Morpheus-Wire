@@ -45,7 +45,7 @@ export function buildWorkspaceForm({ timePoints = null, mediaStyles = null, stor
         output_guides: storyMap.output_guides,
       },
     } : {}),
-    how: 'One entry per workspace. Select time points in 1..N beat picks or 4-cell board units (see story_map.board_candidates). To change one, give workspace (its id) and the fields to change. Code builds every id.',
+    how: 'One entry per workspace. Select time points in picks; one board holds 1 to 6 consecutive time points in one place (see story_map.board_candidates). To change one, give workspace (its id) and the fields to change. Code builds every id.',
   };
 }
 

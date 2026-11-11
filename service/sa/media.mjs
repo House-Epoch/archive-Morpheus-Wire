@@ -51,7 +51,11 @@ export function locationSlot(row, role) {
   return ['location_draft', 'location_final'].find(s => cur.some(l => l.slot === s && l.stale))
     ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
 }
-export const BOARD_SIZE = 4;
+// A board holds 1 to MAX_BOARD_FRAMES frames (owner decision 2026-11-11), made one at a time. DEFAULT_BOARD_FRAMES is only the
+// length of the default cover when nothing was picked; it is not a rule and a pick of any length 1..6 is one board.
+export const MAX_BOARD_FRAMES = 6;
+export const DEFAULT_BOARD_FRAMES = 4;
+export const BOARD_FRAMES = Object.freeze({ min: 1, default: DEFAULT_BOARD_FRAMES, max: MAX_BOARD_FRAMES });
 
 // THE SHEET FIELD (EJ 2026-10-26): a cast member either has its full sheet or is explicitly skipped. fields.sheet holds the media id
 // of the sheet's front piece (written here when that piece is linked) or "skip" (the person's choice, written through the form). Any
@@ -202,7 +206,8 @@ export function topLocation(id, byId) {
 }
 
 /**
- * Boards: 4 consecutive workspace time points, split at a location change (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place.
+ * Boards: consecutive workspace time points (default cover DEFAULT_BOARD_FRAMES, never more than MAX_BOARD_FRAMES), split at a location change
+ * (one location per board, rule 16) or an arrangement pick boundary. A pick is never split by place; a pick longer than MAX_BOARD_FRAMES is split by length.
  * A time point with no location stays with the board before it. Returns [[time point ids], ...].
  */
 export function boardsOf(order, timePoints, locations, arrangement = null, nodes = []) {
@@ -224,7 +229,7 @@ export function boardsOf(order, timePoints, locations, arrangement = null, nodes
     const pickId = pickOfTp.get(id) || null, outfitSig = outfitSigAt(id);
     // Inside one pick the place does not split: the person confirmed that pick as one board, and its story_map candidate reads the resolved place, not each time point's stored one.
     const samePick = Boolean(pickId && pickId === curPickId);
-    if (cur.length && ((!samePick && cur.length === BOARD_SIZE) || (!samePick && place && curPlace && place !== curPlace) || (splitOnWardrobe && !samePick && outfitSig && curOutfitSig && outfitSig !== curOutfitSig) || (pickId && curPickId && pickId !== curPickId))) {
+    if (cur.length && (cur.length === MAX_BOARD_FRAMES || (!samePick && cur.length === DEFAULT_BOARD_FRAMES) || (!samePick && place && curPlace && place !== curPlace) || (splitOnWardrobe && !samePick && outfitSig && curOutfitSig && outfitSig !== curOutfitSig) || (pickId && curPickId && pickId !== curPickId))) {
       boards.push(cur);
       cur = [];
       curPlace = null;

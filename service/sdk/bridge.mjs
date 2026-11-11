@@ -2,7 +2,7 @@ import { itemName } from '../sa/approval-confirmation.mjs';
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {MEDIA_URI,MEDIA_HTML} from './media-widget.mjs';
 import {bootstrapUI} from './ui-bootstrap.mjs';
-import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
+import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE,NATIVE_REPLACED,toOfferedNames} from './native-media.mjs';
 import {decorateGraphMedia, decorateCastIdentities, applyAspectRatio, previewUrlOk} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -20,6 +20,7 @@ import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
 import { createHostInstructions } from './host-instructions.mjs';
 import { completeAnnotations } from '../sa/annotations.mjs';
+import { MAX_BOARD_FRAMES } from '../sa/media.mjs';
 // studio-operations reverse proxy removed: Story Atom and Morpheus Wire are the sole MCP authorities.
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -45,11 +46,23 @@ const aliases = [
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
   { name:'verify_workspace', description:'Read-only compatibility alias for get_connection_status. No graph or media changes.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_skill', description:'Read the active Story Atom skill, a Studio skill (skill="studio:<name>"), or a Morpheus Wire media skill (skill="morpheus_<name>" or skill="morpheus:list").', inputSchema:obj({skill:{type:'string'},name:{type:'string'},offset:{type:'integer'},limit:{type:'integer'},length:{type:'integer'}}) },
-  { name:'get_workflow_contract', description:'The canonical connection contract, full current Studio instructions and exact available MCP tool bindings.', inputSchema:obj() },
+  { name:'get_workflow_contract', description:'The one instruction contract for this connection: the production flow, rules and the exact tools you can call.', inputSchema:obj() },
   { name:'get_studio_skill', description:'Read one current Studio specialist skill without executing it. Use the Studio skill catalog from get_workflow_contract; MCP tool bindings still govern execution.', inputSchema:obj({name:{type:'string'}},['name']) },
   { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
 ].map(t => completeAnnotations({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
+// Studio tools that duplicate a Story Atom tool are never offered.
+const DUP_STUDIO=new Set(['studio_graph_find','studio_graph_node','studio_graph_window','studio_workspace','studio_states','studio_build_graph','studio_build_graph_status','studio_graph_note','studio_graph_edit','studio_add_source','studio_read_skill','studio_suggest_states','studio_make_references','studio_build_storyboard']);
+const FRAME_REVIEW_SDK=' On this connection it records intent only and rejects prepared job IDs.';
+// THE ONE TOOL LIST an outside host is offered: tools/list returns exactly this, and the contract (available_tools, bindings,
+// instruction text) is composed from the same list, so the two cannot drift. Native media tools that a bridge tool replaces
+// (NATIVE_REPLACED) are not offered, and native descriptions name the replacing tool.
+export function offeredTools(media=[],studio=[]){
+  const offeredMedia=media.filter(t=>!(t.name.startsWith('morpheus_')&&Object.hasOwn(NATIVE_REPLACED,t.name.slice(9))))
+    .map(t=>({...t,description:toOfferedNames(t.description)}));
+  return [...hostTools(null),...aliases,...offeredMedia,...studio.filter(t=>!DUP_STUDIO.has(t.name))].map(completeAnnotations)
+    .map(t=>t.name==='story_atom_frame_review'?{...t,description:t.description+FRAME_REVIEW_SDK}:t);
+}
 const MEDIA_WIDGET_TOOLS=new Set(['get_media_delivery','morpheus_get_media_delivery','list_media','list_node_media','morpheus_list_media','morpheus_list_node_media','morpheus_generate_style_reference','morpheus_explore_image','morpheus_compose_director_board','morpheus_compose_board_sheets','morpheus_compose_style_sheet','morpheus_review_results','morpheus_collect_provider_job','morpheus_read_assembly','morpheus_export_comic_bundle','morpheus_render_timeline_edit']);
 const error = code => Object.assign(new Error(code), { code });
 const DEV_WIDGET_PLACEHOLDER='<!doctype html><html><head><meta charset="utf-8"><title>Story Atom Graph Navigator (not built)</title></head>'
@@ -82,17 +95,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
         studioState={status:c.contract==='removed'?'removed':'available',contract:c.contract,source_commit:c.source_commit,tool_count:studio.length,api_operation_count:c.api_operations.length,handoffs:c.handoffs,verification:'catalog_discovery_only'};
       }catch{/* Original graph/media calls stay available if Studio is down. */}
     }
-    const policy=await hostInstructions.compose({skill:SKILL(),tools:[...hostTools(null),...aliases,...media,...studio]});
-    // Native media discovery is authoritative even when the optional Studio instruction source is not configured.
-    policy.media_tool_name_map=Object.fromEntries(media.filter(t=>t.name.startsWith('morpheus_')).map(t=>[t.name.slice(9),t.name]));
-    policy.text=policy.text.replace(/^Native media name map:.*$/m,'Native media name map: '+JSON.stringify(policy.media_tool_name_map));
-    if(studio.length){
-      const names=new Set(studio.map(t=>t.name));
-      for(const name of Object.keys(policy.studio_tool_map)) if(names.has('studio_'+name))policy.studio_tool_map[name]={status:'available',tools:['studio_'+name],authority:'same_studio_handler'};
-      policy.text=policy.text.replace(/^Studio operation map:.*$/m,'Studio operation map: '+JSON.stringify(policy.studio_tool_map)).replace(/^Do not substitute ordinary graph writes[^\n]*/m,'Studio operations now use the live studio_<name> tools, each with its original Studio arguments schema and the same backend execution context. Load skills with studio_skill action=load; execute only supported actions from its live schema. Use studio_get_capabilities for exact UI API operations, then studio_read_api or studio_write_api. Graph edits, pictures, field filling, review, editor and comic operations run the existing Studio handlers. Do not invent identifiers, person responses or completed results. Provider credentials remain in the account connection UI.')
-        .replace('Single-job and frame/rebase gates retain their own requirements.','Native single-job and frame/rebase gates retain their own requirements. Studio saved-image approvals use studio_action present/confirm/status with the exact canonical review and current person response.');
-      policy.text+='\n\nExternal Studio operator: tools prefixed studio_ run Web Studio operations without calling its chat model. The host supplies the conversation agent. studio_get_capabilities returns the current schemas and UI API operation catalog. Use project_id outside arguments to select the owned project, conversation_id for its saved workspace, and arguments for the unchanged Studio tool input. A tool result is not evidence that a later approval or render completed. Binary results include an expiring delivery_url. Approval/build/resume calls never pass through studio_write_api; use a supported frozen studio_action or the canonical Story Atom approval flow. Read status after an uncertain response; never repeat paid submission blindly.';
-    }
+    // Composed from the same offered list tools/list returns: the contract can only name tools the host can call.
+    const policy=await hostInstructions.compose({skill:SKILL(),tools:offeredTools(media,studio)});
     return {...policy,studio_operations:studioState};
   }
   // The token Story Atom sends to Morpheus Wire's /internal/*: SERVICE_TOKEN, or the local dev internal token (sa/dev-link.mjs).
@@ -378,7 +382,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
       case 'get_skill': { const sk=a.skill||a.name; if(sk==='studio:capabilities')return studioOperations.catalog(); if(sk==='studio:connection-check'){ const checks=[]; for(const operation of ['GET /studio-api/projects','GET /studio-api/providers','GET /studio-api/wallet']){try{const value=await studioOperations.invoke(who,'studio_read_api',{operation},token);checks.push({operation,status:'ok',result:value});}catch(e){checks.push({operation,status:'error',code:e.code||'STUDIO_CHECK_FAILED'});}}return {checks,mutations:false,generation:false};} if(typeof sk==='string'&&sk.startsWith('studio:'))return hostInstructions.readSkill(sk.slice(7)); if(typeof sk==='string'&&(sk==='morpheus'||sk==='morpheus:list'||sk.startsWith('morpheus_')||sk.startsWith('morpheus:'))){const mName=sk==='morpheus'||sk==='morpheus:list'?undefined:sk.startsWith('morpheus:')?(sk.slice(9).startsWith('morpheus_')?sk.slice(9):'morpheus_'+sk.slice(9)):sk; const len=a.length??a.limit; return invoke(who,'morpheus_get_skill',{...(mName?{name:mName}:{}),...(Number.isInteger(a.offset)?{offset:a.offset}:{}),...(Number.isInteger(len)?{length:len}:{})},token);} const policy=await instructionState(who),text=policy.text,offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length,studio_policy:policy.studio_policy};}
       case 'get_studio_skill':return hostInstructions.readSkill(a.name);
-      case 'get_workflow_contract':{ const policy=await instructionState(who);return {...build(env),skill:policy.text,studio_policy:policy.studio_policy,studio_skills:policy.studio_skills,available_tools:policy.available_tools,studio_tool_map:policy.studio_tool_map,studio_operations:policy.studio_operations,media_operations:{...nativeMedia.contract(),tool_name_map:policy.media_tool_name_map},approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery','approve'],delegated_approve:'approve = one call that approves the exact frozen wave when the person delegated approval in the chat (delegated_in_chat:true); nothing about the delegation is stored.',channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}};}
+      case 'get_workflow_contract':{ const policy=await instructionState(who);return {...build(env),skill:policy.text,studio_policy:policy.studio_policy,studio_skills:policy.studio_skills,available_tools:policy.available_tools,studio_tool_map:policy.studio_tool_map,studio_operations:policy.studio_operations,media_operations:{...nativeMedia.contract(),tool_name_map:policy.media_tool_name_map},approval_confirmation:{tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery','approve'],start:'approve = one call that starts the exact frozen wave or prepared job; the agent\'s own call or the person\'s yes in words is enough. present/confirm/status is optional.',channels:['chat','voice'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave',recovery_guidance:APPROVAL_RECOVERY_GUIDANCE},frame_review:{mode:'intent_only',max_frames:MAX_BOARD_FRAMES,guidance:'Records keep/edit/regenerate intent for the frames of one board (1 to '+MAX_BOARD_FRAMES+'); starts nothing and rejects prepared job IDs. A regenerate is its own job, started with story_atom_approval approve. Honor the person\'s requested scope and pauses.'}};}
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
@@ -413,11 +417,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret,log=rec=
         else if(m.method==='tools/list'){
           let media=[],studio=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
           try{studio=await studioOperations.toolCatalog();}catch{/* Studio outage never hides the graph tools. */}
-          const dupMorpheus=new Set(['morpheus_get_agent_policy','morpheus_get_skill','morpheus_get_stage_doctrine','morpheus_list_workflow_instructions','morpheus_read_workflow_instruction','morpheus_list_media_providers','morpheus_list_media','morpheus_list_node_media','morpheus_get_media_delivery']);
-          const dupStudio=new Set(['studio_graph_find','studio_graph_node','studio_graph_window','studio_workspace','studio_states','studio_build_graph','studio_build_graph_status','studio_graph_note','studio_graph_edit','studio_add_source','studio_read_skill','studio_suggest_states','studio_make_references','studio_build_storyboard']);
-          const cleanMedia=media.filter(t=>!dupMorpheus.has(t.name));
-          const cleanStudio=studio.filter(t=>!dupStudio.has(t.name));
-          result({tools:[...hostTools(null),...aliases,...cleanMedia,...cleanStudio].map(completeAnnotations).map(t=>MEDIA_WIDGET_TOOLS.has(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Honor the person’s current requested scope, explicit stop-before-video instructions and pauses; this frame review grants no video or output approval."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:offeredTools(media,studio).map(t=>MEDIA_WIDGET_TOOLS.has(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':MEDIA_URI,'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:MEDIA_URI}}}:['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html;profile=mcp-app'},{uri:MEDIA_URI,name:'Saved project media',mimeType:'text/html;profile=mcp-app'}]});
         else if(m.method==='resources/read'){

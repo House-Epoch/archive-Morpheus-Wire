@@ -104,7 +104,7 @@ async function forwardDecision(ctx,user,a,reserved,w){
   }
 }
 // The person delegated approval in the chat; the agent approves the exact frozen wave in one call. Nothing about the
-// delegation is stored here (no presentation row, no evidence): the chat holds it. Returns the frozen price and items.
+// delegation is stored here (no presentation row, no evidence): the chat holds it. Returns the items and the estimate when one is known.
 async function directApproval(ctx,user,a,w){
   // No price approval and no chat delegation are required (owner decision 2026-11-09): the agent starts the frozen wave.
   const binding=bindingOf(w);
@@ -178,7 +178,7 @@ export async function conversationApproval(ctx,user,a){
     const ids=[...new Set(w.items.map(i=>i.node).filter(x=>typeof x==='string'))].slice(0,25);
     const names=new Map((ids.length?await ctx.store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(n=>[n.id,n.name]));
     const items=w.items.map((i,index)=>({label:itemName(i,names,index)+' · '+String(i.slot||'media').replaceAll('_',' '),credits:Number.isFinite(Number(i.credits))&&i.credits!==null&&i.credits!==''?Number(i.credits):null}));
-    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages (one price)'})[w.wave]||'Media';
+    const title=({references:'References',cover:'Project cover',storyboards:'Storyboards',output:'Output media',clip:'Clips',rebuild:'Rebuild stale media',all:'All stages'})[w.wave]||'Media';
     const cost=binding.estimate_credits===null?'':', estimated '+binding.estimate_credits+' Higgsfield credits';
     const question=title+' for '+ws.name+' in '+project.name+': '+items.length+' items'+cost+'. Shall I start this batch? Say yes to start or no to hold it. This covers only this frozen batch.';
     const result={user_id:user,binding,presentation_id:id+'.'+randomBytes(12).toString('hex'),presented_at:instant(now),expires_at:instant(now+PRESENTATION_TTL_MS),question,items,decision:null,outcome:'awaiting_person'};

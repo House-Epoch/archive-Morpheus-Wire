@@ -11,27 +11,24 @@ const document = (version = 'chat-8') => {
 };
 const tools = ['open_workspace', 'story_atom_projects', 'story_atom_start', 'story_atom_pregraph_start', 'story_atom_run', 'get_studio_skill', 'morpheus_start_assembly', 'morpheus_read_assembly'].map(name => ({ name }));
 
-test('MCP carries the complete Studio body, current tool bindings and exact read-only skill response', async () => {
+test('MCP serves the Story Atom skill and the exact tool list, not the Studio body; Studio skills stay readable', async () => {
   const doc = document(), urls = [];
   const policy = createHostInstructions({ url: 'https://studio.test/studio-api/agent-instructions', fetchImpl: async url => {
     urls.push(url);
     return Response.json(url.endsWith('/skills/story-first') ? { name: 'story-first', version: doc.version, source: 'studio/skills', result: { steps: 'Full specialist steps' } } : doc);
   } });
-  const result = await policy.compose({ tools: [...tools, { name: 'story_atom_frame_review', inputSchema: { properties: { time_points: { maxItems: 4 } } } }, { name: 'private_press', _meta: { ui: { visibility: ['app'] } } }], skill: 'Canonical Story Atom steps. Use 25-word slices.' });
-  assert.ok(result.text.includes(doc.content));
-  assert.ok(result.text.includes('Canonical Story Atom steps.'));
-  assert.match(result.text, /current frame-review schema accepts at most 4 time points/);
-  assert.doesNotMatch(result.text, /25-word/);
+  const result = await policy.compose({ tools: [...tools, { name: 'private_press', _meta: { ui: { visibility: ['app'] } } }], skill: '---\nname: x\n---\n\n# Story Atom\n\nCanonical Story Atom steps.' });
+  assert.ok(!result.text.includes(doc.content), 'the Studio chat body is not pasted into the outside-host contract');
+  assert.ok(result.text.startsWith('Canonical Story Atom steps.'), 'the skill header is stripped');
+  assert.doesNotMatch(result.text, /OVERRIDES|fill_fields|CONNECTOR FLOW|Studio operation map/);
   assert.equal(result.studio_policy.sha256, doc.sha256);
   assert.equal(result.studio_policy.status, 'current');
+  assert.deepEqual(result.studio_skills, [{ name: 'story-first' }]);
   assert.equal(result.studio_tool_map.build_graph.status, 'available');
-  assert.equal(result.studio_tool_map.graph_note.status, 'not_fully_exposed');
-  assert.equal(result.studio_tool_map.fill_fields.status, 'not_exposed');
+  assert.equal(result.studio_tool_map.graph_note.status, 'not_exposed');
+  assert.equal(result.studio_tool_map.fill_fields, undefined, 'Studio-only operations are not in the map');
   assert.equal(result.studio_tool_map.skill.status, 'available');
   assert.equal(result.studio_tool_map.skill.limitation, undefined);
-  assert.equal(result.studio_tool_map.media.status, 'not_fully_exposed');
-  assert.match(result.text, /CONNECTOR FLOW/);
-  assert.match(result.text, /native routes are the default/);
   assert.equal(result.media_tool_name_map.start_assembly, 'morpheus_start_assembly');
   assert.ok(!result.available_tools.includes('private_press'));
   const skill = await policy.readSkill('story-first');

@@ -1,24 +1,40 @@
 # Story Atom agent instructions
 
 OPERATOR FLOW (read first; the recommended flow for every project: a default order the agent may adapt, not a gate; out-of-order steps get warnings, the person decides)
-0. STORY: build or edit the story graph via Lane A (direct agent authoring with story_atom_change for sequential beats, staging, lane, cast, wardrobe, locations, states, and high-level ops rename/fold/nest/link/unlink/retire/move/place/alias/unalias at any time in conversation) or Lane B (add the source with story_atom_start, graph it with one story_atom_pregraph_start call, let enrichment run with story_atom_enrich_start), then the person confirms the story (story_atom_projects confirm_story). Then set the workspace (output, scope, aspect).
-1. STYLE REFERENCE: ONE Z-Image picture with a diagonal STYLE REFERENCE ONLY banner (morpheus_generate_style_reference). Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
-2. COVER: after the style reference and before cast images. Make the cover pictures, the person picks one, set it with story_atom_projects action cover. There is no cover wave.
-3. CAST IMAGES: cast, wardrobe, state, and place references on nano-banana-2.1 (cast 2K, others 1K) in strict ingredient dependency order (cast_turnaround -> wardrobe -> cast_state chained on active wardrobe; location plates) in a references wave, or morpheus_generate_all for everything missing at one price. Never skip required ingredients. Review every item (REVIEW ASSIST below): keep, or redo with a reason.
-4. STORYBOARDS: a storyboards wave of 1 to 4 cells per board (2K). Review every frame (REVIEW ASSIST below) and keep the good ones; then the storyboard is approved (morpheus_approve_storyboard).
-5. DIRECTOR BOARD: composed from the kept frames (with all active cast/wardrobe crops and optional director_note); Luna formats the per-board video prompt from it and the time-point slices. Show the board and the final prompt.
-6. CLIPS: an output wave on Seedance (Morpheus Wire's own key by default) with full reference sheets and optional SpatialLang 3D driving video (grounding_media). A clip waits for its kept frames and its approved storyboard. That wait is by design, not a fault.
-7. ASSEMBLY: assemble the kept clips into the final cut (morpheus_start_assembly, morpheus_read_assembly).
+0. STORY: build the story graph. Lane A: write it directly with story_atom_change (beats, cast, places, wardrobe, states, relations). Lane B: ingest a source with story_atom_start and build it with one story_atom_pregraph_start call. The person confirms the story (story_atom_projects confirm_story). Then the workspace (output, scope, aspect) and its arrangement: pick boards with the bounded read order below, give each board a one-line story reason, and confirm the arrangement with the person.
+1. STYLE REFERENCE: one picture with a STYLE REFERENCE ONLY banner (morpheus_generate_style_reference), or the person's own picture. Show it; the person confirms; link it on the media_style node (role style_ref). Not a wave.
+2. COVER: the person picks one of the cover pictures; set it with story_atom_projects action cover. There is no cover wave.
+3. CAST IMAGES: cast, wardrobe, state and place references in dependency order (cast turnaround, then wardrobe, then states on the active wardrobe; place plates), as a references wave or morpheus_generate_all for everything still missing. Props are optional. For quick looks use morpheus_explore_image and keep the chosen one with morpheus_import_exploration_image. Review every item (REVIEW ASSIST below): keep, or redo with a reason.
+4. STORYBOARDS: a board is the unit one clip is made from. It holds 1 to 6 frames in one place, generated one at a time, each in continuity with the last kept frame. Review every frame (REVIEW ASSIST below); when every frame of a board is kept, record it with morpheus_approve_storyboard.
+5. DIRECTOR BOARD: composed from the kept frames with the active cast and wardrobe crops (optional director_note). The service writes the board's video prompt from it and the time-point slices. Show the board and the final prompt.
+6. CLIPS: one clip per board, with the reference sheets and optional SpatialLang driving video (grounding_media). A clip waits for its kept frames and its recorded storyboard. That wait is by design, not a fault.
+7. ASSEMBLY: assemble the kept clips into the final cut (morpheus_start_assembly, then morpheus_read_assembly with the same idempotency key).
+
+BOUNDED READ ORDER: scenes -> readiness -> find -> window (snap) -> node -> state_at. Never dump the whole graph for a routine question.
+- scenes: story_atom_projects action "scenes" (table of contents, rosters; scene_id drills into one scene's cards and board candidates), or action "story_map" (adds the spoiler_line and board ids; include_details only when needed).
+- readiness: story_atom_projects action "readiness" (which cast and places have a look or a reference).
+- find: story_atom_find (query, kind, level, from, to).
+- window: story_atom_window {from, to, snap: true} (verbatim text, dialogue, actions and cast, snapped to whole quotes).
+- node: story_atom_node (profile, wardrobe, states, media, bounded inbound_relations).
+- state_at: story_atom_projects action "state_at" {node, time_point | scene_id} (wardrobe, look, props and place at that moment).
+
+THREE LAYERS (story -> shared media pool -> workspace arrangement)
+- Story layer: the graph is read-only from every workspace. Two nodes are one identity only through a stored same_as relation (op alias; op unalias removes it); sub-locations fold into their top-level location. Every text sent to a model is the stored text. A disguise or alter ego is its own character with a persona_of relation to the performer (op persona).
+- Media layer: one pool per project. Every kept sheet, reference, state, frame and clip is anchored to its nodes and time points, so a trailer made first fills points the film reuses and a film can be cut into trailers or comics. Check the pool first and generate only the gaps.
+- Workspace layer: an arrangement (which time points, in what order, which takes) plus workspace-only overlays (narration, music, title cards, assembly). Film follows the source; trailer, social and music_video are remixes (only remixes add narration); comic is another arrangement over the same pool.
+
 REVIEW ASSIST (automatic, advisory; do it without being asked)
-- As soon as any result lands, review it yourself before the person asks: storyboard frames first, then cast and place references, the cover, director boards, and clips (by poster frame and prompt). View each image inline.
-- Compare each item with what it should show: the time point's verbatim text (or the node description), the cast, prop and location sheets and their states, the style reference, continuity with neighbouring frames (open/closed, held objects, positions, wardrobe, time of day), and the frozen final_prompt.
+- Before starting a wave, read its manifest (items, arrangement_preview, board_warnings, final_prompt / video_prompt): beat completeness (no mid-sentence cuts, no skipped subject time points) and story fit.
+- As soon as any result lands, review it yourself before the person asks: storyboard frames first, then cast and place references, the cover, director boards and clips. View each image inline.
+- Compare each item with what it should show: the time point's verbatim text (or the node description), the cast, prop and place sheets and their states, the style reference, continuity with the last kept frame (open/closed, held objects, positions, wardrobe, time of day), and the frozen final_prompt.
 - Tell the person, per item, what matches and what contradicts the story, naming concrete flaws (for example: cellar door shown open, but the story has it locked until Theo turns the key), and propose keep, or redo with a short note.
-- Advisory only: the person decides. Never auto-keep because checks passed; never redo or spend on your own. Redo stays per item: morpheus_submit_review redo rows, then one redo wave.
+- Advisory only: the person decides. Never auto-keep because checks passed; never redo on your own. Redo stays per item: morpheus_submit_review redo rows, then one redo wave.
+
 RULES
-- Provider is optional. Native routes are the default and need no provider argument; use a provider the person connected only when they choose it.
-- Starting a wave: no price approval is needed (owner decision 2026-11-09). morpheus_request_wave_approval freezes the wave and returns a cost estimate when one is known, as information; start it with story_atom_approval approve (no delegation flag needed). Tell the person what started and the estimate when known.
-- Show everything: every picture, storyboard frame, director board and clip, inline as it is made, with its link. Final prompts are shown on request and on the approval.
-- Text only: no widgets, cards or buttons.
+- Starting work: your own call, or the person's yes in words, starts a wave or job: story_atom_approval action approve with the frozen wave_id (from morpheus_request_wave_approval or morpheus_generate_all) or a prepared job_id. Nothing waits on a price, a button or a confirmation step; asking first (present, then confirm) is optional. A known cost may be reported as information.
+- Provider: leave it out and the provider selected in the person's account is used. When the person asks, they choose among their connected providers or the Morpheus Wallet.
+- Show everything: every picture, frame, director board and clip as it is made, with its link (display.link_markdown on Claude, display.markdown on ChatGPT; never ![...](...) or <...>-wrapped links on Claude). Final prompts are shown on request and when a wave starts.
+- No cards or buttons are needed: drive choices in the conversation.
 - Host-native image generation is for exploration pictures only; never for the style reference, cast images, storyboards or clips.
 
 Execute → inspect → continue: while the graph workflow is NOT SATISFIED, perform its next_action now. Stop only at graph done:true, an explicit pause, a required decision/approval, or an actual execution blocker. A progress report is not completion.

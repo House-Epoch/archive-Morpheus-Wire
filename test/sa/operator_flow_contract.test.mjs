@@ -51,7 +51,7 @@ test('surface A: initialize instructions, served skill and reinforcement', async
   assertClean(REINFORCEMENT, 'reinforcement');
 });
 
-test('surface B: composed host text puts the flow first, overrides the Studio body, and is clean', async () => {
+test('surface B: composed host text puts the one flow first, carries no Studio body or override preamble, and is clean', async () => {
   const body = ['Studio body.', 'You never approve.', 'Do not show frame sheets.'];
   const studio = { id: 'storyhouse.studio-agent-instructions', version: 'v1', source: 'studio', source_commit: 'c',
     prompts: { conversation: body[0], opening: body[1], final_reply: body[2] }, content: body.join('\n'),
@@ -63,11 +63,15 @@ test('surface B: composed host text puts the flow first, overrides the Studio bo
   assertFlow(text, 'surface B');
   assertReviewAssist(text, 'surface B');
   assertClean(text, 'surface B');
-  assert.match(text, /OVERRIDES FOR OUTSIDE HOSTS/);
-  assert.match(text, /delegated_in_chat:true/);
-  assert.match(text, /^Do not substitute ordinary graph writes/m);
-  assert.ok(text.includes(body.join('\n')), 'Studio body is carried');
-  assert.ok(text.indexOf('OVERRIDES FOR OUTSIDE HOSTS') < text.indexOf(body[0] + '\n'));
+  assert.doesNotMatch(text, /OVERRIDES|CONNECTOR FLOW|Order of the making|Recommended flow/);
+  assert.ok(!text.includes(body[0]) && !text.includes(body[1]), 'the Studio chat body is not pasted in');
+  // exactly one numbered production flow: each step number 0..7 opens a line once
+  for (let n = 0; n <= 7; n++) assert.equal(text.match(new RegExp('^' + n + '\\. [A-Z ]+:', 'gm'))?.length, 1, 'step ' + n);
+  // the trailer procedure uses the bounded read order, never a full graph dump
+  const trailer = text.slice(text.indexOf('## TRAILER'), text.indexOf('## Forms'));
+  assert.ok(trailer.length > 100);
+  assert.doesNotMatch(trailer, /story_atom_graph\b/);
+  assert.match(trailer, /story_atom_window/);
 });
 
 test('every tool description is free of retired phrases', () => {
@@ -88,7 +92,6 @@ test('WP3: one recommended-flow wording; no instruction text says "exactly" or "
   const { readFileSync } = await import('node:fs');
   const texts = {
     connect: readFileSync(new URL('../../skill/CONNECT.md', import.meta.url), 'utf8'),
-    operator_flow: readFileSync(new URL('../../skill/OPERATOR-FLOW.md', import.meta.url), 'utf8'),
     skill: SKILL(), agents: readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8'),
     app: readFileSync(new URL('../../service/app.mjs', import.meta.url), 'utf8'),
     host: (await createHostInstructions().compose({ skill: SKILL(), tools: TOOLS.map(t => ({ name: t.name })) })).text,
@@ -97,5 +100,5 @@ test('WP3: one recommended-flow wording; no instruction text says "exactly" or "
     assert.doesNotMatch(t, /in this order/i, label);
     assert.doesNotMatch(t, /(?:flow|order)[^.\n]{0,40}\bexactly\b|\bexactly\b[^.\n]{0,40}(?:flow|order)/i, label);
   }
-  for (const label of ['operator_flow', 'skill', 'agents']) assert.match(texts[label], /OPERATOR FLOW \(read first; the recommended flow/, label);
+  for (const label of ['skill', 'agents']) assert.match(texts[label], /OPERATOR FLOW \(read first; the recommended flow/, label);
 });

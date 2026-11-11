@@ -816,7 +816,7 @@ export async function overview(store, project_id) {
     recommended_tools = ['story_atom_states', 'story_atom_workspace', 'morpheus_plan_boards'];
   } else if (storyConfirmedFlag) {
     phase = 'storyboards_and_output';
-    next_step = 'Plan 4-cell storyboards from story_map board_candidates, review frames, and render clips.';
+    next_step = 'Plan boards (1 to 6 frames each) from story_map board_candidates, review frames, and render clips.';
     recommended_tools = ['story_atom_projects', 'story_atom_workspace', 'morpheus_plan_boards'];
   }
 

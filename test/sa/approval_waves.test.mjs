@@ -4,7 +4,7 @@ import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {createWorkspace} from '../../service/sa/workspaces.mjs';
 import {conversationApproval} from '../../service/sa/approval-confirmation.mjs';
-import {TOOLS} from '../../service/sa/tools.mjs';
+import {TOOLS,SKILL} from '../../service/sa/tools.mjs';
 import {createNativeMediaBridge,mediaTimeoutMs,NATIVE_MEDIA_NAMES} from '../../service/sdk/native-media.mjs';
 import {createHostInstructions} from '../../service/sdk/host-instructions.mjs';
 
@@ -99,18 +99,21 @@ test('new media tools and per-item review are bridged with accurate descriptions
  const who={user_id:u.id,scopes},tools=await bridge.catalog(who);
  assert.deepEqual(tools.map(t=>t.name).sort(),names.map(n=>'morpheus_'+n).sort());
  for(const n of ['generate_style_reference','generate_all','submit_review'])assert.ok(NATIVE_MEDIA_NAMES.includes(n));
- assert.match(tools.find(t=>t.name==='morpheus_generate_style_reference').description,/No provider argument is needed/);
+ // owner decision D2: the provider is the one selected in the person's account; they may choose a connected provider or the Morpheus Wallet
+ for(const n of ['generate_style_reference','generate_all','prepare_provider_job'])assert.match(tools.find(t=>t.name==='morpheus_'+n).description,/selected in the person's account is used; pass one only when the person chooses among their connected providers or the Morpheus Wallet/);
+ for(const t of tools)assert.doesNotMatch(t.description,/native routes are the default|one price|frozen price/i,t.name);
  assert.match(tools.find(t=>t.name==='morpheus_prepare_provider_job').description,/provider argument is optional/);
  assert.match(tools.find(t=>t.name==='morpheus_submit_review').description,/keep \(approve\) or redo, with a note/);
  const args={project_id:p.id,decisions:[{item:'x',value:'redo',note:'hands wrong'}]};
  await bridge.invoke(who,'morpheus_submit_review',args);
  const sent=calls.at(-1);assert.equal(sent.name,'submit_review');assert.deepEqual(sent.arguments,args);
 });
-test('host instructions: skill and media read available once the tools are bound; flow text names the connector flow',async()=>{
- const tools=['get_studio_skill','morpheus_list_media','morpheus_link_node_media','morpheus_generate_style_reference','morpheus_generate_all','morpheus_submit_review','story_atom_approval'].map(name=>({name}));
- const r=await createHostInstructions().compose({tools});
+test('host instructions: skill and media read available once the tools are bound; the skill text carries the flow and the D2/D3 rules',async()=>{
+ const tools=['get_studio_skill','list_media','morpheus_link_node_media','morpheus_generate_style_reference','morpheus_generate_all','morpheus_submit_review','story_atom_approval'].map(name=>({name}));
+ const r=await createHostInstructions().compose({tools,skill:SKILL()});
  for(const k of ['skill','media','approval']){assert.equal(r.studio_tool_map[k].status,'available',k);assert.equal(r.studio_tool_map[k].limitation,undefined);}
- for(const re of [/story_atom_enrich_start/,/morpheus_generate_style_reference/,/style_ref/,/delegated_in_chat:true/,/morpheus_generate_all/,/Seedance/,/No provider argument is needed/])assert.match(r.text,re);
+ for(const re of [/story_atom_enrich_start/,/morpheus_generate_style_reference/,/style_ref/,/morpheus_generate_all/,/provider selected in the person's account/,/Morpheus Wallet/,/Nothing waits on a price, a button or a confirmation step/])assert.match(r.text,re);
+ for(const re of [/Native routes are the default/i,/Runway is not supported/,/one price/,/priced by/])assert.doesNotMatch(r.text,re);
 });
 test('custom world and custom scene pass the bridge, wait as long as real work, and bring their pictures',async()=>{
  const store=createMemoryStore(),u=await createUser(store,{name:'Owner'});

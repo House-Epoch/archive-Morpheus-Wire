@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createUser, createProject } from '../../service/sa/projects.mjs';
 import { createWorkspace } from '../../service/sa/workspaces.mjs';
-import { callTool, TOOLS } from '../../service/sa/tools.mjs';
+import { callTool, TOOLS, SKILL } from '../../service/sa/tools.mjs';
 import { conversationApproval } from '../../service/sa/approval-confirmation.mjs';
 import { morpheusClient } from '../../service/sa/morpheus.mjs';
 import { NATIVE_MEDIA_NAMES } from '../../service/sdk/native-media.mjs';
@@ -23,8 +23,9 @@ async function fixture() {
 const tool = name => TOOLS.find(t => t.name === name);
 
 test('native media names: the four new tools are served, the retired estimate_wave is not', () => {
-  for (const n of ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result', 'request_image_edit', 'send_graph_note', 'assemble_workspace', 'export_comic_bundle', 'plan_timeline_edit', 'render_timeline_edit']) assert.ok(NATIVE_MEDIA_NAMES.includes(n), n);
+  for (const n of ['unlink_node_media', 'prepare_wave_item', 'retry_failed_image_job', 'link_stored_result', 'request_image_edit', 'send_graph_note', 'start_assembly', 'read_assembly', 'export_comic_bundle', 'plan_timeline_edit', 'render_timeline_edit']) assert.ok(NATIVE_MEDIA_NAMES.includes(n), n);
   assert.ok(!NATIVE_MEDIA_NAMES.includes('estimate_wave'));
+  assert.ok(!NATIVE_MEDIA_NAMES.includes('assemble_workspace'), 'assembly is start_assembly / read_assembly; no assemble_workspace tool exists');
   assert.equal(new Set(NATIVE_MEDIA_NAMES).size, NATIVE_MEDIA_NAMES.length);
 });
 
@@ -116,10 +117,10 @@ test('capability map binds approve, review, rebase, graph, source, enrich, recov
   const want = { approve: 'story_atom_approve', frame_review: 'story_atom_frame_review', rebase: 'story_atom_rebase', graph: 'story_atom_graph', source: 'story_atom_source',
     enrich: 'story_atom_enrich_start', pregraph_recover: 'story_atom_pregraph_recover', pregraph_retry: 'story_atom_pregraph_retry',
     graph_note_investigate: 'story_atom_graph_note_investigate', graph_edit: 'story_atom_change' };
-  const r = await createHostInstructions().compose({ tools: Object.values(want).map(name => ({ name })) });
+  const r = await createHostInstructions().compose({ tools: Object.values(want).map(name => ({ name })), skill: SKILL() });
   for (const [k, t] of Object.entries(want)) { assert.equal(r.studio_tool_map[k].status, 'available', k); assert.deepEqual(r.studio_tool_map[k].tools, [t]); }
   assert.match(r.text, /morpheus_unlink_node_media/);
-  assert.match(r.text, /job_id and delegated_in_chat:true/);
+  assert.match(r.text, /prepared job_id/);
   assert.match(r.text, /morpheus_retry_failed_image_job/);
   assert.doesNotMatch(r.text, /merge, unlink, rename or retire\) unless/);
 });

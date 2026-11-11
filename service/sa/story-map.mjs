@@ -1,11 +1,11 @@
-// STORY MAP - the structural Scene & 4-Cell Board Beat layer above raw ~25-token time points.
+// STORY MAP - the structural Scene & Board Beat layer above raw ~25-token time points (a board holds 1 to 6 frames).
 // Groups time points into scenes (anchored to screenplay scene headings when present, or top-level locations with A-B-A
-// mention smoothing), evaluates scored 4-cell sliding windows inside each scene, folds same_as and born_from character
+// mention smoothing), evaluates scored sliding board windows inside each scene, folds same_as and born_from character
 // aliases, unifies dialogue ownership across screenplay structure + dialogue nodes + time_point.dialogue, and enforces
 // true sentence + dialogue closure for `complete_beat`.
 import { foldSameAs, canonicalSpeakerName, isRoleOrMentionLabel } from './same-as.mjs';
 import { resolveTimeOfDay } from './time_points.mjs';
-import { topLocation, BOARD_SIZE } from './media.mjs';
+import { topLocation, DEFAULT_BOARD_FRAMES, MAX_BOARD_FRAMES, BOARD_FRAMES } from './media.mjs';
 import { deliveryOfSpeaker } from './media-inputs.mjs';
 import { parseScriptStructure, inferDeliveryFromProseContext } from './script-structure.mjs';
 import { placeKey } from './shared/name-utils.mjs';
@@ -539,7 +539,7 @@ export function resolveUnifiedDialogue({ orderedTps = [], rawNodes = [], edges =
 }
 
 /**
- * Pure compiler: builds the complete Story Map (resolved time points, scenes, 4-cell board candidates, spoiler line,
+ * Pure compiler: builds the complete Story Map (resolved time points, scenes, 1-to-6-frame board candidates, spoiler line,
  * and workspace output guides) from nodes, timePoints, edges, and optional sources.
  * Designed for unstructured text first; screenplay cues are used only as local hints where clearly present.
  */
@@ -864,7 +864,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     : null;
   const restrictedSet = new Set(spoiler_line?.restricted_time_points ?? []);
 
-  // Helper to evaluate a candidate board (4-cell window or short scene)
+  // Helper to evaluate a candidate board (a window of 1..MAX_BOARD_FRAMES time points)
   const evaluateBoardWindow = (cRows, sc, extra = {}) => {
     const boardIds = cRows.map(r => r.id);
     const inBoard = new Set(boardIds);
@@ -904,7 +904,8 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     const cast = [...new Set(cRows.flatMap(r => r.cast))];
     const cast_names = cast.map(id => clean(byId.get(id)?.name) ?? id);
     const past_spoiler_line = boardIds.some(id => restrictedSet.has(id));
-    const complete_beat = boundary_notes.length === 0 && boardIds.length === BOARD_SIZE;
+    // Structural only: a clean start and end, and 1..MAX_BOARD_FRAMES frames. No fixed board length.
+    const complete_beat = boundary_notes.length === 0 && boardIds.length >= 1 && boardIds.length <= MAX_BOARD_FRAMES;
 
     // Score window quality for trailer selection & optimal tiling
     const score = (complete_beat ? 100 : 0)
@@ -956,7 +957,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       time_points: boardIds,
       cell_count: boardIds.length,
       time_point_count: boardIds.length,
-      full_board: boardIds.length === BOARD_SIZE,
+      full_board: boardIds.length >= DEFAULT_BOARD_FRAMES,
       ...extra,
       complete_beat,
       score,
@@ -979,7 +980,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     for (const tpId of sc.time_points) tpToScene.set(tpId, sc);
   }
 
-  // 3. Build 4-Cell Board Candidates within each scene (base sequential cover + all `complete_beat: true` 4-cell sliding windows)
+  // 3. Build Board Candidates (1..MAX_BOARD_FRAMES frames) within each scene (default sequential cover + `complete_beat: true` sliding windows)
   const board_candidates = [];
   for (const sc of scenes) {
     const rows = sc._rows;
@@ -1005,32 +1006,34 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       sceneCandidates.push(evaluateBoardWindow(cRows, sc, extra));
     };
 
-    if (rows.length <= BOARD_SIZE) {
-      addCandidate(rows, { short_scene: rows.length < BOARD_SIZE, film_cover: true });
+    if (rows.length <= DEFAULT_BOARD_FRAMES) {
+      addCandidate(rows, { short_scene: rows.length < DEFAULT_BOARD_FRAMES, film_cover: true });
     } else {
-      // A. Base sequential 4-cell cover from scene start (with aligned trailing 4-cell note on any remainder)
-      for (let i = 0; i < rows.length; i += BOARD_SIZE) {
-        const slice = rows.slice(i, i + BOARD_SIZE);
-        if (slice.length === BOARD_SIZE) {
+      // A. Default sequential cover from scene start (DEFAULT_BOARD_FRAMES per board, with an aligned trailing window note on any remainder)
+      for (let i = 0; i < rows.length; i += DEFAULT_BOARD_FRAMES) {
+        const slice = rows.slice(i, i + DEFAULT_BOARD_FRAMES);
+        if (slice.length === DEFAULT_BOARD_FRAMES) {
           addCandidate(slice, { short_scene: false, film_cover: true });
         } else if (slice.length > 0) {
           addCandidate(slice, {
             short_scene: true,
             film_cover: true,
-            aligned_4_cell_time_points: rows.slice(rows.length - BOARD_SIZE).map(r => r.id),
+            aligned_window_time_points: rows.slice(rows.length - DEFAULT_BOARD_FRAMES).map(r => r.id),
           });
         }
       }
-      // B. Evaluate all 4-cell sliding windows across the scene; include every `complete_beat: true` window (and trailing 4-cell anchor)
-      for (let s = 0; s <= rows.length - BOARD_SIZE; s++) {
-        const winRows = rows.slice(s, s + BOARD_SIZE);
+    }
+    // B. Sliding windows of DEFAULT_BOARD_FRAMES..MAX_BOARD_FRAMES frames across the scene; include every `complete_beat: true`
+    // window (and the trailing default-length anchor). Shorter boards come from the cover above or from any pick of 1..6.
+    for (let len = DEFAULT_BOARD_FRAMES; len <= Math.min(MAX_BOARD_FRAMES, rows.length); len++) {
+      for (let s = 0; s <= rows.length - len; s++) {
+        const winRows = rows.slice(s, s + len);
+        const key = winRows.map(r => r.id).join(',');
+        if (seenKeys.has(key)) continue;
         const evaluated = evaluateBoardWindow(winRows, sc, { short_scene: false, sliding_window: true });
-        if (evaluated.complete_beat || s === rows.length - BOARD_SIZE) {
-          const key = winRows.map(r => r.id).join(',');
-          if (!seenKeys.has(key)) {
-            seenKeys.add(key);
-            sceneCandidates.push(evaluated);
-          }
+        if (evaluated.complete_beat || (len === DEFAULT_BOARD_FRAMES && s === rows.length - len)) {
+          seenKeys.add(key);
+          sceneCandidates.push(evaluated);
         }
       }
     }
@@ -1415,23 +1418,22 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     readiness_report,
   };
 
-  const fullSafeBoards = board_candidates.filter(b => b.full_board && !b.past_spoiler_line);
-  const completeSafeBoards = fullSafeBoards.filter(b => b.complete_beat);
-  const trailerPool = completeSafeBoards.length ? completeSafeBoards : fullSafeBoards;
+  // Any board of 1..6 frames is eligible; clean (complete_beat) boards before the spoiler line come first.
+  const safeBoards = board_candidates.filter(b => !b.past_spoiler_line);
+  const completeSafeBoards = safeBoards.filter(b => b.complete_beat);
+  const trailerPool = completeSafeBoards.length ? completeSafeBoards : safeBoards;
 
   const output_guides = {
     film: {
       selection_unit: 'all_scenes_in_story_order',
-      board_size: BOARD_SIZE,
-
+      board_frames: BOARD_FRAMES,
       total_scenes: scenes.length,
       total_boards: board_candidates.filter(b => b.film_cover).length,
       audio_model: 'on_screen_dialogue_plus_scene_vo',
     },
     trailer: {
-      selection_unit: '4_cell_board_picks',
-      board_size: BOARD_SIZE,
-
+      selection_unit: 'board_picks',
+      board_frames: BOARD_FRAMES,
       default_target_seconds: 60,
       default_board_budget: 4,
       spoiler_line: spoiler_line?.before_time_point ?? null,
@@ -1439,32 +1441,30 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
       audio_model: 'separate_narration_track_ducks_clip_audio_to_25_percent',
     },
     social: {
-      selection_unit: '1_to_2_contiguous_4_cell_boards',
-      board_size: BOARD_SIZE,
-
+      selection_unit: '1_to_2_contiguous_boards',
+      board_frames: BOARD_FRAMES,
       default_aspect_ratio: '9:16',
       eligible_full_boards: trailerPool.slice(0, 4).map(b => b.board_id),
       audio_model: 'hook_in_cell_1_tight_on_screen_audio',
     },
     music_video: {
-      selection_unit: '4_cell_boards_on_song_grid',
-      board_size: BOARD_SIZE,
-
+      selection_unit: 'boards_on_song_grid',
+      board_frames: BOARD_FRAMES,
       audio_model: 'master_song_replaces_clip_dialogue',
     },
     comic: {
       selection_unit: '1_to_N_panel_page_beats',
-      board_size: BOARD_SIZE,
+      board_frames: BOARD_FRAMES,
       audio_model: 'lettered_speech_balloons_and_narration_captions',
     },
     product_showcase: {
       selection_unit: '1_to_N_feature_callout_shots',
-      board_size: BOARD_SIZE,
+      board_frames: BOARD_FRAMES,
       audio_model: 'optional_voiceover_and_music_bed',
     },
     custom: {
       selection_unit: '1_to_N_composable_beats',
-      board_size: BOARD_SIZE,
+      board_frames: BOARD_FRAMES,
       audio_model: 'flexible_per_pick',
     },
   };
@@ -1490,7 +1490,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
     format: scriptStructure.format,
     total_time_points: totalTps,
     total_time_points: totalTps,
-    board_size: BOARD_SIZE,
+    board_frames: BOARD_FRAMES,
     spoiler_line,
     scenes,
     board_candidates,
@@ -1509,7 +1509,7 @@ export function buildStoryMap({ project_id = null, nodes: rawNodes = [], timePoi
 /**
  * Deterministic Dialogue & Scene Snapping:
  * Given a compiled Story Map and a list of requested time points (or `{ from, to }`), expands the selection outward
- * so no multi-TP dialogue quote or open sentence is cut mid-unit, and recommends the cleanest 4-cell board cover.
+ * so no multi-TP dialogue quote or open sentence is cut mid-unit, and recommends the cleanest covering board (1 to 6 frames).
  */
 export function snapTimePointsToWholeUnits(map, input = []) {
   const cards = Array.isArray(map?.time_point_cards) ? map.time_point_cards : [];
