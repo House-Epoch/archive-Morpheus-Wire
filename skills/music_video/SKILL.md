@@ -1,6 +1,8 @@
 ---
 name: morpheus_music_video
-description: Produce music videos synchronized to a master audio track (A1), mapping sequential time points to musical bars, phrases, and performance/narrative cuts.
+description: Produce music videos synchronized to a master audio track (A1), mapping
+  sequential time points to musical bars, phrases, and performance/narrative cuts.
+permalink: luna-portal/repos/morpheus-media/skills/music-video/skill
 ---
 
 # Music Video Production (`morpheus_music_video`)

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-output-routing/skill
+title: SKILL
+type: note
+---
+
 # Intent-driven output routing
 
 Activate during initial intent intake and whenever the creator changes the intended deliverable. The Story Atom graph remains the source of truth for story content; medium-specific outputs are derived projections, not authority over the story. Each output is a Story Atom WORKSPACE: its output (`film`, `trailer`, `social`, `comic`, `music_video`, `product_showcase`, or `custom`), its sequential `time_points` in their own running order, and its media style. Every wave, job and stale count in Morpheus Wire is scoped to one workspace (`workspace_id`).

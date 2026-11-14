@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/11-board-detail-verbatim
+title: 11-board-detail-verbatim
+type: note
+---
+
 # 11 · BOARD DETAIL — VERBATIM (everything else the agent needs; it cannot see the board)
 
 ## SCHEMA TREE — every field we expect

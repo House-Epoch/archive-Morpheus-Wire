@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/12-master-plan-board-verbatim
+title: 12-master-plan-board-verbatim
+type: note
+---
+
 # STORY ATOM + MORPHEUS MASTER PLAN — full board contents (verbatim)
 
 Source: FigJam "Story House" (BKy3xQMQcZ7bjM9f197yai), page "Story Atom + Morpheus  Master Plan". Extracted 2026-10-19. Every text element on the page, in reading order (top→bottom, left→right) per item. Arrows are listed as FROM → TO. Approved in full by Nik.
@@ -4291,4 +4297,3 @@ CLAUDE · OCT 19 — review holes closed (specs pushed on samo, both repos)
 • Story Atom down → hold + reconnecting + flag  
 • uploads → plain text; tagged + clean image copies  
 • background runs copy pregraph-test pattern; live proof in ChatGPT
-

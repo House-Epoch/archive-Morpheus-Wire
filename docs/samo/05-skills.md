@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/05-skills
+title: 05-skills
+type: note
+---
+
 # 05 · SKILL REGISTRY (FROZEN)
 
 Full verbatim prompt text for every slot is in 10-skills-verbatim.md. Ship those texts exactly; do not paraphrase. This file records the registry, triggers, and what each slot WRITES.

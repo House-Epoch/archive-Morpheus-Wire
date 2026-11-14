@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/node-identity
+title: node-identity
+type: note
+---
+
 # Scoped node identity, versions and revision rejection
 
 Status: **v1 (approved for PR A)**. Kinds: `morpheus.story_node/v1`, `morpheus.story_edge/v1`.

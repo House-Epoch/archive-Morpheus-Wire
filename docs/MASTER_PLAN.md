@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/master-plan
+title: MASTER_PLAN
+type: note
+---
+
 # STORY ATOM + MORPHEUS — MASTER PLAN (markdown mirror)
 **Source of truth:** FigJam "Story House" (`BKy3xQMQcZ7bjM9f197yai`), page **"Story Atom + Morpheus Master Plan"**. This file mirrors it; the board wins on any conflict. Read sections there for full prompt texts, demos and diagrams.
 

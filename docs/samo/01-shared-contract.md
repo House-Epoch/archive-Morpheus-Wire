@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/01-shared-contract
+title: 01-shared-contract
+type: note
+---
+
 # 01 · SHARED CONTRACT v0.3 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)

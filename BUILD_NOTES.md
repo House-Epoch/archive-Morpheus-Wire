@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/build-notes
+title: BUILD_NOTES
+type: note
+---
+
 # BUILD NOTES — JOB MW-3 (Morpheus side of the shared press contract)
 
 Branch `samo_build_mw1`, continued from f5592c7. Inputs: the SHARED PRESS CONTRACT in the job prompt, `C:\luna-build\astra\LATEST.md`

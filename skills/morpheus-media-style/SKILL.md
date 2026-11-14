@@ -1,6 +1,10 @@
 ---
 name: morpheus-media-style
-description: Settle a workspace's media style - ONE style reference picture the person confirms, stored as the STYLE REFERENCE every later image borrows its palette, light and texture from - and the style transfer of core references when a workspace's style differs from the core default.
+description: Settle a workspace's media style - ONE style reference picture the person
+  confirms, stored as the STYLE REFERENCE every later image borrows its palette, light
+  and texture from - and the style transfer of core references when a workspace's
+  style differs from the core default.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-media-style/skill
 ---
 
 # Media style (the style reference)

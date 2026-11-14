@@ -1,6 +1,10 @@
 ---
 name: morpheus-workflow-orchestrator
-description: Run the media side of a Story House project through Morpheus Wire - per workspace, after Story Atom holds the satisfied graph - style reference, cover, cast images, storyboards, director board, clips or comic pages, audio and assembly, with waves started in chat, flags, rebase choices and truthful job status.
+description: Run the media side of a Story House project through Morpheus Wire - per
+  workspace, after Story Atom holds the satisfied graph - style reference, cover,
+  cast images, storyboards, director board, clips or comic pages, audio and assembly,
+  with waves started in chat, flags, rebase choices and truthful job status.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-workflow-orchestrator/skill
 ---
 
 RECOMMENDED FLOW (a default, not a rule; the agent decides)

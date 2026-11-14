@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-base-references/skill
+title: SKILL
+type: note
+---
+
 # Morpheus Base References
 
 ## Purpose

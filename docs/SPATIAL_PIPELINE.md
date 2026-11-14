@@ -1,8 +1,20 @@
 ---
 type: doc
 status: active
-tags: [spatial-worlds, board-frame, location-chain, custom-world, custom-scene, stand-in]
-relatedTo: [skills/morpheus-director-boards/SKILL.md, skills/morpheus-generate-references/SKILL.md, src/core/execution/spatial-world.js, src/core/execution/spatial-scene.js, src/core/tools/custom-spatial.js]
+tags:
+- spatial-worlds
+- board-frame
+- location-chain
+- custom-world
+- custom-scene
+- stand-in
+relatedTo:
+- skills/morpheus-director-boards/SKILL.md
+- skills/morpheus-generate-references/SKILL.md
+- src/core/execution/spatial-world.js
+- src/core/execution/spatial-scene.js
+- src/core/tools/custom-spatial.js
+permalink: luna-portal/repos/morpheus-media/docs/spatial-pipeline
 ---
 
 # 3D worlds in media production

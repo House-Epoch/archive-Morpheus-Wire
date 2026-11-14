@@ -1,6 +1,9 @@
 ---
 name: morpheus_spatial_staging
-description: Build 3D location worlds and stage multi-character or product camera blocking in SpatialLang via custom_world and custom_scene to ground storyboards and shots.
+description: Build 3D location worlds and stage multi-character or product camera
+  blocking in SpatialLang via custom_world and custom_scene to ground storyboards
+  and shots.
+permalink: luna-portal/repos/morpheus-media/skills/spatial-staging/skill
 ---
 
 # 3D Spatial World & Scene Staging (`morpheus_spatial_staging`)

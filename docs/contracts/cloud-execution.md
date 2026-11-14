@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/cloud-execution
+title: cloud-execution
+type: note
+---
+
 # Cloud execution conversion: backend work in progress
 
 ## Authority and source

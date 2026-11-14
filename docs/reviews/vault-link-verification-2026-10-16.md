@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/reviews/vault-link-verification-2026-10-16
+title: vault-link-verification-2026-10-16
+type: note
+---
+
 # Vault link verification checkpoint
 
 Date: 2026-10-16. Coordination: issue #3.

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/llm-digest
+title: llm-digest
+type: note
+---
+
 # LLM digest: what the host model reads
 
 Status: **v1 (approved for PR A)**. Kind: `morpheus.llm_digest/v1`.

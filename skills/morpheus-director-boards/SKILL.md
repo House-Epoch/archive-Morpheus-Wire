@@ -1,6 +1,10 @@
 ---
 name: morpheus-director-boards
-description: Make the storyboards of a workspace - a board of 1 to 6 consecutive time points of one location, its frames generated one at a time with each frame carrying the kept frame before it - review each frame, act on the keep-or-redo decisions, and compose the director board.
+description: Make the storyboards of a workspace - a board of 1 to 6 consecutive time
+  points of one location, its frames generated one at a time with each frame carrying
+  the kept frame before it - review each frame, act on the keep-or-redo decisions,
+  and compose the director board.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-director-boards/skill
 ---
 
 # Storyboards

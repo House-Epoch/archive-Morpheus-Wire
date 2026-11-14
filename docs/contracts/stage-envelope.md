@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/stage-envelope
+title: stage-envelope
+type: note
+---
+
 # Stage envelope and dependency errors
 
 Status: **v1 (approved for PR A)**. Kind: `morpheus.stage/v1`.

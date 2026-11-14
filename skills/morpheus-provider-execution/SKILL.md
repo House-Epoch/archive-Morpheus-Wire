@@ -1,6 +1,10 @@
 ---
 name: morpheus-provider-execution
-description: The one exact procedure for turning a workspace's required media into provider jobs - starting a frozen wave, the provider choice, the route table (model, size, fallback, known costs as information) every media skill uses, the 720p video default, the job queue, collection and linking.
+description: The one exact procedure for turning a workspace's required media into
+  provider jobs - starting a frozen wave, the provider choice, the route table (model,
+  size, fallback, known costs as information) every media skill uses, the 720p video
+  default, the job queue, collection and linking.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-provider-execution/skill
 ---
 
 # Provider execution: from required media to a provider job

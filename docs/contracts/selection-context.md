@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/selection-context
+title: selection-context
+type: note
+---
+
 # Selection context (SDK → host)
 
 Status: **v1 (approved for PR A)**. Kind: `morpheus.selection/v1`.

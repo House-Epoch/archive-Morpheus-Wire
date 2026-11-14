@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/chr-window
+title: chr-window
+type: note
+---
+
 # `get_chr_window_graph`: the 10-CHR window
 
 Status: **v1 (approved for PR A)**. Kind: `morpheus.chr_window/v1` on a v1.5 project. A vault project returns `morpheus.time_window/v1`. `get_time_window` is the same read as `get_chr_window_graph`. Read-only, scope `projects:read`. One SQL call.

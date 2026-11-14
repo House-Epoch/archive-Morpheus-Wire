@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/13-spec-reconciliation-plan
+title: 13-spec-reconciliation-plan
+type: note
+---
+
 # 13 · Figma specification reconciliation plan
 
 Added at Nik's request on 2026-10-21 after the full-board comparison. This is a tracked documentation backlog; adding an item does not mark it implemented or accepted.

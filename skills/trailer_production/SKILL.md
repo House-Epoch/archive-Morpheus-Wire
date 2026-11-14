@@ -1,6 +1,9 @@
 ---
 name: morpheus_trailer_production
-description: Plan, arrange, and produce a non-linear trailer from the Story Atom graph (Hook, Setup, Turn, Escalation, Button) with spoiler protection and ducked V.O. narration.
+description: Plan, arrange, and produce a non-linear trailer from the Story Atom graph
+  (Hook, Setup, Turn, Escalation, Button) with spoiler protection and ducked V.O.
+  narration.
+permalink: luna-portal/repos/morpheus-media/skills/trailer-production/skill
 ---
 
 # Trailer Production (`morpheus_trailer_production`)

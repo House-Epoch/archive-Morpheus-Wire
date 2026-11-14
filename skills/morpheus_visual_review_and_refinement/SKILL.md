@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-visual-review-and-refinement/skill
+title: SKILL
+type: note
+---
+
 # Visual review and targeted refinement
 
 Activate whenever an image, reference, storyboard or comic page returns from a model or editor, before presenting it as approved or final.

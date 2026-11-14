@@ -1,6 +1,9 @@
 ---
 name: morpheus-audio-and-assembly
-description: Make the creator's song the A1 pacing track of a workspace, choose which clips keep their own sound, make voiceover from the script the person agreed, and assemble the workspace's clips into the delivered film.
+description: Make the creator's song the A1 pacing track of a workspace, choose which
+  clips keep their own sound, make voiceover from the script the person agreed, and
+  assemble the workspace's clips into the delivered film.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-audio-and-assembly/skill
 ---
 
 # Audio and assembly

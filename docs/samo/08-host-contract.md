@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/08-host-contract
+title: 08-host-contract
+type: note
+---
+
 > DECIDED WITH NIK (connectors, supersedes routing in this doc and 07): TWO connectors in the MCP directory - Story Atom (storyatom-cloud-mcp) and Morpheus Wire (morpheus-cloud-mcp), each served from its own repo/service. web-home is the gateway + OAuth surface only (sign-in, user setup, hub), not an MCP router. Both connectors sign in through web-home with ONE shared token: Story Atom issues it (Story Atom owns users); Morpheus Wire verifies it with Story Atom. Claude fallback when OAuth fails: a plain API key the user pastes into the connector.
 
 # 08 · HOST CONTRACT v0.1 — brand /mcp ↔ ChatGPT + Claude

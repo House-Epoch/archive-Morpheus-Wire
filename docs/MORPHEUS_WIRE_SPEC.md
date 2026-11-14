@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/morpheus-wire-spec
+title: MORPHEUS_WIRE_SPEC
+type: note
+---
+
 # MORPHEUS WIRE — BUILD SPEC (toward contract v0.2)
 Derived from the Master Plan board + `STORYHOUSE_CONTRACT.md`. Board wins on conflict. Status: [KEEP] [CHANGE] [BUILD] [DELETE].
 

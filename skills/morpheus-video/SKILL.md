@@ -1,6 +1,10 @@
 ---
 name: morpheus-video
-description: Render one Seedance 2.5 clip (720p by default) with native audio per approved storyboard of a workspace, led by the director board and the reference sheets, check its dialogue with Whisper (one automatic extension when its route is ready, then a flag), and let the person keep or redo each clip.
+description: Render one Seedance 2.5 clip (720p by default) with native audio per
+  approved storyboard of a workspace, led by the director board and the reference
+  sheets, check its dialogue with Whisper (one automatic extension when its route
+  is ready, then a flag), and let the person keep or redo each clip.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-video/skill
 ---
 
 # Video: one clip per approved storyboard

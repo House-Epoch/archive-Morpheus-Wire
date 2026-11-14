@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/readme
+title: README
+type: note
+---
+
 # Morpheus Wire Cloud contracts
 
 Status: **v1 (approved for PR A)** (MCP lane). Shared data contracts land here first; the SDK lane and any other client build against

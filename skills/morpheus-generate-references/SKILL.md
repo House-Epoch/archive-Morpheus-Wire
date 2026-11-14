@@ -1,6 +1,10 @@
 ---
 name: morpheus-generate-references
-description: Generate every reference a workspace needs, once and deterministically - cast turnaround sheets and their states, locations in three generations, prop grids - from Story Atom's required media, after CONFIRM STATES and the person's go-ahead; and promote the creator's own photos.
+description: Generate every reference a workspace needs, once and deterministically
+  - cast turnaround sheets and their states, locations in three generations, prop
+  grids - from Story Atom's required media, after CONFIRM STATES and the person's
+  go-ahead; and promote the creator's own photos.
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-generate-references/skill
 ---
 
 # Generate references

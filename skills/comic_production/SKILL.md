@@ -1,6 +1,8 @@
 ---
 name: morpheus_comic_production
-description: Produce sequential comic pages (1..6 panels per page at 2:3), letter dialogue and sound effects from the Story Atom graph, and export PDF/ZIP comic bundles.
+description: Produce sequential comic pages (1..6 panels per page at 2:3), letter
+  dialogue and sound effects from the Story Atom graph, and export PDF/ZIP comic bundles.
+permalink: luna-portal/repos/morpheus-media/skills/comic-production/skill
 ---
 
 # Comic Book Production (`morpheus_comic_production`)

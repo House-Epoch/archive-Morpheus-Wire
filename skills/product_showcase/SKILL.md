@@ -1,6 +1,9 @@
 ---
 name: morpheus_product_showcase
-description: Produce product showcases, commercials, and feature reels using variable-length beat picks (boards of 1 to 6 time points), prop/state grids, 3D spatial staging, and timeline assembly.
+description: Produce product showcases, commercials, and feature reels using variable-length
+  beat picks (boards of 1 to 6 time points), prop/state grids, 3D spatial staging,
+  and timeline assembly.
+permalink: luna-portal/repos/morpheus-media/skills/product-showcase/skill
 ---
 
 # Product Showcase & Commercial Production (`morpheus_product_showcase`)
