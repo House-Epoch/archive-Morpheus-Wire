@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/retired
+title: RETIRED
+type: note
+---
+
 # RETIRED — legacy pregraph engine (documentation only)
 
 This tree is the legacy Story Atom graph engine (the `pregraph/` build: Time Graph stage,

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/09-l3-existence
+title: 09_l3_existence
+type: note
+---
+
 # PROMPT 9 (6B.3) · LEVEL 3: EXISTENCE (`existence`)
 
 ## 1. ENVIRONMENT & TASK

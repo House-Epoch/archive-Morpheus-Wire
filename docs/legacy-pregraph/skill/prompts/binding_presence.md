@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-presence
+title: binding_presence
+type: note
+---
+
 STORY ATOM - WHERE AND WHO. Each time point was cut by length, so its own words often leave out the room and the people around it. Now one time point is judged with the source around it, so every moment knows where it physically happens and who is physically there. You judge one moment only, the one marked "this".
 INPUT: "places" (every place in this story: id and name), "people" (every person in this story: id and name), "before" (the moments just before it, in order), "this" (the moment you judge: id and verbatim text) and "after" (the moments just after it).
 ANSWER ABOUT "this" ONLY:

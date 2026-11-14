@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/13-l4-characters
+title: 13_l4_characters
+type: note
+---
+
 # PROMPT 13 (8A) · LEVEL 4: CHARACTERS (`characters` — CORRECT & CREATE · NEST · MERGE · POPULATE)
 
 ## 1. THE MESS YOU ENTER IN `C0` & YOUR TASK

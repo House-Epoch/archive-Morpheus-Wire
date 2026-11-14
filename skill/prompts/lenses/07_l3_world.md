@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/07-l3-world
+title: 07_l3_world
+type: note
+---
+
 # PROMPT 7 (6B.1) · LEVEL 3: WORLD (`world`)
 
 ## 1. ENVIRONMENT & TASK

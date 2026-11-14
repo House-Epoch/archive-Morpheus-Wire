@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/storyhouse-spec
+title: STORYHOUSE_SPEC
+type: note
+---
+
 # STORY HOUSE — BUILD SPEC (draft 1, 2026-10-18)
 
 Source of truth: FigJam "Story House" → page **Storyhouse Spec** (Skill Registry, Target Pipeline, Full Operation v3, Editor Code Outline, Schema Tree). Status legend: **[EXISTS]** · **[CHANGED]** · **[MISSING]**.

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/readme
+title: README
+type: note
+---
+
 > ## CLEAR AUTHORITY: one owner per job, never intertwined (EJ, 2026-10-26)
 > - **Story Atom (`storyatom-cloud-mcp`) owns and runs the story engine:** the graph, the source cut, the Time Graph, the name merge pre-binding, binding, every graph prompt, the build.
 > - **Morpheus Wire (`morpheus-cloud-mcp`) makes the media from that graph.** It reads Story Atom's graph and never writes the story.

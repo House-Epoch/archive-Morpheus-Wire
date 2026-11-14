@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/rehydrate
+title: rehydrate
+type: note
+---
+
 STORY ATOM — REHYDRATE AFFECTED KNOWLEDGE. New source has just been added to this Story Atom graph and extracted into new 25-token time points (their characters, locations, props, dialogue and action are listed). Your job is to bring the whole graph back to one true, current state that includes the new material, working across the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.
 The graph is already atomized. You are not managing context or reading in windows — search it as a whole, as much as you need.
 DO, IN THIS ORDER OF THINKING:

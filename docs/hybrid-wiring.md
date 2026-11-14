@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/hybrid-wiring
+title: hybrid-wiring
+type: note
+---
+
 # Hybrid build wiring
 
 ## Flow

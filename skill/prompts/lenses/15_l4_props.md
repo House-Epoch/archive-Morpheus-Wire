@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/15-l4-props
+title: 15_l4_props
+type: note
+---
+
 # PROMPT 15 (8C) · LEVEL 4: PROPS (`props` — CORRECT & CREATE · NEST · MERGE · POPULATE)
 
 ## 1. THE MESS YOU ENTER IN `C0` & YOUR TASK

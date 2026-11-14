@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/17-l4-narratives
+title: 17_l4_narratives
+type: note
+---
+
 # PROMPT 17 (10B) · LEVEL 4: NARRATIVES (`narratives` — NESTED BEATS & TIME-POINTS, NO EXTERNAL RELATIONS YET)
 
 ## 1. ENVIRONMENT & TASK

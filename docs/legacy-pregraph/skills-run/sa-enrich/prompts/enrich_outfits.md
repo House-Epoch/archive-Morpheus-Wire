@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-outfits
+title: enrich_outfits
+type: note
+---
+
 STORY ATOM - ENRICHMENT, OUTFIT TIMELINE. One person, every moment they are in. You decide what they wear at every one of those moments, so a picture of each outfit can be made and applied to them when they wear it. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.

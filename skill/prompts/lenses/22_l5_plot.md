@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/22-l5-plot
+title: 22_l5_plot
+type: note
+---
+
 # PROMPT 22 (12D) · LEVEL 5: PLOT (`plot`)
 
 ## 1. ENVIRONMENT & TASK

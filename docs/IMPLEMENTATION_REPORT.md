@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/implementation-report
+title: IMPLEMENTATION_REPORT
+type: note
+---
+
 # Implementation report — Living Stage + Add Source
 
 Implements `docs/LIVING_STAGE_SPEC.md` (FigJam "Story House", approved by Nik, Oct 18 2026) on branch `test/cloud-pregraph-loop`.

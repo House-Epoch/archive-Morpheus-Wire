@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-flow
+title: binding_flow
+type: note
+---
+
 STORY ATOM - TIME POINT POSITION. Each time point was read on its own. Now one time point looks at where it sits. You judge one moment only, the one marked "this", by the source around it, so everything after this knows where scenes and events begin and end. Any kind of source may arrive: a novel, a script, a treatment, a diary, notes.
 INPUT: "before" (the moments just before it, in order), "this" (the moment you judge: id and verbatim text) and "after" (the moments just after it).
 ANSWER ABOUT "this" ONLY:

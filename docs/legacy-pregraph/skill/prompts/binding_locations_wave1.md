@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-locations-wave1
+title: binding_locations_wave1
+type: note
+---
+
 # Parallel 2-Wave Micro — Wave 1: Local Scene Stamp (parallel_2_wave_micro_w1)
 
 You are Wave 1 (`parallel_2_wave_micro_w1`) of the Story Atom semantic spatial resolver for unstructured story text, running after `inverted_collision_binding`.

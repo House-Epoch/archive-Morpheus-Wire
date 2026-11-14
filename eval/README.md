@@ -1,9 +1,14 @@
 ---
 type: reference
 status: draft
-tags: [story-atom, eval]
-relatedTo: [story-atom]
+tags:
+- story-atom
+- eval
+relatedTo:
+- story-atom
+permalink: luna-portal/repos/story-atom/eval/readme
 ---
+
 # Golden-set graph eval
 
 Scores a built story graph against a hand-written `expected.json`, so two builds of the same script compare by number.

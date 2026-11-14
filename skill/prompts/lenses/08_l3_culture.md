@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/08-l3-culture
+title: 08_l3_culture
+type: note
+---
+
 # PROMPT 8 (6B.2) · LEVEL 3: CULTURE (`culture`)
 
 ## 1. ENVIRONMENT & TASK

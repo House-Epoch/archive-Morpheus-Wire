@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/27-l6-sound
+title: 27_l6_sound
+type: note
+---
+
 # PROMPT 27 (14C) · LEVEL 6: SOUND (`sound`)
 
 ## 1. ENVIRONMENT & TASK

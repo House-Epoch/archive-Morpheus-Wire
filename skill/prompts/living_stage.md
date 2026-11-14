@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/living-stage
+title: living_stage
+type: note
+---
+
 This Story Atom graph is your core memory: write, maintain and use it as your knowledge and understanding of this story, growing it through the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.
 
 HOW THE GRAPH IS BUILT

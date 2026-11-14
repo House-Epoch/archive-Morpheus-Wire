@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/19-l5-goals
+title: 19_l5_goals
+type: note
+---
+
 # PROMPT 19 (12A) · LEVEL 5: GOALS (`goals`)
 
 ## 1. ENVIRONMENT & TASK

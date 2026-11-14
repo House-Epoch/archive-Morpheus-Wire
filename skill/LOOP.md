@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/loop
+title: LOOP
+type: note
+---
+
 ## RETIRED: the window loop
 
 This file is retired. Do not call `story_atom_next` or `story_atom_submit`; hosts cannot use them.

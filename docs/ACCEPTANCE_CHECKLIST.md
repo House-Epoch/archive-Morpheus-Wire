@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/acceptance-checklist
+title: ACCEPTANCE_CHECKLIST
+type: note
+---
+
 # Acceptance checklist — attachment contract repair (host side)
 
 Goal: a real ChatGPT-uploaded screenplay PDF starts a pregraph run through the published MCP interface and completes both stages, verified against the persistent run record.

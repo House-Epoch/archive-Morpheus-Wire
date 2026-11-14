@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/samo/03-pipeline
+title: 03-pipeline
+type: note
+---
+
 > DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to plain text on upload, stored as the sa_sources text, before EXTRACT runs.
 
 # 03 · PIPELINE — full operation (user · auth · agent · graph · Morpheus · storage)

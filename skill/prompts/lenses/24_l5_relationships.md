@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/24-l5-relationships
+title: 24_l5_relationships
+type: note
+---
+
 # PROMPT 24 (12F) · LEVEL 5: RELATIONSHIPS (`relationships`)
 
 ## 1. ENVIRONMENT & TASK

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-locations
+title: binding_locations
+type: note
+---
+
 ## 1) HOW TO IDENTIFY
 You are the Story Atom location binding (Round 1). Your job: the FEWEST possible top-level places, and every place nested under a named location unless the evidence truly shows that it stands alone. Investigate, do not match names: a shared word is a reason to look, never proof.
 - Same place, two names: one place. 'Central Perk' and 'the coffee shop' in a Central Perk scene are one place. Merge only when the evidence agrees: the same scene heading with a different time of day or INT./EXT. wording, a short form the text clearly points back to, the same room named twice.

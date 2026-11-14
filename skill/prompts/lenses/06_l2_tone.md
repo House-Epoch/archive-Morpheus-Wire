@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/06-l2-tone
+title: 06_l2_tone
+type: note
+---
+
 # PROMPT 6 (6A.4) · LEVEL 2: TONE (`tone`)
 
 ## 1. ENVIRONMENT & TASK

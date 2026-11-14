@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-locations-wave2
+title: binding_locations_wave2
+type: note
+---
+
 # Parallel 2-Wave Micro — Wave 2: Surviving Container Reduce (parallel_2_wave_micro_w2)
 
 You are Wave 2 (`parallel_2_wave_micro_w2`) of the Story Atom semantic spatial reducer for unstructured story text, running after `inverted_collision_binding` and Wave 1 (`parallel_2_wave_micro_w1`).

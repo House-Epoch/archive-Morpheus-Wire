@@ -1,8 +1,13 @@
 ---
 name: sa-enrich
-description: Story Atom graph enrichment. The one build's enrichment wave fills the graph with cast looks, wardrobe, condition states, place looks and motion, each tagged provenance evidence or inferred; story_atom_enrich_start reruns just the enrichment waves.
+description: Story Atom graph enrichment. The one build's enrichment wave fills the
+  graph with cast looks, wardrobe, condition states, place looks and motion, each
+  tagged provenance evidence or inferred; story_atom_enrich_start reruns just the
+  enrichment waves.
 owner: story-atom
+permalink: luna-portal/repos/story-atom/skills/sa-enrich/skill
 ---
+
 # sa-enrich
 
 The first build already enriches: `story_atom_pregraph_start` runs the one build (`service/sa/hybrid/`), whose `enrich` wave fills per entity, prop and building, followed by L5, L6 and staging, then compile and write. `steps` read `roster, time_graph, grouped, culture_bind, enrich, l5, l6, staging, compile, write`.

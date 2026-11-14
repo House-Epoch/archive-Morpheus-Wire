@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/storyhouse-contract
+title: STORYHOUSE_CONTRACT
+type: note
+---
+
 # STORYHOUSE SHARED CONTRACT — v0.2
 Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" → SHARED CONTRACT** section, the source of truth. If this file and the board disagree, the board wins. Identical copy in `morpheus-cloud-mcp/docs/`.
 

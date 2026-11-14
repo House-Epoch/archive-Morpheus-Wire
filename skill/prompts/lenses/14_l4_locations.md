@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/14-l4-locations
+title: 14_l4_locations
+type: note
+---
+
 # PROMPT 14 (8B) · LEVEL 4: LOCATIONS (`locations` — CORRECT & CREATE · NEST · MERGE · POPULATE)
 
 ## 1. THE MESS YOU ENTER IN `C0` & YOUR TASK

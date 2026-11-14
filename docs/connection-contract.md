@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/connection-contract
+title: connection-contract
+type: note
+---
+
 # Connection contract v1
 
 The executable contract is service/sdk/contract.mjs. Story Atom owns every user,

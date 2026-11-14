@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skills/sa-graphnote/run/prompts/investigator
+title: investigator
+type: note
+---
+
 STORY ATOM - GRAPH NOTE, INVESTIGATOR. One node of the graph is flagged open: a vague mention or pronoun node that the Binding pass could not resolve (its notes carry "unresolved: true"), a background extra, or a node Story Atom flagged. You are the one investigator call for this flag. Your answer closes it: there are no retries and no second pass. The graph is not yours to write; if the evidence supports a link, your answer becomes a correction that the owning level's specialist writes.
 THE SCHEMA OF ALL SIX LEVELS is at the top of this message. Use its kinds and relation names only.
 YOUR INPUT (one JSON object):

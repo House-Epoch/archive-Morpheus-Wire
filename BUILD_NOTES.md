@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/build-notes
+title: BUILD_NOTES
+type: note
+---
+
 # BUILD NOTES — JOB SA-3 (shared press contract, location slots, real two-service test)
 
 Branch: `samo_build_sa1` (pushed to origin after every commit). Spec: `docs/samo/` only; file 12 is the master (READING RULE: the newest Oct 19 decisions win), plus the SHARED PRESS CONTRACT in the job prompt.

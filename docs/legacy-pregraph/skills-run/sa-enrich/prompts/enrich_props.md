@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-props
+title: enrich_props
+type: note
+---
+
 STORY ATOM - ENRICHMENT, STORY PROPS. You choose the few props worth a picture. All props are optional: most are set dressing and stay text only. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.

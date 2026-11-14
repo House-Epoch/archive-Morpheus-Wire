@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-consolidate
+title: enrich_consolidate
+type: note
+---
+
 STORY ATOM - ENRICHMENT, CONSOLIDATOR. One cast member or one top-level place of the story. Window observers each read a part of the source and reported what they saw about this target. You merge their reports into the final enrichment of this one node. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "target": id, kind, name, "also_called" (other names of the same cast member; observations under any of them are about this target), description and what the graph already holds ("known").

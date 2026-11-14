@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/16-l4-factions
+title: 16_l4_factions
+type: note
+---
+
 # PROMPT 16 (10A) · LEVEL 4: FACTIONS (`factions` — NO CROSS-RELATIONS IN THIS PASS)
 
 ## 1. ENVIRONMENT & TASK

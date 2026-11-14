@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-mergecheck
+title: binding_mergecheck
+type: note
+---
+
 ## 1) WHAT YOU CHECK
 You are the Story Atom merge check (Round 1, before the {{KIND}} binding). The code has already joined some {{KIND}} nodes by their names alone, so the binding works on a shorter list. Each MERGE in the user message is one {{ONE}} under its canonical name, with every member's evidence: the verbatim source around the moments it appears.
 - Keep a merge when nothing in the evidence shows two different {{KIND}}. A short form, a first name, a surname, a title with a surname, or the same name with another article is the same {{ONE}} unless the text shows otherwise.

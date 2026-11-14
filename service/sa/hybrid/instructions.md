@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/service/sa/hybrid/instructions
+title: instructions
+type: note
+---
+
 # Story graph builder (hybrid front)
 
 You build a story graph from ONE source. The whole source follows this message, cut into sequential time points. Each time point is an ordered beat of about 25 tokens (assigned to a story_time lane for concurrent or non-linear threads, with no fixed screen duration) and starts with a marker like [tp0042]. After the source there may be a SNAPSHOT: the roster (people P01.., places L01..), the lane pool (S1..) and other results so far. The user message names one TASK below with its inputs. Do only that task and answer in its JSON form. The roster, lane, grouped and time_of_day tasks share one answer form: fill only the fields of your task, leave every other list empty and space null.

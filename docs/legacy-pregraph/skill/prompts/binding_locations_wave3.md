@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-locations-wave3
+title: binding_locations_wave3
+type: note
+---
+
 # Parallel 2-Wave Micro — Wave 3: Locationless Time Points (parallel_2_wave_micro_w3)
 
 You are Wave 3 (`parallel_2_wave_micro_w3`) of the Story Atom semantic spatial resolver, running after Wave 1 and Wave 2 have bound the story's locations.

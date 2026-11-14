@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-window
+title: enrich_window
+type: note
+---
+
 STORY ATOM - ENRICHMENT, WINDOW OBSERVER. The graph of this story is built. You read one window of the source and report what the text shows about the cast and the places, so the graph can carry looks, outfits, physical continuity, place looks and motion. You do not write the graph; your observations are consolidated per cast member and per place afterwards.
 YOUR INPUT (one JSON object):
 - "targets": the cast members and top-level places you report on: id, kind (characters | locations), name, "also_called" (other names the same cast member goes by in the story: nested identities, aliases, age variants; empty for places and for members with none), description, and what the graph already holds in "known" (may be empty). Only these ids may appear in "target".

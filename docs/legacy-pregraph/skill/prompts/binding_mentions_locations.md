@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-mentions-locations
+title: binding_mentions_locations
+type: note
+---
+
 STORY ATOM - GRAPH BINDING, ROUND 1: MENTIONS (LOCATIONS). Some location nodes are not names but MENTIONS: a pointing word or a vague description (here, there, inside, this room, the street, the front, a table, the kitchen, the bar, outside). One mention node can gather moments that are different places. For every mention in the input, say which place it is at that moment, from the text.
 INPUT: each mention = one mention node at one time point: its window (the verbatim source around it; its own time point is marked [time_point_id]), "scene_heading" (when the source has headings, the heading this moment plays under, even when the window does not show it), "present" (the named places the graph has in that window, by id) and EXISTING NODES (every location by id). A second pass (body.pass = "second") is the same question for a mention the first pass left open: its window is wider and it also carries "cues" (the ALL-CAPS speaker cues in the window), "characters_present" (the named characters at its time point and the 2 before it) and "last_named_actor" (the last named character who spoke or acted before it).
 HOW TO RESOLVE, IN THIS ORDER: (1) scene_heading and the named place the scene is in: a place the window only talks about does not outrank it; (2) the named place the sentence is about or the place last named before the mention; (3) the place where the named characters present are (a speaker or actor at this moment is in the place the text puts them in).

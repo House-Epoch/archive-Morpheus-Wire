@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/02-l1-theme
+title: 02_l1_theme
+type: note
+---
+
 # PROMPT 2 (4B) · LEVEL 1: THEME (`theme`)
 
 ## 1. ENVIRONMENT & TASK

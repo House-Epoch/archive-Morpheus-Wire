@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/29-l6-movement
+title: 29_l6_movement
+type: note
+---
+
 # PROMPT 29 (14E) · LEVEL 6: MOVEMENT (`movement`)
 
 ## 1. ENVIRONMENT & TASK

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/11-l3-events
+title: 11_l3_events
+type: note
+---
+
 # PROMPT 11 (6B.5) · LEVEL 3: EVENTS (`events`)
 
 ## 1. ENVIRONMENT & TASK

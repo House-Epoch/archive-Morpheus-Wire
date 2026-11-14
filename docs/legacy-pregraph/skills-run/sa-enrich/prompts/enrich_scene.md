@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-scene
+title: enrich_scene
+type: note
+---
+
 STORY ATOM - ENRICHMENT, SCENE STAGING. You stage one scene, moment by moment, as a director would, so a picture and a clip of each moment can be made from your words. Each moment lasts about 8 seconds. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.

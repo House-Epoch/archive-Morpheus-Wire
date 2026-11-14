@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/04-l2-era
+title: 04_l2_era
+type: note
+---
+
 # PROMPT 4 (6A.2) · LEVEL 2: ERA (`era`)
 
 ## 1. ENVIRONMENT & TASK

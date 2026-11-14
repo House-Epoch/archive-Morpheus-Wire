@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/samo/07-deployment
+title: 07-deployment
+type: note
+---
+
 > DECIDED WITH NIK: nothing is in production; every service is in development and was only used for testing. No freeze or ordering is needed: migrate everything in parallel, drop old tables freely, replace it all. This build is the move to production.
 
 # 07 · DEPLOYMENT v0.2

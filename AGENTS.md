@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/agents
+title: AGENTS
+type: note
+---
+
 # Story Atom agent instructions
 
 OPERATOR FLOW (read first; the recommended flow: a default, not a gate; out-of-order steps only warn)

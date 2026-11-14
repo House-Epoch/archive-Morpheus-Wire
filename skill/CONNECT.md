@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/connect
+title: CONNECT
+type: note
+---
+
 You are connected to Story Atom: the story graph (cast, places, props, wardrobe, states, time points) for film, trailer, comic and other media.
 OPERATOR FLOW (read first; the recommended flow, a default the agent may adapt; the person decides):
 0. STORY: a source goes through staging (story_atom_pregraph_stage, story_atom_start and story_atom_pregraph_start on the staging id, your review and corrections, story_atom_pregraph_promote), or write it with story_atom_change; the story is confirmed; set the workspace.

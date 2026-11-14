@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/story-atom-spec
+title: STORY_ATOM_SPEC
+type: note
+---
+
 # STORY ATOM — BUILD SPEC (toward contract v0.2)
 Derived from the Master Plan board + `STORYHOUSE_CONTRACT.md`. Board wins on conflict. Status: [KEEP] [CHANGE] [BUILD] [DELETE].
 

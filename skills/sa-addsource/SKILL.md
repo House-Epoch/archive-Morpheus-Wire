@@ -1,8 +1,12 @@
 ---
 name: sa-addsource
-description: Story Atom Add Source. Insert new source text at the place in the story the person confirmed, then rebuild the whole story graph through the one build. Run by Story Atom behind its own tools.
+description: Story Atom Add Source. Insert new source text at the place in the story
+  the person confirmed, then rebuild the whole story graph through the one build.
+  Run by Story Atom behind its own tools.
 owner: story-atom
+permalink: luna-portal/repos/story-atom/skills/sa-addsource/skill
 ---
+
 # sa-addsource
 
 ## Flow

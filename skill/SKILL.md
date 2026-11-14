@@ -1,6 +1,8 @@
 ---
 name: story-atom
-description: Run Story Atom graph jobs to validated completion, resume saved projects, grow the living graph.
+description: Run Story Atom graph jobs to validated completion, resume saved projects,
+  grow the living graph.
+permalink: luna-portal/repos/story-atom/skill/skill
 ---
 
 # Story Atom

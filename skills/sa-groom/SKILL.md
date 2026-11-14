@@ -1,9 +1,14 @@
 ---
 name: sa-groom
-description: Story Atom graph grooming. The conversational agent runs story_atom_audit lenses on a built graph, reads the candidates with the person, and applies only what the person agrees with through story_atom_change. Candidates are advice; nothing is changed by the audit.
+description: Story Atom graph grooming. The conversational agent runs story_atom_audit
+  lenses on a built graph, reads the candidates with the person, and applies only
+  what the person agrees with through story_atom_change. Candidates are advice; nothing
+  is changed by the audit.
 owner: story-atom
 plan: spec 2026-11-09 WP5
+permalink: luna-portal/repos/story-atom/skills/sa-groom/skill
 ---
+
 # sa-groom
 
 Errors of placement survive a build because nothing looks for them: a celebrity who is only mentioned stored as cast, "a boat" or

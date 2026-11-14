@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/living-stage-spec
+title: LIVING_STAGE_SPEC
+type: note
+---
+
 # Story Atom — Living Stage + Add Source (implementation spec)
 
 Source of truth: FigJam board "Story House" (BKy3xQMQcZ7bjM9f197yai), sections "STAGE C · LIVING STAGE" and "ADD SOURCE". Approved by Nik, Oct 18 2026.

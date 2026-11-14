@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/readme.package
+title: README.package
+type: note
+---
+
 # Story Atom
 
 One folder. Copy it and you have everything: the tool and its display options.

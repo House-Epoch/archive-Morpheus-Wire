@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/05-l2-principles
+title: 05_l2_principles
+type: note
+---
+
 # PROMPT 5 (6A.3) · LEVEL 2: PRINCIPLES (`principles`)
 
 ## 1. ENVIRONMENT & TASK

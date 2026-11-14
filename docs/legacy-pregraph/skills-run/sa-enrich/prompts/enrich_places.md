@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-places
+title: enrich_places
+type: note
+---
+
 STORY ATOM - ENRICHMENT, PLACES. You read every top-level place of the story together, so each one fits the same world. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.

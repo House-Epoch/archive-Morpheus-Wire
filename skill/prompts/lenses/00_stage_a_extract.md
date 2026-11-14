@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/00-stage-a-extract
+title: 00_stage_a_extract
+type: note
+---
+
 # PROMPT 0 · STAGE A: PER-25-TOKEN-SLICE TIME-GRAPH EXTRACTION
 
 You are extracting the local surface Time Graph for a single calculated 25-token slice (`time_point_xxxx`) of a story.

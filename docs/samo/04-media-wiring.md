@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/samo/04-media-wiring
+title: 04-media-wiring
+type: note
+---
+
 > DECIDED WITH NIK (tagged images): store BOTH copies, linked to the same node. The TAGGED copy (name label burned in) is the only one fed to generation. The CLEAN copy is the only one shown in the UI and offered for download.
 
 # 04 · MEDIA WIRING — schema → media, deterministic (no agent judgement)

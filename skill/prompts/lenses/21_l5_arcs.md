@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/21-l5-arcs
+title: 21_l5_arcs
+type: note
+---
+
 # PROMPT 21 (12C) · LEVEL 5: ARCS (`arcs`)
 
 ## 1. ENVIRONMENT & TASK

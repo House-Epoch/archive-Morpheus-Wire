@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/shared-contract
+title: shared-contract
+type: note
+---
+
 OPERATOR FLOW (read first; the recommended flow: a default, not a gate; out-of-order steps only warn)
 0. STORY: the person's script, or a treatment written from their idea, becomes the story; they confirm it. Then the workspace: what we make, which moments, its shape.
 1. STYLE REFERENCE: one picture that sets the look; the person confirms it.

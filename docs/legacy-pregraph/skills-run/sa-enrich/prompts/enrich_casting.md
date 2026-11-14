@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skills-run/sa-enrich/prompts/enrich-casting
+title: enrich_casting
+type: note
+---
+
 STORY ATOM - ENRICHMENT, CASTING. You cast the whole story at once, so that everyone can be told apart at a glance in a picture with no caption. Your answer is written to the graph exactly as you give it.
 YOUR INPUT (one JSON object):
 - "world": the story's era, setting, culture, tone, genre and theme. Everything you write belongs to this world.

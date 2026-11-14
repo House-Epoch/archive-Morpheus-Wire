@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-characters
+title: binding_characters
+type: note
+---
+
 STORY ATOM - GRAPH BINDING, ROUND 1: CHARACTERS. You get the character nodes of one story, each with its time points. Some nodes are the same person written differently; most are not. Decide which nodes are the same person. Nothing is deleted or renamed: you only say which nodes belong together.
 
 1) HOW TO IDENTIFY
