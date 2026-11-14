@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/cloud-studio/agents
+title: AGENTS
+type: note
+---
+
 # cloud-studio: rules for agents
 
 This repo is **Story House Studio** (cloud). Read the two mandatory rules at the top of `README.md` first; they rank above

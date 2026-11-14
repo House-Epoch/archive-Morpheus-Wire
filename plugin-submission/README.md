@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/cloud-studio/plugin-submission/readme
+title: README
+type: note
+---
+
 # Morpheus Wire ChatGPT plugin submission
 
 This folder packages the existing Morpheus Wire Cloud SDK MCP server for ChatGPT's plugin directory.

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/cloud-studio/studio/socratic-prompts/spoke-character-looks
+title: SPOKE_CHARACTER_LOOKS
+type: note
+---
+
 # SPOKE: CHARACTER IDENTITY & SCENE STATES
 - **3-Tier Native Mapping:**
   1. **Core Identity (`characters` node):** Immutable physical traits (`appearance`, bone structure, eyes, skin, marks) and `identity_of` links for age/persona variants.

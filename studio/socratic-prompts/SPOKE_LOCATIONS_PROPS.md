@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/cloud-studio/studio/socratic-prompts/spoke-locations-props
+title: SPOKE_LOCATIONS_PROPS
+type: note
+---
+
 # SPOKE: LOCATION HIERARCHY & PROPS
 - **Location Tree Hygiene (`locations` node):** Nest smallest-first using canonical `parent` links (`Region -> Master Location -> Sub-Zone`). Never create orphan duplicate location strings.
 - **Required Spatial Facets:** What it is, era, interior/exterior, lighting, time of day, weather, materials, and signature landmarks that persist across return visits.

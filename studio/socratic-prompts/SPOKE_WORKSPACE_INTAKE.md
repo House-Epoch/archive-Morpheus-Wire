@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/cloud-studio/studio/socratic-prompts/spoke-workspace-intake
+title: SPOKE_WORKSPACE_INTAKE
+type: note
+---
+
 # SPOKE: WORKSPACE INTAKE & TIME MATH
 - **Goal:** Lock the 4 Core Pillars (`output`, `aspect_ratio`, `scope`/`runtime_seconds`, `media_style`) for this workspace conversation, then move immediately to the **Style Reference** (one look picture) (`fill_fields` `action: "explore"`, `node: "the story look"`).
 - **Time & Beat Pacing:** Time points in the graph are pure sequential narrative beats (ordered and laned via `lane` for concurrent or non-linear story threads) with zero duration; medium pacing and clip duration live strictly in the workspace arrangement (`1..6` panels per page for comics, `duration_seconds` per board/pick in the workspace arrangement for films, trailers, and showcases, or musical bars for music videos).
