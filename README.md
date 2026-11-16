@@ -53,7 +53,7 @@ flowchart LR
   web --> db
   studio --> llm([OpenAI gpt-6-luna])
   studio --> hf([Higgsfield])
-  cli[cli-route<br/>local provider CLI router]
+  cli[callmesh<br/>local provider CLI router]
   classDef here fill:#ffe9a8,stroke:#b8860b,stroke-width:2px;
   class web,studio here;
 ```
