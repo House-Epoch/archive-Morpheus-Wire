@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,22 +13,40 @@ import {
 } from '@morpheus/contracts';
 import { createLocalParityFsAssetStore } from '../src/v2/asset-store.mjs';
 import {
+  BLOCKING_STILL_BANNER_TEXT,
+  CONTINUITY_BANNER_TEXT,
   DEFAULT_STYLE_BANNER_TEXT,
+  PREVIS_VIDEO_BANNER_TEXT,
+  STYLE_BANNER_SUBTEXT,
+  STYLE_SHEET_ENVIRONMENTS,
+  STYLE_SHEET_LIGHTING,
+  buildLocationPreset,
+  buildStyleSheetPreset,
   createDeliveryDerivative,
   normalizeOrientedCanvas,
   restampOnEntityRename,
   sha256Hex,
   stampIdentityLabel,
+  stampPrevisVideoBanner,
   stampStyleExclusionBanner,
   verifyScaledLabelLegibility,
 } from '../src/v2/references/exif-and-stapling.mjs';
 import {
+  AUDIO_MASTER_TIMING_PROMPT,
+  COMIC_PAGE_PRESET_PROMPT,
+  CONTINUITY_CONTINUE_PROMPT,
+  SEVEN_PART_SHOT_ORDER,
+  STORYBOARD_FRAME_DECOUPLING_PROMPT,
+  VIDEO_PERFORMANCE_DECOUPLING_PROMPT,
   buildOrderedReferenceSlots,
+  buildSevenPartShotPrompt,
   compileShotPacket,
   computeStyleDigest,
   normalizeShotMethod,
   organizeStyleEntitySets,
   resolveShotTimeAnchors,
+  validateSevenPartShotPrompt,
+  validateSpatialPrevisGrounding,
 } from '../src/v2/shot-packet/compiler.mjs';
 
 const ENT_MAYA = 'ent_01JABCDEFGHJKMNPQRSTVWXYZ1';
@@ -94,6 +113,7 @@ function makeCleanRefSlot({
   seed,
   displayLabel,
   exifOrientation = 1,
+  actorFree,
 }) {
   return {
     role,
@@ -103,6 +123,19 @@ function makeCleanRefSlot({
     exifOrientation,
     displayLabel,
     url: `https://assets.local/${assetId}.png`,
+    ...(actorFree !== undefined ? { actorFree } : {}),
+  };
+}
+
+function makePassingSpatialCheckReport({ subjectInFramePct = 88, deadFrames = 0 } = {}) {
+  return {
+    ok: true,
+    passed: true,
+    static: { passed: true },
+    sampled_state: { passed: true },
+    rendered: { passed: true, subjectInFramePct, deadFrames },
+    subjectInFramePct,
+    deadFrames,
   };
 }
 
@@ -414,9 +447,11 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
         };
       },
       references: [
+        makeCleanRefSlot({ role: 'location_reference', assetId: 'loc_pier', seed: 'pier', displayLabel: 'Harbor Pier', actorFree: true }),
         makeCleanRefSlot({ role: 'previs_video', assetId: 'previs_01', seed: 'previs', displayLabel: 'Previs Pass' }),
         makeCleanRefSlot({ role: 'style_sheet', assetId: 'style_01', seed: 'style', displayLabel: 'Style' }),
       ],
+      spatialCheckReport: makePassingSpatialCheckReport(),
       actionProse: 'Maya steps forward and calls out across the pier.',
     });
 
@@ -548,10 +583,13 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
       method: 'storyboard_guided',
       timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 3.1, action_summary: 'Maya draws the key.' }],
       references: [
+        makeCleanRefSlot({ role: 'location_reference', assetId: 'loc_hall', seed: 'hall', displayLabel: 'Entry Hall', actorFree: true }),
         makeCleanRefSlot({ role: 'character_sheet', assetId: 'char_maya', seed: 'maya', displayLabel: 'Maya' }),
         makeCleanRefSlot({ role: 'prop_identity', assetId: 'prop_key', seed: 'key', displayLabel: 'Copper Key' }),
+        makeCleanRefSlot({ role: 'blocking_still', assetId: 'block_01', seed: 'block', displayLabel: 'Blocking Still' }),
         makeCleanRefSlot({ role: 'style_sheet', assetId: 'style_01', seed: 'style', displayLabel: 'Style' }),
       ],
+      spatialCheckReport: makePassingSpatialCheckReport(),
       actionProse: 'Maya reaches into her coat pocket and pulls out the copper key.',
     };
 
@@ -594,7 +632,9 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
     const stateOk = await compileShotPacket({
       ...baseInput,
       references: [
+        makeCleanRefSlot({ role: 'location_reference', assetId: 'loc_hall', seed: 'hall', displayLabel: 'Entry Hall', actorFree: true }),
         makeCleanRefSlot({ role: 'state_reference', assetId: 'state_maya_rain', seed: 'maya_rain', displayLabel: 'Maya (Rain-Soaked)' }),
+        makeCleanRefSlot({ role: 'blocking_still', assetId: 'block_01', seed: 'block', displayLabel: 'Blocking Still' }),
         makeCleanRefSlot({ role: 'style_sheet', assetId: 'style_01', seed: 'style', displayLabel: 'Style' }),
       ],
       entityBindings: [
@@ -725,9 +765,12 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
       method: 'storyboard_guided',
       timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 2.0, action_summary: 'Maya turns toward the door.' }],
       references: [
+        makeCleanRefSlot({ role: 'location_reference', assetId: 'loc_door', seed: 'door', displayLabel: 'Doorway', actorFree: true }),
         makeCleanRefSlot({ role: 'state_reference', assetId: 'state_01', seed: 'st1', displayLabel: 'Maya (Torn)' }),
+        makeCleanRefSlot({ role: 'blocking_still', assetId: 'block_01', seed: 'bl1', displayLabel: 'Blocking Still' }),
         makeCleanRefSlot({ role: 'style_sheet', assetId: 'style_01', seed: 'sy1', displayLabel: 'Style' }),
       ],
+      spatialCheckReport: makePassingSpatialCheckReport(),
       entityBindings: [
         { entityId: ENT_MAYA, displayLabel: 'Maya', entityKind: 'character', hasStateChange: true, stateCardId: '@state:maya_torn', referenceRoleUsed: 'state_reference' },
       ],
@@ -746,5 +789,288 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
       assert.ok(alert.howToFix);
       assert.ok(alert.suggestedPatches.length >= 1);
     }
+  });
+});
+
+describe('v2 Phase 2 Verbatim Banners, MP4 Stamper, Presets, 7-Part Shot & Hard 3D Gate', () => {
+  it('stamps exact verbatim blocking_still, continuity (#ffd400), and previs MP4 banners via sharp + ffmpeg', async () => {
+    const cleanImg = await makeOrientedJpegFixture({ rawWidth: 640, rawHeight: 360, orientation: 1 });
+
+    // 1. blocking_still verbatim banner
+    const blockingStillDeriv = await createDeliveryDerivative({
+      cleanOriginalBytes: cleanImg,
+      staplingPolicy: 'previs_banner',
+    });
+    assert.equal(
+      blockingStillDeriv.bannerText,
+      'REPRESENTATIVE BLOCKING ONLY - DO NOT TREAT AS ACTUAL PERFORMANCE',
+    );
+    assert.equal(blockingStillDeriv.bannerText, BLOCKING_STILL_BANNER_TEXT);
+
+    // 2. continuity_banner yellow #ffd400 bar with black text + exact verbatim string
+    const contDeriv = await createDeliveryDerivative({
+      cleanOriginalBytes: cleanImg,
+      staplingPolicy: 'continuity_banner',
+    });
+    assert.equal(contDeriv.bannerText, 'PREVIOUS OUTPUT - CONTINUE FROM');
+    assert.equal(contDeriv.bannerText, CONTINUITY_BANNER_TEXT);
+    assert.equal(contDeriv.transformSpec.bandColor, '#ffd400');
+    assert.equal(contDeriv.transformSpec.textColor, '#000000');
+    const contPx = await readPixelRgb(contDeriv.bytes, 4, 4);
+    assert.ok(contPx.r > 230 && contPx.g > 190 && contPx.b < 30, `Expected yellow #ffd400 bar, got ${JSON.stringify(contPx)}`);
+
+    // 3. style exclusion banner includes exact main text and subtext
+    const styleDeriv = await stampStyleExclusionBanner(cleanImg);
+    assert.equal(styleDeriv.bannerText, DEFAULT_STYLE_BANNER_TEXT);
+    assert.equal(styleDeriv.subtext, STYLE_BANNER_SUBTEXT);
+
+    // 4. Real ffmpeg MP4 previs banner stamping
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'morpheus-previs-mp4-'));
+    try {
+      const cleanMp4Path = path.join(tmpDir, 'clean-previs.mp4');
+      execFileSync('ffmpeg', [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=#334466:s=640x360:d=1.2:r=24',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        cleanMp4Path,
+      ], { stdio: 'ignore' });
+      const cleanMp4Bytes = await fs.readFile(cleanMp4Path);
+      const cleanSha = sha256Hex(cleanMp4Bytes);
+
+      const stampedMp4 = await stampPrevisVideoBanner(cleanMp4Bytes);
+      assert.equal(stampedMp4.mimeType, 'video/mp4');
+      assert.equal(
+        stampedMp4.bannerText,
+        'REPRESENTATIVE MOTION BLOCKING ONLY - DO NOT TREAT AS ACTUAL PERFORMANCE',
+      );
+      assert.equal(stampedMp4.bannerText, PREVIS_VIDEO_BANNER_TEXT);
+      assert.equal(stampedMp4.width, 640);
+      assert.equal(stampedMp4.height, 360);
+      assert.ok(stampedMp4.durationSeconds >= 1.0);
+      assert.equal(stampedMp4.cleanOriginalSha256, cleanSha);
+      assert.notEqual(stampedMp4.derivativeSha256, cleanSha);
+      assert.ok(stampedMp4.bytes.length > 500);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('compiles Style Sheet 8x8 grid preset and enforces Actor-Free Location Reference preset', () => {
+    const stylePreset = buildStyleSheetPreset({
+      medium: 'film_cut',
+      source: 'generated',
+      visualStyle: '16mm moody neo-noir cinematography with rich wet reflections',
+      anchorImage: { assetId: 'anchor_01', cleanOriginalSha256: sha256Hex('anchor') },
+      notes: ['subtle halation around streetlamps'],
+      exclusions: ['lens flare'],
+    });
+    assert.equal(stylePreset.card, 'style_sheet');
+    assert.equal(stylePreset.gridCells.length, 8);
+    assert.deepEqual(stylePreset.environments, [...STYLE_SHEET_ENVIRONMENTS]);
+    assert.deepEqual(stylePreset.lighting, [...STYLE_SHEET_LIGHTING]);
+    assert.equal(stylePreset.orderedInputs[0].slotOrdinal, 'Image1');
+    assert.equal(stylePreset.tag.text, DEFAULT_STYLE_BANNER_TEXT);
+    assert.equal(stylePreset.tag.colors.bar, '#ffd400');
+    assert.ok(stylePreset.compiledPromptText.includes('Maintain the style of @image1'));
+    assert.ok(stylePreset.compiledPromptText.includes('without lens flare'));
+
+    assert.throws(
+      () =>
+        buildStyleSheetPreset({
+          medium: 'film_cut',
+          notes: ['Maya speaks in chapter 2'],
+        }),
+      (err) => err.code === 'style_sheet_story_leak',
+    );
+
+    const locPreset = buildLocationPreset({
+      owner: '@wet_dock',
+      ownerLabel: 'Wet Dock',
+      identity: '@wet_dock_identity',
+      shots: ['@dock_wide'],
+      anchorGrid: { assetId: 'grid_dock', actorFree: true, actorCountRendered: 0 },
+      identityImage: { assetId: 'loc_id_dock' },
+      styleSheet: { assetId: 'style_noir' },
+    });
+    assert.equal(locPreset.actorFreeVerified, true);
+    assert.equal(locPreset.orderedInputs[0].role, 'anchor_grid');
+    assert.equal(locPreset.orderedInputs[1].role, 'identity_image');
+    assert.equal(locPreset.orderedInputs[2].role, 'style_sheet');
+    assert.ok(
+      locPreset.compiledPromptText.includes(
+        'Match the layout, geometry and camera of every view in @image1 exactly; give it the look of @image2.',
+      ),
+    );
+
+    // Reject location grid if actors or stand-ins are present
+    assert.throws(
+      () =>
+        buildLocationPreset({
+          owner: '@wet_dock',
+          identity: '@wet_dock_identity',
+          anchorGrid: { assetId: 'grid_bad', actorFree: false, actorCountRendered: 2 },
+          identityImage: { assetId: 'loc_id_dock' },
+          styleSheet: { assetId: 'style_noir' },
+        }),
+      (err) => err.code === 'location_grid_not_actor_free',
+    );
+  });
+
+  it('enforces HARD pre-video & storyboard 3D gate (missing_spatial_previs_grounding) with remediation hints', async () => {
+    const baseTps = [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 3.0, action_summary: 'Maya enters.' }];
+
+    // Video missing spatialCheckReport, actor-free location_reference, and previs_video -> REJECT
+    await assert.rejects(
+      () =>
+        compileShotPacket({
+          projectId: 'proj_gate',
+          outputWorkspaceId: 'ws_gate',
+          shotId: 'shot_v_missing',
+          medium: 'film_cut',
+          timePoints: baseTps,
+          references: [makeCleanRefSlot({ role: 'style_sheet', assetId: 'st1', seed: 'st1' })],
+        }),
+      (err) =>
+        err.code === 'missing_spatial_previs_grounding' &&
+        err.detail.missing.includes('spatial_check_report') &&
+        err.detail.missing.includes('actor_free_location_grid') &&
+        err.detail.missing.includes('previs_video') &&
+        typeof err.detail.remediation === 'string',
+    );
+
+    // Video with deadFrames > 0 or subjectInFramePct < 60 -> REJECT
+    await assert.rejects(
+      () =>
+        compileShotPacket({
+          projectId: 'proj_gate',
+          outputWorkspaceId: 'ws_gate',
+          shotId: 'shot_v_bad_check',
+          medium: 'film_cut',
+          timePoints: baseTps,
+          spatialCheckReport: makePassingSpatialCheckReport({ subjectInFramePct: 45, deadFrames: 2 }),
+          references: [
+            makeCleanRefSlot({ role: 'location_reference', assetId: 'loc1', seed: 'loc1', actorFree: true }),
+            makeCleanRefSlot({ role: 'previs_video', assetId: 'pv1', seed: 'pv1' }),
+            makeCleanRefSlot({ role: 'style_sheet', assetId: 'st1', seed: 'st1' }),
+          ],
+        }),
+      (err) => err.code === 'missing_spatial_previs_grounding',
+    );
+
+    // Video with dirty (non-actor-free) location_reference -> REJECT
+    await assert.rejects(
+      () =>
+        compileShotPacket({
+          projectId: 'proj_gate',
+          outputWorkspaceId: 'ws_gate',
+          shotId: 'shot_v_dirty_loc',
+          medium: 'film_cut',
+          timePoints: baseTps,
+          spatialCheckReport: makePassingSpatialCheckReport(),
+          references: [
+            makeCleanRefSlot({ role: 'location_reference', assetId: 'loc1', seed: 'loc1', actorFree: false }),
+            makeCleanRefSlot({ role: 'previs_video', assetId: 'pv1', seed: 'pv1' }),
+            makeCleanRefSlot({ role: 'style_sheet', assetId: 'st1', seed: 'st1' }),
+          ],
+        }),
+      (err) =>
+        err.code === 'missing_spatial_previs_grounding' &&
+        err.detail.missing.includes('location_grid_contains_actors'),
+    );
+
+    // Storyboard missing blocking_still -> REJECT
+    await assert.rejects(
+      () =>
+        compileShotPacket({
+          projectId: 'proj_gate',
+          outputWorkspaceId: 'ws_gate',
+          shotId: 'shot_sb_missing_still',
+          medium: 'storyboard',
+          timePoints: baseTps,
+          spatialCheckReport: makePassingSpatialCheckReport(),
+          references: [
+            makeCleanRefSlot({ role: 'location_reference', assetId: 'loc1', seed: 'loc1', actorFree: true }),
+            makeCleanRefSlot({ role: 'style_sheet', assetId: 'st1', seed: 'st1' }),
+          ],
+        }),
+      (err) =>
+        err.code === 'missing_spatial_previs_grounding' &&
+        err.detail.missing.includes('blocking_still'),
+    );
+  });
+
+  it('assembles verbatim decoupling, audio-master timing, continuity opening, and exact 7-part shot prompt', async () => {
+    const tps = [
+      {
+        tp_id: 'tp_0020',
+        ordinal: 1,
+        duration_seconds: 3.5,
+        action_summary: 'Maya lowers her lantern near the doorway.',
+        dialogue: [{ speaker_entity_id: ENT_MAYA, delivery_mode: 'physically_spoken', text: 'Wait. I know that voice.' }],
+      },
+    ];
+
+    const compiled = await compileShotPacket({
+      projectId: 'proj_7part',
+      outputWorkspaceId: 'ws_7part',
+      shotId: 'shot_020',
+      medium: 'film_cut',
+      method: 'previs_video_guided',
+      continuityMode: 'continues',
+      continuesFrom: '@shot_019',
+      timeAnchorMode: 'supplied_audio',
+      timePoints: tps,
+      suppliedAudioAnchors: {
+        tp_0020: { audio_anchor_asset_id: 'aud_020', duration_seconds: 3.5, url: 'https://assets.local/aud_020.wav' },
+      },
+      references: [
+        makeCleanRefSlot({ role: 'location_reference', assetId: 'loc_door', seed: 'loc_door', displayLabel: 'Doorway', actorFree: true }),
+        makeCleanRefSlot({ role: 'character_sheet', assetId: 'char_maya', seed: 'maya', displayLabel: 'Maya' }),
+        makeCleanRefSlot({ role: 'previous_output', assetId: 'prev_019', seed: 'prev19', displayLabel: 'Prev Output' }),
+        makeCleanRefSlot({ role: 'previs_video', assetId: 'pv_020', seed: 'pv20', displayLabel: 'Previs' }),
+        makeCleanRefSlot({ role: 'style_sheet', assetId: 'style_01', seed: 'style', displayLabel: 'Style' }),
+      ],
+      entityBindings: [
+        { entityId: ENT_MAYA, displayLabel: 'Maya', entityKind: 'character', hasStateChange: false, referenceRoleUsed: 'character_sheet' },
+      ],
+      spatialCheckReport: makePassingSpatialCheckReport({ subjectInFramePct: 92, deadFrames: 0 }),
+      shotSpec: {
+        camera: { framing: 'medium profile', angle: 'eye level', movement: 'slow push in', aspect_ratio: '16:9' },
+        composition: 'Maya on frame left facing the closed doorway on frame right.',
+        ambience: 'Cold mist drifting beneath the threshold; lantern flame flickers in the draft.',
+        movements: ['Maya stops at the threshold without crossing into the hall.'],
+        performances: ['Restrained urgency; small sharp intake of breath before turning.'],
+        colorCard: { grade: 'cold desaturated shadow, warm amber key', palette: ['slate blue', 'ember amber'] },
+      },
+    });
+
+    const prompt = compiled.shotPacket.compiledPromptText;
+    assert.ok(prompt.startsWith(CONTINUITY_CONTINUE_PROMPT));
+    assert.ok(prompt.includes(VIDEO_PERFORMANCE_DECOUPLING_PROMPT));
+    assert.ok(prompt.includes(AUDIO_MASTER_TIMING_PROMPT));
+    assert.deepEqual(compiled.sevenPartPrompt.order, [...SEVEN_PART_SHOT_ORDER]);
+    assert.equal(validateSevenPartShotPrompt(compiled.sevenPartPrompt.text).valid, true);
+    for (const part of SEVEN_PART_SHOT_ORDER) {
+      assert.ok(prompt.includes(`${part}:`), `Missing 7-part section "${part}:" in compiled prompt`);
+    }
+    assert.ok(prompt.includes('Wait. I know that voice.'));
+
+    // Standalone buildSevenPartShotPrompt + validateSevenPartShotPrompt checks
+    const built = buildSevenPartShotPrompt({
+      camera: 'wide, low angle, locked off',
+      composition: 'Harbor pier stretching left to right.',
+      ambience: 'Sea spray and fog.',
+      action: 'Maya steps onto the pier.',
+      performance: 'Alert posture, guarded glance.',
+      grade: 'Cool silver highlights.',
+    });
+    assert.equal(validateSevenPartShotPrompt(built.text).valid, true);
+    assert.equal(validateSevenPartShotPrompt('1. Camera: wide').valid, false);
   });
 });

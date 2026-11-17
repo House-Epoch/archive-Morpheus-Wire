@@ -11,6 +11,12 @@
     "./v2/asset-store": "./src/v2/asset-store.mjs",
     "./v2/higgsfield-port": "./src/v2/higgsfield-port.mjs",
     "./v2/queue-runner": "./src/v2/queue-runner.mjs",
+    "./v2/references": "./src/v2/references/exif-and-stapling.mjs",
+    "./v2/shot-packet": "./src/v2/shot-packet/compiler.mjs",
+    "./v2/comic-correction": "./src/v2/assembly/comic-correction.mjs",
+    "./v2/comic-flipbook": "./src/v2/assembly/comic-flipbook.mjs",
+    "./v2/recipe-compiler": "./src/v2/assembly/recipe-compiler.mjs",
+    "./v2/perceivable": "./src/v2/validators/perceivable.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {

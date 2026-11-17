@@ -16,7 +16,7 @@ import {
   validateStructural,
 } from '@morpheus/contracts';
 
-export const PROMPT_COMPILER_VERSION = 'shot-packet-compiler/2.0.0';
+export const PROMPT_COMPILER_VERSION = 'shot-packet-compiler/2.1.0';
 export const ALLOWED_MEDIUMS = Object.freeze([
   'film_cut',
   'trailer',
@@ -39,6 +39,37 @@ export const TIME_ANCHOR_MODES = Object.freeze([
   'opus_context',
   'supplied_audio',
   'audio_first_tts',
+]);
+export const CONTINUITY_MODES = Object.freeze([
+  'standalone',
+  'opens',
+  'continues',
+  'closes',
+]);
+
+export const VIDEO_PERFORMANCE_DECOUPLING_PROMPT =
+  'The video reference is a driving guide only. Use it strictly for movement, camera movement, blocking and placement: follow its motion closely. Do not copy its performance, faces, bodies, textures or look. Performance, expression and acting come from this prompt and the action described. The look comes from the reference images and the style sheet.';
+
+export const STORYBOARD_FRAME_DECOUPLING_PROMPT =
+  'Create one storyboard frame of the moment below. Match the blocking still exactly for camera, framing, positions and placement; do not copy its look or treat its figures as performance. Performance comes from this prompt; the look comes from the reference images and the style sheet. One image, no panels, no balloons.';
+
+export const COMIC_PAGE_PRESET_PROMPT =
+  'Create one finished comic book page that tells the moments below in order. Lay it out in panels that read left to right, top to bottom, with clear gutters between them. Size and shape panels by importance: a wide establishing panel to set the place, larger panels for key moments, smaller panels for quick beats. Vary camera distance and angle from panel to panel, and keep everyone where the blocking places them. Put every dialogue line in a speech balloon pointing to its speaker, in reading order; thoughts in thought balloons; narration in caption boxes; sound effects as drawn lettering inside the art. Lettering must be clean and legible. Keep every character, place and object matching its tagged reference image, and the whole page in the style of the style sheet. End the page on a moment that pulls the reader to the next page.';
+
+export const AUDIO_MASTER_TIMING_PROMPT =
+  'Use the supplied track as timing master. Preserve its words, speaker timing and measured duration. Stage the visible performance against those intervals. Do not add duplicate native dialogue.';
+
+export const CONTINUITY_CONTINUE_PROMPT =
+  'Continue from the previous output image: this shot picks up exactly where it ends.';
+
+export const SEVEN_PART_SHOT_ORDER = Object.freeze([
+  '1. Camera',
+  '2. Composition',
+  '3. Moment',
+  '4. Action',
+  '5. Performance',
+  '6. Dialogue and vocals',
+  '7. Grade',
 ]);
 
 const ROLE_TO_GROUP_ORDER = Object.freeze({
@@ -764,16 +795,407 @@ function collectConflictAlerts({
   return alerts;
 }
 
+function normalizeCheckReport(report) {
+  if (!report || typeof report !== 'object') {
+    return {
+      present: false,
+      staticPassed: false,
+      sampledPassed: false,
+      renderedPassed: false,
+      subjectInFramePct: 0,
+      deadFrames: null,
+      passed: false,
+    };
+  }
+
+  const stages = report.stages || report;
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const checkByStage = (stageName) => checks.find((c) => c?.stage === stageName);
+
+  const staticStage = stages.static ?? checkByStage('static');
+  const sampledStage = stages.sampled_state ?? checkByStage('sampled_state');
+  const renderedStage = stages.rendered ?? checkByStage('rendered');
+
+  const staticPassed = Boolean(
+    staticStage?.passed === true ||
+      staticStage?.result === 'passed' ||
+      (report.summary?.allRequiredPassed === true && !staticStage),
+  );
+  const sampledPassed = Boolean(
+    sampledStage?.passed === true ||
+      sampledStage?.result === 'passed' ||
+      (report.summary?.allRequiredPassed === true && !sampledStage),
+  );
+  const renderedStageOk = Boolean(
+    renderedStage?.passed === true ||
+      renderedStage?.result === 'passed' ||
+      (report.summary?.allRequiredPassed === true && !renderedStage),
+  );
+
+  const subjectInFramePct = Number(
+    renderedStage?.subjectInFramePct ??
+      renderedStage?.measuredValue ??
+      report.subjectInFramePct ??
+      (renderedStageOk ? 100 : 0),
+  );
+  const deadFrames = Number(
+    renderedStage?.deadFrames ??
+      report.deadFrames ??
+      (renderedStageOk ? 0 : 1),
+  );
+
+  const renderedPassed =
+    renderedStageOk &&
+    Number.isFinite(subjectInFramePct) &&
+    subjectInFramePct >= 60 &&
+    Number.isFinite(deadFrames) &&
+    deadFrames === 0;
+
+  const explicitPass = report.passed !== false && report.ok !== false;
+  return {
+    present: true,
+    staticPassed,
+    sampledPassed,
+    renderedPassed,
+    subjectInFramePct,
+    deadFrames,
+    passed: explicitPass && staticPassed && sampledPassed && renderedPassed,
+  };
+}
+
+/**
+ * HARD Pre-Video & Storyboard 3D Gate:
+ * Enforces SpatialLang 3-stage CheckReport (`static`, `sampled_state`, `rendered >= 60%` & `deadFrames === 0`),
+ * actor-free `location_reference` grid, and `previs_video` (video) or `blocking_still` (storyboard / requested comic).
+ * Throws `missing_spatial_previs_grounding` with actionable remediation when missing or failing.
+ */
+export function validateSpatialPrevisGrounding({
+  medium,
+  method,
+  references = [],
+  spatialCheckReport = null,
+  requireSpatialGrounding = undefined,
+  requireBlockingStill = false,
+} = {}) {
+  const isVideoMedium = medium === 'film_cut' || medium === 'trailer' || medium === 'music_video';
+  const isStoryboard = medium === 'storyboard';
+  const isComic = medium === 'comic_book';
+
+  const shouldGate =
+    requireSpatialGrounding === true ||
+    method === 'previs_video_guided' ||
+    (method === 'storyboard_guided' && isStoryboard) ||
+    (spatialCheckReport !== null && spatialCheckReport !== undefined);
+
+  if (!shouldGate) {
+    return {
+      gated: false,
+      passed: true,
+      missing: [],
+      checkSummary: null,
+    };
+  }
+
+  const missing = [];
+  const check = normalizeCheckReport(spatialCheckReport);
+  if (!check.present) {
+    missing.push('spatial_check_report');
+  } else {
+    if (!check.staticPassed) missing.push('spatial_check_static_failed');
+    if (!check.sampledPassed) missing.push('spatial_check_sampled_state_failed');
+    if (!check.renderedPassed) {
+      if (check.deadFrames !== 0) missing.push('spatial_check_dead_frames_nonzero');
+      else if (check.subjectInFramePct < 60) missing.push('spatial_check_subject_visibility_below_60pct');
+      else missing.push('spatial_check_rendered_failed');
+    }
+  }
+
+  const locSlots = references.filter((r) => r?.role === 'location_reference');
+  if (locSlots.length === 0) {
+    missing.push('actor_free_location_grid');
+  } else {
+    const dirtyLoc = locSlots.find(
+      (r) =>
+        r.actorFree === false ||
+        r.actorsPresent === true ||
+        r.standInsPresent === true ||
+        Number(r.actorCount ?? 0) > 0 ||
+        Number(r.actorCountRendered ?? 0) > 0,
+    );
+    if (dirtyLoc) {
+      missing.push('location_grid_contains_actors');
+    }
+  }
+
+  if (isVideoMedium && (method === 'previs_video_guided' || requireSpatialGrounding === true)) {
+    const hasPrevisVideo = references.some((r) => r?.role === 'previs_video');
+    if (!hasPrevisVideo) {
+      missing.push('previs_video');
+    }
+  }
+
+  if (isStoryboard || (isComic && requireBlockingStill === true)) {
+    const hasBlockingStill = references.some((r) => r?.role === 'blocking_still');
+    if (!hasBlockingStill) {
+      missing.push('blocking_still');
+    }
+  }
+
+  if (missing.length > 0) {
+    const remediationParts = [];
+    if (missing.includes('spatial_check_report') || missing.some((m) => m.startsWith('spatial_check_'))) {
+      remediationParts.push(
+        'Run SpatialLang 3-stage CheckReport (static + sampled_state + rendered with >=60% subject visibility and 0 dead frames).',
+      );
+    }
+    if (missing.includes('actor_free_location_grid') || missing.includes('location_grid_contains_actors')) {
+      remediationParts.push(
+        'Capture and bind an actor-free 3D Location Reference grid (zero human figures/stand-ins) in slot role "location_reference".',
+      );
+    }
+    if (missing.includes('previs_video')) {
+      remediationParts.push(
+        'Render and attach the stamped 3D previs MP4 in slot role "previs_video" before compiling video.',
+      );
+    }
+    if (missing.includes('blocking_still')) {
+      remediationParts.push(
+        'Capture and attach the stamped 3D blocking still in slot role "blocking_still" before compiling storyboard/page.',
+      );
+    }
+
+    const remediation = remediationParts.join(' ');
+    throw makeCompilerError(
+      'missing_spatial_previs_grounding',
+      `Pre-${medium} 3D spatial grounding gate failed (${missing.join(', ')}). ${remediation}`,
+      422,
+      {
+        medium,
+        method,
+        missing,
+        checkSummary: check,
+        remediation,
+      },
+    );
+  }
+
+  return {
+    gated: true,
+    passed: true,
+    missing: [],
+    checkSummary: check,
+  };
+}
+
+function formatCameraText(camera, aspectRatio) {
+  if (typeof camera === 'string' && camera.trim()) return camera.trim();
+  if (camera && typeof camera === 'object') {
+    const parts = [
+      camera.framing,
+      camera.angle,
+      camera.movement,
+      camera.lens,
+      camera.aspect_ratio || aspectRatio,
+    ].filter((x) => typeof x === 'string' && x.trim());
+    if (parts.length > 0) return parts.join(', ');
+  }
+  return `${aspectRatio} framing, eye level, steady camera`;
+}
+
+function formatActionText({ movements = [], timePoints = [], actionProse = '' }) {
+  const parts = [];
+  if (Array.isArray(movements) && movements.length > 0) {
+    for (const m of movements) {
+      if (typeof m === 'string' && m.trim()) {
+        parts.push(m.trim());
+      } else if (m && typeof m === 'object') {
+        const who = m.subject ? String(m.subject).replace(/^@/, '') : 'Subject';
+        const route = [m.from_place, m.to_place].filter(Boolean).map((x) => String(x).replace(/^@/, '')).join(' to ');
+        const desc = [who, m.manner, route ? `(${route})` : ''].filter(Boolean).join(' ');
+        if (desc) parts.push(desc);
+      }
+    }
+  }
+  if (parts.length === 0 && Array.isArray(timePoints)) {
+    for (const tp of timePoints) {
+      const s = String(tp?.action_summary ?? '').trim();
+      if (s) parts.push(s);
+    }
+  }
+  if (parts.length === 0 && actionProse) {
+    parts.push(String(actionProse).trim());
+  }
+  return parts.join('; ') || 'Hold position in frame.';
+}
+
+function formatPerformanceText({ performances = [], performance = '', actionProse = '' }) {
+  if (typeof performance === 'string' && performance.trim()) return performance.trim();
+  if (Array.isArray(performances) && performances.length > 0) {
+    const entries = performances
+      .map((p) => {
+        if (typeof p === 'string') return p.trim();
+        if (!p || typeof p !== 'object') return '';
+        const who = p.subject ? String(p.subject).replace(/^@/, '') : '';
+        const gestures = Array.isArray(p.gestures) ? p.gestures.join(', ') : p.gestures;
+        return [who, p.emotion, p.expression, gestures, p.intensity].filter(Boolean).join(', ');
+      })
+      .filter(Boolean);
+    if (entries.length > 0) return entries.join('; ');
+  }
+  if (actionProse) return String(actionProse).trim();
+  return 'Natural physical reaction matched to the beat.';
+}
+
+function formatDialogueAndVocalsText({ medium, intervals = [], timePoints = [], vocals = [], entityLabelsById }) {
+  const entries = [];
+  intervals.forEach((iv, idx) => {
+    const tp = timePoints[idx];
+    const windowLabel = `${iv.start}s-${iv.end}s`;
+    const spokenLines = (tp?.dialogue ?? [])
+      .filter((d) => d.text && d.text.trim())
+      .map((d) => {
+        const speaker = d.speaker_entity_id
+          ? entityLabelsById.get(d.speaker_entity_id) ?? 'Speaker'
+          : 'Voice';
+        if (medium === 'trailer' && (d.delivery_mode === 'voiceover' || d.delivery_mode === 'narration')) {
+          return `[${windowLabel}] VO over closed-mouth shot (do not speak on camera): "${d.text}"`;
+        }
+        return `[${windowLabel}] ${speaker} (${d.delivery_mode || 'on_screen'}): "${d.text}"`;
+      });
+    entries.push(...spokenLines);
+  });
+
+  if (medium === 'music_video' && Array.isArray(vocals) && vocals.length > 0) {
+    for (const v of vocals) {
+      entries.push(
+        `${v.performer || 'Performer'} (${v.mode || 'lip_sync'}, ${v.facing || 'to_camera'}): "${v.lines || ''}"`,
+      );
+    }
+  }
+
+  return entries.join('; ') || 'None (silent span, ambient scene audio only).';
+}
+
+function formatGradeText({ colorCard = null, grade = '' }) {
+  if (typeof grade === 'string' && grade.trim()) return grade.trim();
+  if (typeof colorCard === 'string' && colorCard.trim()) return colorCard.trim();
+  if (colorCard && typeof colorCard === 'object') {
+    const palette = Array.isArray(colorCard.palette) && colorCard.palette.length > 0
+      ? `palette ${colorCard.palette.join(', ')}`
+      : '';
+    const bits = [colorCard.grade, palette].filter(Boolean);
+    if (bits.length > 0) return bits.join('; ');
+  }
+  return 'Matched to the approved style sheet color handling.';
+}
+
+/**
+ * Assembles the exact 7-part shot prompt sections:
+ * 1. Camera, 2. Composition, 3. Moment, 4. Action, 5. Performance, 6. Dialogue and vocals, 7. Grade.
+ */
+export function buildSevenPartShotPrompt({
+  medium = 'film_cut',
+  aspectRatio = '16:9',
+  camera = null,
+  composition = '',
+  ambience = '',
+  moment = '',
+  movements = [],
+  action = '',
+  performances = [],
+  performance = '',
+  actionProse = '',
+  intervals = [],
+  timePoints = [],
+  vocals = [],
+  colorCard = null,
+  grade = '',
+  entityLabelsById = new Map(),
+} = {}) {
+  const sections = {
+    camera: formatCameraText(camera, aspectRatio),
+    composition: String(composition || '').trim() || 'Balanced frame honoring layout openings and sightlines.',
+    moment: String(ambience || moment || '').trim() || String(actionProse || '').trim() || 'Present-tense ambient atmosphere.',
+    action: String(action || '').trim() || formatActionText({ movements, timePoints, actionProse }),
+    performance: formatPerformanceText({ performances, performance, actionProse }),
+    dialogue_and_vocals: formatDialogueAndVocalsText({ medium, intervals, timePoints, vocals, entityLabelsById }),
+    grade: formatGradeText({ colorCard, grade }),
+  };
+
+  const lines = [
+    `1. Camera: ${sections.camera}`,
+    `2. Composition: ${sections.composition}`,
+    `3. Moment: ${sections.moment}`,
+    `4. Action: ${sections.action}`,
+    `5. Performance: ${sections.performance}`,
+    `6. Dialogue and vocals: ${sections.dialogue_and_vocals}`,
+    `7. Grade: ${sections.grade}`,
+  ];
+
+  return {
+    order: [...SEVEN_PART_SHOT_ORDER],
+    sections,
+    text: lines.join('\n'),
+  };
+}
+
+/**
+ * Validates that all 7 shot prompt sections exist in exact 1..7 order with non-empty values.
+ */
+export function validateSevenPartShotPrompt(promptText) {
+  const errors = [];
+  if (typeof promptText !== 'string' || !promptText.trim()) {
+    return {
+      valid: false,
+      errors: [{ code: 'empty_seven_part_prompt', detail: '7-part shot prompt must be a non-empty string' }],
+    };
+  }
+  let lastIndex = -1;
+  for (const label of SEVEN_PART_SHOT_ORDER) {
+    const escaped = label.replace('.', '\\.');
+    const rx = new RegExp(`^${escaped}:\\s*(.+)$`, 'im');
+    const match = promptText.match(rx);
+    if (!match || !match[1].trim()) {
+      errors.push({
+        code: 'missing_seven_part_section',
+        section: label,
+        detail: `Missing or empty 7-part shot section "${label}:"`,
+      });
+      continue;
+    }
+    const idx = promptText.search(rx);
+    if (idx < lastIndex) {
+      errors.push({
+        code: 'out_of_order_seven_part_section',
+        section: label,
+        detail: `7-part shot section "${label}:" appeared out of canonical order`,
+      });
+    }
+    lastIndex = idx;
+  }
+  const clean = validatePromptTextClean(promptText);
+  if (!clean.valid) {
+    errors.push(...clean.violations);
+  }
+  return {
+    valid: errors.length === 0,
+    errors,
+  };
+}
+
 function compilePromptText({
   medium,
   method,
   aspectRatio,
+  continuityMode = 'standalone',
+  audioLockedBeforeVisuals = false,
   actionProse,
   intervals,
   timePoints,
   orderedSlots,
   slotMetaByOrdinal,
   comicPageSpec,
+  sevenPartPrompt,
   inclusions,
   exclusions,
   styleInstruction,
@@ -781,6 +1203,10 @@ function compilePromptText({
   entityLabelsById,
 }) {
   const lines = [];
+
+  if (continuityMode === 'continues' || continuityMode === 'closes') {
+    lines.push(CONTINUITY_CONTINUE_PROMPT);
+  }
 
   const slotDescriptions = orderedSlots.map((slot) => {
     const meta = slotMetaByOrdinal.get(slot.slotOrdinal);
@@ -796,11 +1222,11 @@ function compilePromptText({
       case 'state_reference':
         return `${slot.slotOrdinal} shows the altered state${label}: follow this exact state, wear, and wardrobe.`;
       case 'previous_output':
-        return `${slot.slotOrdinal} is the preceding accepted shot output: preserve visual continuity.`;
+        return `${slot.slotOrdinal} is the preceding accepted output (PREVIOUS OUTPUT - CONTINUE FROM): pick up from its last frame.`;
       case 'blocking_still':
-        return `${slot.slotOrdinal} is the spatial blocking guide: follow camera position, framing, and relative actor placement while replacing proxy shapes with authentic life.`;
+        return `${slot.slotOrdinal} is the spatial blocking guide (REPRESENTATIVE BLOCKING ONLY): follow camera, framing, and placement.`;
       case 'previs_video':
-        return `${slot.slotOrdinal} is the spatial previs motion guide: preserve camera path and blocking timing while replacing proxy stand-ins with natural physical performance.`;
+        return `${slot.slotOrdinal} is the spatial previs motion guide (REPRESENTATIVE MOTION BLOCKING ONLY): follow motion and camera path.`;
       case 'style_sheet':
         return `${slot.slotOrdinal} is the STYLE REFERENCE ONLY: take color palette, brushwork, and surface finish exclusively from ${slot.slotOrdinal}, never faces, layouts, or text.`;
       default:
@@ -813,11 +1239,9 @@ function compilePromptText({
   }
 
   if (medium === 'comic_book' && comicPageSpec) {
+    lines.push(COMIC_PAGE_PRESET_PROMPT);
     lines.push(
-      `Compose a native 2:3 comic book page with ${comicPageSpec.panels.length} distinct panel(s), clean gutters, and quiet outer breathing margins (6% border clearance) free of critical faces or lettering.`,
-    );
-    lines.push(
-      'Include crisp hand-lettered speech balloons with clear tails pointing to each speaker, clean rectangular narration captions, and expressive stylized SFX lettering integrated into the artwork.',
+      `Layout: ${comicPageSpec.panels.length} panel(s), 2:3 ratio, quiet outer breathing margins (6% border clearance).`,
     );
     for (const p of comicPageSpec.panels) {
       if (p.beatSummary) {
@@ -833,19 +1257,31 @@ function compilePromptText({
     for (const s of comicPageSpec.sfx) {
       lines.push(`Panel ${s.panelIndex} SFX: "${s.text}"`);
     }
+    if (sevenPartPrompt?.text) {
+      lines.push(sevenPartPrompt.text);
+    }
   } else {
-    const modeNote =
-      medium === 'storyboard'
-        ? `Single cinematic ${aspectRatio} storyboard frame (zero comic panels, zero speech balloons, zero captions).`
-        : medium === 'trailer'
-          ? `Cinematic ${aspectRatio} trailer shot (${method}); keep mouths closed during voiceover narration spans.`
-          : medium === 'music_video'
-            ? `Muted ${aspectRatio} music video shot (${method}) aligned to master audio beat.`
-            : `Cinematic ${aspectRatio} shot (${method}).`;
-    lines.push(modeNote);
+    if (medium === 'storyboard') {
+      lines.push(STORYBOARD_FRAME_DECOUPLING_PROMPT);
+    } else {
+      lines.push(VIDEO_PERFORMANCE_DECOUPLING_PROMPT);
+      if (medium === 'trailer') {
+        lines.push(`Trailer shot (${aspectRatio}, ${method}): keep mouths closed during voiceover narration spans.`);
+      } else if (medium === 'music_video') {
+        lines.push(`Muted music video shot (${aspectRatio}, ${method}) aligned to master audio track.`);
+      }
+    }
 
-    if (actionProse) {
-      lines.push(`Moment: ${String(actionProse).trim()}`);
+    if (audioLockedBeforeVisuals) {
+      lines.push(AUDIO_MASTER_TIMING_PROMPT);
+    }
+
+    if (sevenPartPrompt?.text) {
+      lines.push(sevenPartPrompt.text);
+    }
+
+    if (actionProse && !sevenPartPrompt?.sections?.moment?.includes(String(actionProse).trim())) {
+      lines.push(`Directing note: ${String(actionProse).trim()}`);
     }
 
     intervals.forEach((iv, idx) => {
@@ -873,7 +1309,7 @@ function compilePromptText({
 
     if (medium === 'music_video' && Array.isArray(vocals) && vocals.length > 0) {
       for (const v of vocals) {
-        lines.push(`Performance (${v.mode || 'lip_sync'}, ${v.facing || 'to_camera'}): ${v.performer || 'Performer'} — "${v.lines || ''}"`);
+        lines.push(`Vocals (${v.mode || 'lip_sync'}, ${v.facing || 'to_camera'}): ${v.performer || 'Performer'} — "${v.lines || ''}"`);
       }
     }
   }
@@ -915,7 +1351,11 @@ export async function compileShotPacket(input = {}) {
     shotId,
     medium = 'film_cut',
     presentationPlanRevision = 1,
-    method: rawMethod = 'storyboard_guided',
+    method: rawMethodInput,
+    continuityMode: rawContinuityMode,
+    continuity: rawContinuity,
+    continuesFrom = null,
+    continues_from: rawContinuesFrom = null,
     provider = 'higgsfield',
     imageModelId = ModelRegistry.models.image.modelId,
     videoModelId = ModelRegistry.models.video.modelId,
@@ -940,6 +1380,20 @@ export async function compileShotPacket(input = {}) {
     sfx = [],
     vocals = [],
     groundingPolicy = null,
+    spatialCheckReport = null,
+    requireSpatialGrounding = undefined,
+    requireBlockingStill = false,
+    camera = null,
+    composition = '',
+    ambience = '',
+    moment = '',
+    movements = [],
+    action = '',
+    performances = [],
+    performance = '',
+    colorCard = null,
+    grade = '',
+    shotSpec = null,
   } = input;
 
   if (!projectId || !outputWorkspaceId || !shotId) {
@@ -949,7 +1403,38 @@ export async function compileShotPacket(input = {}) {
     throw makeCompilerError('unsupported_medium', `Unsupported medium "${medium}"`, 400);
   }
 
-  const method = normalizeShotMethod(rawMethod);
+  const defaultMethodForMedium =
+    medium === 'film_cut' || medium === 'trailer' || medium === 'music_video'
+      ? 'previs_video_guided'
+      : 'storyboard_guided';
+  const method = normalizeShotMethod(rawMethodInput ?? defaultMethodForMedium);
+
+  const continuityMode = String(rawContinuityMode ?? rawContinuity ?? 'standalone').trim().toLowerCase();
+  if (!CONTINUITY_MODES.includes(continuityMode)) {
+    throw makeCompilerError(
+      'invalid_continuity_mode',
+      `Unsupported continuityMode "${continuityMode}"; expected ${CONTINUITY_MODES.join(' | ')}`,
+      400,
+    );
+  }
+  const effectiveContinuesFrom = continuesFrom ?? rawContinuesFrom;
+  if ((continuityMode === 'continues' || continuityMode === 'closes')) {
+    const hasPreviousOutput = references.some((r) => r?.role === 'previous_output');
+    if (!hasPreviousOutput) {
+      throw makeCompilerError(
+        'missing_continuity_previous_output',
+        `Shot "${shotId}" with continuityMode "${continuityMode}" requires a "previous_output" reference slot stamped "PREVIOUS OUTPUT - CONTINUE FROM".`,
+        422,
+        { continuityMode, continuesFrom: effectiveContinuesFrom },
+      );
+    }
+  } else if (effectiveContinuesFrom) {
+    throw makeCompilerError(
+      'invalid_shot_continuity_link',
+      `Shot "${shotId}" with continuityMode "${continuityMode}" must not declare continuesFrom`,
+      400,
+    );
+  }
 
   // Enforce Higgsfield-only ModelRegistry (reject Replicate or unpinned models)
   const imageSelection = validateModelSelection({ provider, modelId: imageModelId, kind: 'image' });
@@ -965,6 +1450,24 @@ export async function compileShotPacket(input = {}) {
   if (medium === 'comic_book' && requestedAspectRatio && requestedAspectRatio !== '2:3') {
     throw makeCompilerError('comic_requires_2_3_aspect', 'Comic page preset requires native 2:3 aspect ratio', 400);
   }
+
+  if (actionProse) {
+    const proseSafety = validatePromptTextClean(String(actionProse));
+    if (!proseSafety.valid) {
+      const first = proseSafety.violations[0];
+      throw makeCompilerError(first.code, first.detail, 422, proseSafety.violations);
+    }
+  }
+
+  // HARD pre-video & storyboard 3D gate
+  const spatialGrounding = validateSpatialPrevisGrounding({
+    medium,
+    method,
+    references,
+    spatialCheckReport,
+    requireSpatialGrounding,
+    requireBlockingStill,
+  });
 
   // 1. Resolve Dual Time Anchors & mutable tp.duration_seconds (zero 4s/8s lock)
   const timing = await resolveShotTimeAnchors({
@@ -1039,16 +1542,45 @@ export async function compileShotPacket(input = {}) {
         })
       : null;
 
+  const sevenPartPrompt = buildSevenPartShotPrompt({
+    medium,
+    aspectRatio,
+    camera: shotSpec?.camera ?? camera,
+    composition: shotSpec?.composition ?? composition,
+    ambience: shotSpec?.ambience ?? ambience,
+    moment: shotSpec?.moment ?? moment,
+    movements: shotSpec?.movements ?? movements,
+    action: shotSpec?.action ?? action,
+    performances: shotSpec?.performances ?? performances,
+    performance: shotSpec?.performance ?? performance,
+    actionProse,
+    intervals: timing.intervals,
+    timePoints: timing.timePoints,
+    vocals,
+    colorCard: shotSpec?.colorCard ?? shotSpec?.color ?? colorCard,
+    grade: shotSpec?.grade ?? grade,
+    entityLabelsById,
+  });
+
+  const sevenPartValidation = validateSevenPartShotPrompt(sevenPartPrompt.text);
+  if (!sevenPartValidation.valid) {
+    const first = sevenPartValidation.errors[0];
+    throw makeCompilerError(first.code, first.detail, 422, sevenPartValidation.errors);
+  }
+
   const compiledPromptText = compilePromptText({
     medium,
     method,
     aspectRatio,
+    continuityMode,
+    audioLockedBeforeVisuals: timing.audioLockedBeforeVisuals,
     actionProse,
     intervals: timing.intervals,
     timePoints: timing.timePoints,
     orderedSlots,
     slotMetaByOrdinal,
     comicPageSpec,
+    sevenPartPrompt,
     inclusions,
     exclusions,
     styleInstruction,
@@ -1071,6 +1603,8 @@ export async function compileShotPacket(input = {}) {
     medium,
     presentationPlanRevision,
     method,
+    continuityMode,
+    continuesFrom: effectiveContinuesFrom,
     aspectRatio,
     timeAnchorMode: timing.timeAnchorMode,
     duration_seconds: timing.totalDurationSeconds,
@@ -1201,6 +1735,10 @@ export async function compileShotPacket(input = {}) {
     imageRequest,
     videoRequest,
     comicPageSpec,
+    sevenPartPrompt,
+    continuityMode,
+    continuesFrom: effectiveContinuesFrom,
+    spatialGrounding,
     styleDigest,
     intervals: timing.intervals,
     audioLockedBeforeVisuals: timing.audioLockedBeforeVisuals,
