@@ -1,8 +1,18 @@
 {
-  "name": "morpheus-cloud-mcp",
-  "version": "0.5.0",
+  "name": "@morpheus/media",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "main": "./src/v2/index.mjs",
+  "exports": {
+    ".": "./src/v2/index.mjs",
+    "./v2": "./src/v2/index.mjs",
+    "./v2/media-store": "./src/v2/media-store.mjs",
+    "./v2/asset-store": "./src/v2/asset-store.mjs",
+    "./v2/higgsfield-port": "./src/v2/higgsfield-port.mjs",
+    "./v2/queue-runner": "./src/v2/queue-runner.mjs",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "start": "node src/server.js",
     "predev:local": "npm run build",
@@ -10,13 +20,16 @@
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
     "test": "node --test --test-concurrency=4 tests/*.test.js",
-    "sync-sdk-core": "node scripts/sync-core.mjs ../morpheus-media-sdk"
+    "test:v2": "node --test tests/v2-core.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.3",
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@morpheus/contracts": "file:../../Repos/morpheus-contracts",
+    "@morpheus/runtime": "file:../../Repos/morpheus-runtime",
     "@supabase/supabase-js": "2.117.3",
     "express": "5.3.0",
+    "postgres": "^4.1.1",
     "sharp": "^0.34.4",
     "zod": "4.6.7"
   },
