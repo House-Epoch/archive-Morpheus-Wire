@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
@@ -7,6 +7,16 @@ import { WorkspaceHeader, type StyleReference } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
+import { listWorkspaces, type OutputWorkspace } from './outputs-api';
+import { resolveProjectLocation, serializeProjectLocation } from './v2/resolveProjectLocation.mjs';
+import {
+  createInitialProjectLocationState,
+  createLocationRequestGuard,
+  projectLocationReducer,
+} from './v2/projectLocationState.mjs';
+import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
+import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
+import type { ComicBalloonPatchItem } from './v2/ComicFlipbookPlayer';
 import { shapeIdentities, type Shaped } from './identity';
 import { dropFailure, dropTargetOf, mergeFailure, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
@@ -544,11 +554,70 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => cancelAnimationFrame(f);
   }, [graphShown]);
+  const [locationState, dispatchLocation] = useReducer(
+    projectLocationReducer,
+    project,
+    (proj) => {
+      const initialHash = typeof window !== 'undefined' ? window.location.hash : '';
+      const resolved = resolveProjectLocation(initialHash);
+      if (resolved.ok && resolved.kind === 'project' && resolved.location.projectId === proj) {
+        return createInitialProjectLocationState(proj, resolved.location);
+      }
+      return createInitialProjectLocationState(proj);
+    },
+  );
+  const locationGuard = useRef(createLocationRequestGuard());
+  const [roomWorkspaces, setRoomWorkspaces] = useState<OutputWorkspace[]>([]);
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<StudioConversation[]>([]);
-  const [conversationId, setConversationId] = useState('');
-  const activeConversation = conversations.find(c => c.id === conversationId) ?? null;
-  const activeWorkspaceId = activeConversation?.workspace_id ?? null;
+  const [conversationId, setConversationId] = useState(() => locationState.location.conversationId ?? '');
+  // Decoupled from conversationId (N07): outputWorkspaceId lives in the controlled ProjectLocation reducer.
+  const activeWorkspaceId = locationState.location.outputWorkspaceId;
+
+  useEffect(() => {
+    locationGuard.current.syncLocation(locationState.location);
+    if (typeof window === 'undefined') return;
+    const nextHash = serializeProjectLocation(locationState.location);
+    if (window.location.hash !== nextHash && window.location.hash.startsWith('#/studio/')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+    }
+  }, [locationState.location]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      const resolved = resolveProjectLocation(window.location.hash);
+      if (resolved.ok && resolved.kind === 'project' && resolved.location.projectId === project) {
+        dispatchLocation({ type: 'HYDRATE_LOCATION', location: resolved.location });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [project]);
+
+  useEffect(() => {
+    const ticket = locationGuard.current.begin('output:list', { projectId: project });
+    listWorkspaces(token, project, ticket.signal)
+      .then((list) => {
+        if (!ticket.isCurrent()) return;
+        setRoomWorkspaces(list);
+      })
+      .catch(() => {
+        if (ticket.isCurrent()) setRoomWorkspaces([]);
+      });
+    return () => ticket.abort();
+  }, [token, project]);
+
+  useEffect(() => {
+    if (locationState.location.destination === 'production') {
+      const selected = roomWorkspaces.find((w) => w.id === activeWorkspaceId);
+      if (selected?.output === 'comic') setTab('comic');
+      else if (selected) setTab('video');
+    } else if (locationState.location.destination === 'story') {
+      setTab('graph');
+    }
+  }, [locationState.location.destination, activeWorkspaceId, roomWorkspaces]);
   const conversationIdRef = useRef('');
   const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
   const conversationMetadataRequest = useRef(0);
@@ -647,6 +716,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         conversationIdRef.current = selected.id;
         beginConversationScope(conversationScope, project, selected.id);
         setConversationId(selected.id);
+        dispatchLocation({ type: 'SELECT_CONVERSATION', conversationId: selected.id });
         setConversationsLoading(false);
       })
       .catch(async error => {
@@ -804,7 +874,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     turn.current?.abort(); turn.current = null; setTurnBusy(false);
     uploads.current.forEach(c => c.abort()); uploads.current.clear();
     setConversations(items => newlyCreated ? [...items.filter(c => c.id !== id), newlyCreated] : items);
-    setConversationId(id); setMessages([]); setDraft(''); setAttached(null); setQueued(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
+    setConversationId(id); dispatchLocation({ type: 'SELECT_CONVERSATION', conversationId: id });
+    setMessages([]); setDraft(''); setAttached(null); setQueued(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
     if (box.current) box.current.style.height = '';
   };
   const openNewConversation = () => {
@@ -1237,15 +1308,54 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
+        <WorkspaceOverview
+          token={token}
+          projectName={name || 'Untitled project'}
+          location={locationState.location}
+          involvement={locationState.involvement}
+          activityOpen={locationState.activityOpen}
+          detailsOpen={locationState.detailsOpen}
+          pendingSwitchPrompt={locationState.pendingSwitchPrompt}
+          dispatch={dispatchLocation}
+          outputs={roomWorkspaces.map((w): OverviewOutputSummary => ({
+            id: w.id,
+            name: w.name,
+            output: w.output,
+            stage: 'Preparing',
+          }))}
+          onPatchTimePoint={async (cmd: PatchTimePointPayload) => {
+            await studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify(cmd) });
+          }}
+          onSaveBalloonPatch={async (patch: ComicBalloonPatchItem) => {
+            await studio(token, '/v2/media/comic-balloon-patch', { method: 'POST', body: JSON.stringify(patch) });
+          }}
+          onAsk={ask}
+        />
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
           <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
-              <EditorPanel token={token} project={project} onAsk={ask} />
+              <EditorPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
             </div>
           ) : null}
-          {seen.comic ? <div className="st-pane" hidden={!showing('comic')}><ComicPanel token={token} project={project} onAsk={ask} /></div> : null}
+          {seen.comic ? (
+            <div className="st-pane" hidden={!showing('comic')}>
+              <ComicPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
         </div>
       </section>
     </div>
