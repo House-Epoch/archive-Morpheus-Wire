@@ -249,6 +249,78 @@ function startLocalStudioServer() {
       return;
     }
 
+    if (pathname === '/studio-api/v2/projects/project_lantern/overview') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          projectId: 'project_lantern',
+          name: 'Lantern Harbor',
+          outputs: [{ id: 'ws_comic_1', name: 'Issue 1', output: 'comic_book' }],
+          queue: {
+            ready: [{ step_id: 'spatial_previs', destination: 'scenes', label: 'SpatialLang 3D Previs', status: 'ready', prerequisite_notice: null }],
+            pending: [],
+            completed: [{ step_id: 'story_intake', destination: 'story', label: 'Story Intake', status: 'completed', prerequisite_notice: null }],
+            prerequisite_notices: [],
+            steps: [
+              { step_id: 'story_intake', destination: 'story', label: 'Story Intake', status: 'completed', prerequisite_notice: null },
+              { step_id: 'spatial_previs', destination: 'scenes', label: 'SpatialLang 3D Previs', status: 'ready', prerequisite_notice: null },
+            ],
+          },
+          spend: { usd_cap: 20, spent_usd: 0, remaining_usd: 20, by_provider: { anthropic: 0, openai: 0, higgsfield: 0 }, entries: [] },
+          story: {
+            source_name: 'lantern.txt',
+            source_format: 'text',
+            word_count: 42,
+            comprehended_at: '2026-11-17T12:00:00Z',
+            scenes: [{ sceneId: 'sc_01', title: 'North Pier', summary: 'Dusk arrival' }],
+            characters: [{ entityId: 'ent_mara', name: 'Mara', role: 'character' }],
+            locations: [{ entityId: 'ent_pier', name: 'North Pier', role: 'location' }],
+            props: [{ entityId: 'ent_lantern', name: 'Brass Lantern', role: 'prop' }],
+            timePoints: [{ tp_id: 'tp_0001', ordinal: 0, label: 'Wet Pier', duration_seconds: 5, duration_source: 'model_estimate', timeAnchorMode: 'opus_context' }],
+          },
+          cards: { starter_generated: true, items: [], alerts: [], last_validated_at: null },
+          spatial: { revision: 0, stages: [], scene_graph: null, scene_jsx: '', patch_history: [], checkReport: null, assets: { locationGrid: null, blockingStill: null, previsVideo: null } },
+          references: { style_collage: null, location_reference: null, entity_stamps: [] },
+          production: {
+            video_gate: { resolution: '720p', duration_seconds: 5, approved: false, approval_token: null, approved_at: null },
+            video_quality_table: [],
+            continuity_mode: 'starts',
+            shot_packets: [],
+            generations: [],
+            balloon_patches: [],
+            flipbook: {
+              contract: 'media.comic_flipbook/1',
+              flipbook_id: 'fb_1',
+              projectId: 'project_lantern',
+              outputWorkspaceId: 'ws_comic_1',
+              presentation_plan_revision: 1,
+              timeAnchorMode: 'opus_context',
+              aspect_ratio: '2:3',
+              total_duration_seconds: 5,
+              pages: [{ page_shot_id: 'page_1', page_number: 1, tp_span: ['tp_0001', 'tp_0001'], duration_seconds: 5, clean_art_asset_id: 'a1', composited_asset_id: 'a1', audio_segments: [] }],
+              export_formats: ['mp4', 'interactive_flipbook'],
+              mp4_url: null,
+            },
+          },
+          activity_log: [],
+        }),
+      );
+      return;
+    }
+
+    if (pathname === '/studio-api/v2/projects/project_lantern/delivery') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          project_id: 'project_lantern',
+          scorecard: { quality_score: 80, accuracy_score: 96, completion_score: 25, passed_checks: 2, total_checks: 8, checks: [] },
+          deliverables: [],
+          spend_receipt: { usd_cap: 20, spent_usd: 0, remaining_usd: 20, by_provider: { anthropic: 0, openai: 0, higgsfield: 0 }, entry_count: 0, redacted: true },
+        }),
+      );
+      return;
+    }
+
     if (pathname === '/studio-api/stream') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',

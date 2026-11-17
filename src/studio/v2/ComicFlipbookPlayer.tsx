@@ -311,7 +311,7 @@ export function ComicFlipbookPlayer({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 360px) 1fr', gap: 16, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, alignItems: 'start' }}>
         <div
           data-testid="flipbook-stage"
           style={{
@@ -424,6 +424,19 @@ export function ComicFlipbookPlayer({
               <p className="splash-hint" style={{ margin: '4px 0 0' }}>No spoken cue</p>
             )}
           </div>
+
+          {flipbook.mp4_url ? (
+            <div data-testid="flipbook-mp4-container" style={{ display: 'grid', gap: 6 }}>
+              <strong style={{ fontSize: 12, color: '#b5f1d1' }}>Voiced Flipbook MP4</strong>
+              <video
+                controls
+                preload="metadata"
+                src={flipbook.mp4_url}
+                data-testid="flipbook-mp4-video"
+                style={{ width: '100%', maxWidth: 320, height: 'auto', borderRadius: 8, background: '#05070b' }}
+              />
+            </div>
+          ) : null}
 
           {editingPatchId ? (
             <form

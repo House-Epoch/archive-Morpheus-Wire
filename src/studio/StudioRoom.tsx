@@ -17,6 +17,28 @@ import {
 import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
 import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
 import type { ComicBalloonPatchItem } from './v2/ComicFlipbookPlayer';
+import {
+  applyReferencePatchApi,
+  approveVideoGateApi,
+  buildSpatialPrevis,
+  buildStyleCollage,
+  buildVoicedFlipbookApi,
+  checkSpatialScene,
+  compileShotPacketApi,
+  dispatchGenerationApi,
+  exifRestampReference,
+  fetchDeliveryScorecard,
+  fetchV2Overview,
+  generateAudioFirstForTp,
+  patchSpatialScene,
+  renderSpatialCaptures,
+  runStoryComprehend,
+  synthesizeStarterCards,
+  uploadStoryIntake,
+  validateOrthogonalCardsApi,
+  type V2DeliveryScorecard,
+  type V2ProjectOverview,
+} from './v2/v2Api';
 import { shapeIdentities, type Shaped } from './identity';
 import { dropFailure, dropTargetOf, mergeFailure, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
@@ -572,6 +594,45 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   );
   const locationGuard = useRef(createLocationRequestGuard());
   const [roomWorkspaces, setRoomWorkspaces] = useState<OutputWorkspace[]>([]);
+  const [v2Overview, setV2Overview] = useState<V2ProjectOverview | null>(null);
+  const [v2Scorecard, setV2Scorecard] = useState<V2DeliveryScorecard | null>(null);
+  const [v2Busy, setV2Busy] = useState<string | null>(null);
+
+  const refreshV2 = async () => {
+    try {
+      const ov = await fetchV2Overview(token, project);
+      setV2Overview(ov);
+    } catch {
+      // ignore if offline
+    }
+    try {
+      const deliv = await fetchDeliveryScorecard(token, project);
+      setV2Scorecard(deliv);
+    } catch {
+      // ignore if offline
+    }
+  };
+
+  useEffect(() => {
+    let live = true;
+    fetchV2Overview(token, project)
+      .then((ov) => { if (live) setV2Overview(ov); })
+      .catch(() => undefined);
+    fetchDeliveryScorecard(token, project)
+      .then((deliv) => { if (live) setV2Scorecard(deliv); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [token, project]);
+
+  const withV2Busy = async (key: string, fn: () => Promise<unknown>) => {
+    setV2Busy(key);
+    try {
+      await fn();
+      await refreshV2();
+    } finally {
+      setV2Busy(null);
+    }
+  };
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<StudioConversation[]>([]);
@@ -1309,29 +1370,89 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
-        <WorkspaceOverview
-          token={token}
-          projectName={name || 'Untitled project'}
-          location={locationState.location}
-          involvement={locationState.involvement}
-          activityOpen={locationState.activityOpen}
-          detailsOpen={locationState.detailsOpen}
-          pendingSwitchPrompt={locationState.pendingSwitchPrompt}
-          dispatch={dispatchLocation}
-          outputs={roomWorkspaces.map((w): OverviewOutputSummary => ({
-            id: w.id,
-            name: w.name,
-            output: w.output,
-            stage: 'Preparing',
-          }))}
-          onPatchTimePoint={async (cmd: PatchTimePointPayload) => {
-            await studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify(cmd) });
-          }}
-          onSaveBalloonPatch={async (patch: ComicBalloonPatchItem) => {
-            await studio(token, '/v2/media/comic-balloon-patch', { method: 'POST', body: JSON.stringify(patch) });
-          }}
-          onAsk={ask}
-        />
+        <div style={{ maxHeight: '58%', overflowY: 'auto', flexShrink: 0 }}>
+          <WorkspaceOverview
+            token={token}
+            projectName={name || v2Overview?.name || 'Untitled project'}
+            location={locationState.location}
+            involvement={locationState.involvement}
+            activityOpen={locationState.activityOpen}
+            detailsOpen={locationState.detailsOpen}
+            pendingSwitchPrompt={locationState.pendingSwitchPrompt}
+            dispatch={dispatchLocation}
+            outputs={roomWorkspaces.map((w): OverviewOutputSummary => ({
+              id: w.id,
+              name: w.name,
+              output: w.output,
+              stage: 'Preparing',
+            }))}
+            overviewData={v2Overview}
+            scorecardData={v2Scorecard}
+            busyAction={v2Busy}
+            onPatchTimePoint={async (cmd: PatchTimePointPayload) => {
+              await withV2Busy('patch-tp', () =>
+                studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify(cmd) }),
+              );
+            }}
+            onGenerateAudioFirst={async (tpId: string) => {
+              await withV2Busy('audio-first', () => generateAudioFirstForTp(token, project, tpId));
+            }}
+            onSaveBalloonPatch={async (patch: ComicBalloonPatchItem) => {
+              await withV2Busy('balloon-patch', () =>
+                studio(token, '/v2/media/comic-balloon-patch', { method: 'POST', body: JSON.stringify(patch) }),
+              );
+            }}
+            onApplyAlertPatch={async (patch) => {
+              await withV2Busy('apply-patch', () => applyReferencePatchApi(token, project, { patch }));
+            }}
+            onSynthesizeStarterCards={async () => {
+              await withV2Busy('starter-cards', () => synthesizeStarterCards(token, project));
+            }}
+            onIntakeStory={async (payload) => {
+              await withV2Busy('intake', () => uploadStoryIntake(token, project, payload));
+            }}
+            onRunComprehend={async () => {
+              await withV2Busy('comprehend', () => runStoryComprehend(token, project));
+            }}
+            onBuildPrevis={async () => {
+              await withV2Busy('spatial-build', () => buildSpatialPrevis(token, project));
+            }}
+            onPatchScene={async (patch) => {
+              await withV2Busy('spatial-patch', () => patchSpatialScene(token, project, patch));
+            }}
+            onCheckScene={async () => {
+              await withV2Busy('spatial-check', () => checkSpatialScene(token, project));
+            }}
+            onRenderCaptures={async () => {
+              await withV2Busy('spatial-render', () => renderSpatialCaptures(token, project));
+            }}
+            onBuildStyleCollage={async () => {
+              await withV2Busy('style-collage', () => buildStyleCollage(token, project));
+            }}
+            onExifRestamp={async (payload) => {
+              await withV2Busy(`restamp-${payload.entityId}`, () => exifRestampReference(token, project, payload));
+            }}
+            onValidateCards={async () => {
+              await withV2Busy('validate-cards', () => validateOrthogonalCardsApi(token, project));
+            }}
+            onApproveVideoGate={async (payload) => {
+              await withV2Busy('video-gate', () => approveVideoGateApi(token, project, payload));
+            }}
+            onCompileShot={async (payload) => {
+              await withV2Busy('compile-shot', () => compileShotPacketApi(token, project, payload));
+            }}
+            onDispatchGenerate={async (payload) => {
+              await withV2Busy('generate', () => dispatchGenerationApi(token, project, payload));
+            }}
+            onBuildFlipbook={async () => {
+              await withV2Busy('flipbook', () => buildVoicedFlipbookApi(token, project));
+            }}
+            onRefreshScorecard={async () => {
+              await refreshV2();
+            }}
+            onAsk={ask}
+          />
+        </div>
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
           <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>

@@ -15,10 +15,15 @@
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
 import { deleteStudioProject } from './project-deletion.mjs';
+import fs from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { SPA_ROUTE } from '../studio-guard.mjs';
+import { connectLocalPostgres, loadSiblingAdapters, STUDIO_ROOT, toDeterministicUuid } from './v2-adapters.mjs';
+import { createV2CompositionStore } from './v2-store.mjs';
+import { createV2Router } from './v2-routes.mjs';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows, statusOf, shouldAutostartEnrichment, graphEdit } from './graph-edit-mcp.mjs';
@@ -68,6 +73,7 @@ import { approveRun, holdsBuild, resumeBlock, resumeDecision, resumeState, runVi
 import { createSupabaseRunJournal } from './state-supabase.mjs';
 
 const env = process.env;
+const PRODUCTION = env.NODE_ENV === 'production' || Boolean(env.RAILWAY_ENVIRONMENT);
 const PORT = Number(env.STUDIO_PORT) || 3106;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
 // The chat agent (Nik 2026-10-25): Luna on OpenAI, gpt-6-luna at medium reasoning effort. The question dispatch and the opening message
@@ -78,36 +84,47 @@ const CHAT_EFFORT = env.CHAT_EFFORT || 'low';
 const CHAT_DISPATCH_EFFORT = env.CHAT_DISPATCH_EFFORT || DISPATCH_EFFORT;
 // Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
 const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data-loop', 'studio-costs.jsonl');
+const COLD_LOCAL = !PRODUCTION && (env.STUDIO_COLD_LOCAL === '1' || !env.MORPHEUS_CLOUD_ORIGIN || !env.SUPABASE_URL);
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
 // whose open_workspace carries the Graph Navigator's data (Story Atom's SDK; MORPHEUS_SDK_ORIGIN is the older name of its setting). The chat uses sa and mw; the views read sdk too.
-const SERVICES = { sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216', mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.STUDIO_SA_DEV_TOKENLESS === '1' ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216') : (env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN) };
-for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+const SERVICES = {
+  sa: env.STORY_ATOM_ORIGIN || 'http://localhost:3216',
+  mw: env.MORPHEUS_CLOUD_ORIGIN || (COLD_LOCAL ? 'http://localhost:3217' : ''),
+  sdk: (env.STUDIO_SA_DEV_TOKENLESS === '1' || COLD_LOCAL)
+    ? (env.STORY_ATOM_ORIGIN || 'http://localhost:3216')
+    : (env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN),
+};
+if (!COLD_LOCAL) {
+  for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'STORY_ATOM_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+}
 // Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
-const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
+const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1' || COLD_LOCAL;
 if (SA_TOKENLESS) {
   let host = '';
   try { host = new URL(SERVICES.sa).hostname; } catch { /* not a URL: refused below */ }
   if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) throw new Error('STUDIO_SA_DEV_TOKENLESS needs a local STORY_ATOM_ORIGIN');
-  console.log(JSON.stringify({ studio_sa: 'dev-tokenless' }));
+  console.log(JSON.stringify({ studio_sa: COLD_LOCAL ? 'cold-composition' : 'dev-tokenless' }));
 }
 // sdk follows the same dev path only when its origin is local too; the local Story Atom serves its MCP at /internal/sdk/mcp.
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 const isLocalOrigin = origin => { try { return LOCAL_HOSTS.includes(new URL(origin).hostname); } catch { return false; } };
 const SDK_TOKENLESS = SA_TOKENLESS && isLocalOrigin(SERVICES.sdk);
-if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: 'dev-tokenless' }));
+if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: COLD_LOCAL ? 'cold-composition' : 'dev-tokenless' }));
 // Local dev only (temporary, EJ 2026-10-25): STUDIO_DEV_NO_AUTH=1 answers requests from this machine with no sign-in, as one
 // dev person, and only beside a local token-less Story Atom. A local Morpheus Wire (its scripts/dev-local.mjs) is token-less too;
 // a cloud one still needs a real sign-in and fails here.
-const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1';
+const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1' || (COLD_LOCAL && env.STUDIO_DEV_NO_AUTH !== '0');
 if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
 const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
-if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud' }));
+if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud', cold_local: COLD_LOCAL }));
 const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS) || (service === 'mw' && MW_TOKENLESS));
 const DEV_PERSON = Object.freeze({ id: 'dev-no-auth', email: 'dev@localhost', name: 'Dev', jwt: '' });
 const LOCAL_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
-if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
+if (!COLD_LOCAL && (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
-const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const supabase = (env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY)
+  ? createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
 // The Studio's one service-role Supabase client (db/client.mjs): set when the backend is supabase, null for the FILE_DIR files.
 const studioDb = studioClient(env);
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -271,7 +288,28 @@ const route = handler => async (req, res) => {
 };
 
 app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, openai: Boolean(env.OPENAI_API_KEY),
+  cold_local: COLD_LOCAL,
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
+
+const v2Adapters = await loadSiblingAdapters();
+const localPgSql = !PRODUCTION ? await connectLocalPostgres(v2Adapters, env) : null;
+const v2Store = createV2CompositionStore({ dataDir: path.dirname(COSTS), pgSql: localPgSql, env });
+const v2CanonicalProjectId = async (person, id) => {
+  if (COLD_LOCAL) return String(id || '').trim();
+  return canonicalProjectId(person, id);
+};
+const v2Router = createV2Router({ v2Store, personFor, canonicalProjectId: v2CanonicalProjectId });
+app.use('/studio-api/v2', v2Router);
+app.use('/v2', v2Router);
+
+if (COLD_LOCAL) {
+  app.get('/studio-api/outputs/:project/workspaces', route(async (req, res) => {
+    await personFor(req);
+    const proj = await v2Store.loadProject(req.params.project);
+    if (!proj) throw fail(404, 'not_found');
+    res.json({ workspaces: (proj.outputs || []).map(({ id, name, output }) => ({ id, name, output })) });
+  }));
+}
 // Local Studio provider proxy: bearer-authorized, cloud-held keys, stateless (studio/local-serve.mjs).
 mountLocalServe(app, {
   verify: createBearerVerifier({
@@ -319,8 +357,21 @@ function logStreamFailed(project, step, status, detail, token) {
 }
 app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
-  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  const project = await v2CanonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
+  if (COLD_LOCAL) {
+    const proj = await v2Store.loadProject(project);
+    if (!proj) throw fail(404, 'not_found');
+    const snapshot = v2Store.buildGraphSnapshot(proj);
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.flushHeaders();
+    res.write(`event: snapshot\ndata: ${JSON.stringify({ revision: 'rev_1', graph: snapshot })}\n\n`);
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 15000);
+    req.on('close', () => clearInterval(keepAlive));
+    return;
+  }
   let opened;
   try { opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project }); }
   catch (error) { logStreamFailed(project, 'open_workspace', error.status, error.message); throw error; }
@@ -350,6 +401,14 @@ const NAVIGATOR_FILES = new Set(['graph-navigator.js', 'graph-navigator.css']);
 app.get('/studio-api/navigator/:file', route(async (req, res) => {
   const file = req.params.file;
   if (!NAVIGATOR_FILES.has(file)) throw fail(404, 'not_found');
+  if (COLD_LOCAL && v2Adapters.navDistDir) {
+    const localFile = path.join(v2Adapters.navDistDir, file);
+    if (fs.existsSync(localFile)) {
+      res.set({ 'Cache-Control': 'no-cache' });
+      res.type(file.endsWith('.js') ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8');
+      return void res.send(await readFile(localFile));
+    }
+  }
   const seen = req.get('if-none-match');
   const upstream = await fetch(SERVICES.sa.replace(/\/+$/, '') + '/sdk/navigator/' + file, { headers: seen ? { 'If-None-Match': seen } : {}, signal: AbortSignal.timeout(15000) });
   const etag = upstream.headers.get('etag');
@@ -365,10 +424,19 @@ app.get('/studio-api/navigator/:file', route(async (req, res) => {
 // The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
 app.get('/studio-api/source', route(async (req, res) => {
   const person = await personFor(req);
-  const project_id = await canonicalProjectId(person, String(req.query.project || ''));
+  const project_id = await v2CanonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_request');
   const ids = [...new Set(String(req.query.tps || '').split(',').filter(Boolean))];
   if (!ids.length || ids.length > 120 || !ids.every(id => /^[a-z0-9_]{1,200}$/i.test(id))) throw fail(400, 'invalid_request');
+  if (COLD_LOCAL) {
+    const proj = await v2Store.loadProject(project_id);
+    const tps = proj?.story?.timePoints ?? [];
+    const slices = ids.map((id) => {
+      const tp = tps.find((t) => t.tp_id === id);
+      return tp ? { id, order: tp.ordinal ?? 0, text: tp.action_summary || tp.label || '' } : null;
+    }).filter(Boolean);
+    return void res.json({ slices });
+  }
   const result = await (await mcp(person, 'sa')).call('story_atom_source', { project_id, time_points: ids });
   if (result?.isError) throw fail(502, 'source_unavailable');
   let body = result?.structuredContent;
@@ -1384,6 +1452,15 @@ app.get('/studio-api/attachments/:id', route(async (req, res) => {
 app.post('/studio-api/chat', route(async (req, res) => {
   if (drain.draining) throw fail(503, 'studio_draining');
   const person = await personFor(req);
+  if (COLD_LOCAL && !env.OPENAI_API_KEY) {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.flushHeaders();
+    const msg = 'Studio running in local cold composition mode ($0 API spend).';
+    res.write(`event: delta\ndata: ${JSON.stringify({ text: msg })}\n\n`);
+    res.write('event: done\ndata: {}\n\n');
+    res.end();
+    return;
+  }
   if (!env.OPENAI_API_KEY) throw fail(503, 'OPENAI_API_KEY is not set.');
   const body = req.body || {};
   // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
@@ -1487,14 +1564,22 @@ app.post('/studio-api/chat', route(async (req, res) => {
 }));
 app.get('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  const project = await v2CanonicalProjectId(person, String(req.query.project || ''));
+  if (COLD_LOCAL) {
+    const entries = await store.readChat(person.id, project).catch(() => []);
+    return void res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
+  }
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const entries = await runtimeFor(person, project, conversation).store.readChat(person.id, project);
   res.json({ messages: transcript(entries, { runStatus: id => pregraphs.get(id)?.user === person.id ? pregraphs.get(id).status : null }) });
 }));
 app.delete('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
-  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  const project = await v2CanonicalProjectId(person, String(req.query.project || ''));
+  if (COLD_LOCAL) {
+    await store.clearChat(person.id, project).catch(() => undefined);
+    return void res.json({ ok: true });
+  }
   const conversation = await conversations.resolve(person, project, req.query.conversation_id);
   const runtime = runtimeFor(person, project, conversation);
   if (chatBusy.has(runtime.key)) throw fail(409, 'chat_busy');
@@ -1511,6 +1596,7 @@ const invalidateProjectList = personId => {
   projectListInflight.delete(personId);
 };
 const listProjects = async (person, { fresh = false } = {}) => {
+  if (COLD_LOCAL) return v2Store.listProjects();
   const key = person.id;
   if (!fresh) {
     const cached = projectListCache.get(key);
@@ -1533,6 +1619,19 @@ const listProjects = async (person, { fresh = false } = {}) => {
 };
 const findProject = async (person, id, opts) => {
   const wanted = projectParam(id);
+  if (COLD_LOCAL) {
+    const proj = await v2Store.loadProject(wanted);
+    if (!proj) throw fail(404, 'not_found');
+    return {
+      project_id: proj.project_id,
+      name: proj.name,
+      source_name: proj.story?.source_name ?? '',
+      cover_media_id: proj.cover_media_id ?? null,
+      archived: Boolean(proj.archived),
+      created_at: proj.created_at,
+      opened_at: proj.opened_at,
+    };
+  }
   let found = findMergedProject(await listProjects(person, opts), wanted);
   if (!found && !opts?.fresh) found = findMergedProject(await listProjects(person, { fresh: true }), wanted);
   if (!found) throw fail(404, 'not_found');
@@ -1540,6 +1639,7 @@ const findProject = async (person, id, opts) => {
 };
 const canonicalProjectId = async (person, id) => {
   const wanted = projectParam(id);
+  if (COLD_LOCAL) return wanted;
   if (!/^project_[a-f0-9]{32}$/.test(wanted)) return wanted;
   const cacheKey = `${person.id}:${wanted}`;
   const cached = canonicalIdCache.get(cacheKey);
@@ -1550,11 +1650,26 @@ const canonicalProjectId = async (person, id) => {
 };
 app.get('/studio-api/conversations', route(async (req, res) => {
   const person = await personFor(req);
-  res.json(await conversations.list(person, await canonicalProjectId(person, String(req.query.project || ''))));
+  const project = await canonicalProjectId(person, String(req.query.project || ''));
+  if (COLD_LOCAL) {
+    const proj = await v2Store.loadProject(project);
+    const list = proj?.conversations ?? [{ id: 'conv_main', title: 'Main cut', workspace_id: 'ws_film_1', output: 'film', aspect_ratio: '16:9' }];
+    return void res.json({ available: true, default_conversation_id: list[0]?.id ?? 'conv_main', conversations: list });
+  }
+  res.json(await conversations.list(person, project));
 }));
 app.post('/studio-api/conversations', route(async (req, res) => {
   const person = await personFor(req);
   const project = await canonicalProjectId(person, req.body?.project);
+  if (COLD_LOCAL) {
+    const proj = await v2Store.loadProject(project);
+    const created = { id: 'conv_' + randomUUID().slice(0, 8), title: String(req.body?.title || 'Cut'), workspace_id: req.body?.workspace_id || 'ws_film_1', output: req.body?.output || 'film', aspect_ratio: req.body?.aspect_ratio || '16:9' };
+    if (proj) {
+      proj.conversations = [...(proj.conversations || []), created];
+      await v2Store.updateProjectMeta(project, {});
+    }
+    return void res.json({ conversation: created });
+  }
   if (req.body?.from_conversation_id) {
     res.json(await conversations.deferOrConfigure(person, project, req.body.from_conversation_id, req.body));
     return;
@@ -1568,6 +1683,10 @@ app.post('/studio-api/projects', route(async (req, res) => {
   const person = await personFor(req);
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
+  if (COLD_LOCAL) {
+    const made = await v2Store.createProject(name);
+    return void res.json({ project_id: made.project_id, name: made.name });
+  }
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
   if (!made?.project_id) throw fail(502, 'create_failed');
   await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
@@ -1593,6 +1712,10 @@ app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const patch = {};
   if (req.body && 'name' in req.body) patch.name = req.body.name;
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
+  if (COLD_LOCAL) {
+    await v2Store.updateProjectMeta(project.project_id, patch);
+    return void res.json(await findProject(person, project.project_id));
+  }
   await store.setProject(person.id, project.project_id, patch);
   invalidateProjectList(person.id);
   res.json(await findProject(person, project.project_id));
@@ -1601,6 +1724,10 @@ app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
   const person = await personFor(req);
   const project = await findProject(person, req.params.id);
   const opened_at = new Date().toISOString();
+  if (COLD_LOCAL) {
+    await v2Store.updateProjectMeta(project.project_id, { opened_at });
+    return void res.json({ opened_at });
+  }
   await store.setProject(person.id, project.project_id, { opened_at });
   invalidateProjectList(person.id);
   res.json({ opened_at });
@@ -1972,9 +2099,104 @@ for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_m
   }));
 }
 
+if (v2Adapters.runtimeDispatcher?.createRuntimeDispatcher && v2Adapters.runtimeHttp?.createHttpHandler) {
+  const runtimeDispatcher = v2Adapters.runtimeDispatcher.createRuntimeDispatcher({ sql: localPgSql });
+  const runtimeHttpHandler = v2Adapters.runtimeHttp.createHttpHandler({
+    dispatcher: runtimeDispatcher,
+    authenticateRequest: async (req) => {
+      const person = await personFor(req).catch(() => null);
+      if (!person) return null;
+      const uuid = toDeterministicUuid(person.id);
+      return { ownerAuthId: uuid, principalId: uuid };
+    },
+  });
+  app.use('/v1', (req, res) => {
+    const origUrl = req.url;
+    req.url = '/v1' + origUrl;
+    void runtimeHttpHandler(req, res).catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'runtime_error' });
+    });
+  });
+}
+
+if (COLD_LOCAL) {
+  const distDir = path.join(STUDIO_ROOT, 'dist');
+  const coldCsp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:",
+    "connect-src 'self' http://127.0.0.1:* http://localhost:*",
+    "frame-ancestors 'none'",
+  ].join('; ');
+
+  app.use((_req, res, next) => {
+    res.setHeader('Content-Security-Policy', coldCsp);
+    next();
+  });
+
+  app.get('/api/config', (req, res) => {
+    const origin = `http://${req.get('host') || `127.0.0.1:${PORT}`}`;
+    res.json({
+      supabaseUrl: origin,
+      supabaseKey: 'sb_publishable_local_cold',
+      termsVersion: '1',
+      termsAgreement: 'I agree',
+      teamDomain: 'morpheuswire.io',
+      devNoAuth: DEV_NO_AUTH,
+      release: {
+        version: '0.5.0',
+        fileName: 'MorpheusWire.exe',
+        sizeBytes: null,
+        sha256: null,
+        platform: 'windows',
+        available: false,
+      },
+    });
+  });
+
+  app.get('/api/me', (_req, res) => {
+    res.json({
+      email: DEV_PERSON.email,
+      createdAt: '2026-11-01T00:00:00Z',
+      lastSignInAt: new Date().toISOString(),
+      team: false,
+      accepted: true,
+      acceptances: [{ version: '1', sha256: 'local', acceptedAt: '2026-11-01T00:00:00Z', ip: null }],
+      downloads: [],
+    });
+  });
+
+  app.get('/api/terms/:version', (req, res) => {
+    res.json({
+      version: req.params.version || '1',
+      title: 'Beta terms',
+      lines: ['Internal preview access'],
+      sha256: 'local',
+      publishedAt: '2026-11-01T00:00:00Z',
+    });
+  });
+
+  app.post('/oauth/session', (_req, res) => {
+    res.json({ access_token: 'local_cold_session_token', expires_in: 3600 });
+  });
+
+  app.get('/auth/v1/user', (_req, res) => {
+    res.json({ id: DEV_PERSON.id, email: DEV_PERSON.email, aud: 'authenticated', email_confirmed_at: '2026-11-01T00:00:00Z' });
+  });
+
+  if (fs.existsSync(path.join(distDir, 'index.html'))) {
+    app.use(express.static(distDir, { index: false }));
+    app.get(/^(?!\/api\/|\/studio-api(?:\/|$)|\/v1(?:\/|$)|\/v2(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+}
+
 // With no sign-in (local dev) the API listens on this machine's loopback only, never on the network (security review: it listened on
 // every interface); signed-in it listens as before.
-const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}) }));
+const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}), ...(COLD_LOCAL ? { cold_local: true, pg: Boolean(localPgSql) } : {}) }));
 const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
 // The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
 const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;

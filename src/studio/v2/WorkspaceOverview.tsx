@@ -8,9 +8,16 @@ import {
 } from './resolveProjectLocation.mjs';
 import type { InvolvementMode, ProjectLocationAction, SwitchPrompt } from './projectLocationState.mjs';
 import { ConflictAlertCard, type ConflictAlertItem, type ConflictSuggestedPatch, type ConflictWhereToFix } from './ConflictAlertCard';
-import { TimeAnchorControls, type PatchTimePointPayload, type TimePointAnchorItem } from './TimeAnchorControls';
-import { ComicFlipbookPlayer, type ComicBalloonPatchItem, type ComicFlipbookData } from './ComicFlipbookPlayer';
+import type { PatchTimePointPayload, TimePointAnchorItem } from './TimeAnchorControls';
+import type { ComicBalloonPatchItem, ComicFlipbookData } from './ComicFlipbookPlayer';
 import { ConnectionsVaultPanel } from './ConnectionsVaultPanel';
+import { DestinationOverview } from './DestinationOverview';
+import { DestinationStory } from './DestinationStory';
+import { DestinationScenes } from './DestinationScenes';
+import { DestinationReferences } from './DestinationReferences';
+import { DestinationProduction } from './DestinationProduction';
+import { DestinationDelivery } from './DestinationDelivery';
+import type { V2DeliveryScorecard, V2ProjectOverview } from './v2Api';
 
 export type OutputStageLabel =
   | 'Preparing'
@@ -87,16 +94,33 @@ type Props = {
   balloonPatches?: ComicBalloonPatchItem[];
   deliveries?: OverviewDeliveryItem[];
   activityLog?: Array<{ id: string; at: string; stage: string; summary: string }>;
+  overviewData?: V2ProjectOverview | null;
+  scorecardData?: V2DeliveryScorecard | null;
+  busyAction?: string | null;
   onPatchTimePoint?: (cmd: PatchTimePointPayload) => void | Promise<void>;
   onGenerateAudioFirst?: (tpId: string) => void | Promise<void>;
   onSaveBalloonPatch?: (patch: ComicBalloonPatchItem) => void | Promise<void>;
   onApplyAlertPatch?: (patch: ConflictSuggestedPatch, alert: ConflictAlertItem) => void | Promise<void>;
+  onSynthesizeStarterCards?: () => Promise<void>;
+  onIntakeStory?: (payload: { fileName: string; mimeType?: string; contentBase64?: string; text?: string }) => Promise<void>;
+  onRunComprehend?: () => Promise<void>;
+  onBuildPrevis?: () => Promise<void>;
+  onPatchScene?: (patch: Record<string, unknown>) => Promise<void>;
+  onCheckScene?: () => Promise<void>;
+  onRenderCaptures?: () => Promise<void>;
+  onBuildStyleCollage?: () => Promise<void>;
+  onExifRestamp?: (payload: { entityId: string; label: string }) => Promise<void>;
+  onValidateCards?: () => Promise<void>;
+  onApproveVideoGate?: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
+  onCompileShot?: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
+  onDispatchGenerate?: (payload: { kind: 'image' | 'storyboard' | 'video'; dryRun: boolean; approvalToken?: string | null }) => Promise<void>;
+  onBuildFlipbook?: () => Promise<void>;
+  onRefreshScorecard?: () => Promise<void>;
   onAsk?: (text: string) => void;
 };
 
 /**
- * Unified 6-destination Studio workspace header & destination projection (`T-16` / `T32`).
- * Preserves existing Studio CSS classes and keeps zero credit/wallet chrome.
+ * Unified 6-destination Studio workspace header & destination projection (`T-16` / `T32` / Phase 2).
  */
 export function WorkspaceOverview({
   token,
@@ -116,17 +140,52 @@ export function WorkspaceOverview({
   balloonPatches = [],
   deliveries = [],
   activityLog = [],
+  overviewData = null,
+  scorecardData = null,
+  busyAction = null,
   onPatchTimePoint,
   onGenerateAudioFirst,
   onSaveBalloonPatch,
   onApplyAlertPatch,
+  onSynthesizeStarterCards,
+  onIntakeStory,
+  onRunComprehend,
+  onBuildPrevis,
+  onPatchScene,
+  onCheckScene,
+  onRenderCaptures,
+  onBuildStyleCollage,
+  onExifRestamp,
+  onValidateCards,
+  onApproveVideoGate,
+  onCompileShot,
+  onDispatchGenerate,
+  onBuildFlipbook,
+  onRefreshScorecard,
   onAsk,
 }: Props) {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(() => new Set());
 
-  const selectedOutput = outputs.find((o) => o.id === location.outputWorkspaceId) ?? null;
-  const visibleAlerts = alerts.filter((a) => !dismissedAlerts.has(a.alertId ?? a.noticeId ?? a.code));
+  const mergedOutputs = overviewData?.outputs?.length
+    ? overviewData.outputs.map((o) => ({
+        id: o.id,
+        name: o.name,
+        output: o.output,
+        stage: 'Preparing' as OutputStageLabel,
+      }))
+    : outputs;
+  const mergedScenes = overviewData?.story?.scenes?.length ? overviewData.story.scenes : scenes;
+  const mergedTimePoints = overviewData?.story?.timePoints?.length ? overviewData.story.timePoints : timePoints;
+  const mergedAlerts = overviewData?.cards?.alerts?.length ? overviewData.cards.alerts : alerts;
+  const mergedFlipbook = overviewData?.production?.flipbook ?? flipbook;
+  const mergedBalloonPatches = overviewData?.production?.balloon_patches?.length
+    ? overviewData.production.balloon_patches
+    : balloonPatches;
+  const mergedActivity = overviewData?.activity_log?.length ? overviewData.activity_log : activityLog;
+
+  const selectedOutput = mergedOutputs.find((o) => o.id === location.outputWorkspaceId) ?? null;
+  const visibleAlerts = mergedAlerts.filter((a) => !dismissedAlerts.has(a.alertId ?? a.noticeId ?? a.code));
 
   const crumbs = [
     projectName || 'Project',
@@ -139,12 +198,20 @@ export function WorkspaceOverview({
     dispatch({
       type: 'SELECT_ENTITY',
       entityId: where.primaryCardId,
-      destination: where.primaryCardType === 'wardrobe' || where.primaryCardType === 'state' ? 'references' : 'story',
+      destination:
+        where.primaryCardType === 'wardrobe' ||
+        where.primaryCardType === 'state' ||
+        where.primaryCardType === 'layout' ||
+        where.primaryCardType === 'performance'
+          ? 'references'
+          : 'story',
     });
   };
 
+  const noopAsync = async () => undefined;
+
   return (
-    <div data-testid="v2-workspace-ia" style={{ display: 'grid', gap: 10 }}>
+    <div data-testid="v2-workspace-ia" style={{ display: 'grid', gap: 10, minWidth: 0 }}>
       <header
         data-testid="v2-ia-bar"
         style={{
@@ -158,7 +225,7 @@ export function WorkspaceOverview({
         }}
       >
         <div style={{ display: 'grid', gap: 4 }}>
-          <div data-testid="v2-breadcrumb" style={{ fontSize: 12, opacity: 0.85 }}>
+          <div data-testid="v2-breadcrumb" style={{ fontSize: 12, color: '#b9c6ff' }}>
             {crumbs.join(' / ')}
           </div>
           <nav aria-label="Project destinations" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -211,7 +278,7 @@ export function WorkspaceOverview({
               }
             >
               <option value="">Project-wide</option>
-              {outputs.map((o) => (
+              {mergedOutputs.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name} ({o.output})
                 </option>
@@ -303,7 +370,7 @@ export function WorkspaceOverview({
 
       {vaultOpen ? <ConnectionsVaultPanel token={token} /> : null}
 
-      {visibleAlerts.length > 0 ? (
+      {visibleAlerts.length > 0 && location.destination !== 'references' ? (
         <div data-testid="v2-conflict-alerts" style={{ display: 'grid', gap: 8 }}>
           {visibleAlerts.map((alert) => (
             <ConflictAlertCard
@@ -318,192 +385,127 @@ export function WorkspaceOverview({
       ) : null}
 
       {location.destination === 'overview' ? (
-        <section data-testid="dest-view-overview" style={{ display: 'grid', gap: 10, padding: '0 12px 12px' }}>
-          <div className="st-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h2 style={{ margin: 0 }}>{projectName || 'Untitled project'}</h2>
-              <p className="splash-hint" style={{ margin: '4px 0 0' }}>
-                Involvement: {INVOLVEMENT_LABELS[involvement]} · Lens: {LENS_LABELS[location.lens ?? 'focused']}
-              </p>
-            </div>
-            {onAsk ? (
-              <button type="button" className="splash-button" onClick={() => onAsk('Where does my story stand?')}>
-                Continue current work
-              </button>
-            ) : null}
-          </div>
-          {outputs.length ? (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-              {outputs.map((o) => (
-                <li
-                  key={o.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: 10,
-                    borderRadius: 8,
-                    border: '1px solid rgba(255,255,255,0.1)',
-                  }}
-                >
-                  <div>
-                    <strong>{o.name}</strong> · <span style={{ fontSize: 12 }}>{o.output}</span>
-                    <div className="splash-hint" style={{ fontSize: 12 }}>
-                      Stage: {o.stage}{o.gapCount ? ` (${o.gapCount} gaps)` : ''}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="cc-btn-quiet"
-                    onClick={() =>
-                      dispatch({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: o.id, destination: 'production' })
-                    }
-                  >
-                    Open output
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="splash-hint">No outputs</p>
-          )}
-        </section>
+        <DestinationOverview
+          projectName={projectName}
+          involvementLabel={INVOLVEMENT_LABELS[involvement]}
+          lensLabel={LENS_LABELS[location.lens ?? 'focused']}
+          outputs={mergedOutputs}
+          overviewData={overviewData}
+          busyAction={busyAction}
+          onSynthesizeStarterCards={onSynthesizeStarterCards ?? noopAsync}
+          onOpenVault={() => setVaultOpen(true)}
+          onNavigateDestination={(dest) => dispatch({ type: 'SELECT_DESTINATION', destination: dest })}
+          onSelectOutput={(id) => dispatch({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id, destination: 'production' })}
+          onAsk={onAsk}
+        />
+      ) : null}
+
+      {location.destination === 'story' ? (
+        <DestinationStory
+          projectId={location.projectId}
+          outputWorkspaceId={location.outputWorkspaceId}
+          selectedShotId={location.shotId}
+          story={overviewData?.story ?? null}
+          busyAction={busyAction}
+          onIntakeFileOrText={onIntakeStory ?? noopAsync}
+          onRunComprehend={onRunComprehend ?? noopAsync}
+          onSelectTp={(tpId) => dispatch({ type: 'SELECT_SHOT', shotId: tpId })}
+          onPatchTimePoint={async (cmd) => {
+            if (onPatchTimePoint) await onPatchTimePoint(cmd);
+          }}
+          onGenerateAudioFirst={async (tpId) => {
+            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId);
+          }}
+        />
       ) : null}
 
       {location.destination === 'scenes' ? (
-        <section data-testid="dest-view-scenes" style={{ display: 'grid', gap: 8, padding: '0 12px 12px' }}>
-          <h3 style={{ margin: 0 }}>Story scenes</h3>
-          {scenes.length ? (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-              {scenes.map((sc) => (
-                <li key={sc.sceneId} style={{ padding: 10, borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong>{sc.title}</strong>
-                    <button
-                      type="button"
-                      className="cc-btn-quiet"
-                      onClick={() => dispatch({ type: 'SELECT_SCENE', storySceneId: sc.sceneId, destination: 'story' })}
-                    >
-                      Open in Story
-                    </button>
-                  </div>
-                  {sc.summary ? <p className="splash-hint" style={{ margin: '4px 0 0' }}>{sc.summary}</p> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="splash-hint">No scenes</p>
-          )}
-        </section>
+        <DestinationScenes
+          scenes={mergedScenes}
+          spatial={overviewData?.spatial ?? null}
+          busyAction={busyAction}
+          onBuildPrevis={onBuildPrevis ?? noopAsync}
+          onPatchScene={onPatchScene ?? noopAsync}
+          onCheckScene={onCheckScene ?? noopAsync}
+          onRenderCaptures={onRenderCaptures ?? noopAsync}
+          onOpenStoryScene={(sceneId) => dispatch({ type: 'SELECT_SCENE', storySceneId: sceneId, destination: 'story' })}
+        />
       ) : null}
 
       {location.destination === 'references' ? (
-        <section data-testid="dest-view-references" style={{ display: 'grid', gap: 8, padding: '0 12px 12px' }}>
-          <h3 style={{ margin: 0 }}>Shared references</h3>
-          {references.length ? (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-              {references.map((ref) => (
-                <li
-                  key={`${ref.entityId}-${ref.role}`}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}
-                >
-                  <div>
-                    <strong>{ref.label}</strong> · <span>{ref.role}</span>
-                    {ref.stale ? <span style={{ marginLeft: 8, fontSize: 12 }}>Out of date</span> : null}
-                  </div>
-                  <button
-                    type="button"
-                    className="cc-btn-quiet"
-                    onClick={() =>
-                      dispatch({ type: 'SELECT_ASSET', assetId: ref.assetId, destination: 'references' })
-                    }
-                  >
-                    Inspect reference
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="splash-hint">No references</p>
-          )}
-        </section>
+        <DestinationReferences
+          references={references}
+          styleCollage={overviewData?.references?.style_collage ?? null}
+          locationRef={overviewData?.references?.location_reference ?? null}
+          entityStamps={overviewData?.references?.entity_stamps ?? []}
+          characters={overviewData?.story?.characters ?? []}
+          propsList={overviewData?.story?.props ?? []}
+          cards={overviewData?.cards?.items ?? []}
+          alerts={visibleAlerts}
+          busyAction={busyAction}
+          onBuildStyleCollage={onBuildStyleCollage ?? noopAsync}
+          onExifRestamp={onExifRestamp ?? noopAsync}
+          onValidateCards={onValidateCards ?? noopAsync}
+          onApplyAlertPatch={async (patch, alert) => {
+            if (onApplyAlertPatch) await onApplyAlertPatch(patch, alert);
+          }}
+          onNavigateToFix={handleNavigateToFix}
+          onInspectAsset={(assetId) => dispatch({ type: 'SELECT_ASSET', assetId, destination: 'references' })}
+        />
       ) : null}
 
       {location.destination === 'production' ? (
-        <section data-testid="dest-view-production" style={{ display: 'grid', gap: 10, padding: '0 12px 12px' }}>
-          {onPatchTimePoint ? (
-            <TimeAnchorControls
-              projectId={location.projectId}
-              outputWorkspaceId={location.outputWorkspaceId}
-              timePoints={timePoints}
-              selectedTpId={location.shotId}
-              onSelectTp={(tpId) => dispatch({ type: 'SELECT_SHOT', shotId: tpId })}
-              onPatchTimePoint={onPatchTimePoint}
-              onGenerateAudioFirst={onGenerateAudioFirst}
-            />
-          ) : null}
-          {flipbook ? (
-            <ComicFlipbookPlayer
-              projectId={location.projectId}
-              outputWorkspaceId={location.outputWorkspaceId ?? flipbook.outputWorkspaceId}
-              flipbook={flipbook}
-              balloonPatches={balloonPatches}
-              onSaveBalloonPatch={onSaveBalloonPatch}
-            />
-          ) : null}
-        </section>
+        <DestinationProduction
+          projectId={location.projectId}
+          outputWorkspaceId={location.outputWorkspaceId}
+          selectedShotId={location.shotId}
+          timePoints={mergedTimePoints}
+          spatial={overviewData?.spatial ?? null}
+          videoGate={overviewData?.production?.video_gate ?? null}
+          videoQualityTable={overviewData?.production?.video_quality_table ?? []}
+          shotPackets={overviewData?.production?.shot_packets ?? []}
+          generations={overviewData?.production?.generations ?? []}
+          flipbook={mergedFlipbook}
+          balloonPatches={mergedBalloonPatches}
+          busyAction={busyAction}
+          onSelectTp={(tpId) => dispatch({ type: 'SELECT_SHOT', shotId: tpId })}
+          onPatchTimePoint={async (cmd) => {
+            if (onPatchTimePoint) await onPatchTimePoint(cmd);
+          }}
+          onGenerateAudioFirst={async (tpId) => {
+            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId);
+          }}
+          onApproveVideoGate={onApproveVideoGate ?? noopAsync}
+          onCompileShot={onCompileShot ?? noopAsync}
+          onDispatchGenerate={onDispatchGenerate ?? noopAsync}
+          onSaveBalloonPatch={async (patch) => {
+            if (onSaveBalloonPatch) await onSaveBalloonPatch(patch);
+          }}
+          onBuildFlipbook={onBuildFlipbook ?? noopAsync}
+        />
       ) : null}
 
       {location.destination === 'delivery' ? (
-        <section data-testid="dest-view-delivery" style={{ display: 'grid', gap: 10, padding: '0 12px 12px' }}>
-          <h3 style={{ margin: 0 }}>Delivery &amp; flipbook playback</h3>
-          <ComicFlipbookPlayer
-            projectId={location.projectId}
-            outputWorkspaceId={location.outputWorkspaceId ?? flipbook?.outputWorkspaceId ?? 'default'}
-            flipbook={flipbook}
-            balloonPatches={balloonPatches}
-            onSaveBalloonPatch={onSaveBalloonPatch}
-          />
-          {deliveries.length ? (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
-              {deliveries.map((d) => (
-                <li
-                  key={d.deliveryId}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}
-                >
-                  <div>
-                    <strong>{d.status === 'delivered_with_gaps' ? 'Delivered with gaps' : 'Ready'}</strong>
-                    {d.dialogueGapCount ? <span> · {d.dialogueGapCount} dialogue gap(s)</span> : null}
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {d.viewingUrl ? (
-                      <a className="splash-button" href={d.viewingUrl} download>
-                        Download file
-                      </a>
-                    ) : null}
-                    {d.editablePackageUrl ? (
-                      <a className="cc-btn-quiet" href={d.editablePackageUrl} download>
-                        Editable package
-                      </a>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="splash-hint">No deliveries</p>
-          )}
-        </section>
+        <DestinationDelivery
+          projectId={location.projectId}
+          outputWorkspaceId={location.outputWorkspaceId}
+          flipbook={mergedFlipbook}
+          balloonPatches={mergedBalloonPatches}
+          deliveries={deliveries}
+          scorecardData={scorecardData}
+          onSaveBalloonPatch={onSaveBalloonPatch}
+          onRefreshScorecard={onRefreshScorecard}
+        />
       ) : null}
 
       {activityOpen ? (
         <aside data-testid="v2-activity-drawer" style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
           <h4 style={{ margin: '0 0 6px' }}>Activity</h4>
-          {activityLog.length ? (
+          {mergedActivity.length ? (
             <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {activityLog.map((item) => (
+              {mergedActivity.map((item) => (
                 <li key={item.id}>
-                  <strong>{item.stage}</strong>: {item.summary} <small className="splash-hint">({item.at})</small>
+                  <strong>{item.stage}</strong>: {item.summary} <small style={{ color: '#b9c6ff' }}>({item.at})</small>
                 </li>
               ))}
             </ul>

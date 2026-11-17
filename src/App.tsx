@@ -262,8 +262,11 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
   // Local dev only (temporary, EJ 2026-10-25): the Studio opens with no sign-in; studio/server.mjs takes it only with
-  // STUDIO_DEV_NO_AUTH=1 and a local Story Atom. Every other page stays behind the sign-in.
-  if (DEV_NO_AUTH && (page === 'studio' || page.startsWith('studio/') || page === '')) {
+  // STUDIO_DEV_NO_AUTH=1 / cold loopback mode and a local Story Atom. Every other page stays behind the sign-in.
+  const coldNoAuth =
+    (DEV_NO_AUTH || Boolean(config.devNoAuth)) &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  if (coldNoAuth && (page === 'studio' || page.startsWith('studio/') || page === '')) {
     const resolvedDev = resolveProjectLocation('#' + route);
     return <StudioPage token={DEV_NO_AUTH_TOKEN} project={resolvedDev.ok && resolvedDev.kind === 'project' ? resolvedDev.location.projectId : null} onGo={go} />;
   }

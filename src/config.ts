@@ -27,6 +27,8 @@ export interface SiteConfig {
   termsAgreement: string;
   /** Confirmed accounts at this domain see the team console. */
   teamDomain: string;
+  /** Local cold loopback dev mode only. */
+  devNoAuth?: boolean;
   release: Release;
 }
 
