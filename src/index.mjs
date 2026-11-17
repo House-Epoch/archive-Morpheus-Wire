@@ -13,3 +13,35 @@ export {
   buildConflictAlert,
   detectPromptAndWardrobeConflicts,
 } from './prompt-economy/conflict-alerts.mjs';
+
+export {
+  FOUNDRY_LIFECYCLE_STATES,
+  MEDIUM_NAMES,
+  PARTICIPATION_PROFILES,
+  lintPlaybookCatalog,
+  lintPromptText,
+  lintSkillMetadata,
+} from './foundry/lexicon-linter.mjs';
+
+export {
+  buildContractFragment,
+  buildPromptTemplateContract,
+  buildSkillBindingContract,
+  buildSkillReleaseContract,
+  buildSkillsCatalogContract,
+  validateAgainstContractFragment,
+} from './foundry/contracts-fragment.mjs';
+
+export {
+  PARTICIPATION_POLICIES,
+  PROGRESSIVE_LAYERS,
+  computeSkillReleaseDigest,
+  createFoundryRegistry,
+  switchParticipationProfile,
+} from './foundry/progressive-loader.mjs';
+
+export {
+  buildQualificationCaseContract,
+  runFreshSeatBlackBoxTrial,
+  runT25QualificationSuite,
+} from './foundry/qualification-harness.mjs';

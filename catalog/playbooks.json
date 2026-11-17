@@ -1,0 +1,1623 @@
+{
+  "catalogVersion": "1.0.0",
+  "goalVersion": 9,
+  "entries": [
+    {
+      "skillId": "storyhouse/intake-concept",
+      "version": "1.0.0",
+      "role": "concierge",
+      "layerRoles": [
+        "concierge",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Develop a creative brief, record participation profile, verify BYO connection readiness, and establish an editable first scene.",
+      "reads": "Project brief, requested mediums, participation profile, masked BYO connection status.",
+      "produces": "Brief, participation policy, and opening authored scene card.",
+      "prerequisites": [],
+      "compatibleContracts": [
+        "story.project/1",
+        "story.card_patch/1",
+        "studio.user_connection/1",
+        "runtime.participation/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.project.upsert",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        },
+        {
+          "name": "connections.status.read",
+          "scope": "job"
+        },
+        {
+          "name": "participation.set",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "brief",
+        "title",
+        "selected_mediums",
+        "first_scene"
+      ],
+      "readBudget": {
+        "maxTokens": 1200,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "Concierge owns user intake conversation only; engine commits cards via CardPatch commands.",
+        "Never inspect plaintext BYO keys or track credit budgets."
+      ],
+      "outputInstruction": "Return validated project brief, participation mode, and opening scene card patch.",
+      "deepContextHandles": [
+        "context.brief",
+        "context.connections_masked",
+        "context.first_scene"
+      ],
+      "repairSummary": "Surface the exact missing brief constraint or masked BYO connection gap without inventing spend authorization.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm medium list and opening scene choices before writing.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Draft opening scene and confirm major tone or medium decisions.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Infer coherent opening scene within brief; pause only on unresolved owner constraints.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/adaptation",
+      "aliases": [
+        "intake-concept"
+      ],
+      "path": "playbooks/intake-concept.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/adaptation",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Read source passages and adopt useful provisional proposals into checked authored story records.",
+      "reads": "Source coverage window, provisional comprehension digest, current authored cards.",
+      "produces": "Source-to-proposal mapping and scoped card adoption patches.",
+      "prerequisites": [
+        "story.project/1"
+      ],
+      "compatibleContracts": [
+        "story.context_packet/1",
+        "story.card_patch/1",
+        "story.advisory_notice/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.context.read",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        },
+        {
+          "name": "story.proposal.adopt",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "source_locators",
+        "adopted_card_ids",
+        "coverage_window"
+      ],
+      "readBudget": {
+        "maxTokens": 1600,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 8
+      },
+      "boundaryRules": [
+        "Reading or summarizing a provisional proposal never adopts it automatically.",
+        "Keep source locators distinct from story chronology and presentation seconds."
+      ],
+      "outputInstruction": "Return explicit adoption patches and remaining provisional coverage handles.",
+      "deepContextHandles": [
+        "context.source_window",
+        "context.provisional_proposals"
+      ],
+      "repairSummary": "Re-read expectedRevision on conflict and resume only uncompleted source windows.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Present provisional entity and scene groups for user selection prior to adoption.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Adopt coherent scene groups and flag ambiguous bindings for review.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Adopt high-confidence source groups while preserving existing user-authored edits.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/story-atom-two-step",
+      "aliases": [
+        "adaptation",
+        "source-adoption"
+      ],
+      "path": "playbooks/adaptation.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/scene-development",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Write or revise dramatic action, dialogue, and performance direction in story scenes.",
+      "reads": "Brief, resolved scene context, incoming states, cast links, presentation plan.",
+      "produces": "Scene, action, dialogue, and performance card patches.",
+      "prerequisites": [
+        "story.project/1"
+      ],
+      "compatibleContracts": [
+        "story.resolved_scene/1",
+        "story.card_patch/1",
+        "story.presentation_plan/1",
+        "contract.conflict_alert/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.scene.read",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        },
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "action_beats",
+        "dialogue",
+        "performance_direction"
+      ],
+      "readBudget": {
+        "maxTokens": 1600,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Keep spoken words in dialogue and acting intention in performance_direction.",
+        "Resolve @entity against Class Lexicon and @card against cards index."
+      ],
+      "outputInstruction": "Return checked CardPatch updates with optimistic expectedRevision.",
+      "deepContextHandles": [
+        "context.resolved_scene",
+        "context.adjacent_scenes",
+        "context.time_points"
+      ],
+      "repairSummary": "Apply narrow howToFix patches from contract.conflict_alert/1 without rewriting unrelated scenes.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Offer beat-by-beat alternatives and preserve direct user dialogue edits.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Develop scene beats and surface key dramatic turns for confirmation.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Write full scene action and dialogue within brief constraints.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/world-character",
+      "aliases": [
+        "scene-development"
+      ],
+      "path": "playbooks/scene-development.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/world-character",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Develop Class Lexicon identities, linked personas/disguises, and prop state/progression facets.",
+      "reads": "Active scene roster, Class Lexicon entries, prop state and progression records.",
+      "produces": "Entity identity, persona links, and prop state/progression facets.",
+      "prerequisites": [
+        "story.project/1"
+      ],
+      "compatibleContracts": [
+        "story.class_lexicon/1",
+        "story.card_patch/1",
+        "story.prop_state_facet/1",
+        "story.prop_progression/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.lexicon.read",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        },
+        {
+          "name": "story.prop_state.patch",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "canonical_name",
+        "entity_class",
+        "scoped_aliases",
+        "base_appearance",
+        "prop_configuration"
+      ],
+      "readBudget": {
+        "maxTokens": 1500,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 8
+      },
+      "boundaryRules": [
+        "Keep disguises and alternate personas as distinct linked records, not flattened aliases.",
+        "Keep Wardrobe and temporary Entity condition separate from Class Lexicon identity."
+      ],
+      "outputInstruction": "Return Class Lexicon and prop state/progression card patches without altering stable IDs.",
+      "deepContextHandles": [
+        "context.class_lexicon",
+        "context.prop_states",
+        "context.persona_links"
+      ],
+      "repairSummary": "Resolve alias collisions through explicit merge/split tombstones rather than silent renames.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm character, persona, and prop state details with the user.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Draft entity identities and surface ambiguous alias merges.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Establish coherent lexicon identities and prop configurations for active cast.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/reference-creation",
+      "aliases": [
+        "world-character"
+      ],
+      "path": "playbooks/world-character.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/continuity-revision",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Apply deliberate creative revisions across cards and progressions while keeping unrelated work valid.",
+      "reads": "Target facet, expectedRevision, occurrence intervals, invalidation graph.",
+      "produces": "Scoped CardPatch or progression transition plus invalidated recipe list.",
+      "prerequisites": [
+        "story.card_patch/1"
+      ],
+      "compatibleContracts": [
+        "story.card_patch/1",
+        "story.prop_progression/1",
+        "contract.conflict_alert/1",
+        "media.reference_manifest/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.card.read",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        },
+        {
+          "name": "story.dependencies.inspect",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "expected_revision",
+        "wear",
+        "progression_state"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 2
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "Engine computes out_of_date from input_fingerprint and output_hash; never mark staleness by hand.",
+        "Distinguish baseline Wardrobe changes from in-story Progression wear transitions."
+      ],
+      "outputInstruction": "Return targeted CardPatch updates preserving omitted fields and resolving wear conflicts.",
+      "deepContextHandles": [
+        "context.impact_graph",
+        "context.progression_timeline"
+      ],
+      "repairSummary": "Follow contract.conflict_alert/1 whereToFix and howToFix patches (e.g., remove sleeve_tear on sleeveless dress).",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Show exact downstream blast radius and confirm each revision patch.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Propose minimal continuity repair and confirm cross-scene updates.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Apply scoped continuity fix and resolve deterministic garment-wear mismatches.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/reference-creation",
+      "aliases": [
+        "continuity-revision"
+      ],
+      "path": "playbooks/continuity-revision.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/story-atom-two-step",
+      "version": "1.0.0",
+      "role": "orchestrator",
+      "layerRoles": [
+        "orchestrator",
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Coordinate Step 1 medium Class Lexicon freeze and Step 2 low 50-TP Sparse Pool parallel Time Graph extraction with Dual Time Anchors under <$6 per 2,000 TPs.",
+      "reads": "Marked 25-token TimePoint slices, BYO LLM status, Dual Time-Anchor mode.",
+      "produces": "Frozen Class Lexicon, cached 50-TP Sparse Pool Time Graph batches, mutable duration_seconds, advisory notices.",
+      "prerequisites": [
+        "story.project/1"
+      ],
+      "compatibleContracts": [
+        "story.class_lexicon/1",
+        "story.time_graph_batch/1",
+        "story.time_point/1",
+        "story.advisory_notice/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.comprehension.step1_lexicon",
+          "scope": "job"
+        },
+        {
+          "name": "story.comprehension.step2_pool",
+          "scope": "job"
+        },
+        {
+          "name": "story.time_point.patch",
+          "scope": "job"
+        },
+        {
+          "name": "story.advisory.list",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "class_lexicon",
+        "tp_span",
+        "duration_seconds",
+        "duration_source",
+        "time_anchor_mode",
+        "sequence_boundary",
+        "utterance_boundary",
+        "speaker_turn_boundary"
+      ],
+      "readBudget": {
+        "maxTokens": 1800,
+        "maxHandles": 2
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 50
+      },
+      "boundaryRules": [
+        "Step 1 (medium effort) freezes Class Lexicon prefix before Step 2 (low effort, 50-TP Sparse Pool + neighbor margins) begins.",
+        "Step 2 workers never mutate frozen Step 1 Class Lexicon; unlisted entities emit null plus new_entity_request.",
+        "Keep origin=\"checker\" advisory notices separate from origin=\"model\" notices."
+      ],
+      "outputInstruction": "Return frozen Class Lexicon digest, expanded TimePoint intervals with Dual Time Anchors, and advisory notices.",
+      "deepContextHandles": [
+        "context.tp_pool_window",
+        "context.class_lexicon"
+      ],
+      "repairSummary": "On max_tokens truncation, bisect the 50-TP pool against warm Cache BP 2 without discarding completed sibling pools.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Pause after Step 1 Class Lexicon freeze so user reviews entity list and time-anchor choice before Step 2.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Run Step 1 + Step 2 pools and surface nonblocking advisory notices for review.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Execute full Step 1 -> Step 2 50-TP pool fan-out and lock Dual Time Anchors automatically.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/world-character",
+      "aliases": [
+        "story-atom-two-step",
+        "two-step-comprehension"
+      ],
+      "path": "playbooks/story-atom-two-step.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/reference-creation",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Prepare Smart Baseline Reuse reference manifests using Higgsfield Nano Banana 2.1 (4K), EXIF-1 normalization, and 5-group slot ordering.",
+      "reads": "Entity identity, wardrobe, active progression/state, clean originals, Style Sheet status.",
+      "produces": "Reference manifest with 5-group ordered slots and derivative stapling policy.",
+      "prerequisites": [
+        "story.class_lexicon/1"
+      ],
+      "compatibleContracts": [
+        "media.reference_manifest/1",
+        "contract.conflict_alert/1",
+        "story.prop_state_facet/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "media.references.plan",
+          "scope": "job"
+        },
+        {
+          "name": "media.manifest.save",
+          "scope": "job"
+        },
+        {
+          "name": "media.derivatives.inspect",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "ordered_slots",
+        "reference_role",
+        "stapling_policy",
+        "style_sheet"
+      ],
+      "modelPins": [
+        "nano_banana_2_1"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Smart Baseline Reuse: unchanged entities reuse Character sheet or Identity; altered entities MUST bind State reference (zero fallback).",
+        "Order 5 slot groups deterministically with style_sheet ALWAYS LAST.",
+        "Image-Over-Text: compile style/appearance prose once; preserve clean originals immutable."
+      ],
+      "outputInstruction": "Return validated media.reference_manifest/1 pinning nano_banana_2_1 and EXIF-1 normalized derivatives.",
+      "deepContextHandles": [
+        "context.clean_originals",
+        "context.wardrobe_state_pair",
+        "context.style_sheet"
+      ],
+      "repairSummary": "On missing_state_reference or garment-wear conflict, patch the exact State reference or Wardrobe facet named in whereToFix.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Present Style Sheet and Character/State sheet candidates for explicit user approval.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Reuse approved baseline sheets automatically and confirm new State references.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Build Smart Baseline Reuse manifest and generate missing State references within authorization.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/spatial-staging",
+      "aliases": [
+        "reference-creation",
+        "reference-direction"
+      ],
+      "path": "playbooks/reference-creation.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/spatial-staging",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Author host-neutral @spatiallang/engine WorldBundleV2 staging, order-independent sample() checks, and multi-pass spatial captures.",
+      "reads": "Resolved scene, WorldBundleV2 revision, mutable tp.duration_seconds intervals, engine capabilities.",
+      "produces": "SpatialStageRequest, CheckReport coverage, and CaptureReceipt artifacts.",
+      "prerequisites": [
+        "story.resolved_scene/1"
+      ],
+      "compatibleContracts": [
+        "spatial.world_bundle/2",
+        "spatial.scene_request/1",
+        "spatial.check_report/1",
+        "spatial.capture_request/1",
+        "spatial.capture_receipt/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "spatial.bundle.stage",
+          "scope": "job"
+        },
+        {
+          "name": "spatial.scene.check",
+          "scope": "job"
+        },
+        {
+          "name": "spatial.capture.request",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "world_bundle",
+        "camera_pose",
+        "beat_intervals",
+        "check_coverage"
+      ],
+      "readBudget": {
+        "maxTokens": 1600,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "Keep @spatiallang/engine free of story DB credentials, provider keys, or banned prompt tokens.",
+        "Mark unexecuted or low-FPS jump checks explicitly as not_run, never false pass."
+      ],
+      "outputInstruction": "Return staged spatial.scene_request/1, 3-stage spatial.check_report/1, and capture receipts.",
+      "deepContextHandles": [
+        "context.world_bundle",
+        "context.spatial_diagnostics",
+        "context.beat_intervals"
+      ],
+      "repairSummary": "Failed staged imports preserve prior active bundle pointer; isolate engine sample() faults directly.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Review blocking, camera framing, and spatial check coverage before captures.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Stage places/movement/cameras and verify static + sampled_state checks automatically.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Stage full WorldBundleV2, run 3-stage checks, and request authorized captures.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/film-direction",
+      "aliases": [
+        "spatial-staging"
+      ],
+      "path": "playbooks/spatial-staging.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/comic-composition",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "animated_flipbook"
+      ],
+      "purpose": "Compose 2:3 native lettered comic pages via Nano Banana 2.1 and repair dialogue deterministically with the Graphical Normalization & Correction Layer.",
+      "reads": "PresentationPlan, exact dialogue words, speaker identities, ReferenceManifest.",
+      "produces": "Comic ShotPacket (2:3 nano_banana_2_1) and non-destructive media.comic_balloon_patch/1 overlays.",
+      "prerequisites": [
+        "media.reference_manifest/1"
+      ],
+      "compatibleContracts": [
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.comic_balloon_patch/1",
+        "media.comic_flipbook/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        },
+        {
+          "name": "media.shot_packet.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.comic_patch.apply",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "reading_order",
+        "balloon_bbox",
+        "normalized_text",
+        "font_spec",
+        "infill_mode"
+      ],
+      "modelPins": [
+        "nano_banana_2_1"
+      ],
+      "readBudget": {
+        "maxTokens": 1500,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Use Nano Banana 2.1 (2:3) for native panels, balloons, captions, and SFX.",
+        "Apply media.comic_balloon_patch/1 via sharp + SVG/CSS infill for missing/garbled/edited text without regenerating art."
+      ],
+      "outputInstruction": "Return comic ShotPackets and deterministic Graphical Correction patches preserving exact dialogue.",
+      "deepContextHandles": [
+        "context.comic_page_ocr",
+        "context.dialogue_lines",
+        "context.reference_slots"
+      ],
+      "repairSummary": "Iterate inspect -> media.comic_balloon_patch/1 -> re-composite without paying to regenerate artwork.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm page panel beats and inspect every balloon overlay edit.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Generate native comic pages and auto-patch OCR-detected lettering defects for review.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Compose full 2:3 comic pages and settle Graphical Correction overlays deterministically.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/dialogue-audio",
+      "aliases": [
+        "comic-composition"
+      ],
+      "path": "playbooks/comic-composition.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/storyboard-composition",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "storyboard",
+        "film_cut"
+      ],
+      "purpose": "Select cinematic still moments via Nano Banana 2.1 (4K) linked to exact story occurrences and shots.",
+      "reads": "ResolvedScene, camera/blocking notes, ReferenceManifest, PresentationPlan.",
+      "produces": "Storyboard frame ShotPackets and framing captions.",
+      "prerequisites": [
+        "media.reference_manifest/1"
+      ],
+      "compatibleContracts": [
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.reference_manifest/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        },
+        {
+          "name": "media.shot_packet.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.references.plan",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "storyboard_frames",
+        "camera_framing",
+        "captions"
+      ],
+      "modelPins": [
+        "nano_banana_2_1"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Storyboard is a declared medium or explicit choice, never a mandatory prerequisite for video or comics.",
+        "Respect Smart Baseline Reuse and style_sheet LAST slot order."
+      ],
+      "outputInstruction": "Return storyboard ShotPackets pinned to nano_banana_2_1 (4K).",
+      "deepContextHandles": [
+        "context.resolved_scene",
+        "context.spatial_blocking",
+        "context.reference_slots"
+      ],
+      "repairSummary": "Restage only the affected storyboard frame while preserving cached baseline references.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Select each key frame moment and framing angle with the user.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Propose key dramatic still frames and confirm before execution.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Compile complete storyboard frame coverage for all active scenes.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/film-direction",
+      "aliases": [
+        "storyboard-composition"
+      ],
+      "path": "playbooks/storyboard-composition.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/film-direction",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "film_cut"
+      ],
+      "purpose": "Compile timed film ShotPackets for Seedance 2.5 from mutable tp.duration_seconds, Smart Baseline Reuse, and anchored audio_references.",
+      "reads": "PresentationPlan, mutable tp.duration_seconds, ReferenceManifest, Spatial capture, AudioPlan.",
+      "produces": "Contiguous timed ShotPacket descriptors and film arrangement.",
+      "prerequisites": [
+        "media.reference_manifest/1"
+      ],
+      "compatibleContracts": [
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.assembly_recipe/1",
+        "contract.conflict_alert/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        },
+        {
+          "name": "media.shot_packet.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.references.plan",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "method",
+        "tp_span",
+        "duration_seconds",
+        "audio_anchor_asset_id",
+        "compiled_prompt_text"
+      ],
+      "modelPins": [
+        "seedance_2_5"
+      ],
+      "readBudget": {
+        "maxTokens": 1600,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Engine owns inputs, prompt, tag, and dependencyDigest; directing prose contains active story action only.",
+        "Pass anchored audio into audio_references for Seedance 2.5 shots; preserve style_sheet LAST."
+      ],
+      "outputInstruction": "Return validated ShotPacket records with contiguous [start, end) durations.",
+      "deepContextHandles": [
+        "context.time_points",
+        "context.spatial_grounding",
+        "context.audio_anchors"
+      ],
+      "repairSummary": "Repair only the affected shot or reference slot named in whereToFix; avoid wholesale regeneration.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm shot guidance method, pacing, and acting cues per shot.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Compile shot list with anchored timing and surface pacing choices.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Direct full film ShotPackets with Smart Baseline Reuse and anchored audio.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/media-execution",
+      "aliases": [
+        "film-direction",
+        "timed-shot-direction"
+      ],
+      "path": "playbooks/film-direction.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/trailer-editing",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "trailer"
+      ],
+      "purpose": "Curate and direct independent trailer-medium shots (90-120s default or 30s teaser) with closed-mouth VO spans.",
+      "reads": "Audience brief, target trailer length, story occurrences, accepted assets.",
+      "produces": "Trailer PresentationPlan, trailer ShotPackets, and VO narration slots.",
+      "prerequisites": [
+        "story.presentation_plan/1"
+      ],
+      "compatibleContracts": [
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.assembly_recipe/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        },
+        {
+          "name": "media.shot_packet.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.assembly.plan",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "trailer_beats",
+        "vo_spans",
+        "duration_seconds"
+      ],
+      "modelPins": [
+        "seedance_2_5"
+      ],
+      "readBudget": {
+        "maxTokens": 1500,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Trailer shots own medium=\"trailer\" independently and never require a finished full film.",
+        "Never cut a spoken line midway; use closed-mouth VO spans over action shots."
+      ],
+      "outputInstruction": "Return trailer PresentationPlan and ShotPackets calibrated to 30s teaser or 90-120s cut.",
+      "deepContextHandles": [
+        "context.story_occurrences",
+        "context.accepted_assets",
+        "context.audio_anchors"
+      ],
+      "repairSummary": "Adjust beat selection via PresentationPlan or workspace_tp_overrides rather than truncating dialogue mid-sentence.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Review trailer hook, spoiler threshold, and beat sequence before compiling.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Select hook/turn/escalation beats and confirm teaser vs full trailer pacing.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Assemble complete trailer beat arrangement within declared runtime target.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/media-execution",
+      "aliases": [
+        "trailer-editing",
+        "trailer-direction"
+      ],
+      "path": "playbooks/trailer-editing.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/music-video-performance",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "music_video"
+      ],
+      "purpose": "Direct muted Seedance 2.5 performance/narrative clips synced to a measured AudioMaster with explicit vocals mode/facing.",
+      "reads": "Measured AudioMaster track sections/lyrics, brief, performer cards, time points.",
+      "produces": "Music-video ShotPackets (muted against AudioMaster) and AssemblyRecipe.",
+      "prerequisites": [
+        "story.presentation_plan/1"
+      ],
+      "compatibleContracts": [
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.assembly_recipe/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.presentation.patch",
+          "scope": "job"
+        },
+        {
+          "name": "media.shot_packet.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.assembly.plan",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "audio_master",
+        "vocals_mode",
+        "vocals_facing",
+        "instrumental_coverage"
+      ],
+      "modelPins": [
+        "seedance_2_5"
+      ],
+      "readBudget": {
+        "maxTokens": 1500,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Clips synced to AudioMaster must stay muted so native clip vocals never duplicate the master track.",
+        "SourceAudio sound_effect tracks never mute spoken clip dialogue."
+      ],
+      "outputInstruction": "Return music-video ShotPackets covering vocal and instrumental spans against AudioMaster.",
+      "deepContextHandles": [
+        "context.audio_master_sections",
+        "context.performer_refs",
+        "context.time_points"
+      ],
+      "repairSummary": "Re-align visual beat intervals to measured AudioMaster sections without stretching the song.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm narrative/performance/symbolism balance and vocal facing per section.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Map song sections to clips and surface performance cues for review.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Cover full AudioMaster track with muted Seedance 2.5 performance shots.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/media-execution",
+      "aliases": [
+        "music-video-performance",
+        "music-video-direction"
+      ],
+      "path": "playbooks/music-video-performance.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/dialogue-audio",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "film_cut",
+        "trailer",
+        "music_video",
+        "comic_book",
+        "animated_flipbook"
+      ],
+      "purpose": "Lock Dual Time Anchors via Generate Audio First (text2speech_v2) or Supplied Audio, enforce S-14 3.0s tail & Whisper ASR alignment, and build Animated Voiced Comic Flipbooks.",
+      "reads": "Selected dialogue lines, speaker identities, current timeAnchorMode, masked BYO Higgsfield status.",
+      "produces": "Audio-anchored tp.duration_seconds, audio_references, S-14 alignment checks, and media.comic_flipbook/1.",
+      "prerequisites": [
+        "story.time_point/1"
+      ],
+      "compatibleContracts": [
+        "story.time_point/1",
+        "story.presentation_plan/1",
+        "media.shot_packet/1",
+        "media.comic_flipbook/1",
+        "contract.validation.perceivable/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "audio.tts.generate",
+          "scope": "job"
+        },
+        {
+          "name": "story.time_point.patch",
+          "scope": "job"
+        },
+        {
+          "name": "audio.asr.verify",
+          "scope": "job"
+        },
+        {
+          "name": "media.flipbook.compile",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "duration_seconds",
+        "duration_source",
+        "time_anchor_mode",
+        "audio_anchor_asset_id",
+        "audio_segments"
+      ],
+      "modelPins": [
+        "text2speech_v2"
+      ],
+      "readBudget": {
+        "maxTokens": 1500,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 8
+      },
+      "boundaryRules": [
+        "Generate Audio First (text2speech_v2) or Supplied Audio locks tp.duration_seconds BEFORE visual generation.",
+        "S-14: strict in-order Whisper comparison rejects inserted negations; 3.0s tail-only extension never hides middle dialogue_gap.",
+        "Pass anchored audio to video audio_references or page-by-page Animated Voiced Comic Flipbook."
+      ],
+      "outputInstruction": "Return locked audio-anchored TimePoint durations, S-14 ASR receipts, and media.comic_flipbook/1 manifest.",
+      "deepContextHandles": [
+        "context.dialogue_fragments",
+        "context.audio_measurements",
+        "context.comic_pages"
+      ],
+      "repairSummary": "Flag omitted middle dialogue honestly as dialogue_gap / delivered_with_gaps rather than padding tail.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm time-anchor mode (Opus Context vs Supplied Audio vs Generate Audio First) and voice selections.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Synthesize or measure dialogue anchors and inspect S-14 alignment flags.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Lock Generate Audio First timing and route audio_segments to shots or Animated Voiced Flipbook.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/film-direction",
+      "aliases": [
+        "dialogue-audio"
+      ],
+      "path": "playbooks/dialogue-audio.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/review-correction",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "concierge"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Produce 9-dimension perceivable ReviewReceipts and gentle actionable contract.conflict_alert/1 + Correction cards carrying explicit whereToFix and howToFix.",
+      "reads": "Frozen input fingerprint, output SHA-256, structural validation, OCR/ASR measurements.",
+      "produces": "Pinned 9-dimension ReviewReceipt and deduplicated Correction / conflict_alert cards.",
+      "prerequisites": [
+        "contract.validation.structural/1"
+      ],
+      "compatibleContracts": [
+        "contract.validation.perceivable/1",
+        "contract.validation.structural/1",
+        "contract.conflict_alert/1",
+        "media.comic_balloon_patch/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "review.receipt.write",
+          "scope": "job"
+        },
+        {
+          "name": "review.correction.emit",
+          "scope": "job"
+        },
+        {
+          "name": "media.comic_patch.apply",
+          "scope": "job"
+        },
+        {
+          "name": "story.card.patch",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "where_to_fix",
+        "how_to_fix",
+        "suggested_patches",
+        "dimensions"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 6
+      },
+      "boundaryRules": [
+        "Every contract.conflict_alert/1 must remain gentle (blocking: false) and include whereToFix + howToFix + suggestedPatches.",
+        "Never block immediate delivery behind review or emit credit/wallet estimates."
+      ],
+      "outputInstruction": "Return contract.validation.perceivable/1 pinned to input/output hashes plus actionable Correction patches.",
+      "deepContextHandles": [
+        "context.review_artifacts",
+        "context.ocr_audit",
+        "context.asr_alignment"
+      ],
+      "repairSummary": "Mark unexecuted checks not_run; report inconclusive uncertainty honestly with observed vs expected evidence.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Present every perceivable finding and whereToFix/howToFix option for user decision.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Apply safe deterministic lettering/overlay fixes and surface creative corrections.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Emit pinned ReviewReceipts and route smallest repair patches automatically.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/assembly-delivery",
+      "aliases": [
+        "review-correction"
+      ],
+      "path": "playbooks/review-correction.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/assembly-delivery",
+      "version": "1.0.0",
+      "role": "engine",
+      "layerRoles": [
+        "engine",
+        "concierge"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Compile assembly recipes, composite sharp comic balloon overlays, export Animated Voiced Comic Flipbook MP4s, and finalize restartable deliveries.",
+      "reads": "Accepted asset receipts, measured durations, comic balloon patches, delivery gaps.",
+      "produces": "AssemblyRecipe, Animated Voiced Comic Flipbook MP4, and media.delivery/1 package.",
+      "prerequisites": [
+        "media.asset_receipt/1"
+      ],
+      "compatibleContracts": [
+        "media.assembly_recipe/1",
+        "media.comic_flipbook/1",
+        "media.comic_balloon_patch/1",
+        "media.delivery/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "media.assembly.compile",
+          "scope": "job"
+        },
+        {
+          "name": "media.flipbook.export",
+          "scope": "job"
+        },
+        {
+          "name": "media.delivery.finalize",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "assembly_recipe",
+        "export_formats",
+        "terminal_status",
+        "delivery_gaps"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "AssemblyRecipe compiles from Story Atom PresentationPlan; never invent a second editable timeline.",
+        "Mark incomplete exports accurately as delivered_with_gaps; verify SHA-256 on every file."
+      ],
+      "outputInstruction": "Return media.delivery/1 receipt with viewing files, editable export manifest, and explicit gaps.",
+      "deepContextHandles": [
+        "context.accepted_assets",
+        "context.comic_patches",
+        "context.delivery_gaps"
+      ],
+      "repairSummary": "Resume interrupted local FFmpeg/sharp encoding from persisted assets without regenerating media.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm final export formats and inspect gap declarations before packaging.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Assemble deliverable files and highlight any delivered_with_gaps items.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Compile assembly recipe, export Flipbook/MP4/Comic packages, and emit delivery receipt.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/review-correction",
+      "aliases": [
+        "assembly-delivery"
+      ],
+      "path": "playbooks/assembly-delivery.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/room-coordination",
+      "version": "1.0.0",
+      "role": "concierge",
+      "layerRoles": [
+        "concierge",
+        "orchestrator",
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Coordinate CallMesh AgentSessionPort rooms, secret-free RoomWorkPackets, participation profile switches, and crash-safe checkpoint handoffs.",
+      "reads": "AgentSession generation, participation mode, checkpoint state, room capabilities.",
+      "produces": "Secret-free RoomWorkPacket, candidate edits, durable checkpoint, and handoff record.",
+      "prerequisites": [
+        "runtime.agent_session/1"
+      ],
+      "compatibleContracts": [
+        "runtime.room_work_packet/1",
+        "runtime.agent_session/1",
+        "runtime.agent_checkpoint/1",
+        "runtime.agent_handoff/1",
+        "runtime.participation/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "room.packet.dispatch",
+          "scope": "job"
+        },
+        {
+          "name": "session.checkpoint.save",
+          "scope": "job"
+        },
+        {
+          "name": "session.handoff.commit",
+          "scope": "job"
+        },
+        {
+          "name": "participation.set",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "room_work_packet",
+        "checkpoint_cursor",
+        "handoff_generation"
+      ],
+      "readBudget": {
+        "maxTokens": 1400,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "RoomWorkPackets carry zero DB credentials or BYO provider keys.",
+        "Room conversation never commits story cards or authorizes provider spend directly."
+      ],
+      "outputInstruction": "Return secret-free RoomWorkPacket, persisted checkpoint, and next safe handoff action.",
+      "deepContextHandles": [
+        "context.room_events",
+        "context.checkpoint_state",
+        "context.active_workers"
+      ],
+      "repairSummary": "Reconcile uncertain room events by requestId and reject stale attachment generations cleanly.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Present candidate room edits for explicit user sign-off before commit.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Coordinate room workers and pause on major creative direction or spend boundaries.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Dispatch bounded workers autonomously within policy while keeping checkpoints durable.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/scene-development",
+      "aliases": [
+        "room-coordination"
+      ],
+      "path": "playbooks/room-coordination.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    },
+    {
+      "skillId": "storyhouse/media-execution",
+      "version": "1.0.0",
+      "role": "engine",
+      "layerRoles": [
+        "engine",
+        "worker"
+      ],
+      "lifecycleState": "external-seat-qualified",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Execute prepared Higgsfield media jobs using BYO credentials, split dispatch/collect queues, needs_check_at reconciliation, and cumulative RetryEpisode caps.",
+      "reads": "Frozen PreparedJob, queue policy flags, RetryEpisode count, masked BYO Higgsfield status.",
+      "produces": "JobReceipt, cumulative RetryEpisode update, and SHA-256 verified AssetReceipt.",
+      "prerequisites": [
+        "media.shot_packet/1"
+      ],
+      "compatibleContracts": [
+        "media.prepared_job/1",
+        "media.job_receipt/1",
+        "media.retry_episode/1",
+        "media.asset_receipt/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "media.job.prepare",
+          "scope": "job"
+        },
+        {
+          "name": "media.job.reconcile",
+          "scope": "job"
+        },
+        {
+          "name": "media.job.collect",
+          "scope": "job"
+        },
+        {
+          "name": "media.asset.verify",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "provider_job_id",
+        "needs_check_at",
+        "retry_episode",
+        "asset_sha256"
+      ],
+      "modelPins": [
+        "nano_banana_2_1",
+        "seedance_2_5",
+        "text2speech_v2"
+      ],
+      "readBudget": {
+        "maxTokens": 1300,
+        "maxHandles": 3
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 4
+      },
+      "boundaryRules": [
+        "Inject BYO Higgsfield key exclusively inside authenticated MediaProviderPort adapter; zero secrets in prompts/logs.",
+        "Honor allowNewDispatch=false + allowReconcileAndCollect=true; enforce cumulative RetryEpisode max (initial + 2)."
+      ],
+      "outputInstruction": "Return reconciled JobReceipt and SHA-256 verified AssetReceipt.",
+      "deepContextHandles": [
+        "context.prepared_job",
+        "context.retry_episode",
+        "context.outbox_links"
+      ],
+      "repairSummary": "Never blindly resubmit after timeout; reconcile by requestId and persist collected_unlinked on story-atom outage.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Confirm each prepared Higgsfield dispatch before submission.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Reconcile in-flight jobs automatically and confirm retries after failures.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Execute prepared jobs within authorization and cumulative RetryEpisode caps.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/review-correction",
+      "aliases": [
+        "media-execution"
+      ],
+      "path": "playbooks/media-execution.md",
+      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+    }
+  ]
+}

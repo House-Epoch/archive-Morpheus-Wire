@@ -2,16 +2,26 @@
   "name": "@morpheus/skills",
   "version": "1.0.0",
   "type": "module",
-  "description": "Morpheus Wire prompt economy compiler and actionable where/how conflict-alert builder.",
+  "description": "Morpheus Wire progressive skill foundry, 18 versioned playbooks, 5-block prompt economy compiler, conflict-alert builder, and T25 qualification harness.",
   "engines": {
-    "node": ">=26.0.0"
+    "node": ">=24.0.0"
   },
   "exports": {
     ".": "./src/index.mjs",
     "./prompt-economy": "./src/prompt-economy/compiler.mjs",
-    "./conflict-alerts": "./src/prompt-economy/conflict-alerts.mjs"
+    "./conflict-alerts": "./src/prompt-economy/conflict-alerts.mjs",
+    "./foundry": "./src/foundry/progressive-loader.mjs",
+    "./lexicon-linter": "./src/foundry/lexicon-linter.mjs",
+    "./contracts-fragment": "./src/foundry/contracts-fragment.mjs",
+    "./catalog": "./catalog/playbooks.json",
+    "./qualification": "./src/foundry/qualification-harness.mjs"
+  },
+  "dependencies": {
+    "@morpheus/contracts": "file:../morpheus-contracts"
   },
   "scripts": {
-    "test": "node --test tests/prompt-economy.test.mjs"
+    "test": "node --test tests/prompt-economy.test.mjs tests/foundry-and-playbooks.test.mjs",
+    "test:prompt-economy": "node --test tests/prompt-economy.test.mjs",
+    "test:foundry": "node --test tests/foundry-and-playbooks.test.mjs"
   }
 }
