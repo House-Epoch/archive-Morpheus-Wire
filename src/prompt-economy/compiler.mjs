@@ -13,6 +13,31 @@ export const BLOCK_ORDER = Object.freeze([
   'OUTPUT',
 ]);
 
+export const VIDEO_PERFORMANCE_DECOUPLING_PROMPT =
+  'The video reference is a driving guide only. Use it strictly for movement, camera movement, blocking and placement: follow its motion closely. Do not copy its performance, faces, bodies, textures or look. Performance, expression and acting come from this prompt and the action described. The look comes from the reference images and the style sheet.';
+
+export const STORYBOARD_FRAME_DECOUPLING_PROMPT =
+  'Create one storyboard frame of the moment below. Match the blocking still exactly for camera, framing, positions and placement; do not copy its look or treat its figures as performance. Performance comes from this prompt; the look comes from the reference images and the style sheet. One image, no panels, no balloons.';
+
+export const COMIC_PAGE_PRESET_PROMPT =
+  'Create one finished comic book page that tells the moments below in order. Lay it out in panels that read left to right, top to bottom, with clear gutters between them. Size and shape panels by importance: a wide establishing panel to set the place, larger panels for key moments, smaller panels for quick beats. Vary camera distance and angle from panel to panel, and keep everyone where the blocking places them. Put every dialogue line in a speech balloon pointing to its speaker, in reading order; thoughts in thought balloons; narration in caption boxes; sound effects as drawn lettering inside the art. Lettering must be clean and legible. Keep every character, place and object matching its tagged reference image, and the whole page in the style of the style sheet. End the page on a moment that pulls the reader to the next page.';
+
+export const AUDIO_MASTER_TIMING_PROMPT =
+  'Use the supplied track as timing master. Preserve its words, speaker timing and measured duration. Stage the visible performance against those intervals. Do not add duplicate native dialogue.';
+
+export const CONTINUITY_CONTINUE_PROMPT =
+  'Continue from the previous output image: this shot picks up exactly where it ends.';
+
+export const SEVEN_PART_SHOT_SECTIONS = Object.freeze([
+  '1. Camera',
+  '2. Composition',
+  '3. Moment',
+  '4. Action',
+  '5. Performance',
+  '6. Dialogue and vocals',
+  '7. Grade',
+]);
+
 export const BANNED_RENDER_TOKEN_RE = /\b(?:render|rendering|renderer)\b/gi;
 
 export const LEAKED_INTERNAL_ID_RE =
@@ -585,6 +610,74 @@ export function compilePromptEconomy(params = {}) {
       exceedsSoftWarn,
     },
     warnings,
+    errors,
+  };
+}
+
+/**
+ * Assembles the exact 7-part shot prompt sections in canonical order:
+ * 1. Camera, 2. Composition, 3. Moment, 4. Action, 5. Performance, 6. Dialogue and vocals, 7. Grade.
+ * @param {Record<string, unknown>} [sections]
+ */
+export function assembleSevenPartShotSections(sections = {}) {
+  const s = sections && typeof sections === 'object' ? sections : {};
+  const ordered = [
+    { key: 'camera', label: '1. Camera', text: String(s.camera ?? '').trim() },
+    { key: 'composition', label: '2. Composition', text: String(s.composition ?? '').trim() },
+    { key: 'moment', label: '3. Moment', text: String(s.moment ?? s.ambience ?? '').trim() },
+    { key: 'action', label: '4. Action', text: String(s.action ?? s.movement ?? '').trim() },
+    { key: 'performance', label: '5. Performance', text: String(s.performance ?? '').trim() },
+    { key: 'dialogue_and_vocals', label: '6. Dialogue and vocals', text: String(s.dialogueAndVocals ?? s.dialogue_and_vocals ?? s.dialogue ?? '').trim() },
+    { key: 'grade', label: '7. Grade', text: String(s.grade ?? s.color ?? '').trim() },
+  ];
+  const lines = ordered.map((part) => `${part.label}: ${part.text || 'Unspecified.'}`);
+  return {
+    ordered,
+    text: lines.join('\n'),
+  };
+}
+
+/**
+ * Validates that a 7-part shot prompt contains all 7 sections in exact order
+ * (`1. Camera` through `7. Grade`) with non-empty values and clean prompt text.
+ * @param {string} promptText
+ */
+export function validateSevenPartShotSections(promptText) {
+  const errors = [];
+  if (typeof promptText !== 'string' || !promptText.trim()) {
+    return {
+      valid: false,
+      errors: [{ code: 'empty_seven_part_prompt', message: '7-part shot prompt text must be non-empty' }],
+    };
+  }
+
+  let lastIdx = -1;
+  for (const label of SEVEN_PART_SHOT_SECTIONS) {
+    const escaped = label.replace('.', '\\.');
+    const rx = new RegExp(`^${escaped}:\\s*(.+)$`, 'im');
+    const match = promptText.match(rx);
+    if (!match || !match[1].trim()) {
+      errors.push({
+        code: 'missing_seven_part_section',
+        section: label,
+        message: `Missing or empty required 7-part shot section "${label}:"`,
+      });
+      continue;
+    }
+    const pos = promptText.search(rx);
+    if (pos < lastIdx) {
+      errors.push({
+        code: 'out_of_order_seven_part_section',
+        section: label,
+        message: `Section "${label}:" appeared out of canonical 1..7 order`,
+      });
+    }
+    lastIdx = pos;
+  }
+
+  errors.push(...scanSafetyGate(promptText));
+  return {
+    valid: errors.length === 0,
     errors,
   };
 }

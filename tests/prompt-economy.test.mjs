@@ -1,13 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { validateContract } from '@morpheus/contracts';
 import {
   ALLOWED_ROLES,
+  AUDIO_MASTER_TIMING_PROMPT,
   BLOCK_ORDER,
+  COMIC_PAGE_PRESET_PROMPT,
   CONFLICT_ALERT_CONTRACT,
+  CONTINUITY_CONTINUE_PROMPT,
+  ORTHOGONAL_CARD_AXES,
+  SEVEN_PART_SHOT_SECTIONS,
+  STORYBOARD_FRAME_DECOUPLING_PROMPT,
+  VIDEO_PERFORMANCE_DECOUPLING_PROMPT,
+  assembleSevenPartShotSections,
   buildConflictAlert,
   compilePromptEconomy,
   detectPromptAndWardrobeConflicts,
+  validateOrthogonalCards,
+  validateSevenPartShotSections,
 } from '../src/index.mjs';
 
 function makeValidBaseParams(overrides = {}) {
@@ -377,4 +388,182 @@ test('detectPromptAndWardrobeConflicts detects sleeveless vs sleeve_tear, inclus
     ],
   });
   assert.deepEqual(cleanAlerts, []);
+});
+
+test('validateOrthogonalCards enforces separation across all 8 card axes and emits contract.conflict_alert/1', () => {
+  assert.ok(ORTHOGONAL_CARD_AXES.includes('layout'));
+  assert.ok(ORTHOGONAL_CARD_AXES.includes('movement'));
+  assert.ok(ORTHOGONAL_CARD_AXES.includes('performance'));
+  assert.ok(ORTHOGONAL_CARD_AXES.includes('color'));
+  assert.ok(ORTHOGONAL_CARD_AXES.includes('sound'));
+
+  const result = validateOrthogonalCards({
+    projectId: 'proj_ortho_01',
+    styleSheetCards: [
+      { cardId: 'style_01', notes: ['Maya speaks in chapter 2'] },
+    ],
+    layoutCards: [
+      {
+        cardId: 'layout_hall',
+        owner: '@hall',
+        within: '@hall', // cyclic self-parent
+        openings: [{ to: '@bedroom', through: 'door' }],
+        footprint: '4 by 6 meters, dim moody candlelight on mahogany floor',
+      },
+      {
+        cardId: 'layout_bedroom',
+        owner: '@bedroom',
+        within: '@house',
+        openings: [], // missing reciprocal opening to @hall
+      },
+      {
+        cardId: 'layout_garden',
+        owner: '@garden',
+        openings: [],
+      },
+    ],
+    movementCards: [
+      {
+        cardId: 'move_01',
+        subject: '@maya',
+        from_place: '@bedroom',
+        to_place: '@garden', // no opening from @bedroom to @garden
+        manner: 'slow dolly tracking shot across the floor', // camera move in movement!
+      },
+    ],
+    performanceCards: [
+      {
+        cardId: 'perf_01',
+        subject: '@maya',
+        beats: 'bt_0001-bt_0003',
+        emotion: 'quiet dread, close-up dolly in', // camera move in performance!
+        gestures: 'walks to the forest; says: "Run now!"', // travel + dialogue in performance!
+      },
+      {
+        cardId: 'perf_02',
+        subject: '@maya',
+        beats: 'bt_0002-bt_0004', // overlaps perf_01!
+        emotion: 'resolve',
+      },
+    ],
+    colorCards: [
+      {
+        cardId: 'color_01',
+        grade: 'oil painting look with heavy rain and thunder',
+      },
+    ],
+    soundCards: [
+      {
+        cardId: 'sound_01',
+        effects: ['"Wait for me!"'],
+      },
+    ],
+    wardrobeCards: [
+      {
+        cardId: 'wardrobe_01',
+        entityId: 'maya',
+        garment: 'sleeveless torn bloodied silk gown',
+      },
+    ],
+    stateCards: [
+      {
+        cardId: 'state_01',
+        entityId: 'maya',
+        wardrobeCardId: 'wardrobe_01',
+        wear: ['sleeve_tear', 'piercing blue eyes'],
+      },
+    ],
+    shotCards: [
+      {
+        cardId: 'shot_01',
+        visual_style: 'cyberpunk watercolor',
+        continuity: 'continues', // missing continues_from!
+        shotProse: 'Crushed blacks and lone cello score as Maya turns.',
+      },
+    ],
+  });
+
+  assert.equal(result.valid, false);
+  const codes = new Set(result.alerts.map((a) => a.code));
+  for (const expectedCode of [
+    'style_sheet_story_leak',
+    'mood_or_look_in_layout',
+    'asymmetric_layout_opening',
+    'cyclic_layout_within',
+    'camera_move_in_movement',
+    'movement_missing_layout_opening',
+    'camera_move_in_performance',
+    'movement_in_performance',
+    'dialogue_in_performance',
+    'overlapping_performance_beats',
+    'visual_style_in_color',
+    'ambience_in_color',
+    'dialogue_in_sound',
+    'state_wear_in_wardrobe',
+    'baseline_appearance_in_state',
+    'wardrobe_state_wear_conflict',
+    'visual_style_on_shot',
+    'grade_or_sound_in_shot',
+    'invalid_shot_continuity_link',
+  ]) {
+    assert.ok(codes.has(expectedCode), `Expected orthogonal alert code "${expectedCode}", got [${[...codes].join(', ')}]`);
+  }
+
+  for (const alert of result.alerts) {
+    assert.equal(alert.blocking, false);
+    assert.equal(validateContract('contract.conflict_alert/1', alert).valid, true);
+    assert.ok(alert.whereToFix.primaryCardId);
+    assert.ok(alert.howToFix);
+    assert.ok(alert.suggestedPatches.length >= 1);
+  }
+
+  // Clean orthogonal cards produce zero alerts
+  const cleanResult = validateOrthogonalCards({
+    projectId: 'proj_clean',
+    layoutCards: [
+      { cardId: 'l_hall', owner: '@hall', within: '@house', openings: [{ to: '@bedroom', through: 'door' }], footprint: '3 by 5 meters' },
+      { cardId: 'l_bed', owner: '@bedroom', within: '@house', openings: [{ to: '@hall', through: 'door' }], footprint: '4 by 4 meters' },
+    ],
+    movementCards: [
+      { cardId: 'm1', subject: '@maya', from_place: '@hall', to_place: '@bedroom', manner: 'unhurried stride' },
+    ],
+    performanceCards: [
+      { cardId: 'p1', subject: '@maya', beats: 'bt_0001-bt_0002', emotion: 'quiet resolve', gestures: 'steady grip on lantern', intensity: 'restrained' },
+    ],
+    colorCards: [{ cardId: 'c1', grade: 'cold desaturated shadows, warm tungsten key' }],
+    soundCards: [{ cardId: 's1', score: 'low solo cello', effects: ['creaking timber'] }],
+    wardrobeCards: [{ cardId: 'w1', entityId: 'maya', garment: 'navy wool coat' }],
+    stateCards: [{ cardId: 'st1', entityId: 'maya', wardrobeCardId: 'w1', wear: ['hem_fray'] }],
+    shotCards: [{ cardId: 'sh1', continuity: 'opens', shotProse: 'Maya crosses the threshold holding the lantern low.' }],
+  });
+  assert.equal(cleanResult.valid, true);
+  assert.deepEqual(cleanResult.alerts, []);
+});
+
+test('assembles and validates exact 7-part shot prompt and verbatim decoupling constants', () => {
+  assert.equal(SEVEN_PART_SHOT_ORDER_CHECK(), true);
+  assert.match(VIDEO_PERFORMANCE_DECOUPLING_PROMPT, /^The video reference is a driving guide only\./);
+  assert.match(STORYBOARD_FRAME_DECOUPLING_PROMPT, /^Create one storyboard frame of the moment below\./);
+  assert.match(COMIC_PAGE_PRESET_PROMPT, /^Create one finished comic book page/);
+  assert.match(AUDIO_MASTER_TIMING_PROMPT, /^Use the supplied track as timing master\./);
+  assert.equal(CONTINUITY_CONTINUE_PROMPT, 'Continue from the previous output image: this shot picks up exactly where it ends.');
+
+  const assembled = assembleSevenPartShotSections({
+    camera: 'medium profile, eye level, slow push in, 16:9',
+    composition: 'Maya on frame left facing the closed doorway.',
+    moment: 'Cold mist drifting beneath the threshold.',
+    action: 'Maya stops at the threshold without crossing.',
+    performance: 'Restrained urgency; small breath before turning.',
+    dialogueAndVocals: 'Maya (on_screen): "Wait. I know that voice."',
+    grade: 'Cold desaturated shadow, warm amber key.',
+  });
+  assert.equal(validateSevenPartShotSections(assembled.text).valid, true);
+  assert.equal(validateSevenPartShotSections('1. Camera: wide\n3. Moment: mist').valid, false);
+  assert.equal(validateSevenPartShotSections('1. Camera: rendering pass\n2. Composition: a\n3. Moment: b\n4. Action: c\n5. Performance: d\n6. Dialogue and vocals: e\n7. Grade: f').valid, false);
+
+  function SEVEN_PART_SHOT_ORDER_CHECK() {
+    return SEVEN_PART_SHOT_SECTIONS.length === 7 &&
+      SEVEN_PART_SHOT_SECTIONS[0] === '1. Camera' &&
+      SEVEN_PART_SHOT_SECTIONS[6] === '7. Grade';
+  }
 });

@@ -14,11 +14,15 @@ import {
   PARTICIPATION_POLICIES,
   PARTICIPATION_PROFILES,
   PROGRESSIVE_LAYERS,
+  buildEngineMadeStarterCards,
   compilePromptEconomy,
   createFoundryRegistry,
+  getEngineMadeCardTemplates,
+  getMediumPlaybook,
   lintPlaybookCatalog,
   lintPromptText,
   lintSkillMetadata,
+  listMediumPlaybooks,
   runT25QualificationSuite,
   switchParticipationProfile,
 } from '../src/index.mjs';
@@ -363,4 +367,69 @@ test('T25 fresh-seat black-box qualification harness passes 3 independent runs p
     output: 'Return CardPatch.',
   });
   assert.equal(smoke.ok, true);
+});
+
+test('medium playbooks and Engine-Made Cards starter templates cover all 5 mediums cleanly', () => {
+  const mediums = listMediumPlaybooks();
+  assert.equal(mediums.length, 5);
+
+  const film = getMediumPlaybook('film_cut');
+  assert.equal(film.shotKind, 'clip');
+  assert.equal(film.requiresPrevisVideo, true);
+  assert.equal(film.requiresActorFreeLocationGrid, true);
+  assert.equal(film.requiresHumanQualityGate, true);
+  assert.equal(film.sevenPartShotOrder.length, 7);
+
+  const comic = getMediumPlaybook('comic');
+  assert.equal(comic.medium, 'comic_book');
+  assert.equal(comic.aspectRatio, '2:3');
+  assert.equal(comic.shotKind, 'page');
+  assert.equal(comic.requiresPrevisVideo, false);
+
+  const sb = getMediumPlaybook('storyboard');
+  assert.equal(sb.requiresBlockingStill, true);
+  assert.equal(sb.shotKind, 'frame');
+
+  const templates = getEngineMadeCardTemplates();
+  for (const key of [
+    'style_sheet',
+    'identity',
+    'character_sheet',
+    'prop_reference',
+    'state_reference',
+    'location_reference',
+    'virtual_set',
+    'clip',
+    'page',
+  ]) {
+    assert.ok(templates[key], `Missing Engine-Made Card template "${key}"`);
+    assert.equal(templates[key].ownerLayer, 'engine');
+  }
+
+  const starter = buildEngineMadeStarterCards({
+    projectId: 'proj_starter',
+    medium: 'film_cut',
+    entities: [
+      { name: 'Maya Lin', kind: 'character' },
+      { name: 'Brass Lantern', kind: 'prop' },
+      { name: 'Wet Dock', kind: 'location' },
+    ],
+    states: [{ owner: 'Maya Lin', name: 'maya_soaked' }],
+    scenes: ['dock_arrival'],
+    shots: [{ name: 'dock_wide' }],
+  });
+  const cardTypes = new Set(starter.cards.map((c) => c.card));
+  for (const expected of [
+    'style_sheet',
+    'generation_settings',
+    'identity',
+    'character_sheet',
+    'state_reference',
+    'prop_reference',
+    'location_reference',
+    'virtual_set',
+    'clip',
+  ]) {
+    assert.ok(cardTypes.has(expected), `Starter pack missing "${expected}"`);
+  }
 });

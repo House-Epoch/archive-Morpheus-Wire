@@ -1,6 +1,575 @@
 {
   "catalogVersion": "1.0.0",
   "goalVersion": 9,
+  "mediumPlaybooks": {
+    "film_cut": {
+      "medium": "film_cut",
+      "skillId": "storyhouse/film-direction",
+      "shotKind": "clip",
+      "aspectRatio": "16:9",
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": "seedance_2_5",
+      "requiresPrevisVideo": true,
+      "requiresBlockingStill": false,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": true,
+      "decouplingInstruction": "The video reference is a driving guide only. Use it strictly for movement, camera movement, blocking and placement: follow its motion closely. Do not copy its performance, faces, bodies, textures or look. Performance, expression and acting come from this prompt and the action described. The look comes from the reference images and the style sheet.",
+      "audioMasterInstruction": "Use the supplied track as timing master. Preserve its words, speaker timing and measured duration. Stage the visible performance against those intervals. Do not add duplicate native dialogue.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "blocking",
+        "movement_and_camera",
+        "performance",
+        "dialogue_lip_sync",
+        "sound_and_ambience"
+      ],
+      "skipped": [],
+      "deliverables": [
+        "stitched_film_mp4",
+        "ordered_clips_zip"
+      ]
+    },
+    "trailer": {
+      "medium": "trailer",
+      "skillId": "storyhouse/trailer-editing",
+      "shotKind": "clip",
+      "aspectRatio": "16:9",
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": "seedance_2_5",
+      "defaultRuntimePresets": [
+        "90_120s",
+        "30s_teaser"
+      ],
+      "requiresPrevisVideo": true,
+      "requiresBlockingStill": false,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": true,
+      "spoilerGuard": true,
+      "closedMouthVoSpans": true,
+      "decouplingInstruction": "The video reference is a driving guide only. Use it strictly for movement, camera movement, blocking and placement: follow its motion closely. Do not copy its performance, faces, bodies, textures or look. Performance, expression and acting come from this prompt and the action described. The look comes from the reference images and the style sheet.",
+      "audioMasterInstruction": "Use the supplied track as timing master. Preserve its words, speaker timing and measured duration. Stage the visible performance against those intervals. Do not add duplicate native dialogue.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "theme_progression",
+        "genre_hook",
+        "non_linear_montage",
+        "closed_mouth_vo",
+        "title_ending"
+      ],
+      "skipped": [
+        "spoilers_after_midpoint"
+      ],
+      "deliverables": [
+        "stitched_trailer_mp4",
+        "ordered_clips_zip",
+        "title_poster_png"
+      ]
+    },
+    "music_video": {
+      "medium": "music_video",
+      "skillId": "storyhouse/music-video-performance",
+      "shotKind": "clip",
+      "aspectRatio": "16:9",
+      "allowedAspectRatios": [
+        "16:9",
+        "9:16"
+      ],
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": "seedance_2_5",
+      "requiresPrevisVideo": true,
+      "requiresBlockingStill": false,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": true,
+      "mutedClips": true,
+      "requiresVocalsDeclaration": true,
+      "decouplingInstruction": "The video reference is a driving guide only. Use it strictly for movement, camera movement, blocking and placement: follow its motion closely. Do not copy its performance, faces, bodies, textures or look. Performance, expression and acting come from this prompt and the action described. The look comes from the reference images and the style sheet.",
+      "audioMasterInstruction": "Use the supplied track as timing master. Preserve its words, speaker timing and measured duration. Stage the visible performance against those intervals. Do not add duplicate native dialogue.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "theme_and_symbolism",
+        "musical_cuts",
+        "muted_clips_on_audio_master",
+        "vocals_mode_and_facing"
+      ],
+      "skipped": [
+        "native_clip_speech_on_master"
+      ],
+      "deliverables": [
+        "stitched_music_video_mp4",
+        "ordered_muted_clips_zip"
+      ]
+    },
+    "storyboard": {
+      "medium": "storyboard",
+      "skillId": "storyhouse/storyboard-composition",
+      "shotKind": "frame",
+      "aspectRatio": "16:9",
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": null,
+      "requiresPrevisVideo": false,
+      "requiresBlockingStill": true,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": false,
+      "decouplingInstruction": "Create one storyboard frame of the moment below. Match the blocking still exactly for camera, framing, positions and placement; do not copy its look or treat its figures as performance. Performance comes from this prompt; the look comes from the reference images and the style sheet. One image, no panels, no balloons.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "key_story_moments",
+        "exact_blocking_still_match",
+        "camera_framing",
+        "performance_in_still"
+      ],
+      "skipped": [
+        "previs_video_deliverable",
+        "clips_and_native_audio",
+        "comic_panels_and_balloons"
+      ],
+      "deliverables": [
+        "storyboard_pdf",
+        "ordered_frames_zip"
+      ]
+    },
+    "comic_book": {
+      "medium": "comic_book",
+      "skillId": "storyhouse/comic-composition",
+      "shotKind": "page",
+      "aspectRatio": "2:3",
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": null,
+      "requiresPrevisVideo": false,
+      "requiresBlockingStill": false,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": false,
+      "decouplingInstruction": "Create one finished comic book page that tells the moments below in order. Lay it out in panels that read left to right, top to bottom, with clear gutters between them. Size and shape panels by importance: a wide establishing panel to set the place, larger panels for key moments, smaller panels for quick beats. Vary camera distance and angle from panel to panel, and keep everyone where the blocking places them. Put every dialogue line in a speech balloon pointing to its speaker, in reading order; thoughts in thought balloons; narration in caption boxes; sound effects as drawn lettering inside the art. Lettering must be clean and legible. Keep every character, place and object matching its tagged reference image, and the whole page in the style of the style sheet. End the page on a moment that pulls the reader to the next page.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "verbatim_dialogue_balloons",
+        "narration_captions",
+        "sfx_lettering",
+        "performance",
+        "movement_blocking_text"
+      ],
+      "skipped": [
+        "stand_ins",
+        "motion",
+        "previs_videos",
+        "blocking_stills",
+        "clips_and_native_audio"
+      ],
+      "deliverables": [
+        "comic_book_pdf",
+        "ordered_pages_zip",
+        "animated_voiced_flipbook_mp4"
+      ]
+    },
+    "comic": {
+      "medium": "comic_book",
+      "skillId": "storyhouse/comic-composition",
+      "shotKind": "page",
+      "aspectRatio": "2:3",
+      "imageModel": "nano_banana_2_1",
+      "imageResolution": "4K",
+      "videoModel": null,
+      "requiresPrevisVideo": false,
+      "requiresBlockingStill": false,
+      "requiresActorFreeLocationGrid": true,
+      "requiresHumanQualityGate": false,
+      "decouplingInstruction": "Create one finished comic book page that tells the moments below in order. Lay it out in panels that read left to right, top to bottom, with clear gutters between them. Size and shape panels by importance: a wide establishing panel to set the place, larger panels for key moments, smaller panels for quick beats. Vary camera distance and angle from panel to panel, and keep everyone where the blocking places them. Put every dialogue line in a speech balloon pointing to its speaker, in reading order; thoughts in thought balloons; narration in caption boxes; sound effects as drawn lettering inside the art. Lettering must be clean and legible. Keep every character, place and object matching its tagged reference image, and the whole page in the style of the style sheet. End the page on a moment that pulls the reader to the next page.",
+      "continuityInstruction": "Continue from the previous output image: this shot picks up exactly where it ends.",
+      "sevenPartShotOrder": [
+        "1. Camera",
+        "2. Composition",
+        "3. Moment",
+        "4. Action",
+        "5. Performance",
+        "6. Dialogue and vocals",
+        "7. Grade"
+      ],
+      "emphasis": [
+        "verbatim_dialogue_balloons",
+        "narration_captions",
+        "sfx_lettering",
+        "performance",
+        "movement_blocking_text"
+      ],
+      "skipped": [
+        "stand_ins",
+        "motion",
+        "previs_videos",
+        "blocking_stills",
+        "clips_and_native_audio"
+      ],
+      "deliverables": [
+        "comic_book_pdf",
+        "ordered_pages_zip",
+        "animated_voiced_flipbook_mp4"
+      ]
+    }
+  },
+  "engineMadeCardTemplates": {
+    "style_sheet": {
+      "card": "style_sheet",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions",
+        "source"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "tag",
+        "approved",
+        "sheet_image"
+      ],
+      "template": {
+        "card": "style_sheet",
+        "name": "<medium>_style_sheet",
+        "medium": "film_cut",
+        "source": "generated",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "identity": {
+      "card": "identity",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions",
+        "source"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "tag",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "identity",
+        "name": "<entity>_identity",
+        "owner": "@<entity>",
+        "source": "generated",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "character_sheet": {
+      "card": "character_sheet",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "character_sheet",
+        "name": "<entity>_sheet",
+        "owner": "@<entity>",
+        "identity": "@<entity>_identity",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "prop_reference": {
+      "card": "prop_reference",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions",
+        "source"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "tag",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "prop_reference",
+        "name": "<prop>_<state>_ref",
+        "owner": "@<prop>",
+        "state": "@<prop>_<state>",
+        "identity": "@<prop>_identity",
+        "source": "generated",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "state_reference": {
+      "card": "state_reference",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions",
+        "source"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "tag",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "state_reference",
+        "name": "<entity>_<state>_ref",
+        "owner": "@<entity>",
+        "state": "@<entity>_<state>",
+        "character_sheet": "@<entity>_sheet",
+        "source": "generated",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "location_reference": {
+      "card": "location_reference",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "tag",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "location_reference",
+        "name": "<location>_ref",
+        "owner": "@<location>",
+        "identity": "@<location>_identity",
+        "shots": [],
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "virtual_set": {
+      "card": "virtual_set",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [],
+      "engineOwnedFacets": [
+        "world_snapshot",
+        "extent",
+        "anchor_grids",
+        "previs_videos",
+        "blocking_stills",
+        "check_report"
+      ],
+      "template": {
+        "card": "virtual_set",
+        "name": "<scene>_virtual_set",
+        "scene": "@<scene>",
+        "pipeline_stages": [
+          "world",
+          "places",
+          "dressing",
+          "stand_ins",
+          "motion",
+          "cameras",
+          "hydrate"
+        ]
+      }
+    },
+    "clip": {
+      "card": "clip",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "video",
+        "approved"
+      ],
+      "template": {
+        "card": "clip",
+        "name": "<shot>_clip",
+        "shot": "@<shot>",
+        "model": "seedance_2_5",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "page": {
+      "card": "page",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "notes",
+        "exclusions"
+      ],
+      "engineOwnedFacets": [
+        "inputs",
+        "prompt",
+        "image",
+        "approved"
+      ],
+      "template": {
+        "card": "page",
+        "name": "<shot>_page",
+        "shot": "@<shot>",
+        "model": "nano_banana_2_1",
+        "notes": [],
+        "exclusions": []
+      }
+    },
+    "shot_continuity": {
+      "card": "shot_continuity",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "continuity",
+        "continues_from"
+      ],
+      "engineOwnedFacets": [
+        "previous_output_stamp"
+      ],
+      "template": {
+        "card": "shot_continuity",
+        "continuity": "standalone"
+      }
+    },
+    "shot_vocals": {
+      "card": "shot_vocals",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "performer",
+        "lines",
+        "mode",
+        "facing"
+      ],
+      "engineOwnedFacets": [
+        "aligned_intervals"
+      ],
+      "template": {
+        "card": "shot_vocals",
+        "performer": "@<performer>",
+        "lines": [],
+        "mode": "lip_sync",
+        "facing": "to_camera"
+      }
+    },
+    "generation_settings": {
+      "card": "generation_settings",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "video_quality"
+      ],
+      "engineOwnedFacets": [
+        "image_model",
+        "video_model",
+        "tts_model",
+        "aspect_ratio",
+        "image_resolution"
+      ],
+      "template": {
+        "card": "generation_settings",
+        "image_model": "nano_banana_2_1",
+        "image_resolution": "4K",
+        "video_model": "seedance_2_5",
+        "tts_model": "text2speech_v2",
+        "video_quality": null
+      }
+    },
+    "edit_timeline": {
+      "card": "edit_timeline",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [],
+      "engineOwnedFacets": [
+        "spans",
+        "total_duration_seconds",
+        "revision"
+      ],
+      "template": {
+        "card": "edit_timeline",
+        "spans": [],
+        "total_duration_seconds": 0
+      }
+    },
+    "correction": {
+      "card": "correction",
+      "ownerLayer": "engine",
+      "workerEditableFacets": [
+        "suggested_correction"
+      ],
+      "engineOwnedFacets": [
+        "status",
+        "blast_radius"
+      ],
+      "template": {
+        "card": "correction",
+        "target": "@<target>",
+        "time_range": {
+          "start": "0",
+          "end": "0"
+        },
+        "issue": "",
+        "effect": "",
+        "why": "",
+        "suggested_correction": "",
+        "status": "open"
+      }
+    }
+  },
   "entries": [
     {
       "skillId": "storyhouse/intake-concept",

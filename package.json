@@ -11,6 +11,7 @@
     "./prompt-economy": "./src/prompt-economy/compiler.mjs",
     "./conflict-alerts": "./src/prompt-economy/conflict-alerts.mjs",
     "./foundry": "./src/foundry/progressive-loader.mjs",
+    "./engine-cards": "./src/foundry/engine-cards.mjs",
     "./lexicon-linter": "./src/foundry/lexicon-linter.mjs",
     "./contracts-fragment": "./src/foundry/contracts-fragment.mjs",
     "./catalog": "./catalog/playbooks.json",
