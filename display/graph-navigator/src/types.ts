@@ -59,3 +59,48 @@ export const typeHue = (t: string) => {
 };
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
+/** Explicit theme bridge for Graph Navigator DOM + PixiJS canvas surfaces. */
+export interface GraphTheme {
+  bg: number;
+  bgCss: string;
+  panelBg: string;
+  border: string;
+  textPrimary: number;
+  textPrimaryCss: string;
+  textMuted: string;
+  focus: number;
+  focusCss: string;
+  soloCss: string;
+  edgeDim: number;
+  edgeMid: number;
+  edgeFocus: number;
+  dialogueBg: number;
+  dialogueDim: number;
+  dialogueText: number;
+  fontSans: string;
+  fontMono: string;
+  reducedMotion?: boolean;
+}
+
+export const DEFAULT_GRAPH_THEME: GraphTheme = {
+  bg: 0x0b1020,
+  bgCss: '#0b1020',
+  panelBg: '#0f1529',
+  border: '#1f2944',
+  textPrimary: 0xe4e8f4,
+  textPrimaryCss: '#e4e8f4',
+  textMuted: '#94a0c0',
+  focus: 0x5cc8ff,
+  focusCss: '#5cc8ff',
+  soloCss: '#ffb547',
+  edgeDim: 0x64748b,
+  edgeMid: 0x9fb4d8,
+  edgeFocus: 0xffffff,
+  dialogueBg: 0xeef0f4,
+  dialogueDim: 0x8a909c,
+  dialogueText: 0x161922,
+  fontSans: 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif',
+  fontMono: 'Cascadia Mono, Cascadia Code, Consolas, monospace',
+};
+
+

@@ -12,7 +12,7 @@ import { Application, Container, Graphics, Sprite, Texture, Text } from 'pixi.js
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
 import { animate } from 'motion';
 import './graph-navigator.css';
-import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
+import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, type GraphTheme, DEFAULT_GRAPH_THEME, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 import { isCast, canMerge, otherNames, mergeConfirmHtml, identitiesHtml, type PanelIdentity } from './identities';
 import { detailHtml, type PanelLink, type PanelView } from './panel';
 import { clickMark, opensPanel, type ClickMark } from './clicks';
@@ -68,6 +68,10 @@ export interface NavigatorOptions {
    * offers no script text; a rejection shows "The script could not be loaded."
    */
   sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
+  /** Explicit theme bridge (DOM CSS variables + PixiJS canvas colors/fonts). */
+  theme?: Partial<GraphTheme>;
+  /** Override OS prefers-reduced-motion check when host manages reduced motion explicitly. */
+  reducedMotion?: boolean;
 }
 
 const hsl = (h: number, s: number, l: number) => {
@@ -92,7 +96,7 @@ export class GraphNavigator {
   private leaderG = new Graphics();
   private labels = new Container();
   private topG = new Graphics();
-  private topText = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 10, fill: 0x161922, wordWrap: true, breakWords: true, wordWrapWidth: 160, lineHeight: 13 }, resolution: 3 });
+  private topText = new Text({ text: '', style: { fontFamily: DEFAULT_GRAPH_THEME.fontSans, fontSize: 10, fill: DEFAULT_GRAPH_THEME.dialogueText, wordWrap: true, breakWords: true, wordWrapWidth: 160, lineHeight: 13 }, resolution: 3 });
   private labelPool: Text[] = [];
   private labOff = new Map<string, { ox: number; oy: number }>();
   private sim!: Simulation<N, L>;
@@ -101,6 +105,12 @@ export class GraphNavigator {
   private adj = new Map<string, Set<string>>();
   private tps: N[] = [];
   private W = 800; private H = 600;
+  private theme: GraphTheme = { ...DEFAULT_GRAPH_THEME };
+  private reducedMotion = false;
+  private forcedReducedMotion: boolean | undefined;
+  private motionQuery: MediaQueryList | null = null;
+  private appInitialized = false;
+  private a11yOpen = false;
 
   center = 0; span = 6; anchored = true;
   hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
@@ -112,7 +122,7 @@ export class GraphNavigator {
   // Nodes that have had a place in the layout, so a mode switch can bring them back where they were.
   private placed = new Set<string>();
 
-  private el: { modes: HTMLElement; stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement; mediaStatus: HTMLElement };
+  private el: { modes: HTMLElement; stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement; mediaStatus: HTMLElement; a11yToggle: HTMLButtonElement; a11yTree: HTMLElement };
   private panelOpen = false;
   private ready: Promise<void>;
   private keepLayout = false;
@@ -125,20 +135,30 @@ export class GraphNavigator {
 
   constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
     root.classList.add('sa-graph-navigator');
-    const sidebarId = `gn-sidebar-${GraphNavigator.nextSidebarId++}`;
+    if (opts.theme) this.theme = { ...DEFAULT_GRAPH_THEME, ...opts.theme };
+    this.forcedReducedMotion = opts.reducedMotion ?? opts.theme?.reducedMotion;
+    this.motionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    this.reducedMotion = this.forcedReducedMotion ?? Boolean(this.motionQuery?.matches);
+    const seq = GraphNavigator.nextSidebarId++;
+    const sidebarId = `gn-sidebar-${seq}`;
+    const a11yId = `gn-a11y-tree-${seq}`;
     root.innerHTML = `
     <div data-layout class="gn-layout h-full bg-ink-900 text-[12px] text-ink-100">
       <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">
         <div class="flex flex-col items-center gap-2 border-r border-ink-700 bg-ink-950/60 py-3">
-          <span class="text-[9px] font-semibold tracking-[.2em] text-ink-500 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
-          <input data-span type="range" min="1" max="20" value="6" class="gn-vrange flex-1">
+          <span class="text-[9px] font-semibold tracking-[.2em] text-ink-300 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
+          <input data-span type="range" min="1" max="20" value="6" aria-label="Time points in view" class="gn-vrange flex-1">
           <span data-spanval class="text-sm font-bold tabular-nums text-focus">6</span>
         </div>
-        <div data-stage class="relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
+        <div data-stage tabindex="0" role="region" aria-label="Story graph" class="gn-stage-focus relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
           <div data-hud class="pointer-events-none absolute left-4 top-3 z-10 text-[11px] text-ink-300"></div>
           <div data-modes role="radiogroup" aria-label="View" class="gn-modes absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-0.5 rounded-full bg-ink-950/85 p-0.5 text-[13px] font-medium shadow-lg shadow-black/40">
             ${(Object.keys(MODE_LABELS) as ViewMode[]).map(m => `<button type="button" role="radio" data-mode="${m}" aria-checked="false" title="${MODE_HINTS[m]}" class="gn-mode h-8 rounded-full px-4 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">${MODE_LABELS[m]}</button>`).join('')}
           </div>
+          <button data-a11y-toggle type="button" aria-expanded="false" aria-controls="${a11yId}" class="gn-a11y-toggle">Nodes list</button>
+          <nav id="${a11yId}" data-a11y-tree aria-label="Story graph index" class="gn-a11y-tree" hidden></nav>
           <div data-media-status role="status" aria-live="polite" class="pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2"><div data-media-status-pill hidden class="gn-media-status flex items-center gap-2 rounded-full bg-ink-950/85 px-3 py-1.5 text-[12px] text-ink-100 shadow-lg shadow-black/40"><span class="gn-media-status-dot" aria-hidden="true"></span><span data-media-status-text></span></div></div>
         </div>
         <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
@@ -162,14 +182,88 @@ export class GraphNavigator {
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { modes: q('modes'), stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud'), mediaStatus: q('media-status') };
+    this.el = { modes: q('modes'), stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud'), mediaStatus: q('media-status'), a11yToggle: q('a11y-toggle') as HTMLButtonElement, a11yTree: q('a11y-tree') };
+    this.applyThemeVars();
     this.setPanelOpen(false); this.renderModes();
     this.ready = this.init();
   }
 
+  /** Apply theme bridge to both DOM CSS variables and PixiJS text/canvas values. */
+  setTheme(theme: Partial<GraphTheme>) {
+    this.theme = { ...this.theme, ...theme };
+    if (theme.reducedMotion !== undefined) {
+      this.forcedReducedMotion = theme.reducedMotion;
+      this.syncReducedMotion();
+    }
+    this.applyThemeVars();
+    this.topText.style.fontFamily = this.theme.fontSans;
+    this.topText.style.fill = this.theme.dialogueText;
+    for (const t of this.labelPool) { t.style.fontFamily = this.theme.fontSans; t.style.fill = this.theme.textPrimary; }
+    const titles: Map<string, Text> | undefined = (this as any)._titleText;
+    if (titles) for (const t of titles.values()) { t.style.fontFamily = this.theme.fontSans; t.style.fill = this.theme.textPrimary; }
+    const bubblePool: Text[] | undefined = (this as any)._bubbleText;
+    if (bubblePool) for (const t of bubblePool) { t.style.fontFamily = this.theme.fontSans; t.style.fill = this.theme.dialogueText; }
+    this.renderNow();
+  }
+
+  private applyThemeVars() {
+    this.root.style.setProperty('--gn-bg', this.theme.bgCss);
+    this.root.style.setProperty('--gn-panel', this.theme.panelBg);
+    this.root.style.setProperty('--gn-border', this.theme.border);
+    this.root.style.setProperty('--gn-text', this.theme.textPrimaryCss);
+    this.root.style.setProperty('--gn-muted', this.theme.textMuted);
+    this.root.style.setProperty('--gn-focus', this.theme.focusCss);
+    this.root.style.setProperty('--gn-solo', this.theme.soloCss);
+    this.root.dataset.reducedMotion = String(this.reducedMotion);
+  }
+
+  setReducedMotion(reduce: boolean | undefined) {
+    this.forcedReducedMotion = reduce;
+    this.syncReducedMotion();
+  }
+
+  isMotionFrozen(): boolean {
+    return this.reducedMotion && !(this.appInitialized && this.app.ticker.started);
+  }
+
+  isTickerRunning(): boolean {
+    return this.appInitialized ? this.app.ticker.started : false;
+  }
+
+  private syncReducedMotion() {
+    this.reducedMotion = this.forcedReducedMotion ?? Boolean(this.motionQuery?.matches);
+    this.root.dataset.reducedMotion = String(this.reducedMotion);
+    if (this.reducedMotion) {
+      cancelAnimationFrame(this.gRaf);
+      this.gRaf = 0;
+      this.gTarget = null;
+      for (const motion of this.barMotion) motion.stop();
+      this.barMotion = [];
+      this.fading.clear();
+      if (this.sim && this.appInitialized) {
+        this.freezeLayout();
+      }
+      if (this.appInitialized) {
+        this.app.ticker.autoStart = false;
+        this.app.ticker.stop();
+        this.renderNow();
+      }
+    } else if (this.appInitialized) {
+      this.app.ticker.autoStart = true;
+      this.app.ticker.start();
+    }
+  }
+
+  private renderNow() {
+    if (!this.appInitialized) return;
+    this.frame();
+    this.app.renderer.render(this.app.stage);
+  }
+
   // ───────────────────────────────────────────── setup
   private async init() {
-    await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true });
+    await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true, autoStart: !this.reducedMotion });
+    this.appInitialized = true;
     this.el.stage.appendChild(this.app.canvas);
     this.world.addChild(this.edgeG, this.frameLayer, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
     this.app.stage.addChild(this.world);
@@ -193,6 +287,8 @@ export class GraphNavigator {
     }).observe(this.el.stage);
     this.sim.on('end',()=>{if(this.nodeDragActive||this.timelineDragActive)return;this.freezeLayout();this.opts.onViewChange?.();});
     this.app.ticker.add(() => this.frame());
+    this.motionQuery?.addEventListener?.('change', () => this.syncReducedMotion());
+    this.syncReducedMotion();
     this.bindInput();
   }
   private measure() {
@@ -252,7 +348,7 @@ export class GraphNavigator {
     this.snapAppearance();this.frame();this.refreshCollide();
     this.sim.alpha(saved?0.3:1);for(let i=0;i<(saved?40:220);i++)this.sim.tick();
     for(const {n,fx,fy} of restored){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
-    this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout();
+    this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout();this.renderNow();
     this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
     for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
@@ -323,7 +419,7 @@ export class GraphNavigator {
     // Settle only additions around fixed existing nodes; never replay a global entrance/reheat.
     this.sim.alpha(0.3);for(let i=0;i<40;i++)this.sim.tick();
     for(const {n,fx,fy} of pinned){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
-    this.snapAppearance();this.freezeLayout(oldStableIds);
+    this.snapAppearance();this.freezeLayout(oldStableIds);this.renderNow();
     if(oldSelected&&!this.selected)this.opts.onSelect?.(null);
   }
   addTimepoint(t: TimePoint, quiet = false) {
@@ -371,7 +467,7 @@ export class GraphNavigator {
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).distance(l => l.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(area / free) * 0.9)));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).links(this.links.filter(l => visSet.has(l.source) && visSet.has(l.target)));
     this.el.span.max = String(Math.max(1, this.tps.length));
-    this.computeActivity(); this.placeLinear(); this.renderBar(!passive); this.renderVis(); this.renderDetail();
+    this.computeActivity(); this.placeLinear(); this.renderBar(!passive); this.renderVis(); this.renderDetail(); this.renderA11yTree();
     this.reheat(heat);
   }
   // collision includes the node's label box, so text gets room too
@@ -467,7 +563,20 @@ export class GraphNavigator {
   // A character dragged toward a merge passes over the others (no collision), so the one it is dropped on stays put.
   private collideR(d: N) { if (d === this.mergeDrag) return 0; if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
   private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
-  private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
+  private reheat(a: number) {
+    if (this.reducedMotion) {
+      this.placeLinear(true);
+      this.snapAppearance();
+      if (this.sim) {
+        this.sim.alpha(Math.max(a, 0.2));
+        for (let i = 0; i < 60; i++) this.sim.tick();
+        this.freezeLayout();
+      }
+      this.renderNow();
+      return;
+    }
+    if (!this.keepLayout && this.sim && this.sim.alpha() < a) this.sim.alpha(a).restart();
+  }
   private snapAppearance() {
     const focus=this.selected??this.hover,near=focus?this.scopedNeighbours(focus):null;
     this.band=this.bandTarget();this.refreshGaps(true);
@@ -785,9 +894,9 @@ export class GraphNavigator {
     const now=performance.now(),elapsed=this.lastFrameAt?Math.min(100,Math.max(0,now-this.lastFrameAt)):1000/60;this.lastFrameAt=now;
     const finish=!this.keepLayout&&this.settleAt>0&&now>=this.settleAt&&!this.nodeDragActive&&!this.timelineDragActive;
     if(finish){this.sim.stop();this.placeLinear(true);this.snapAppearance();}
-    // Low frame rates must not stretch a user navigation into seconds of sliding.
-    const ease=1-Math.pow(0.84,elapsed/(1000/60));
-    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * ease; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
+    // Low frame rates (or reduced-motion) must not stretch a user navigation into seconds of sliding.
+    const ease = this.reducedMotion ? 1 : 1 - Math.pow(0.84, elapsed / (1000 / 60));
+    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * ease; t.x = t.fx!; t.y = t.fy!; if (!this.reducedMotion && Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
     const nodes = this.sim.nodes();
     for (const n of nodes) if (n.linear && n.type !== TP) {     // beats: centred over, and stretched across, their time points
       const [lo, hi] = this.beatSpan(n); n.bx0 = lo; n.bx1 = hi; n.fx = n.x = (lo + hi) / 2; n.fy = n.y = this.beatY;
@@ -802,15 +911,21 @@ export class GraphNavigator {
     }
     const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
     this.refreshGaps();
+    const kLerp = this.reducedMotion ? 1 : 0.14;
     for (const n of nodes) {
       const dim = focus && n !== focus && !near!.has(n.id);
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
-      n.r += (this.targetR(n) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;   // grows with weight and with the free space around it
+      n.r += (this.targetR(n) - n.r) * kLerp; n.a += (ta - n.a) * kLerp;   // grows with weight and with the free space around it
     }
     const band = this.bandTarget();
-    this.band += (band - this.band) * 0.14; if (Math.abs(band - this.band) < 0.5) this.band = band;
+    this.band += (band - this.band) * kLerp; if (Math.abs(band - this.band) < 0.5) this.band = band;
     // Nodes a mode switch hid fade out where they stand, then leave.
-    for (const n of this.fading) { n.a += (0 - n.a) * 0.08; if (n.a < 0.02) { this.fading.delete(n); n.r = 0; n.a = 0; } }
+    if (this.reducedMotion) {
+      for (const n of this.fading) { n.r = 0; n.a = 0; }
+      this.fading.clear();
+    } else {
+      for (const n of this.fading) { n.a += (0 - n.a) * 0.08; if (n.a < 0.02) { this.fading.delete(n); n.r = 0; n.a = 0; } }
+    }
     const drawn = this.fading.size ? [...nodes, ...this.fading] : nodes;
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
     for (const entry of this.frameImages.values()) entry.container.visible = false;
@@ -824,7 +939,7 @@ export class GraphNavigator {
         if ((hot ? 2 : act ? 1 : 0) !== pass) continue;
         e.moveTo(s.x!, s.y!).lineTo(t.x!, t.y!); any[pass] = true;
       }
-      if (any[pass]) e.stroke([{ width: .6, color: 0x64748b, alpha: focus ? .03 : .07 }, { width: .9, color: 0x9fb4d8, alpha: focus ? .08 : .2 }, { width: 1.4, color: 0xffffff, alpha: .7 }][pass]);
+      if (any[pass]) e.stroke([{ width: .6, color: this.theme.edgeDim, alpha: focus ? .03 : .07 }, { width: .9, color: this.theme.edgeMid, alpha: focus ? .08 : .2 }, { width: 1.4, color: this.theme.edgeFocus, alpha: .7 }][pass]);
     }
     for (const n of [...drawn].sort((p, q) => p.act - q.act)) {
       if (n.type === TP && !this.anchored) continue;
@@ -860,14 +975,14 @@ export class GraphNavigator {
       } else if (n.type === TP) {                                // time point: red target — ring + centre dot
         const c = hsl(0, nodeSat(n, act), act ? 60 : 40);
         if (act) g.circle(x, y, n.r + 6).fill({ color: hsl(0, 90, 55), alpha: .14 });
-        g.circle(x, y, n.r + 1.5).fill({ color: 0x0b1020, alpha: n.a }).stroke({ width: 2.2, color: c, alpha: n.a });
+        g.circle(x, y, n.r + 1.5).fill({ color: this.theme.bg, alpha: n.a }).stroke({ width: 2.2, color: c, alpha: n.a });
         g.circle(x, y, Math.max(1.6, n.r * 0.38)).fill({ color: c, alpha: n.a });
       } else if (isDialogue(n.type)) {                         // dialogue: speech bubble
         const G = n === focus ? this.topG : g;
-        const b = this.bb(n), c = act ? 0xeef0f4 : 0x8a909c, L0 = x - b.w / 2, B0 = y + b.h / 2;
+        const b = this.bb(n), c = act ? this.theme.dialogueBg : this.theme.dialogueDim, L0 = x - b.w / 2, B0 = y + b.h / 2;
         if (b.dot) { G.circle(x, y, 4.5).fill({ color: c, alpha: n.a }); if (n === this.selected || n === this.hover) G.circle(x, y, 7).stroke({ width: 1.5, color: 0xffffff, alpha: .9 }); continue; }
         const back = Math.min(1, n.a * 4), tail = [L0 + 9, B0 - 1, L0 + 3, B0 + 7, L0 + 19, B0 - 1];
-        G.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: 0x0b1020, alpha: back }); G.poly(tail).fill({ color: 0x0b1020, alpha: back });
+        G.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: this.theme.bg, alpha: back }); G.poly(tail).fill({ color: this.theme.bg, alpha: back });
         G.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: c, alpha: n.a }); G.poly(tail).fill({ color: c, alpha: n.a });
         if (n === this.selected || n === this.hover) G.roundRect(L0 - 2.5, y - b.h / 2 - 2.5, b.w + 5, b.h + 5, 11).stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
         continue;
@@ -881,7 +996,7 @@ export class GraphNavigator {
     const into = this.mergeTarget;
     if (into && vis.has(into)) {
       const r = this.frameImages.get(into.id)?.container.visible ? this.frameSize(into).w / 2 : into.r;
-      this.topG.circle(into.x!, into.y!, r + 7).fill({ color: 0x5cc8ff, alpha: .12 }).stroke({ width: 3, color: 0x5cc8ff, alpha: .95 });
+      this.topG.circle(into.x!, into.y!, r + 7).fill({ color: this.theme.focus, alpha: .12 }).stroke({ width: 3, color: this.theme.focus, alpha: .95 });
     }
     this.drawLabels(drawn, focus, near);
   }
@@ -897,7 +1012,7 @@ export class GraphNavigator {
     const pins: { n: N; s: string }[] = [];
     if (this.anchored) for (const t of this.tps) if (t && t.act) pins.push({ n: t, s: String(t.timeIndex! + 1) });
     while (this.labelPool.length < pins.length) {
-      const t = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 11, fill: 0xe4e8f4 }, resolution: 2 });
+      const t = new Text({ text: '', style: { fontFamily: this.theme.fontSans, fontSize: 11, fill: this.theme.textPrimary }, resolution: 2 });
       t.anchor.set(0.5, 0.5); this.labels.addChild(t); this.labelPool.push(t);
     }
     this.labelPool.forEach((t, i) => {
@@ -922,7 +1037,7 @@ export class GraphNavigator {
     const items = ranked.map(n => {
       let t = titles.get(n.id);
       if (!t) {
-        t = spare.pop() ?? new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 11, fill: 0xe4e8f4 }, resolution: 2 });
+        t = spare.pop() ?? new Text({ text: '', style: { fontFamily: this.theme.fontSans, fontSize: 11, fill: this.theme.textPrimary }, resolution: 2 });
         if (!t.parent) { t.anchor.set(0.5, 0.5); this.labels.addChild(t); }
         titles.set(n.id, t);
       }
@@ -966,12 +1081,12 @@ export class GraphNavigator {
       it.t.visible = true; it.t.position.set(it.x, y);
       const faded = focus && it.n !== focus && !near!.has(it.n.id);
       it.t.alpha = faded ? .3 : 1;
-      lg.roundRect(it.x - it.w / 2, y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: faded ? .25 : focus ? .78 : .55 });
+      lg.roundRect(it.x - it.w / 2, y - it.h / 2, it.w, it.h, 4 / k).fill({ color: this.theme.bg, alpha: faded ? .25 : focus ? .78 : .55 });
     }
     const pool: Text[] = ((this as any)._bubbleText ??= []);
     const dl = nodes.filter(n => isDialogue(n.type) && n.a > .15);
     while (pool.length < dl.length) {
-      const t = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 10, fill: 0x161922, wordWrap: true, breakWords: true, wordWrapWidth: BUB_CH * 5.6 + 6, lineHeight: 13 }, resolution: 3 });
+      const t = new Text({ text: '', style: { fontFamily: this.theme.fontSans, fontSize: 10, fill: this.theme.dialogueText, wordWrap: true, breakWords: true, wordWrapWidth: BUB_CH * 5.6 + 6, lineHeight: 13 }, resolution: 3 });
       t.anchor.set(0.5, 0.5); this.labels.addChild(t); pool.push(t);
     }
     pool.forEach((t, i) => {
@@ -1080,19 +1195,40 @@ export class GraphNavigator {
     this.el.bar.addEventListener('lostpointercapture',endOwnBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
     this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
+    this.el.a11yToggle.addEventListener('click', () => this.setA11yOpen(!this.a11yOpen));
+    this.el.a11yTree.addEventListener('click', ev => {
+      const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-a11y-id]');
+      if (!btn) return;
+      const n = this.nodes.get(btn.dataset.a11yId!);
+      if (!n) return;
+      if (n.type === TP && n.timeIndex != null) this.setWindow(n.timeIndex);
+      this.select(n);
+      if (!this.panelOpen) this.setPanelOpen(true, !this.reducedMotion);
+    });
     this.el.modes.addEventListener('click', ev => { const b = (ev.target as HTMLElement).closest('[data-mode]') as HTMLElement | null; if (b) this.setMode(asMode(b.dataset.mode)); });
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
     this.el.vis.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
     this.el.detail.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
-    window.addEventListener('keydown', ev => {
-      const tag = (ev.target as HTMLElement).tagName; if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (ev.key === 'ArrowRight') this.setWindow(this.center + 1);
-      if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
-      if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
-      if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
+    // Focus-scoped keyboard navigation: never hijack arrow keys from inputs, textareas, selects, contenteditable, or elements outside this graph.
+    this.root.addEventListener('keydown', ev => {
+      const target = ev.target as HTMLElement | null;
+      if (!target || !this.root.contains(target)) return;
+      if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || target.isContentEditable) return;
+      const role = target.getAttribute('role');
+      if (role === 'slider' || role === 'radio' || role === 'menuitem' || role === 'menuitemradio' || role === 'tab') return;
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); this.setWindow(this.center + 1); }
+      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); this.setWindow(this.center - 1); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); this.setWindow(this.center, this.span + 1); }
+      else if (ev.key === 'ArrowDown') { ev.preventDefault(); this.setWindow(this.center, this.span - 1); }
       // Escape while a rename, merge or unlink is saving never closes the panel: its outcome (or refusal) shows there.
       // An open merge confirm is cancelled first; the panel stays.
-      if (ev.key === 'Escape' && !this.renameBusy && !this.mergeBusy && !this.unlinkBusy) { if (this.mergeAsk) this.endMerge(); else this.select(null); }
+      else if (ev.key === 'Escape' && !this.renameBusy && !this.mergeBusy && !this.unlinkBusy) {
+        if (this.mergeAsk) this.endMerge();
+        else if (this.a11yOpen) { this.setA11yOpen(false); this.el.a11yToggle.focus(); }
+        else this.select(null);
+      }
     });
     this.el.vis.addEventListener('click', ev => {
       const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
@@ -1153,6 +1289,11 @@ export class GraphNavigator {
   private glide(ev: WheelEvent) {
     const d = ev.deltaY || ev.deltaX, unit = ev.deltaMode === 1 ? 1 : ev.deltaMode === 2 ? 10 : 1 / 60;
     const max = Math.max(0, this.tps.length - 1);
+    if (this.reducedMotion) {
+      const step = d === 0 ? 0 : Math.sign(d) * Math.max(1, Math.round(Math.abs(d * unit)));
+      if (step !== 0) this.setWindow(Math.max(0, Math.min(max, this.center + step)));
+      return;
+    }
     if (this.gTarget === null) { this.gTarget = this.center; this.gPos = this.center; }
     this.gTarget = Math.max(0, Math.min(max, this.gTarget + Math.max(-3, Math.min(3, d * unit))));
     if (!this.gRaf) { const step = () => {
@@ -1176,7 +1317,7 @@ export class GraphNavigator {
   }
   select(n: N | null) {
     if(n!==this.selected)this.clearDetailScrollRestore();
-    this.selected = n; this.renderDetail(); this.renderVis(); this.reheat(n ? 0.35 : 0.15);
+    this.selected = n; this.renderDetail(); this.renderVis(); this.renderA11yTree(); this.reheat(n ? 0.35 : 0.15);
     this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.timeIndex } : null);
     this.opts.onViewChange?.();
   }
@@ -1281,6 +1422,37 @@ export class GraphNavigator {
     if(!animated){layout.getBoundingClientRect();layout.style.transition=transition;}
     this.opts.onViewChange?.();
   }
+  private setA11yOpen(open: boolean) {
+    this.a11yOpen = open;
+    this.el.a11yToggle.setAttribute('aria-expanded', String(open));
+    this.el.a11yTree.hidden = !open;
+    if (open) this.renderA11yTree();
+  }
+  private renderA11yTree() {
+    const [lo, hi] = this.windowRange();
+    const tps = this.tps.filter(t => t && t.timeIndex != null && t.timeIndex >= lo && t.timeIndex <= hi);
+    const nodes = [...this.nodes.values()]
+      .filter(n => n.type !== TP && this.inScope(n) && this.visible(n))
+      .sort((a, b) => (b.sdeg ?? 0) - (a.sdeg ?? 0) || a.label.localeCompare(b.label));
+    const tpItems = tps.map(t => {
+      const sel = this.selected?.id === t.id;
+      return `<li role="none"><button type="button" role="treeitem" aria-selected="${sel}" data-a11y-id="${esc(t.id)}" class="gn-a11y-item"><span>${esc(t.label || `TP ${t.timeIndex! + 1}`)}</span><span class="gn-a11y-meta">TP ${t.timeIndex! + 1}</span></button></li>`;
+    }).join('');
+    const nodeItems = nodes.map(n => {
+      const sel = this.selected?.id === n.id;
+      return `<li role="none"><button type="button" role="treeitem" aria-selected="${sel}" data-a11y-id="${esc(n.id)}" class="gn-a11y-item"><span>${esc(n.label || n.id)}</span><span class="gn-a11y-meta">${esc(typeName(n.type))}</span></button></li>`;
+    }).join('');
+    const html = `
+      <h3>Time points (${tps.length})</h3>
+      <ul role="tree" aria-label="Time points in view" class="gn-a11y-list">${tpItems || '<li class="gn-a11y-meta">None</li>'}</ul>
+      <h3>Nodes (${nodes.length})</h3>
+      <ul role="tree" aria-label="Nodes in view" class="gn-a11y-list">${nodeItems || '<li class="gn-a11y-meta">None</li>'}</ul>
+    `;
+    if (this.panelMarkup.get(this.el.a11yTree) !== html) {
+      this.el.a11yTree.innerHTML = html;
+      this.panelMarkup.set(this.el.a11yTree, html);
+    }
+  }
   private barMotion:{stop:()=>void}[]=[];
   private renderBar(animated = true) {
     for(const motion of this.barMotion)motion.stop();this.barMotion=[];
@@ -1291,7 +1463,7 @@ export class GraphNavigator {
     this.el.win.style.opacity = '1';
     const spring = { type: 'spring' as const, stiffness: 420, damping: 38 };
     const windowStyle={left:`${x(lo)-6}px`,width:`${Math.max(12,x(hi)-x(lo))+12}px`};
-    if(animated)this.barMotion=[animate(this.el.win,windowStyle,spring)];
+    if(animated && !this.reducedMotion)this.barMotion=[animate(this.el.win,windowStyle,spring)];
     else Object.assign(this.el.win.style,windowStyle);
     const s = this.stats();
     this.el.hud.style.display = 'none'; void `<span class="font-semibold text-ink-100">${s.nodes}</span> nodes · <span class="font-semibold text-ink-100">${s.edges}</span> edges · time points <span class="font-semibold text-focus">${lo + 1}–${hi + 1}</span> of ${n}`;
@@ -1355,18 +1527,18 @@ export class GraphNavigator {
     const eye = (on: boolean) => on
       ? `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`
       : `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.4"/></svg>`;
-    const sBtn = (key: string) => `<button data-act="solo" data-key="${esc(key)}" title="Solo (combine several)" class="grid size-6 place-items-center rounded-md text-[11px] font-bold transition-colors ${this.solo.has(key) ? 'bg-solo text-ink-900' : 'bg-ink-800 text-ink-500 hover:text-ink-100'}">S</button>`;
-    const eBtn = (act: string, key: string, on: boolean) => `<button data-act="${act}" data-key="${esc(key)}" title="${on ? 'Hide' : 'Show'}" class="grid size-6 place-items-center rounded-md transition-colors ${on ? 'bg-ink-800 text-ink-100 hover:bg-ink-700' : 'bg-transparent text-ink-500 hover:text-ink-300'}">${eye(on)}</button>`;
+    const sBtn = (key: string) => `<button data-act="solo" data-key="${esc(key)}" title="Solo (combine several)" class="grid size-6 place-items-center rounded-md text-[11px] font-bold transition-colors ${this.solo.has(key) ? 'bg-solo text-ink-900' : 'bg-ink-800 text-ink-300 hover:text-ink-100'}">S</button>`;
+    const eBtn = (act: string, key: string, on: boolean) => `<button data-act="${act}" data-key="${esc(key)}" title="${on ? 'Hide' : 'Show'}" class="grid size-6 place-items-center rounded-md transition-colors ${on ? 'bg-ink-800 text-ink-100 hover:bg-ink-700' : 'bg-transparent text-ink-300 hover:text-ink-100'}">${eye(on)}</button>`;
     const levels: Level[] = [...LEVELS, ...(byLevel.U ? ['U' as Level] : [])];
     const soloOn = this.solo.size > 0;
     const html = `
       <div class="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-ink-300">Tracks
-        <span class="normal-case tracking-normal text-ink-500">in view only</span>
+        <span class="normal-case tracking-normal text-ink-300">in view only</span>
         <button data-act="reset" class="ml-auto normal-case tracking-normal text-focus hover:underline">reset</button></div>
       <div class="space-y-1">
       <div class="flex items-center gap-2 rounded-lg bg-ink-900 px-2 py-1.5">
         <span class="size-6 shrink-0"></span><span class="grid size-3 place-items-center rounded-full border-2 border-[#e5484d]"><span class="size-1 rounded-full bg-[#e5484d]"></span></span><span class="flex-1 font-medium">Time points</span>
-        <i class="not-italic tabular-nums text-ink-500">${this.windowRange()[1] - this.windowRange()[0] + 1}</i>
+        <i class="not-italic tabular-nums text-ink-300">${this.windowRange()[1] - this.windowRange()[0] + 1}</i>
         <span class="size-6"></span>${eBtn('tps', '', this.anchored)}</div>
       ${levels.map(l => {
         const types = Object.entries(byLevel[l] ?? {}).sort(), total = types.reduce((a, [, c]) => a + c, 0), h = LEVEL_HUE[l];
@@ -1379,21 +1551,21 @@ export class GraphNavigator {
               <svg viewBox="0 0 24 24" class="size-4 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
             <span class="size-2.5 rounded-full" style="background:hsl(${h} 75% 60%)"></span>
             <button data-act="fold" data-key="${l}" class="flex-1 truncate text-left font-medium">${l === 'U' ? 'Unassigned' : `${l} · ${LEVEL_NAMES[l]}`}</button>
-            <i class="not-italic tabular-nums ${total ? 'text-ink-300' : 'text-ink-500'}">${total}</i>${sBtn(l)}${eBtn('level', l, lon)}
+            <i class="not-italic tabular-nums text-ink-300">${total}</i>${sBtn(l)}${eBtn('level', l, lon)}
           </div>
           ${isOpen ? `<div class="space-y-0.5 pb-1.5 pl-8 pr-2">${types.map(([t, c]) => {
             const ton = lon && !this.hiddenTypes.has(t), tOpen = this.open.has('t:' + t);
             const members = tOpen ? [...this.nodes.values()].filter(n => n.type === t && n.act > 0).sort((a, b) => (b.sdeg ?? 0) - (a.sdeg ?? 0) || a.label.localeCompare(b.label)) : [];
             return `<div class="flex items-center gap-2 rounded-md px-1 py-0.5 hover:bg-ink-800 ${(soloOn ? this.solo.has(t) || this.solo.has(l) : ton) ? '' : 'opacity-50'}">
-              <button data-act="fold" data-key="t:${esc(t)}" title="${tOpen ? 'Hide' : 'Show'} each ${esc(typeName(t))}" class="grid size-5 shrink-0 place-items-center rounded text-ink-400 hover:text-ink-100"><svg viewBox="0 0 24 24" class="size-3.5 transition-transform duration-200 ${tOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+              <button data-act="fold" data-key="t:${esc(t)}" title="${tOpen ? 'Hide' : 'Show'} each ${esc(typeName(t))}" class="grid size-5 shrink-0 place-items-center rounded text-ink-300 hover:text-ink-100"><svg viewBox="0 0 24 24" class="size-3.5 transition-transform duration-200 ${tOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
               <span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span><button data-act="fold" data-key="t:${esc(t)}" class="flex-1 truncate text-left capitalize">${esc(typeName(t))}</button>
-              <i class="not-italic tabular-nums ${c ? 'text-ink-300' : 'text-ink-500'}">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>
+              <i class="not-italic tabular-nums text-ink-300">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>
             ${tOpen ? `<div data-scroll-key="${esc(t)}" class="ml-6 max-h-56 space-y-px overflow-y-auto border-l border-ink-700 pl-2">${members.length ? members.map(n => {
               const non = ton && !this.hiddenNodes.has(n.id), sel = this.selected?.id === n.id;
               return `<div class="flex items-center gap-1.5 rounded px-1 py-px ${sel ? 'bg-focus/15' : 'hover:bg-ink-800'} ${(soloOn ? this.solo.has(n.id) || this.solo.has(t) || this.solo.has(l) : non) ? '' : 'opacity-50'}">
                 <button data-pick="${esc(n.id)}" title="Select" class="flex-1 truncate text-left text-[11px] ${sel ? 'text-focus' : 'text-ink-200'}">${esc(n.label)}</button>
-                <i class="not-italic tabular-nums text-[10px] text-ink-500" title="connections">${n.sdeg ?? 0}</i>${sBtn(n.id)}${eBtn('node', n.id, non)}</div>`;
-            }).join('') : '<div class="px-1 py-0.5 text-[11px] text-ink-500">none in view</div>'}</div>` : ''}`;
+                <i class="not-italic tabular-nums text-[10px] text-ink-300" title="connections">${n.sdeg ?? 0}</i>${sBtn(n.id)}${eBtn('node', n.id, non)}</div>`;
+            }).join('') : '<div class="px-1 py-0.5 text-[11px] text-ink-300">none in view</div>'}</div>` : ''}`;
           }).join('')}</div>` : ''}
         </div>`;
       }).join('')}</div>`;

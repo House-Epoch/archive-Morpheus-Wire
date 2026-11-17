@@ -30,6 +30,13 @@ export class SourceView {
       const u = (ev.target as HTMLElement).closest('[data-tp]') as HTMLElement | null;
       if (u) onPick(Number(u.dataset.tp));
     };
+    el.onkeydown = ev => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const u = (ev.target as HTMLElement).closest('[data-tp]') as HTMLElement | null;
+      if (!u) return;
+      ev.preventDefault();
+      onPick(Number(u.dataset.tp));
+    };
     this.render();
   }
 
@@ -52,7 +59,7 @@ export class SourceView {
       const lendTail = nextN ? Math.min(body.length, (nextN.overlap_prev ?? 0) * CHARS_PER_TOKEN) : 0;
       const lendHead = prevN ? Math.min(body.length - lendTail, (prevN.overlap_next ?? 0) * CHARS_PER_TOKEN) : 0;
       const a = body.slice(0, lendHead), b = body.slice(lendHead, body.length - lendTail), c = body.slice(body.length - lendTail);
-      html += `<div class="src-unit ${i % 2 ? 'b' : 'a'}" data-tp="${i}" data-u="${i}">
+      html += `<div class="src-unit ${i % 2 ? 'b' : 'a'}" role="button" tabindex="0" data-tp="${i}" data-u="${i}">
         <div class="src-tag"><span>TP ${i + 1}</span><span>${esc(tp.label)}</span><span>~${tp.est_tokens ?? Math.round(body.length / CHARS_PER_TOKEN)} tok incl. overlap</span></div>${
         a ? `<span class="src-ctx" data-ctx="${i}" data-of="${i - 1}">${esc(a)}</span>` : ''}${esc(b)}${
         c ? `<span class="src-ctx" data-ctx="${i}" data-of="${i + 1}">${esc(c)}</span>` : ''}</div>`;
@@ -72,7 +79,7 @@ export class SourceView {
     for (let b = 0; b * 25 < toks.length; b++) {
       const part = toks.slice(b * 25, (b + 1) * 25).join(''), start = off; off += part.length;
       const tp = Math.max(0, this.tps.findIndex(t => (t.start ?? 0) <= start && start < (t.end ?? 0)));
-      html += `<span class="src-slice ${b % 2 ? 'b' : 'a'}" data-tp="${tp}" data-u="${b}" data-s="${start}" data-e="${off}" title="slice ${b + 1} · tokens ${b * 25 + 1}–${Math.min(toks.length, (b + 1) * 25)}">${esc(part)}</span>`;
+      html += `<span class="src-slice ${b % 2 ? 'b' : 'a'}" role="button" tabindex="0" data-tp="${tp}" data-u="${b}" data-s="${start}" data-e="${off}" title="slice ${b + 1} · tokens ${b * 25 + 1}–${Math.min(toks.length, (b + 1) * 25)}">${esc(part)}</span>`;
     }
     this.el.innerHTML = html;
     this.el.querySelectorAll<HTMLElement>('[data-u]').forEach(el => this.units.push({ el, start: Number(el.dataset.s), end: Number(el.dataset.e), tp: Number(el.dataset.tp) }));
