@@ -1,0 +1,17 @@
+{
+  "name": "@morpheus/skills",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Morpheus Wire prompt economy compiler and actionable where/how conflict-alert builder.",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./prompt-economy": "./src/prompt-economy/compiler.mjs",
+    "./conflict-alerts": "./src/prompt-economy/conflict-alerts.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/prompt-economy.test.mjs"
+  }
+}
