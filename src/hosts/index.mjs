@@ -28,6 +28,10 @@ export {
 } from './http.mjs';
 
 export {
+  handleV2HttpRoute,
+} from './v2-routes.mjs';
+
+export {
   createRuntimeClient,
 } from './sdk.mjs';
 

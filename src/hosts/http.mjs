@@ -7,6 +7,7 @@ import {
   injectTraceHeaders,
   sanitizeTelemetryPayload,
 } from '../observability/trace-and-report.mjs';
+import { handleV2HttpRoute } from './v2-routes.mjs';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,8 +17,10 @@ function outcomeToHttpStatus(outcome, errorCode = null) {
   if (outcome === 'conflict') return 409;
   if (outcome === 'blocked') {
     if (errorCode === 'unauthenticated_caller') return 401;
+    if (errorCode === 'budget_cap_exceeded') return 402;
     if (errorCode?.includes('cross_project') || errorCode?.includes('denied')) return 403;
     if (errorCode?.includes('not_found')) return 404;
+    if (errorCode === 'video_quality_gate_required' || errorCode === 'missing_spatial_previs_grounding') return 412;
     return 422;
   }
   return 500;
@@ -61,14 +64,41 @@ function defaultAuthenticateRequest(req) {
   };
 }
 
+async function runCustomRoutes(customRoutes, ctx) {
+  if (!customRoutes) return false;
+  if (typeof customRoutes === 'function') {
+    return Boolean(await customRoutes(ctx));
+  }
+  if (Array.isArray(customRoutes)) {
+    for (const route of customRoutes) {
+      if (!route || typeof route.handler !== 'function') continue;
+      if (route.method && route.method.toUpperCase() !== ctx.method) continue;
+      if (typeof route.pattern === 'string' && route.pattern === ctx.pathname) {
+        await route.handler({ ...ctx, match: null });
+        return true;
+      }
+      if (route.pattern instanceof RegExp) {
+        const match = route.pattern.exec(ctx.pathname);
+        if (match) {
+          await route.handler({ ...ctx, match });
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * Creates a Node HTTP request handler implementing all `/v1/*` Morpheus Runtime routes
+ * Creates a Node HTTP request handler implementing all `/v1/*` and `/v2/*` Morpheus Runtime routes
  * backed by the single command dispatcher.
  */
 export function createHttpHandler({
   dispatcher,
   authenticateRequest = defaultAuthenticateRequest,
   assetPort = null,
+  v2Ports = {},
+  customRoutes = null,
 } = {}) {
   return async function handleHttpRequest(req, res) {
     const incomingTrace = extractTraceContext(req.headers ?? {});
@@ -78,7 +108,10 @@ export function createHttpHandler({
 
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      const pathname = url.pathname;
+      const rawPathname = url.pathname;
+      const pathname = rawPathname.startsWith('/studio-api/')
+        ? rawPathname.slice('/studio-api'.length)
+        : rawPathname;
       const method = (req.method ?? 'GET').toUpperCase();
 
       const authBase = await authenticateRequest(req);
@@ -88,6 +121,43 @@ export function createHttpHandler({
       }
 
       const authContext = { ...authBase, spanContext };
+
+      if (
+        await runCustomRoutes(customRoutes, {
+          req,
+          res,
+          method,
+          pathname,
+          url,
+          authContext,
+          dispatcher,
+          readJsonBody,
+          sendJson,
+          replyJson: (statusCode, body) => sendJson(res, statusCode, body, spanContext),
+          spanContext,
+        })
+      ) {
+        return;
+      }
+
+      if (
+        await handleV2HttpRoute({
+          req,
+          res,
+          method,
+          pathname,
+          url,
+          authContext,
+          dispatcher,
+          v2Ports,
+          readJsonBody,
+          sendJson,
+          outcomeToStatus: outcomeToHttpStatus,
+          spanContext,
+        })
+      ) {
+        return;
+      }
 
       if (method === 'GET' && pathname === '/v1/capabilities') {
         const result = await dispatcher.dispatch(
@@ -311,10 +381,18 @@ export function startHttpServer({
   dispatcher,
   authenticateRequest,
   assetPort = null,
+  v2Ports = {},
+  customRoutes = null,
   host = '127.0.0.1',
   port = 0,
 } = {}) {
-  const handler = createHttpHandler({ dispatcher, authenticateRequest, assetPort });
+  const handler = createHttpHandler({
+    dispatcher,
+    authenticateRequest,
+    assetPort,
+    v2Ports,
+    customRoutes,
+  });
   const server = http.createServer(handler);
   return new Promise((resolve, reject) => {
     server.once('error', reject);

@@ -11,6 +11,8 @@ const SAFE_KEY_ALLOWLIST = new Set([
   'key_hint_last4',
   'leaseToken',
   'lease_token',
+  'approvalToken',
+  'approval_token',
   'tokenCount',
   'token_count',
   'maxTokens',

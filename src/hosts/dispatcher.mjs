@@ -47,6 +47,19 @@ import {
   getCatalog,
   getRuntimeCapabilities,
 } from './catalog.mjs';
+import {
+  buildGuidedHarnessQueue,
+  evaluateHarnessSubmission,
+  synthesizeEngineMadeCards,
+  extractIntakeScript,
+  estimateVideoQualityTable,
+  issueVideoQualityApproval,
+  verifyVideoQualityGate,
+  createApiSpendTracker,
+  createV2ProjectStore,
+  checkSpatialPrevisGrounding,
+  buildDeliveryScorecard,
+} from '../concierge/index.mjs';
 
 function makeResult({
   requestId,
@@ -92,6 +105,9 @@ export function createRuntimeDispatcher({
   hookDispatcher = null,
   domainHandlers = {},
   adapters = {},
+  v2Ports = {},
+  projectStore = null,
+  spendTracker = null,
   masterKey = null,
   skillsCatalog = [],
   onTelemetryEvent = null,
@@ -103,6 +119,10 @@ export function createRuntimeDispatcher({
   });
 
   const memoryIdempotency = new Map();
+  const memoryVault = sql ? null : new Map();
+  const effectiveMasterKey = masterKey ?? (sql ? null : crypto.randomBytes(32));
+  const activeProjectStore = projectStore ?? createV2ProjectStore();
+  const activeSpendTracker = spendTracker ?? createApiSpendTracker();
 
   async function checkOrRecordIdempotency({
     operationSpec,
@@ -190,28 +210,30 @@ export function createRuntimeDispatcher({
       case 'connections.set': {
         const dto = await setByoConnection({
           sql,
+          memoryVault,
           ownerAuthId,
           provider: payload.provider,
-          authMode: payload.authMode ?? null,
-          plaintextSecret: payload.plaintextSecret ?? null,
-          cliCommandRef: payload.cliCommandRef ?? null,
-          masterKey: payload.masterKey ?? masterKey,
+          authMode: payload.authMode ?? payload.auth_mode ?? null,
+          plaintextSecret: payload.plaintextSecret ?? payload.plaintext_secret ?? null,
+          cliCommandRef: payload.cliCommandRef ?? payload.cli_command_ref ?? null,
+          masterKey: payload.masterKey ?? effectiveMasterKey,
           keyVersion: payload.keyVersion ?? 1,
         });
         return { outcome: 'applied', data: dto };
       }
 
       case 'connections.list': {
-        const list = await listByoConnections({ sql, ownerAuthId });
+        const list = await listByoConnections({ sql, memoryVault, ownerAuthId });
         return { outcome: 'applied', data: { connections: list } };
       }
 
       case 'connections.verify': {
         const verified = await verifyByoConnection({
           sql,
+          memoryVault,
           ownerAuthId,
           provider: payload.provider,
-          masterKey: payload.masterKey ?? masterKey,
+          masterKey: payload.masterKey ?? effectiveMasterKey,
           verifyProbeFn: activeAdapters.verifyProbeFn ?? null,
         });
         return {
@@ -226,6 +248,7 @@ export function createRuntimeDispatcher({
       case 'connections.remove': {
         const removed = await removeByoConnection({
           sql,
+          memoryVault,
           ownerAuthId,
           provider: payload.provider,
         });
@@ -584,23 +607,448 @@ export function createRuntimeDispatcher({
 
       default: {
         const handler = domainHandlers[operation];
-        if (typeof handler !== 'function') {
+        if (typeof handler === 'function') {
+          const domainOut = await handler(command, authContext, { spanContext, hookDispatcher: hooks });
           return {
-            outcome: 'blocked',
-            data: null,
-            error: {
-              code: 'domain_handler_not_configured',
-              message: `No domain handler configured for "${operation}"`,
-            },
+            outcome: domainOut?.outcome ?? 'applied',
+            data: domainOut?.data ?? domainOut,
+            error: domainOut?.error ?? null,
+            revision: domainOut?.revision ?? 0,
           };
         }
-        const domainOut = await handler(command, authContext, { spanContext, hookDispatcher: hooks });
-        return {
-          outcome: domainOut?.outcome ?? 'applied',
-          data: domainOut?.data ?? domainOut,
-          error: domainOut?.error ?? null,
-          revision: domainOut?.revision ?? 0,
-        };
+
+        const activePorts = { ...v2Ports, ...(authContext.v2Ports ?? {}) };
+        const state = activeProjectStore.getProject(projectId);
+
+        switch (operation) {
+          case 'concierge.guidedQueue': {
+            const mergedState = {
+              ...state,
+              ...(payload.projectState && typeof payload.projectState === 'object' ? payload.projectState : {}),
+              projectId,
+            };
+            return { outcome: 'applied', data: buildGuidedHarnessQueue(mergedState) };
+          }
+
+          case 'concierge.harnessSubmit': {
+            const evalRes = evaluateHarnessSubmission(state, payload);
+            if (!evalRes.ok) {
+              if (evalRes.status === 'pending') {
+                const next = {
+                  ...state,
+                  pendingSubmissions: [...(state.pendingSubmissions ?? []), evalRes],
+                };
+                activeProjectStore.saveProject(projectId, next);
+                return { outcome: 'applied', data: evalRes };
+              }
+              return {
+                outcome: 'blocked',
+                data: evalRes,
+                error: { code: evalRes.code ?? 'harness_submission_refused', message: evalRes.message ?? 'Harness submission refused' },
+              };
+            }
+            return { outcome: 'applied', data: evalRes };
+          }
+
+          case 'concierge.synthesizeCards': {
+            const synthesized = typeof activePorts.story?.synthesizeCards === 'function'
+              ? await activePorts.story.synthesizeCards({ projectId, state, payload })
+              : synthesizeEngineMadeCards({ ...state, ...(payload.medium ? { medium: payload.medium } : {}) });
+            activeProjectStore.saveProject(projectId, {
+              ...state,
+              medium: payload.medium ?? state.medium,
+              cards: synthesized.cards,
+              inverse_links: synthesized.inverse_links,
+            });
+            return { outcome: 'applied', data: synthesized };
+          }
+
+          case 'concierge.intakeScript': {
+            const extracted = await extractIntakeScript({
+              ...payload,
+              docxExtractor: activePorts.docxExtractor ?? activeAdapters.docxExtractor ?? null,
+              pdfExtractor: activePorts.pdfExtractor ?? activeAdapters.pdfExtractor ?? null,
+            });
+            let portResult = null;
+            if (typeof activePorts.story?.onIntake === 'function') {
+              portResult = await activePorts.story.onIntake({ projectId, extracted, payload, state });
+            }
+            const nextSources = [...(state.sources ?? []), {
+              sourceId: `src_${extracted.sha256.slice(0, 12)}`,
+              fileName: extracted.fileName,
+              format: extracted.format,
+              sha256: extracted.sha256,
+              wordCount: extracted.wordCount,
+              estimatedTimePoints: extracted.estimatedTimePoints,
+              text: extracted.text,
+              ingestedAt: new Date().toISOString(),
+            }];
+            activeProjectStore.saveProject(projectId, {
+              ...state,
+              ...(portResult && typeof portResult === 'object' ? portResult : {}),
+              sources: nextSources,
+            });
+            return { outcome: 'applied', data: { ...extracted, sourceCount: nextSources.length, ...(portResult ? { portResult } : {}) } };
+          }
+
+          case 'story.comprehend': {
+            if (typeof activePorts.story?.comprehend === 'function') {
+              const out = await activePorts.story.comprehend({ projectId, payload, state, spendTracker: activeSpendTracker });
+              if (out?.nextState) {
+                activeProjectStore.saveProject(projectId, { ...state, ...out.nextState, comprehended: true });
+              } else {
+                activeProjectStore.saveProject(projectId, {
+                  ...state,
+                  comprehended: true,
+                  lexicon: out?.lexicon ?? state.lexicon,
+                  timePoints: out?.timePoints ?? state.timePoints,
+                  scenes: out?.scenes ?? state.scenes,
+                  progressions: out?.progressions ?? state.progressions,
+                });
+              }
+              return { outcome: 'applied', data: out };
+            }
+            const sourceText = payload.text ?? state.sources?.[state.sources.length - 1]?.text ?? '';
+            const sentences = String(sourceText).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+            const tps = (sentences.length > 0 ? sentences : ['Opening beat']).slice(0, 24).map((line, i) => ({
+              tp_id: `tp_${String(i + 1).padStart(4, '0')}`,
+              ordinal: i + 1,
+              source_text: line,
+              duration_seconds: Math.max(2, Math.min(12, Math.round(line.split(/\s+/).length / 3) || 4)),
+              duration_source: 'model_estimate',
+              timeAnchorMode: 'opus_context',
+              action_summary: line,
+            }));
+            const lexicon = Array.isArray(payload.lexicon) && payload.lexicon.length > 0
+              ? payload.lexicon
+              : state.lexicon.length > 0
+                ? state.lexicon
+                : [
+                    { entity_id: 'ent_01J00000000000000000000001', canonical_name: 'protagonist', entity_class: 'character' },
+                    { entity_id: 'ent_01J00000000000000000000002', canonical_name: 'main_setting', entity_class: 'location' },
+                  ];
+            const scenes = state.scenes.length > 0
+              ? state.scenes
+              : [{ sceneId: 'scene_01', title: 'Scene 1', location: lexicon.find((e) => e.entity_class === 'location')?.canonical_name ?? 'main_setting', tpIds: tps.map((t) => t.tp_id) }];
+            activeProjectStore.saveProject(projectId, {
+              ...state,
+              comprehended: true,
+              lexicon,
+              timePoints: tps,
+              scenes,
+            });
+            return { outcome: 'applied', data: { projectId, comprehended: true, lexicon, timePoints: tps, scenes } };
+          }
+
+          case 'story.patchTimePoint': {
+            if (typeof activePorts.story?.patchTimePoint === 'function') {
+              const out = await activePorts.story.patchTimePoint({ projectId, payload, state });
+              return { outcome: 'applied', data: out };
+            }
+            const tpId = payload.tpId ?? payload.tp_id;
+            const patch = payload.patch ?? payload;
+            const existingTps = Array.isArray(state.timePoints) ? state.timePoints : [];
+            const idx = existingTps.findIndex((t) => t.tp_id === tpId);
+            const updatedTp = {
+              ...(idx >= 0 ? existingTps[idx] : { tp_id: tpId, ordinal: existingTps.length + 1 }),
+              ...(patch.duration_seconds !== undefined ? { duration_seconds: Number(patch.duration_seconds) } : {}),
+              ...(patch.duration_source !== undefined ? { duration_source: patch.duration_source } : {}),
+              ...(patch.timeAnchorMode !== undefined ? { timeAnchorMode: patch.timeAnchorMode } : {}),
+              ...(patch.audio_anchor_asset_id !== undefined ? { audio_anchor_asset_id: patch.audio_anchor_asset_id } : {}),
+            };
+            const nextTps = idx >= 0
+              ? existingTps.map((t, i) => (i === idx ? updatedTp : t))
+              : [...existingTps, updatedTp];
+            activeProjectStore.saveProject(projectId, { ...state, timePoints: nextTps });
+            return { outcome: 'applied', data: { projectId, timePoint: updatedTp, timePoints: nextTps } };
+          }
+
+          case 'story.patchCard': {
+            if (typeof activePorts.story?.patchCard === 'function') {
+              const out = await activePorts.story.patchCard({ projectId, payload, state });
+              return { outcome: 'applied', data: out };
+            }
+            const cardId = payload.card_id ?? payload.cardId ?? payload.name;
+            const nextCards = (state.cards ?? []).map((c) =>
+              c.card_id === cardId || c.name === cardId ? { ...c, ...(payload.patch ?? payload) } : c,
+            );
+            activeProjectStore.saveProject(projectId, { ...state, cards: nextCards });
+            return { outcome: 'applied', data: { projectId, cards: nextCards } };
+          }
+
+          case 'spatial.buildPrevis':
+          case 'spatial.patchScene':
+          case 'spatial.checkScene':
+          case 'spatial.renderCapture': {
+            const methodMap = {
+              'spatial.buildPrevis': 'buildPrevis',
+              'spatial.patchScene': 'patchScene',
+              'spatial.checkScene': 'checkScene',
+              'spatial.renderCapture': 'renderCapture',
+            };
+            const fn = activePorts.spatial?.[methodMap[operation]];
+            if (typeof fn !== 'function') {
+              return {
+                outcome: 'blocked',
+                data: null,
+                error: { code: 'spatial_port_not_configured', message: `SpatialLang adapter port (${methodMap[operation]}) is not configured` },
+              };
+            }
+            const out = await fn({ projectId, payload, state });
+            const nextSpatial = {
+              ...(state.spatial ?? {}),
+              ...(out?.worldBundle ? { worldBundle: out.worldBundle } : {}),
+              ...(out?.checkReport ? { checkReport: out.checkReport } : {}),
+              ...(out?.locationGrid ? { locationGrid: out.locationGrid } : {}),
+              ...(out?.blockingStills ? { blockingStills: out.blockingStills } : {}),
+              ...(out?.previsMp4s ? { previsMp4s: out.previsMp4s } : {}),
+              ...(out?.mediaAssets ? { mediaAssets: { ...(state.spatial?.mediaAssets ?? {}), ...out.mediaAssets } } : {}),
+            };
+            activeProjectStore.saveProject(projectId, { ...state, spatial: nextSpatial });
+            return { outcome: 'applied', data: out };
+          }
+
+          case 'references.prepare':
+          case 'references.restamp':
+          case 'references.validateOrthogonality':
+          case 'references.applyPatch': {
+            if (operation === 'references.prepare' && typeof activePorts.media?.prepareReferences === 'function') {
+              const out = await activePorts.media.prepareReferences({ projectId, payload, state });
+              activeProjectStore.saveProject(projectId, {
+                ...state,
+                styleSheet: out?.styleSheet ?? state.styleSheet,
+                references: out?.references ?? state.references,
+              });
+              return { outcome: 'applied', data: out };
+            }
+            if (operation === 'references.restamp' && typeof activePorts.media?.restampReference === 'function') {
+              const out = await activePorts.media.restampReference({ projectId, payload, state });
+              return { outcome: 'applied', data: out };
+            }
+            if (operation === 'references.validateOrthogonality' && typeof activePorts.skills?.validateOrthogonality === 'function') {
+              const out = await activePorts.skills.validateOrthogonality({ projectId, payload, state });
+              activeProjectStore.saveProject(projectId, {
+                ...state,
+                conflictAlerts: out?.alerts ?? state.conflictAlerts,
+              });
+              return { outcome: 'applied', data: out };
+            }
+            if (operation === 'references.applyPatch' && typeof (activePorts.skills?.applyPatch ?? activePorts.story?.applyPatch) === 'function') {
+              const fn = activePorts.skills?.applyPatch ?? activePorts.story?.applyPatch;
+              const out = await fn({ projectId, payload, state });
+              return { outcome: 'applied', data: out };
+            }
+            return {
+              outcome: 'blocked',
+              data: null,
+              error: { code: 'domain_port_not_configured', message: `Domain port for "${operation}" is not configured` },
+            };
+          }
+
+          case 'concierge.videoQualityEstimate': {
+            const ledger = activeSpendTracker.getLedgerSummary({ projectId });
+            const shotDurations = Array.isArray(payload.shotDurations)
+              ? payload.shotDurations
+              : (state.timePoints ?? []).map((t) => Number(t.duration_seconds || 4));
+            const table = estimateVideoQualityTable({
+              projectId,
+              durationSeconds: payload.durationSeconds ?? null,
+              shotDurations,
+              modelId: payload.modelId ?? 'seedance_2_5',
+              usdPerCredit: payload.usdPerCredit ?? 0.05,
+              remainingUsd: ledger.remaining_usd,
+            });
+            return { outcome: 'applied', data: table };
+          }
+
+          case 'concierge.videoQualityApprove': {
+            const shotDurations = (state.timePoints ?? []).map((t) => Number(t.duration_seconds || 4));
+            const summed = shotDurations.reduce((a, b) => a + b, 0);
+            const durationSeconds = Number(payload.durationSeconds ?? (summed > 0 ? summed : 8));
+            const approval = issueVideoQualityApproval({
+              projectId,
+              resolution: payload.resolution,
+              durationSeconds,
+              ownerAuthId,
+              usdPerCredit: payload.usdPerCredit ?? 0.05,
+            });
+            const budgetCheck = activeSpendTracker.checkBudget({
+              estimatedUsd: approval.estimated_usd,
+              projectId,
+            });
+            if (!budgetCheck.allowed) {
+              return {
+                outcome: 'blocked',
+                data: budgetCheck,
+                error: { code: 'budget_cap_exceeded', message: budgetCheck.message },
+              };
+            }
+            activeProjectStore.saveProject(projectId, { ...state, videoQualityGate: approval });
+            return { outcome: 'applied', data: approval };
+          }
+
+          case 'concierge.spendStatus':
+            return { outcome: 'applied', data: activeSpendTracker.getLedgerSummary({ projectId }) };
+
+          case 'concierge.spendRecord': {
+            try {
+              const rec = activeSpendTracker.record({
+                provider: payload.provider,
+                model: payload.model ?? 'unknown',
+                operation: payload.operation ?? 'api_call',
+                usd: payload.usd ?? 0,
+                projectId,
+                requestId,
+                keyHintLast4: payload.keyHintLast4 ?? null,
+                metadata: payload.metadata ?? {},
+              });
+              return { outcome: 'applied', data: rec };
+            } catch (err) {
+              return {
+                outcome: 'blocked',
+                data: err?.detail ?? activeSpendTracker.getLedgerSummary({ projectId }),
+                error: { code: err?.code ?? 'budget_cap_exceeded', message: err?.message ?? 'Spend cap exceeded' },
+              };
+            }
+          }
+
+          case 'media.compileShot': {
+            const kind = String(payload.kind ?? payload.medium ?? state.medium ?? 'film_cut');
+            if (kind !== 'comic_book') {
+              const gate3d = checkSpatialPrevisGrounding(state);
+              if (!gate3d.ok) {
+                return {
+                  outcome: 'blocked',
+                  data: gate3d,
+                  error: { code: gate3d.code, message: gate3d.message },
+                };
+              }
+            }
+            const compileFn = activePorts.media?.compileShot ?? activePorts.skills?.compilePrompt;
+            if (typeof compileFn !== 'function') {
+              return {
+                outcome: 'blocked',
+                data: null,
+                error: { code: 'media_compile_port_not_configured', message: 'Media/skills compileShot port is not configured' },
+              };
+            }
+            const compiled = await compileFn({ projectId, payload, state });
+            activeProjectStore.saveProject(projectId, {
+              ...state,
+              production: {
+                ...(state.production ?? {}),
+                compiledShots: [...(state.production?.compiledShots ?? []), compiled],
+              },
+            });
+            return { outcome: 'applied', data: compiled };
+          }
+
+          case 'media.prepareShot': {
+            const kind = String(payload.kind ?? payload.medium ?? state.medium ?? 'film_cut');
+            const isVideo = kind === 'clip' || kind === 'film_cut' || kind === 'trailer' || kind === 'music_video' || payload.mediaKind === 'video';
+            const isStoryboard = kind === 'storyboard' || payload.mediaKind === 'storyboard';
+            if (isVideo || isStoryboard) {
+              const gate3d = checkSpatialPrevisGrounding(state);
+              if (!gate3d.ok) {
+                return {
+                  outcome: 'blocked',
+                  data: gate3d,
+                  error: { code: gate3d.code, message: gate3d.message },
+                };
+              }
+            }
+            if (isVideo) {
+              const gateCheck = verifyVideoQualityGate({
+                projectId,
+                resolution: payload.resolution ?? state.videoQualityGate?.resolution,
+                durationSeconds: payload.durationSeconds ?? payload.duration_seconds,
+                approvalToken: payload.approvalToken ?? payload.approval_token ?? state.videoQualityGate?.approval_token,
+                storedApproval: state.videoQualityGate,
+              });
+              if (!gateCheck.ok) {
+                return {
+                  outcome: 'blocked',
+                  data: gateCheck,
+                  error: { code: gateCheck.code, message: gateCheck.message },
+                };
+              }
+            }
+            const estimatedUsd = Number(payload.estimatedUsd ?? payload.estimated_usd ?? 0);
+            const budgetCheck = activeSpendTracker.checkBudget({ estimatedUsd, projectId });
+            if (!budgetCheck.allowed) {
+              return {
+                outcome: 'blocked',
+                data: budgetCheck,
+                error: { code: 'budget_cap_exceeded', message: budgetCheck.message },
+              };
+            }
+            const dispatchFn = activePorts.media?.dispatchGeneration ?? activePorts.media?.prepareShot;
+            if (typeof dispatchFn !== 'function') {
+              return {
+                outcome: 'blocked',
+                data: null,
+                error: { code: 'media_dispatch_port_not_configured', message: 'Media dispatch port is not configured' },
+              };
+            }
+            const dispatched = await dispatchFn({ projectId, payload, state, spendTracker: activeSpendTracker });
+            return { outcome: 'applied', data: dispatched };
+          }
+
+          case 'media.comicBalloonPatch': {
+            if (typeof activePorts.media?.applyComicBalloonPatch === 'function') {
+              const out = await activePorts.media.applyComicBalloonPatch({ projectId, payload, state });
+              return { outcome: 'applied', data: out };
+            }
+            const existingPatches = Array.isArray(state.production?.balloonPatches) ? state.production.balloonPatches : [];
+            const patchId = payload.patch_id ?? `patch_${crypto.randomUUID().slice(0, 8)}`;
+            const nextPatch = { ...payload, patch_id: patchId, projectId };
+            const nextPatches = [...existingPatches.filter((p) => p.patch_id !== patchId), nextPatch];
+            activeProjectStore.saveProject(projectId, {
+              ...state,
+              production: { ...(state.production ?? {}), balloonPatches: nextPatches },
+            });
+            return { outcome: 'applied', data: { projectId, patch: nextPatch, balloonPatches: nextPatches } };
+          }
+
+          case 'media.comicFlipbook': {
+            if (typeof activePorts.media?.buildFlipbook === 'function') {
+              const out = await activePorts.media.buildFlipbook({ projectId, payload, state });
+              activeProjectStore.saveProject(projectId, {
+                ...state,
+                production: { ...(state.production ?? {}), flipbook: out?.flipbook ?? out },
+              });
+              return { outcome: 'applied', data: out };
+            }
+            return {
+              outcome: 'blocked',
+              data: null,
+              error: { code: 'media_flipbook_port_not_configured', message: 'Media flipbook port is not configured' },
+            };
+          }
+
+          case 'delivery.scorecard': {
+            if (typeof activePorts.media?.getDeliveryScorecard === 'function') {
+              const out = await activePorts.media.getDeliveryScorecard({
+                projectId,
+                state,
+                spendSummary: activeSpendTracker.getLedgerSummary({ projectId }),
+              });
+              return { outcome: 'applied', data: out };
+            }
+            const scorecard = buildDeliveryScorecard(state, activeSpendTracker.getLedgerSummary({ projectId }));
+            return { outcome: 'applied', data: scorecard };
+          }
+
+          default:
+            return {
+              outcome: 'blocked',
+              data: null,
+              error: {
+                code: 'domain_handler_not_configured',
+                message: `No domain handler configured for "${operation}"`,
+              },
+            };
+        }
       }
     }
   }
@@ -772,5 +1220,10 @@ export function createRuntimeDispatcher({
     dispatch,
     hooks,
     registry: hookRegistry,
+    v2Context: {
+      projectStore: activeProjectStore,
+      spendTracker: activeSpendTracker,
+      v2Ports,
+    },
   };
 }

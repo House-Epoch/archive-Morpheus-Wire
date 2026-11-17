@@ -14,6 +14,7 @@
   "exports": {
     ".": "./src/index.mjs",
     "./hosts": "./src/hosts/index.mjs",
+    "./concierge": "./src/concierge/index.mjs",
     "./hooks": "./src/hooks/index.mjs",
     "./runs": "./src/application/runs/index.mjs",
     "./context": "./src/context/index.mjs",
