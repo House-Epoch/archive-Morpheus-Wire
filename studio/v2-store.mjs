@@ -334,6 +334,20 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
 
   const masterKeyHex = resolveVaultMasterKeyHex(env);
   const projectLocks = new Map();
+  let seedPromise = null;
+  let vaultLock = Promise.resolve();
+
+  async function withVaultLock(fn) {
+    const prev = vaultLock;
+    let release;
+    vaultLock = new Promise((r) => { release = r; });
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
 
   async function withProjectLock(projectId, fn) {
     const prev = projectLocks.get(projectId) || Promise.resolve();
@@ -355,10 +369,30 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
 
   async function saveProject(proj) {
     const p = projectPath(proj.project_id);
-    const tmp = p + '.' + process.pid + '.tmp';
+    const tmp = `${p}.${process.pid}.${crypto.randomUUID()}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(proj, null, 2), 'utf8');
-    await fsp.rename(tmp, p);
+    try {
+      await fsp.rename(tmp, p);
+    } catch (err) {
+      await fsp.unlink(tmp).catch(() => {});
+      throw err;
+    }
     return proj;
+  }
+
+  async function ensureSeeded() {
+    if (!seedPromise) {
+      seedPromise = withProjectLock('__seed__', async () => {
+        const files = await fsp.readdir(projectsDir).catch(() => []);
+        if (files.filter((f) => f.endsWith('.json')).length === 0) {
+          await saveProject(buildDemoLanternProject());
+        }
+      }).catch((err) => {
+        seedPromise = null;
+        throw err;
+      });
+    }
+    return seedPromise;
   }
 
   async function loadProject(projectId, { createIfDemo = true } = {}) {
@@ -368,18 +402,18 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       return JSON.parse(await fsp.readFile(p, 'utf8'));
     }
     if (createIfDemo && id === 'project_lantern') {
-      const demo = buildDemoLanternProject();
-      await saveProject(demo);
-      return demo;
+      await ensureSeeded();
+      if (fs.existsSync(p)) {
+        return JSON.parse(await fsp.readFile(p, 'utf8'));
+      }
+      return withProjectLock('__seed_lantern__', async () => {
+        if (fs.existsSync(p)) return JSON.parse(await fsp.readFile(p, 'utf8'));
+        const demo = buildDemoLanternProject();
+        await saveProject(demo);
+        return demo;
+      });
     }
     return null;
-  }
-
-  async function ensureSeeded() {
-    const files = await fsp.readdir(projectsDir).catch(() => []);
-    if (files.filter((f) => f.endsWith('.json')).length === 0) {
-      await saveProject(buildDemoLanternProject());
-    }
   }
 
   async function listProjects() {
@@ -489,9 +523,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   async function writeLocalVaultMap(map) {
-    const tmp = vaultFile + '.' + process.pid + '.tmp';
-    await fsp.writeFile(tmp, JSON.stringify(map, null, 2), 'utf8');
-    await fsp.rename(tmp, vaultFile);
+    return withVaultLock(async () => {
+      const tmp = `${vaultFile}.${process.pid}.${crypto.randomUUID()}.tmp`;
+      await fsp.writeFile(tmp, JSON.stringify(map, null, 2), 'utf8');
+      await fsp.rename(tmp, vaultFile);
+    });
   }
 
   async function listConnections(userId) {
@@ -2217,12 +2253,16 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   async function buildOverviewPayload(projectId) {
-    const proj = await loadProject(projectId);
+    const proj = await withProjectLock(projectId, async () => {
+      const p = await loadProject(projectId);
+      if (!p) return null;
+      if (p.production.comic_pages.length === 0) {
+        await ensureInitialComicPage(p);
+        await saveProject(p);
+      }
+      return p;
+    });
     if (!proj) return null;
-    if (proj.production.comic_pages.length === 0) {
-      await ensureInitialComicPage(proj);
-      await saveProject(proj);
-    }
     const page = proj.production.comic_pages[0];
     const flipbook = proj.production.flipbook || {
       contract: 'media.comic_flipbook/1',
