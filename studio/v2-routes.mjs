@@ -323,7 +323,19 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
     router.post(suffix, wrap(async (req, res) => {
       const person = await personFor(req);
       const projectId = await resolveProject(person, req.params.id ?? req.body?.projectId);
-      res.json(sanitizeResponsePayload(await v2Store.dispatchGeneration(projectId, req.body || {}, person.id)));
+      const out = await v2Store.dispatchGeneration(projectId, req.body || {}, person.id);
+      const statusCode = out?.status === 'in_progress' || out?.generation?.status === 'in_progress' ? 202 : 200;
+      res.status(statusCode).json(sanitizeResponsePayload(out));
+    }));
+  }
+
+  for (const suffix of ['/projects/:id/production/poll', '/production/poll']) {
+    router.post(suffix, wrap(async (req, res) => {
+      const person = await personFor(req);
+      const projectId = await resolveProject(person, req.params.id ?? req.body?.projectId);
+      const out = await v2Store.pollGenerationJob(projectId, req.body || {}, person.id);
+      const statusCode = out?.status === 'in_progress' || out?.generation?.status === 'in_progress' ? 202 : 200;
+      res.status(statusCode).json(sanitizeResponsePayload(out));
     }));
   }
 

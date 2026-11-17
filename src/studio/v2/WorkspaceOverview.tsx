@@ -114,7 +114,8 @@ type Props = {
   onValidateCards?: () => Promise<void>;
   onApproveVideoGate?: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
   onCompileShot?: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
-  onDispatchGenerate?: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; approvalToken?: string | null }) => Promise<void>;
+  onDispatchGenerate?: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; async?: boolean; approvalToken?: string | null }) => Promise<void>;
+  onPollGeneration?: (payload: { generationId?: string; providerJobId?: string; requestId?: string }) => Promise<void>;
   onBuildFlipbook?: () => Promise<void>;
   onRefreshScorecard?: () => Promise<void>;
   onAsk?: (text: string) => void;
@@ -162,6 +163,7 @@ export function WorkspaceOverview({
   onApproveVideoGate,
   onCompileShot,
   onDispatchGenerate,
+  onPollGeneration,
   onBuildFlipbook,
   onRefreshScorecard,
   onAsk,
@@ -482,6 +484,7 @@ export function WorkspaceOverview({
           onApproveVideoGate={onApproveVideoGate ?? noopAsync}
           onCompileShot={onCompileShot ?? noopAsync}
           onDispatchGenerate={onDispatchGenerate ?? noopAsync}
+          onPollGeneration={onPollGeneration}
           onSaveBalloonPatch={async (patch) => {
             if (onSaveBalloonPatch) await onSaveBalloonPatch(patch);
           }}

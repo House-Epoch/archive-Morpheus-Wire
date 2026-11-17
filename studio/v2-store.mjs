@@ -329,7 +329,7 @@ export function buildVideoQualityTable(durationSeconds = 5, selectedResolution =
   });
 }
 
-export function createV2CompositionStore({ dataDir, pgSql = null, env = process.env }) {
+export function createV2CompositionStore({ dataDir, pgSql = null, env = process.env, higgsfieldPortFactory = null }) {
   const rootDir = path.join(dataDir, 'v2-store');
   const projectsDir = path.join(rootDir, 'projects');
   const assetsDir = path.join(rootDir, 'assets');
@@ -800,7 +800,10 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     }
   }
 
-  function appendSpendEntry(proj, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = false, model = null, usage = null }) {
+  function appendSpendEntry(proj, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = false, model = null, usage = null, providerJobId = null }) {
+    if (providerJobId && proj.spend.entries.some((e) => e.provider_job_id === providerJobId && !e.dry_run)) {
+      return;
+    }
     const cost = Math.max(0, Number(usd) || 0);
     if (!dryRun && proj.spend.spent_usd + cost > USD_CAP + 1e-9) {
       throw Object.assign(
@@ -822,6 +825,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       at: nowIso(),
       provider: provKey,
       ...(model ? { model } : {}),
+      ...(providerJobId ? { provider_job_id: providerJobId } : {}),
       operation,
       usd: actualCost,
       ...(credits > 0 && !dryRun ? { credits } : {}),
@@ -1424,7 +1428,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           overrideText ||
             tp.dialogue?.[0]?.text ||
             tp.action_summary ||
-            'Hold the lantern steady by the doorway.',
+            `${proj.story.characters?.[0]?.name || 'Subject'} delivers the scene beat cleanly.`,
         )
           .trim()
           .slice(0, 600);
@@ -1552,8 +1556,9 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const leadChar = proj.story.characters[0] ?? { entityId: 'char_lead', name: 'Lead', appearance: 'Story protagonist.' };
-      const leadLoc = proj.story.locations[0] ?? { entityId: 'loc_main', name: 'Main Set', description: 'Primary scene location.' };
+      const leadLoc = proj.story.locations[0] ?? { entityId: 'loc_main', name: proj.story.scenes[0]?.title || 'Main Set', description: 'Primary scene location.' };
       const firstBeat = proj.story.timePoints[0] ?? { tp_id: 'tp_0001', action_summary: 'Enters the set and pauses.' };
+      const worldSlug = sanitizeId(proj.name || 'story').toLowerCase();
 
       const cards = [
         {
@@ -1567,9 +1572,9 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           cardType: 'layout',
           label: `${leadLoc.name} Layout`,
           facets: {
-            geometry: '10m x 8m timber pier & harbor doorway',
-            within_root: 'world_harbor',
-            openings: 'pier_door <-> lighthouse_interior (symmetric two-way)',
+            geometry: `12m x 10m ${leadLoc.name} spatial footprint with foreground & interior threshold`,
+            within_root: `world_${worldSlug}`,
+            openings: `outer_${sanitizeId(leadLoc.name).toLowerCase()} <-> interior_alcove (symmetric two-way)`,
             atmosphere: '',
           },
         },
@@ -1578,8 +1583,8 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           cardType: 'movement',
           label: 'Beat 1 Camera & Motion',
           facets: {
-            camera: 'Slow lateral dolly tracking left-to-right at eye level',
-            blocking_path: `${leadChar.name} walks 4m along center axis toward doorway`,
+            camera: `Slow lateral dolly tracking ${leadChar.name} across ${leadLoc.name} at eye level`,
+            blocking_path: `${leadChar.name} moves intentionally through ${leadLoc.name}: ${String(firstBeat.action_summary || '').slice(0, 100)}`,
           },
         },
         {
@@ -1587,7 +1592,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           cardType: 'performance',
           label: `${leadChar.name} Performance`,
           facets: {
-            acting: 'Guarded vigilance; shoulders braced against sea wind, eyes scanning horizon',
+            acting: `${leadChar.name}: alert stillness, controlled breathing, focused expression anchored to scene stakes`,
             camera_cue: '',
           },
         },
@@ -1595,27 +1600,27 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           cardId: 'card_color_1',
           cardType: 'color',
           label: 'Scene Color Grade',
-          facets: { palette: 'Slate harbor blue, wet charcoal timber, warm amber lantern glow' },
+          facets: { palette: `Grounded natural palette reflecting ${leadLoc.name}: ${String(leadLoc.description || 'balanced shadow depth and warm practical accents').slice(0, 100)}` },
         },
         {
           cardId: 'card_sound_1',
           cardType: 'sound',
           label: 'Scene Soundscape',
-          facets: { ambience: 'Gentle harbor waves against pilings, distant foghorn, timber creak' },
+          facets: { ambience: `Natural room/environmental acoustics inside ${leadLoc.name}` },
         },
         {
           cardId: 'card_char_1',
           cardType: 'character_sheet',
           entityId: leadChar.entityId,
           label: leadChar.name,
-          facets: { appearance: leadChar.appearance, wardrobe: 'Heavy wool coat, weathered boots' },
+          facets: { appearance: leadChar.appearance, wardrobe: `Scene-accurate wardrobe for ${leadChar.name}` },
         },
         {
           cardId: 'card_state_1',
           cardType: 'state_reference',
           entityId: leadChar.entityId,
           label: `${leadChar.name} Scene State`,
-          facets: { condition: 'Damp coat hem from sea spray', pose_note: firstBeat.action_summary },
+          facets: { condition: `${leadChar.name} positioned in ${leadLoc.name}`, pose_note: firstBeat.action_summary },
         },
       ];
 
@@ -1658,7 +1663,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
                 operation: 'replace',
                 cardId: card.cardId,
                 facet: card.facets?.atmosphere ? 'atmosphere' : 'geometry',
-                suggestedValueHint: card.facets?.atmosphere ? '' : '10m x 8m timber pier and circular stone room with symmetric doorway',
+                suggestedValueHint: card.facets?.atmosphere ? '' : '12m x 10m spatial footprint and interior alcove with symmetric doorway',
               },
             ],
           });
@@ -1754,9 +1759,9 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
 
   // ---------------- SpatialLang 7-Stage 3D Previs + CheckReport + Renders ----------------
   function buildSpatialLangScopes(proj) {
-    const locName = proj.story.locations[0]?.name || 'North Pier';
-    const propName = proj.story.props[0]?.name || 'Brass Lantern';
-    const charName = proj.story.characters[0]?.name || 'Mara';
+    const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Main Set';
+    const propName = proj.story.props[0]?.name || 'Key Prop';
+    const charName = proj.story.characters[0]?.name || 'Lead';
     const dur = Math.max(2, Math.min(8, Number(proj.story.timePoints[0]?.duration_seconds) || 4));
     const scopes = {
       '/world': {
@@ -1851,9 +1856,9 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   function buildDefaultSceneGraph(proj) {
-    const locName = proj.story.locations[0]?.name || 'North Pier';
-    const charName = proj.story.characters[0]?.name || 'Mara';
-    const propName = proj.story.props[0]?.name || 'Brass Lantern';
+    const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Main Set';
+    const charName = proj.story.characters[0]?.name || 'Lead';
+    const propName = proj.story.props[0]?.name || 'Key Prop';
     return {
       world: { id: 'world_main', name: proj.name, bounds: { width: 12, depth: 10, height: 4.5 } },
       places: [
@@ -2558,17 +2563,27 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       proj.production.continuity_mode = continuityMode;
       const audioMaster = tp.timeAnchorMode === 'supplied_audio' || tp.timeAnchorMode === 'audio_first_tts';
 
+      const cards = proj.cards?.items || [];
+      const cardByType = (t) => cards.find((c) => c.cardType === t);
+      const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Main Set';
+      const locDesc = proj.story.locations[0]?.description || proj.story.scenes[0]?.summary || `${locName} environment`;
+      const charName = proj.story.characters[0]?.name || 'Subject';
+      const movementCard = cardByType('movement');
+      const perfCard = cardByType('performance');
+      const colorCard = cardByType('color');
+      const soundCard = cardByType('sound');
+
       const sevenParts = {
-        camera: opts.camera || 'Eye-level 35mm lens, slow lateral dolly tracking subject along pier axis.',
-        composition: opts.composition || 'Medium-wide framing anchored to @image1 harbor doorway geometry; subject in foreground left third.',
-        moment_ambience: opts.moment || 'Salt mist drifting under cool coastal twilight; soft ripples across wet planks.',
-        action_movement: opts.action || tp.action_summary || 'Subject advances smoothly toward threshold.',
-        performance: opts.performance || 'Guarded determination; steady breath, slight turn of head before speaking.',
+        camera: opts.camera || movementCard?.facets?.camera || `Eye-level 35mm lens framing ${locName}, slow lateral dolly tracking ${charName}.`,
+        composition: opts.composition || `Medium-wide framing anchored to @image1 ${locName} spatial layout geometry; ${charName} in foreground third.`,
+        moment_ambience: opts.moment || soundCard?.facets?.ambience || `Ambient light and natural atmosphere across ${locName}: ${String(locDesc).slice(0, 120)}`,
+        action_movement: opts.action || tp.action_summary || movementCard?.facets?.blocking_path || `${charName} moves intentionally through ${locName}.`,
+        performance: opts.performance || perfCard?.facets?.acting || `${charName}: alert physical presence, measured breathing, focused expression.`,
         dialogue_and_vocals:
           tp.dialogue?.[0]?.text
             ? `${tp.dialogue[0].speaker}: "${tp.dialogue[0].text}"`
             : 'No spoken line; quiet measured exhalation.',
-        grade_color: opts.grade || 'Cool slate blues balanced with warm amber lantern highlights.',
+        grade_color: opts.grade || colorCard?.facets?.palette || `Natural balanced film grade faithful to ${locName} palette and skin tones.`,
       };
 
       const slotStrip = [
@@ -2626,11 +2641,183 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
+  function makeHiggsfieldPortForUser(adapters, userId) {
+    const resolveCredential = ({ provider }, fn) => withResolvedSecret(userId, provider, fn);
+    if (typeof higgsfieldPortFactory === 'function') {
+      return higgsfieldPortFactory({ resolveCredential });
+    }
+    if (!adapters.mediaHiggsfield?.createHiggsfieldProviderPort) {
+      throw Object.assign(new Error('Higgsfield provider port unavailable.'), { status: 500 });
+    }
+    return adapters.mediaHiggsfield.createHiggsfieldProviderPort({
+      resolveCredential,
+      timeoutMs: 60_000,
+    });
+  }
+
+  async function finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort) {
+    if (targetGen.status === 'completed' && targetGen.assetId && targetGen.spend_recorded) {
+      return { status: 'completed', generation: targetGen, spend: proj.spend };
+    }
+    if (polled?.status === 'completed' && polled.outputs?.length) {
+      const primaryOut =
+        (targetGen.kind === 'video'
+          ? polled.outputs.find((o) => /video|mp4/i.test(o.mimeType || o.url))
+          : polled.outputs[0]) || polled.outputs[0];
+      const downloaded = await hfPort.downloadOutput({ url: primaryOut.url });
+      const ext = targetGen.kind === 'video' || /mp4|video/i.test(downloaded.mimeType || primaryOut.url) ? '.mp4' : '.png';
+      const saved = await saveAsset(projectId, `live_${targetGen.kind}_${Date.now()}${ext}`, downloaded.bytes);
+
+      Object.assign(targetGen, saved, {
+        status: 'completed',
+        mimeType: ext === '.mp4' ? 'video/mp4' : 'image/png',
+        completed_at: nowIso(),
+      });
+
+      if (targetGen.kind === 'comic_page' || (targetGen.kind === 'image' && targetGen.aspect_ratio === '2:3')) {
+        const page = await ensureInitialComicPage(proj);
+        page.clean_art_asset_id = saved.assetId;
+        page.composited_asset_id = saved.assetId;
+        page.image_url = saved.url;
+      }
+      if (!targetGen.spend_recorded) {
+        appendSpendEntry(proj, {
+          provider: 'higgsfield',
+          model: targetGen.model_or_endpoint || 'higgsfield',
+          providerJobId: targetGen.provider_job_id,
+          usd: targetGen.estimated_usd,
+          credits: targetGen.credits_spent,
+          operation: `higgsfield_live_${targetGen.kind}`,
+          dryRun: false,
+        });
+        targetGen.spend_recorded = true;
+      }
+      pushActivity(
+        proj,
+        'production',
+        `Live Higgsfield ${targetGen.kind} (${targetGen.model_or_endpoint}, ${targetGen.credits_spent} cr / $${Number(targetGen.estimated_usd).toFixed(2)}) completed as ${saved.assetId}.`,
+      );
+      await saveProject(proj);
+      return { status: 'completed', generation: targetGen, spend: proj.spend };
+    }
+
+    if (polled?.terminal) {
+      targetGen.status = 'failed';
+      targetGen.failure_reason = polled.failureReason || polled.status || 'failed';
+      targetGen.completed_at = nowIso();
+      pushActivity(proj, 'production', `Higgsfield job ${targetGen.provider_job_id} ended (${targetGen.status}: ${targetGen.failure_reason}).`);
+      await saveProject(proj);
+      return { status: targetGen.status, generation: targetGen, spend: proj.spend };
+    }
+
+    return { status: 'in_progress', generation: targetGen, spend: proj.spend };
+  }
+
+  async function pollGenerationJob(projectId, opts = {}, userId = 'local_dev_user') {
+    const adapters = await loadSiblingAdapters();
+    const hfPort = makeHiggsfieldPortForUser(adapters, userId);
+    const ownerUuid = toDeterministicUuid(userId);
+    const generationId = opts?.generationId || opts?.generation_id || null;
+    const providerJobId = opts?.providerJobId || opts?.provider_job_id || null;
+    const requestId = opts?.requestId || opts?.request_id || null;
+    if (!generationId && !providerJobId && !requestId) {
+      throw Object.assign(new Error('generationId, providerJobId, or requestId is required to poll.'), { status: 400 });
+    }
+
+    const prep = await withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId);
+      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      let gen = proj.production.generations.find(
+        (g) =>
+          (generationId && g.generation_id === generationId) ||
+          (providerJobId && g.provider_job_id === providerJobId) ||
+          (requestId && g.request_id === requestId),
+      );
+      if (!gen && providerJobId) {
+        const kind = opts?.kind || 'video';
+        const resKey = opts?.resolution || proj.production.video_gate.resolution || '480p';
+        const dur = Number(opts?.duration_seconds) || proj.production.video_gate.duration_seconds || 4;
+        const table = buildVideoQualityTable(dur, resKey);
+        const row = table.find((r) => r.resolution === resKey) || table[0];
+        const credits = opts?.credits !== undefined ? Number(opts.credits) : (kind === 'video' ? row.total_credits : 1);
+        const estUsd = opts?.estimatedUsd !== undefined ? Number(opts.estimatedUsd) : (kind === 'video' ? row.estimated_usd : 0.04);
+        gen = {
+          generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
+          kind,
+          status: 'in_progress',
+          dry_run: false,
+          live: true,
+          model_or_endpoint: kind === 'video' ? 'bytedance/seedance-2.5/reference-to-video' : 'marketing-studio/image/flare',
+          provider_job_id: providerJobId,
+          request_id: requestId,
+          status_url: `https://api.higgsfield.ai/requests/${encodeURIComponent(providerJobId)}/status`,
+          credits_spent: credits,
+          estimated_usd: estUsd,
+          spend_recorded: false,
+          aspect_ratio: opts?.aspectRatio || (kind === 'comic_page' ? '2:3' : '16:9'),
+          resolution: resKey,
+          mimeType: kind === 'video' ? 'video/mp4' : 'image/png',
+          created_at: nowIso(),
+        };
+        proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
+        await saveProject(proj);
+      }
+      if (!gen) {
+        throw Object.assign(new Error('Generation job not found.'), { status: 404 });
+      }
+      if (gen.status === 'completed' && gen.assetId) {
+        return { done: true, result: { status: 'completed', generation: gen, spend: proj.spend } };
+      }
+      if (gen.status === 'failed') {
+        return { done: true, result: { status: 'failed', generation: gen, spend: proj.spend } };
+      }
+      return {
+        done: false,
+        generationId: gen.generation_id,
+        providerJobId: gen.provider_job_id,
+        requestId: gen.request_id,
+        genSnapshot: { ...gen },
+        spend: proj.spend,
+      };
+    });
+
+    if (prep.done) return prep.result;
+
+    const maxWaitMs = Math.min(600_000, Math.max(0, Number(opts?.waitMs ?? opts?.maxPollMs) || 0));
+    const pollIntervalMs = Math.max(50, Number(opts?.pollIntervalMs) || 2500);
+    const startedAt = Date.now();
+    let polled = null;
+
+    do {
+      polled = await hfPort.pollJob({
+        ownerAuthId: ownerUuid,
+        connection: { provider: 'higgsfield_api_key' },
+        providerJobId: prep.providerJobId,
+        requestId: prep.requestId,
+      });
+      if (polled?.terminal || maxWaitMs === 0) break;
+      await new Promise((r) => setTimeout(r, pollIntervalMs));
+    } while (Date.now() - startedAt < maxWaitMs);
+
+    if (!polled?.terminal) {
+      return { status: 'in_progress', generation: prep.genSnapshot, spend: prep.spend };
+    }
+
+    return withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId);
+      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const targetGen = proj.production.generations.find((g) => g.generation_id === prep.generationId);
+      if (!targetGen) throw Object.assign(new Error('Generation job disappeared'), { status: 404 });
+      return finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort);
+    });
+  }
+
   async function dispatchGeneration(projectId, opts = {}, userId = 'local_dev_user') {
     const kind = opts?.kind || 'image';
     const approvalToken = opts?.approvalToken ?? null;
     const requestedModelId = opts?.modelId ? String(opts.modelId) : null;
-    const hfKeyConnected = await hasConnectedProvider(userId, 'higgsfield_api_key');
+    const hasCustomFactory = typeof higgsfieldPortFactory === 'function';
+    const hfKeyConnected = hasCustomFactory || (await hasConnectedProvider(userId, 'higgsfield_api_key'));
     const hfConnectorConnected = await hasConnectedProvider(userId, 'higgsfield_connector');
     const isDryRun =
       opts?.dryRun !== undefined
@@ -2641,7 +2828,21 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
 
     const adapters = await loadSiblingAdapters();
 
-    return withProjectLock(projectId, async () => {
+    if (!isDryRun && !opts?.simulateOnly && (opts?.providerJobId || opts?.requestId)) {
+      const existingCheck = await withProjectLock(projectId, async () => {
+        const p = await loadProject(projectId);
+        return p?.production?.generations?.find(
+          (g) =>
+            (opts.providerJobId && g.provider_job_id === opts.providerJobId) ||
+            (opts.requestId && g.request_id === opts.requestId),
+        ) || null;
+      });
+      if (existingCheck) {
+        return pollGenerationJob(projectId, { generationId: existingCheck.generation_id, waitMs: opts.waitMs ?? opts.maxPollMs }, userId);
+      }
+    }
+
+    const prep = await withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
 
@@ -2688,22 +2889,16 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             code: 'byo_secret_missing',
           });
         }
-        if (!adapters.mediaHiggsfield?.createHiggsfieldProviderPort) {
-          throw Object.assign(new Error('Higgsfield provider port unavailable.'), { status: 500 });
-        }
-
         const ownerUuid = toDeterministicUuid(userId);
-        const hfPort = adapters.mediaHiggsfield.createHiggsfieldProviderPort({
-          resolveCredential: ({ provider }, fn) => withResolvedSecret(userId, provider, fn),
-          timeoutMs: 60_000,
-        });
+        const hfPort = makeHiggsfieldPortForUser(adapters, userId);
 
         const latestPacket = proj.production.shot_packets[0] || null;
         const tp = proj.story.timePoints[0] || {};
+        const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Scene set';
+        const charName = proj.story.characters[0]?.name || 'lead character';
         const uploadedImageUrls = [];
         const uploadedRefs = {};
 
-        // Upload Actor-Free 3D Location Grid (@image1) + Style Sheet / Character Sheet if present
         if (proj.spatial.assets.locationGrid?.assetId) {
           const locAsset = await readAsset(projectId, proj.spatial.assets.locationGrid.assetId);
           if (locAsset?.bytes) {
@@ -2772,18 +2967,16 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           }
         }
 
-        const requestId = `req_${kind}_${crypto.randomUUID().slice(0, 12)}`;
-        const aspectRatio =
-          opts?.aspectRatio ||
-          (kind === 'comic_page' ? '2:3' : '16:9');
+        const requestId = opts?.requestId || `req_${kind}_${crypto.randomUUID().slice(0, 12)}`;
+        const aspectRatio = opts?.aspectRatio || (kind === 'comic_page' ? '2:3' : '16:9');
         const promptText = String(
           opts?.prompt ||
             opts?.shotPrompt ||
             latestPacket?.assembled_prompt ||
             [
-              `1. Camera: Eye-level 35mm cinematic framing matching @image1 spatial layout.`,
-              `2. Composition: ${proj.story.locations[0]?.name || 'Scene set'} anchoring ${proj.story.characters[0]?.name || 'lead character'}.`,
-              `3. Action: ${tp.action_summary || 'Subject holds steady in atmospheric light.'}`,
+              `1. Camera: Eye-level 35mm cinematic framing matching @image1 spatial layout in ${locName}.`,
+              `2. Composition: ${locName} anchoring ${charName}.`,
+              `3. Action: ${tp.action_summary || `${charName} holds steady in scene light.`}`,
               VERBATIM_LOCATION_REF_PROMPT,
               VERBATIM_PERFORMANCE_DECOUPLING,
             ].join('\n'),
@@ -2839,70 +3032,36 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           );
         }
 
-        const maxPollMs = kind === 'video' ? 240_000 : 90_000;
-        const startedAt = Date.now();
-        let polled = null;
-        while (Date.now() - startedAt < maxPollMs) {
-          polled = await hfPort.pollJob({
-            ownerAuthId: ownerUuid,
-            connection: { provider: 'higgsfield_api_key' },
-            providerJobId: sub.providerJobId,
-            requestId,
-          });
-          if (polled?.terminal) break;
-          await new Promise((r) => setTimeout(r, 2500));
-        }
-
-        if (!polled?.terminal || polled.status !== 'completed' || !polled.outputs?.length) {
-          throw Object.assign(
-            new Error(`Higgsfield job ${sub.providerJobId} did not complete (${polled?.status || 'timeout'}: ${polled?.failureReason || 'no outputs'}).`),
-            { status: 502, code: 'higgsfield_job_failed', providerJobId: sub.providerJobId },
-          );
-        }
-
-        const primaryOut =
-          (kind === 'video'
-            ? polled.outputs.find((o) => /video|mp4/i.test(o.mimeType || o.url))
-            : polled.outputs[0]) || polled.outputs[0];
-
-        const downloaded = await hfPort.downloadOutput({ url: primaryOut.url });
-        const ext = kind === 'video' || /mp4|video/i.test(downloaded.mimeType || primaryOut.url) ? '.mp4' : '.png';
-        const saved = await saveAsset(projectId, `live_${kind}_${Date.now()}${ext}`, downloaded.bytes);
-
-        const gen = {
+        // Persist submitted/in_progress job BEFORE polling so slow Seedance jobs are NEVER lost or double-charged!
+        const pendingGen = {
           generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
           kind,
+          status: 'in_progress',
           dry_run: false,
           live: true,
           model_or_endpoint: usedEndpointOrModel,
           provider_job_id: sub.providerJobId,
+          request_id: requestId,
+          status_url: `https://api.higgsfield.ai/requests/${encodeURIComponent(sub.providerJobId)}/status`,
           credits_spent: credits,
           estimated_usd: estUsd,
+          spend_recorded: false,
           aspect_ratio: aspectRatio,
+          resolution: proj.production.video_gate.resolution || '480p',
           uploaded_refs: uploadedRefs,
           prompt_excerpt: promptText.slice(0, 200),
-          mimeType: ext === '.mp4' ? 'video/mp4' : 'image/png',
+          mimeType: kind === 'video' ? 'video/mp4' : 'image/png',
           created_at: nowIso(),
-          ...saved,
         };
-        proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
-        if (kind === 'comic_page' || (kind === 'image' && aspectRatio === '2:3')) {
-          const page = await ensureInitialComicPage(proj);
-          page.clean_art_asset_id = saved.assetId;
-          page.composited_asset_id = saved.assetId;
-          page.image_url = saved.url;
-        }
-        appendSpendEntry(proj, {
-          provider: 'higgsfield',
-          model: usedEndpointOrModel,
-          usd: estUsd,
-          credits,
-          operation: `higgsfield_live_${kind}`,
-          dryRun: false,
-        });
-        pushActivity(proj, 'production', `Live Higgsfield ${kind} (${usedEndpointOrModel}, ${credits} cr / $${estUsd.toFixed(2)}) saved as ${saved.assetId}.`);
+        proj.production.generations = [pendingGen, ...proj.production.generations.slice(0, 29)];
+        pushActivity(proj, 'production', `Submitted live Higgsfield ${kind} job ${sub.providerJobId} (${usedEndpointOrModel}).`);
         await saveProject(proj);
-        return { generation: gen, spend: proj.spend };
+
+        return {
+          mode: 'live_async_poll',
+          generation: { ...pendingGen },
+          spend: proj.spend,
+        };
       }
 
       const png = await renderSvgToPng({
@@ -2919,6 +3078,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const gen = {
         generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
         kind,
+        status: 'completed',
         dry_run: Boolean(isDryRun),
         estimated_usd: isDryRun ? 0 : estUsd,
         mimeType: 'image/png',
@@ -2937,8 +3097,22 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       }
       pushActivity(proj, 'production', `Generated ${kind} (${isDryRun ? '$0 local preview' : '$' + estUsd.toFixed(2)}).`);
       await saveProject(proj);
-      return { generation: gen, spend: proj.spend };
+      return { mode: 'dry_or_sim', result: { status: 'completed', generation: gen, spend: proj.spend } };
     });
+
+    if (prep.mode !== 'live_async_poll') return prep.result;
+    if (opts?.async === true) {
+      return { status: 'in_progress', generation: prep.generation, spend: prep.spend };
+    }
+    const defaultWaitMs = kind === 'video' ? 600_000 : 120_000;
+    const waitMs = opts?.waitMs !== undefined || opts?.maxPollMs !== undefined
+      ? Math.min(600_000, Math.max(0, Number(opts.waitMs ?? opts.maxPollMs) || 0))
+      : defaultWaitMs;
+    return pollGenerationJob(
+      projectId,
+      { generationId: prep.generation.generation_id, waitMs, pollIntervalMs: opts?.pollIntervalMs },
+      userId,
+    );
   }
 
   async function ensureInitialComicPage(proj) {
@@ -3236,6 +3410,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     }
 
     for (const g of proj.production.generations || []) {
+      if (!g.url) continue;
       deliverables.push({
         id: g.generation_id,
         label: `${g.kind.toUpperCase()} (${g.dry_run ? 'preview' : 'live'})`,
@@ -3323,6 +3498,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     approveVideoGate,
     compileShotPacket,
     dispatchGeneration,
+    pollGenerationJob,
     applyComicBalloonPatch,
     buildVoicedFlipbook,
     buildOverviewPayload,

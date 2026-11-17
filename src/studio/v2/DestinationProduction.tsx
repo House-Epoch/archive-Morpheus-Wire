@@ -18,7 +18,18 @@ type Props = {
   } | null;
   videoQualityTable: VideoQualityRow[];
   shotPackets: ShotPacketV2[];
-  generations: Array<{ generation_id: string; kind: string; dry_run: boolean; mimeType?: string; model_or_endpoint?: string; url: string; created_at: string }>;
+  generations: Array<{
+    generation_id: string;
+    kind: string;
+    status?: 'in_progress' | 'completed' | 'failed';
+    dry_run: boolean;
+    mimeType?: string;
+    model_or_endpoint?: string;
+    provider_job_id?: string;
+    url?: string;
+    failure_reason?: string;
+    created_at: string;
+  }>;
   flipbook: ComicFlipbookData | null;
   balloonPatches: ComicBalloonPatchItem[];
   busyAction: string | null;
@@ -27,7 +38,8 @@ type Props = {
   onGenerateAudioFirst?: (tpId: string) => Promise<void>;
   onApproveVideoGate: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
   onCompileShot: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
-  onDispatchGenerate: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; approvalToken?: string | null }) => Promise<void>;
+  onDispatchGenerate: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; async?: boolean; approvalToken?: string | null }) => Promise<void>;
+  onPollGeneration?: (payload: { generationId?: string; providerJobId?: string; requestId?: string }) => Promise<void>;
   onSaveBalloonPatch?: (patch: ComicBalloonPatchItem) => Promise<void>;
   onBuildFlipbook: () => Promise<void>;
 };
@@ -52,6 +64,7 @@ export function DestinationProduction({
   onApproveVideoGate,
   onCompileShot,
   onDispatchGenerate,
+  onPollGeneration,
   onSaveBalloonPatch,
   onBuildFlipbook,
 }: Props) {
@@ -64,6 +77,15 @@ export function DestinationProduction({
   useEffect(() => {
     if (higgsfieldConnected) setLiveMode(true);
   }, [higgsfieldConnected]);
+
+  const pendingGenId = generations.find((g) => g.status === 'in_progress')?.generation_id ?? null;
+  useEffect(() => {
+    if (!pendingGenId || !onPollGeneration) return;
+    const timer = setInterval(() => {
+      void onPollGeneration({ generationId: pendingGenId }).catch(() => undefined);
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [pendingGenId, onPollGeneration]);
 
   const activeTp = timePoints.find((t) => t.tp_id === selectedShotId) ?? timePoints[0] ?? null;
   const dur = activeTp?.duration_seconds ?? videoGate?.duration_seconds ?? 5;
@@ -288,7 +310,7 @@ export function DestinationProduction({
             disabled={busyAction === 'generate'}
             onClick={() =>
               void runAction(() =>
-                onDispatchGenerate({ kind: 'video', dryRun: !liveMode, live: liveMode, approvalToken: videoGate?.approval_token }),
+                onDispatchGenerate({ kind: 'video', dryRun: !liveMode, live: liveMode, async: liveMode, approvalToken: videoGate?.approval_token }),
               )
             }
           >
@@ -363,27 +385,46 @@ export function DestinationProduction({
       {generations.length > 0 ? (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {generations.slice(0, 6).map((g) => {
-            const isVideo = g.mimeType === 'video/mp4' || g.url.endsWith('.mp4');
+            const isVideo = g.mimeType === 'video/mp4' || Boolean(g.url && g.url.endsWith('.mp4'));
+            const inProg = g.status === 'in_progress';
+            const failed = g.status === 'failed';
             return (
               <figure key={g.generation_id} style={{ margin: 0, padding: 8, borderRadius: 8, background: '#0f1529', border: '1px solid rgba(155,170,255,0.2)' }}>
-                <figcaption style={{ fontSize: 12, color: '#8df0ff', marginBottom: 4 }}>
-                  {g.kind} {g.dry_run ? '(preview)' : '(live)'}
+                <figcaption style={{ fontSize: 12, color: inProg ? '#ffd58a' : failed ? '#ffb4b4' : '#8df0ff', marginBottom: 4 }}>
+                  {g.kind} {g.dry_run ? '(preview)' : '(live)'} {inProg ? '· polling…' : failed ? '· failed' : ''}
                 </figcaption>
-                {isVideo ? (
+                {inProg ? (
+                  <div data-testid={`generation-pending-${g.kind}`} style={{ display: 'grid', gap: 6, width: 200 }}>
+                    <span style={{ fontSize: 11, color: '#b9c6ff' }}>Job {g.provider_job_id || g.generation_id}</span>
+                    {onPollGeneration ? (
+                      <button
+                        type="button"
+                        className="cc-btn-quiet"
+                        data-testid="poll-generation-btn"
+                        disabled={busyAction === 'poll-gen'}
+                        onClick={() => void runAction(() => onPollGeneration({ generationId: g.generation_id, providerJobId: g.provider_job_id }))}
+                      >
+                        Poll Status
+                      </button>
+                    ) : null}
+                  </div>
+                ) : failed ? (
+                  <p style={{ margin: 0, fontSize: 11, color: '#ffb4b4', maxWidth: 200 }}>{g.failure_reason || 'Generation failed'}</p>
+                ) : isVideo && g.url ? (
                   <video
                     controls
                     src={g.url}
                     data-testid={`generation-video-${g.kind}`}
                     style={{ width: 220, height: 'auto', borderRadius: 4, display: 'block' }}
                   />
-                ) : (
+                ) : g.url ? (
                   <img
                     src={g.url}
                     alt={`Generated ${g.kind}`}
                     data-testid={`generation-img-${g.kind}`}
                     style={{ width: 160, height: 'auto', borderRadius: 4, display: 'block' }}
                   />
-                )}
+                ) : null}
               </figure>
             );
           })}

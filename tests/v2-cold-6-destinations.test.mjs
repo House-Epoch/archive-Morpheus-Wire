@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { createV2CompositionStore } from '../studio/v2-store.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -458,5 +459,109 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
   } finally {
     await browser.close();
     await srv.stop();
+  }
+});
+
+test('Async Higgsfield job persistence + /production/poll resume without double-charge + non-Lantern story prompt derivation ($0 spend)', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-async-poll-'));
+  let submitCount = 0;
+  let pollCount = 0;
+  const stubJobId = '01a1ea19-d2bf-75d3-8ff2-4072cf7ac057';
+
+  const store = createV2CompositionStore({
+    dataDir,
+    higgsfieldPortFactory: () => ({
+      async uploadMedia() {
+        return { public_url: 'https://cdn.example.invalid/mock-ref.bin' };
+      },
+      async submitJob() {
+        submitCount += 1;
+        return { status: 'submitted', providerJobId: stubJobId };
+      },
+      async submitRestDiagnosticImage() {
+        submitCount += 1;
+        return { status: 'submitted', providerJobId: `img_${stubJobId}` };
+      },
+      async pollJob({ providerJobId }) {
+        pollCount += 1;
+        if (pollCount === 1) {
+          return { status: 'in_progress', providerJobId, terminal: false, outputs: [] };
+        }
+        return {
+          status: 'completed',
+          providerJobId,
+          terminal: true,
+          outputs: [{ url: 'https://cdn.example.invalid/out.mp4', mimeType: 'video/mp4' }],
+        };
+      },
+      async downloadOutput() {
+        return { bytes: Buffer.from('00000018667479706d703432', 'hex'), mimeType: 'video/mp4' };
+      },
+    }),
+  });
+
+  try {
+    // 1. Non-Lantern project (InterKnotted High Forest) must have ZERO harbor/pier/lantern leakage
+    const made = await store.createProject('InterKnotted High Forest');
+    await store.intakeStory(made.project_id, {
+      fileName: 'InterKnotted.docx',
+      text: 'EXT. HIGH FOREST - DAWN\nELENA\nKeep your eyes on the canopy ridge.',
+    });
+    await store.comprehendStory(made.project_id, { mode: 'deterministic' });
+    const cardRes = await store.synthesizeStarterCards(made.project_id);
+    const cardsJson = JSON.stringify(cardRes.cards).toLowerCase();
+    assert.equal(/harbor|pier|salt mist|lighthouse|lantern|sea wind|sea spray|foghorn/.test(cardsJson), false, `Starter cards leaked Lantern wording: ${cardsJson}`);
+
+    await store.buildSpatialPrevis(made.project_id);
+    await store.renderSpatialCaptures(made.project_id);
+    await store.approveVideoGate(made.project_id, { resolution: '480p', duration_seconds: 4 });
+
+    const packet = await store.compileShotPacket(made.project_id, { medium: 'film_cut', continuityMode: 'starts' });
+    const promptLower = packet.assembled_prompt.toLowerCase();
+    assert.equal(/harbor|pier|salt mist|coastal|lantern/.test(promptLower), false, `Shot prompt leaked Lantern wording: ${packet.assembled_prompt}`);
+    assert.match(packet.assembled_prompt, /High Forest/i);
+    assert.match(packet.assembled_prompt, /Keep your eyes on the canopy ridge/);
+
+    // 2. Async live dispatch persists in_progress BEFORE terminal & charges 0 USD until completion
+    const subOut = await store.dispatchGeneration(made.project_id, {
+      kind: 'video',
+      dryRun: false,
+      live: true,
+      async: true,
+      requestId: 'req_interknotted_vid_1',
+    });
+    assert.equal(submitCount, 1);
+    assert.equal(subOut.status, 'in_progress');
+    assert.equal(subOut.generation.provider_job_id, stubJobId);
+    assert.equal(subOut.generation.spend_recorded, false);
+    assert.equal(subOut.spend.spent_usd, 0);
+
+    // 3. First poll: still in_progress, still 0 USD recorded
+    const p1 = await store.pollGenerationJob(made.project_id, { providerJobId: stubJobId, waitMs: 0 });
+    assert.equal(p1.status, 'in_progress');
+    assert.equal(p1.spend.spent_usd, 0);
+
+    // 4. Second poll: completed, MP4 saved, 12 cr / $0.18 recorded ONCE
+    const p2 = await store.pollGenerationJob(made.project_id, { providerJobId: stubJobId, waitMs: 0 });
+    assert.equal(p2.status, 'completed');
+    assert.ok(p2.generation.url && p2.generation.url.endsWith('.mp4'));
+    assert.equal(p2.generation.spend_recorded, true);
+    assert.equal(p2.spend.spent_usd, 0.18);
+    assert.equal(p2.spend.credits_by_provider.higgsfield, 12);
+
+    // 5. Duplicate poll & duplicate requestId dispatch MUST be idempotent (zero double-submit, zero double-spend)
+    const p3 = await store.pollGenerationJob(made.project_id, { providerJobId: stubJobId, waitMs: 0 });
+    const dupSub = await store.dispatchGeneration(made.project_id, {
+      kind: 'video',
+      dryRun: false,
+      live: true,
+      requestId: 'req_interknotted_vid_1',
+    });
+    assert.equal(submitCount, 1);
+    assert.equal(p3.spend.spent_usd, 0.18);
+    assert.equal(dupSub.spend.spent_usd, 0.18);
+    assert.equal(dupSub.spend.credits_by_provider.higgsfield, 12);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

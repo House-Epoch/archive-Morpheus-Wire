@@ -175,7 +175,18 @@ export type V2ProjectOverview = {
     video_quality_table: VideoQualityRow[];
     continuity_mode: string;
     shot_packets: ShotPacketV2[];
-    generations: Array<{ generation_id: string; kind: string; dry_run: boolean; mimeType?: string; model_or_endpoint?: string; url: string; created_at: string }>;
+    generations: Array<{
+      generation_id: string;
+      kind: string;
+      status?: 'in_progress' | 'completed' | 'failed';
+      dry_run: boolean;
+      mimeType?: string;
+      model_or_endpoint?: string;
+      provider_job_id?: string;
+      url?: string;
+      failure_reason?: string;
+      created_at: string;
+    }>;
     balloon_patches: ComicBalloonPatchItem[];
     flipbook: ComicFlipbookData | null;
   };
@@ -335,10 +346,22 @@ export const dispatchGenerationApi = (
     aspectRatio?: string;
     resolution?: string;
     quality?: string;
+    async?: boolean;
+    waitMs?: number;
     approvalToken?: string | null;
   },
 ) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/production/generate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const pollGenerationApi = (
+  token: string,
+  projectId: string,
+  payload: { generationId?: string; providerJobId?: string; requestId?: string; waitMs?: number },
+) =>
+  studio(token, `/v2/projects/${encodeURIComponent(projectId)}/production/poll`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });

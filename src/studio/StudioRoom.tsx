@@ -31,6 +31,7 @@ import {
   fetchV2Overview,
   generateAudioFirstForTp,
   patchSpatialScene,
+  pollGenerationApi,
   renderSpatialCaptures,
   runStoryComprehend,
   synthesizeStarterCards,
@@ -1447,6 +1448,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             }}
             onDispatchGenerate={async (payload) => {
               await withV2Busy('generate', () => dispatchGenerationApi(token, project, payload));
+            }}
+            onPollGeneration={async (payload) => {
+              await withV2Busy('poll-gen', () => pollGenerationApi(token, project, payload));
             }}
             onBuildFlipbook={async () => {
               await withV2Busy('flipbook', () => buildVoicedFlipbookApi(token, project));

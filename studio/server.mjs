@@ -2210,8 +2210,14 @@ if (COLD_LOCAL) {
 // every interface); signed-in it listens as before.
 const listening = () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: CHAT_MODEL, effort: CHAT_EFFORT, ...(DEV_NO_AUTH ? { host: 'loopback' } : {}), ...(COLD_LOCAL ? { cold_local: true, pg: Boolean(localPgSql) } : {}) }));
 const server = DEV_NO_AUTH ? app.listen(PORT, '127.0.0.1', listening) : app.listen(PORT, listening);
+server.requestTimeout = 0;
+server.headersTimeout = 60_000;
 // The IPv6 loopback too, so "localhost" works whichever address it resolves to; a machine without IPv6 keeps the IPv4 one.
 const server6 = DEV_NO_AUTH ? app.listen(PORT, '::1').on('error', () => undefined) : null;
+if (server6) {
+  server6.requestTimeout = 0;
+  server6.headersTimeout = 60_000;
+}
 
 // A deploy swap sends SIGTERM: no new chat turn starts, running turns get 25 s, then the rest are cut (each keeps its partial answer).
 let shuttingDown = false;
