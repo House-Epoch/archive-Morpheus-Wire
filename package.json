@@ -9,7 +9,8 @@
   },
   "exports": {
     "./service": "./service/sa/index.mjs",
-    "./skill": "./skill/SKILL.md"
+    "./skill": "./skill/SKILL.md",
+    "./v2-store": "./src/v2-store/index.mjs"
   },
   "bin": {
     "story-atom": "./service/server.mjs"
@@ -19,15 +20,18 @@
     "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
     "build": "npm --prefix display/graph-navigator run build && npm --prefix display/graph-navigator run build:module",
     "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
-    "test": "node --test --test-concurrency=4 \"test/**/*.test.mjs\""
+    "test": "node --test --test-concurrency=4 \"test/**/*.test.mjs\"",
+    "test:v2-store": "node --test tests/v2-store.test.mjs"
   },
   "workspaces": [
     "display/graph-navigator",
     "display/source-view"
   ],
   "dependencies": {
+    "@morpheus/contracts": "file:../../Repos/morpheus-contracts",
     "gpt-tokenizer": "^4.1.0",
-    "pdfjs-dist": "6.4.299"
+    "pdfjs-dist": "6.4.299",
+    "postgres": "^4.1.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.10"
