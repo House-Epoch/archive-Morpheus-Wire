@@ -20,13 +20,14 @@
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
     "test": "node --test --test-concurrency=4 tests/*.test.js",
-    "test:v2": "node --test tests/v2-core.test.mjs"
+    "test:v2": "node --test tests/v2-core.test.mjs",
+    "test:v2-all": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.3",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@morpheus/contracts": "file:../../Repos/morpheus-contracts",
-    "@morpheus/runtime": "file:../../Repos/morpheus-runtime",
+    "@morpheus/contracts": "file:../morpheus-contracts",
+    "@morpheus/runtime": "file:../morpheus-runtime",
     "@supabase/supabase-js": "2.117.3",
     "express": "5.3.0",
     "postgres": "^4.1.1",

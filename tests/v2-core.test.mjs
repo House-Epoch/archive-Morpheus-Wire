@@ -360,8 +360,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     const pkg = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
     assert.equal(pkg.scripts['sync-sdk-core'], undefined);
     assert.ok(pkg.exports['./v2']);
-    assert.equal(pkg.dependencies['@morpheus/contracts'], 'file:../../Repos/morpheus-contracts');
-    assert.equal(pkg.dependencies['@morpheus/runtime'], 'file:../../Repos/morpheus-runtime');
+    assert.equal(pkg.dependencies['@morpheus/contracts'], 'file:../morpheus-contracts');
+    assert.equal(pkg.dependencies['@morpheus/runtime'], 'file:../morpheus-runtime');
 
     const storeSrc = await fs.readFile(new URL('../src/v2/media-store.mjs', import.meta.url), 'utf8');
     assert.doesNotMatch(storeSrc, /sa_users|studio_prefs|story_private\.|studio_private\.|runtime_private\.|STAGE2_SA_ROOT|replicate/i);
