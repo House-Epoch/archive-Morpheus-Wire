@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_qualification_receipt.v1.schema.json",
+  "title": "runtime.agent_qualification_receipt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_qualification_receipt/1"
+    },
+    "receiptId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "caseId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "interventionsCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "evidenceScope": {
+      "type": "string",
+      "enum": [
+        "fixture",
+        "local_render",
+        "provider_sample",
+        "human_review"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "receiptId",
+    "caseId",
+    "model",
+    "passed",
+    "evidenceScope"
+  ]
+}

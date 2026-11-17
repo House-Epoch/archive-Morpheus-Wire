@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/skills-catalog.v1.schema.json",
+  "title": "skills.catalog/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "skills.catalog/1"
+    },
+    "catalogVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "releaseDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "concierge",
+              "orchestrator",
+              "worker",
+              "engine"
+            ]
+          }
+        },
+        "required": [
+          "skillId",
+          "releaseDigest",
+          "role"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "catalogVersion",
+    "entries"
+  ]
+}

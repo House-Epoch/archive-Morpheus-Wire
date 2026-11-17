@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/skills-binding.v1.schema.json",
+  "title": "skills.binding/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "skills.binding/1"
+    },
+    "bindingId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "releaseDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "compatibleContracts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "applicableOperation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "maxInstructionTokens": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contract",
+    "bindingId",
+    "releaseDigest",
+    "compatibleContracts",
+    "applicableOperation",
+    "maxInstructionTokens"
+  ]
+}

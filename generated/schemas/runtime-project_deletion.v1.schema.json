@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-project_deletion.v1.schema.json",
+  "title": "runtime.project_deletion/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.project_deletion/1"
+    },
+    "deletionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schemasCleared": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "story_private",
+          "spatial_private",
+          "media_private",
+          "runtime_private",
+          "studio_private"
+        ]
+      }
+    },
+    "lifecycleState": {
+      "type": "string",
+      "enum": [
+        "quiescing",
+        "deleting",
+        "deleted"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "deletionId",
+    "projectId",
+    "schemasCleared",
+    "lifecycleState"
+  ]
+}

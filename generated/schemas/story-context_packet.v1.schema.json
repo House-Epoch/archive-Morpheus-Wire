@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-context_packet.v1.schema.json",
+  "title": "story.context_packet/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.context_packet/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "readRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "storyAsDataNotice": {
+      "type": "string",
+      "minLength": 1
+    },
+    "maxItems": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "omittedCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deeperReadHandle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "readRevision",
+    "storyAsDataNotice",
+    "omittedCount"
+  ]
+}

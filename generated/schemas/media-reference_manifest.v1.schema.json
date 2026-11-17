@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-reference_manifest.v1.schema.json",
+  "title": "media.reference_manifest/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.reference_manifest/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lookDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "styleSheetMedium": {
+      "type": "string",
+      "enum": [
+        "film_cut",
+        "trailer",
+        "comic_book",
+        "storyboard",
+        "music_video"
+      ]
+    },
+    "styleAssetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modelId": {
+      "type": "string",
+      "const": "nano_banana_2_1"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "style_sheet",
+              "identity",
+              "character_sheet",
+              "state_reference",
+              "prop_identity",
+              "location_reference"
+            ]
+          },
+          "assetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cleanOriginalSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "derivativeSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "exifOrientation": {
+            "type": "integer",
+            "const": 1
+          }
+        },
+        "required": [
+          "entityId",
+          "role",
+          "assetId",
+          "cleanOriginalSha256",
+          "derivativeSha256",
+          "exifOrientation"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "lookDigest",
+    "styleSheetMedium",
+    "styleAssetId",
+    "modelId",
+    "entries"
+  ]
+}

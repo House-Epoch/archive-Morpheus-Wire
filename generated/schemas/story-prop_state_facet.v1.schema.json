@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-prop_state_facet.v1.schema.json",
+  "title": "story.prop_state_facet/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.prop_state_facet/1"
+    },
+    "propEntityId": {
+      "type": "string",
+      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "arrangementMode": {
+      "type": "string",
+      "enum": [
+        "exact_grid",
+        "descriptive_layout"
+      ]
+    },
+    "stateLabel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "wearTags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tpSpan": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        }
+      ],
+      "items": false
+    }
+  },
+  "required": [
+    "contract",
+    "propEntityId",
+    "arrangementMode",
+    "stateLabel",
+    "tpSpan"
+  ]
+}

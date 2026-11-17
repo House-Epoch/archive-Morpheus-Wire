@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/spatial-engine_capabilities.v1.schema.json",
+  "title": "spatial.engine_capabilities/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "spatial.engine_capabilities/1"
+    },
+    "engineAbiVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "units": {
+      "type": "string",
+      "const": "meters"
+    },
+    "handedness": {
+      "type": "string",
+      "const": "right_handed_y_up"
+    },
+    "supportedPasses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "maxCaptureResolution": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contract",
+    "engineAbiVersion",
+    "units",
+    "handedness",
+    "supportedPasses"
+  ]
+}

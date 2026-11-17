@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_qualification_case.v1.schema.json",
+  "title": "runtime.agent_qualification_case/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_qualification_case/1"
+    },
+    "caseId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "suite": {
+      "type": "string",
+      "enum": [
+        "T25",
+        "H01-H22",
+        "E01-E14"
+      ]
+    },
+    "fixtureHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "allowedOperations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "caseId",
+    "suite",
+    "fixtureHash",
+    "allowedOperations"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-route.v1.schema.json",
+  "title": "runtime.route/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.route/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "boundaryId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetImplementation": {
+      "type": "string",
+      "enum": [
+        "v2_primary",
+        "candidate"
+      ]
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "boundaryId",
+    "targetImplementation",
+    "epoch"
+  ]
+}

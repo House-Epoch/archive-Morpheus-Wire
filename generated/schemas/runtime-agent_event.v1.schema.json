@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_event.v1.schema.json",
+  "title": "runtime.agent_event/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_event/1"
+    },
+    "eventId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "detail": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "contract",
+    "eventId",
+    "sessionId",
+    "kind"
+  ]
+}

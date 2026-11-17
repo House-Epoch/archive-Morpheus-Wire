@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/spatial-check_report.v1.schema.json",
+  "title": "spatial.check_report/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "spatial.check_report/1"
+    },
+    "reportId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sceneRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "policyVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "completedStages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "static",
+          "sampled_state",
+          "rendered"
+        ]
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "static",
+              "sampled_state",
+              "rendered"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run",
+              "unsupported",
+              "inconclusive"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkId",
+          "stage",
+          "result"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "reportId",
+    "sceneRevision",
+    "policyVersion",
+    "completedStages",
+    "checks"
+  ]
+}

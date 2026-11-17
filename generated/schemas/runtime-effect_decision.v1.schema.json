@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-effect_decision.v1.schema.json",
+  "title": "runtime.effect_decision/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.effect_decision/1"
+    },
+    "decisionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "allowed": {
+      "type": "boolean"
+    },
+    "denialCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "policySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "DARK_LAUNCH": {
+          "type": "boolean"
+        },
+        "CANARY_ENABLED": {
+          "type": "boolean"
+        },
+        "STORY_ATOM_TWO_STEP_ENABLED": {
+          "type": "boolean"
+        },
+        "MEDIA_HIGGSFIELD_ENABLED": {
+          "type": "boolean"
+        },
+        "COMIC_CORRECTION_LAYER_ENABLED": {
+          "type": "boolean"
+        },
+        "AUDIO_ANCHOR_FIRST_ENABLED": {
+          "type": "boolean"
+        },
+        "SPATIAL_ENGINE_V2_ENABLED": {
+          "type": "boolean"
+        },
+        "QUALIFICATION_CREDIT_CAP_ENABLED": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "DARK_LAUNCH",
+        "CANARY_ENABLED"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "decisionId",
+    "allowed",
+    "policySnapshot"
+  ]
+}

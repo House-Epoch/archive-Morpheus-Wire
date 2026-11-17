@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-card_patch.v1.schema.json",
+  "title": "story.card_patch/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.card_patch/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetKind": {
+      "type": "string",
+      "enum": [
+        "entity",
+        "card"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "create",
+        "patch",
+        "rename",
+        "merge",
+        "split",
+        "retire"
+      ]
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "facets": {
+      "type": "object"
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "inclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "targetKind",
+    "targetId",
+    "operation",
+    "facets"
+  ]
+}

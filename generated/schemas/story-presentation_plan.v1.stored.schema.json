@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-presentation_plan.v1.schema.json#stored",
+  "title": "story.presentation_plan/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.presentation_plan/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputWorkspaceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "medium": {
+      "type": "string",
+      "enum": [
+        "film_cut",
+        "trailer",
+        "comic_book",
+        "storyboard",
+        "music_video"
+      ]
+    },
+    "planRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timeAnchorMode": {
+      "type": "string",
+      "enum": [
+        "opus_context",
+        "audio_first_tts",
+        "supplied_audio"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shotOrPageId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "orderIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tpSpan": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^tp_[0-9]{4,}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^tp_[0-9]{4,}$"
+              }
+            ],
+            "items": false
+          },
+          "duration_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "audio_anchor_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "shotOrPageId",
+          "orderIndex",
+          "tpSpan",
+          "duration_seconds"
+        ]
+      }
+    },
+    "input_fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "output_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "out_of_date": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "outputWorkspaceId",
+    "medium",
+    "planRevision",
+    "timeAnchorMode",
+    "items",
+    "input_fingerprint",
+    "output_hash",
+    "out_of_date"
+  ]
+}

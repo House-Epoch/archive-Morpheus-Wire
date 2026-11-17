@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-cutover.v1.schema.json",
+  "title": "runtime.cutover/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.cutover/1"
+    },
+    "cutoverId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fromEpoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "toEpoch": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "quiescing",
+        "fenced",
+        "switched",
+        "rolled_back"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "cutoverId",
+    "projectId",
+    "fromEpoch",
+    "toEpoch",
+    "phase"
+  ]
+}

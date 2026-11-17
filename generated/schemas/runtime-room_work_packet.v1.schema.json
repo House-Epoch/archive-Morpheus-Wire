@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-room_work_packet.v1.schema.json",
+  "title": "runtime.room_work_packet/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.room_work_packet/1"
+    },
+    "packetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "roomId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "concierge",
+        "orchestrator",
+        "worker",
+        "engine"
+      ]
+    },
+    "allowedOperations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "secretFree": {
+      "type": "boolean",
+      "const": true
+    }
+  },
+  "required": [
+    "contract",
+    "packetId",
+    "projectId",
+    "roomId",
+    "role",
+    "allowedOperations",
+    "secretFree"
+  ]
+}

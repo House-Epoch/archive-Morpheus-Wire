@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-hook_result.v1.schema.json",
+  "title": "runtime.hook_result/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.hook_result/1"
+    },
+    "invocationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "handlerRelease": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "continue",
+        "block",
+        "defer",
+        "observed",
+        "unsupported",
+        "failed",
+        "timed_out"
+      ]
+    },
+    "diagnosticCodes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "receiptRef": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "invocationId",
+    "handlerRelease",
+    "outcome"
+  ]
+}

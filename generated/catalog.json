@@ -1,0 +1,626 @@
+{
+  "package": "@morpheus/contracts",
+  "version": "1.0.0",
+  "goalVersion": 9,
+  "namespaceCount": 65,
+  "modelRegistry": {
+    "provider": "higgsfield",
+    "retiredProviders": [
+      "replicate"
+    ],
+    "models": {
+      "image": {
+        "kind": "image",
+        "provider": "higgsfield",
+        "modelId": "nano_banana_2_1",
+        "displayName": "Nano Banana 2.1",
+        "defaultResolution": "4K",
+        "supportedAspectRatios": [
+          "2:3",
+          "16:9",
+          "9:16",
+          "1:1"
+        ],
+        "capabilities": [
+          "style_sheet",
+          "identity",
+          "character_sheet",
+          "state_reference",
+          "prop_identity",
+          "location_reference",
+          "storyboard_frame",
+          "comic_page_native"
+        ],
+        "retiredFallbacks": [
+          "replicate"
+        ]
+      },
+      "video": {
+        "kind": "video",
+        "provider": "higgsfield",
+        "modelId": "seedance_2_5",
+        "displayName": "Seedance 2.5",
+        "capabilities": [
+          "previs_video_guided",
+          "storyboard_guided",
+          "reference_guided",
+          "audio_references",
+          "tail_extension"
+        ],
+        "retiredFallbacks": [
+          "replicate"
+        ]
+      },
+      "tts": {
+        "kind": "tts",
+        "provider": "higgsfield",
+        "modelId": "text2speech_v2",
+        "displayName": "Text2Speech v2",
+        "capabilities": [
+          "generate_audio_first",
+          "voice_line",
+          "dialogue_anchor"
+        ],
+        "retiredFallbacks": [
+          "replicate"
+        ]
+      }
+    }
+  },
+  "dependencyTableKeys": [
+    "story.time_graph_batch/1",
+    "story.time_point/1",
+    "media.shot_packet/1",
+    "media.comic_balloon_patch/1",
+    "media.comic_flipbook/1",
+    "media.assembly_recipe/1"
+  ],
+  "contracts": [
+    {
+      "contractId": "runtime.command/1",
+      "slug": "runtime-command.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-command.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.result/1",
+      "slug": "runtime-result.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-result.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.run/1",
+      "slug": "runtime-run.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-run.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.step/1",
+      "slug": "runtime-step.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-step.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.attempt/1",
+      "slug": "runtime-attempt.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-attempt.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.effect_decision/1",
+      "slug": "runtime-effect_decision.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-effect_decision.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.route/1",
+      "slug": "runtime-route.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-route.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.cutover/1",
+      "slug": "runtime-cutover.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-cutover.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.project_deletion/1",
+      "slug": "runtime-project_deletion.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-project_deletion.v1.schema.json"
+    },
+    {
+      "contractId": "domain.write_fence_receipt/1",
+      "slug": "domain-write_fence_receipt.v1",
+      "owner": "domain-owner",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/domain-write_fence_receipt.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.handoff_event/1",
+      "slug": "runtime-handoff_event.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-handoff_event.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.failure_report/1",
+      "slug": "runtime-failure_report.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-failure_report.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.tool_descriptor/1",
+      "slug": "runtime-tool_descriptor.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-tool_descriptor.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.workflow_definition/1",
+      "slug": "runtime-workflow_definition.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-workflow_definition.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.participation/1",
+      "slug": "runtime-participation.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-participation.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.room_work_packet/1",
+      "slug": "runtime-room_work_packet.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-room_work_packet.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.hook_definition/1",
+      "slug": "runtime-hook_definition.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-hook_definition.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.hook_invocation/1",
+      "slug": "runtime-hook_invocation.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-hook_invocation.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.hook_result/1",
+      "slug": "runtime-hook_result.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-hook_result.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_session/1",
+      "slug": "runtime-agent_session.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_session.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_event/1",
+      "slug": "runtime-agent_event.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_event.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_host_capabilities/1",
+      "slug": "runtime-agent_host_capabilities.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_host_capabilities.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_work_packet/1",
+      "slug": "runtime-agent_work_packet.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_work_packet.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_checkpoint/1",
+      "slug": "runtime-agent_checkpoint.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_checkpoint.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_handoff/1",
+      "slug": "runtime-agent_handoff.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_handoff.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_qualification_case/1",
+      "slug": "runtime-agent_qualification_case.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_qualification_case.v1.schema.json"
+    },
+    {
+      "contractId": "runtime.agent_qualification_receipt/1",
+      "slug": "runtime-agent_qualification_receipt.v1",
+      "owner": "morpheus-runtime",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/runtime-agent_qualification_receipt.v1.schema.json"
+    },
+    {
+      "contractId": "contract.validation.structural/1",
+      "slug": "contract-validation-structural.v1",
+      "owner": "morpheus-contracts",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/contract-validation-structural.v1.schema.json"
+    },
+    {
+      "contractId": "contract.validation.perceivable/1",
+      "slug": "contract-validation-perceivable.v1",
+      "owner": "morpheus-contracts",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/contract-validation-perceivable.v1.schema.json"
+    },
+    {
+      "contractId": "contract.conflict_alert/1",
+      "slug": "contract-conflict_alert.v1",
+      "owner": "morpheus-contracts",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/contract-conflict_alert.v1.schema.json"
+    },
+    {
+      "contractId": "story.project/1",
+      "slug": "story-project.v1",
+      "owner": "story-atom",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-project.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-project.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-project.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.card_patch/1",
+      "slug": "story-card_patch.v1",
+      "owner": "story-atom",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-card_patch.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-card_patch.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-card_patch.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.presentation_plan/1",
+      "slug": "story-presentation_plan.v1",
+      "owner": "story-atom",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-presentation_plan.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-presentation_plan.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-presentation_plan.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.class_lexicon/1",
+      "slug": "story-class_lexicon.v1",
+      "owner": "story-atom",
+      "mutability": "provisional",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-class_lexicon.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-class_lexicon.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-class_lexicon.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.time_point/1",
+      "slug": "story-time_point.v1",
+      "owner": "story-atom",
+      "mutability": "provisional",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-time_point.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-time_point.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-time_point.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.time_graph_batch/1",
+      "slug": "story-time_graph_batch.v1",
+      "owner": "story-atom",
+      "mutability": "provisional",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-time_graph_batch.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-time_graph_batch.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-time_graph_batch.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.advisory_notice/1",
+      "slug": "story-advisory_notice.v1",
+      "owner": "story-atom",
+      "mutability": "provisional",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/story-advisory_notice.v1.schema.json"
+    },
+    {
+      "contractId": "story.prop_state_facet/1",
+      "slug": "story-prop_state_facet.v1",
+      "owner": "story-atom",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-prop_state_facet.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-prop_state_facet.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-prop_state_facet.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.prop_progression/1",
+      "slug": "story-prop_progression.v1",
+      "owner": "story-atom",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/story-prop_progression.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/story-prop_progression.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/story-prop_progression.v1.stored.schema.json"
+    },
+    {
+      "contractId": "story.resolved_scene/1",
+      "slug": "story-resolved_scene.v1",
+      "owner": "story-atom",
+      "mutability": "derived",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/story-resolved_scene.v1.schema.json"
+    },
+    {
+      "contractId": "story.context_packet/1",
+      "slug": "story-context_packet.v1",
+      "owner": "story-atom",
+      "mutability": "derived",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/story-context_packet.v1.schema.json"
+    },
+    {
+      "contractId": "media.reference_manifest/1",
+      "slug": "media-reference_manifest.v1",
+      "owner": "morpheus-media",
+      "mutability": "derived",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/media-reference_manifest.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/media-reference_manifest.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/media-reference_manifest.v1.stored.schema.json"
+    },
+    {
+      "contractId": "media.shot_packet/1",
+      "slug": "media-shot_packet.v1",
+      "owner": "morpheus-media",
+      "mutability": "derived",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/media-shot_packet.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/media-shot_packet.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/media-shot_packet.v1.stored.schema.json"
+    },
+    {
+      "contractId": "media.assembly_recipe/1",
+      "slug": "media-assembly_recipe.v1",
+      "owner": "morpheus-media",
+      "mutability": "derived",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/media-assembly_recipe.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/media-assembly_recipe.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/media-assembly_recipe.v1.stored.schema.json"
+    },
+    {
+      "contractId": "media.prepared_job/1",
+      "slug": "media-prepared_job.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-prepared_job.v1.schema.json"
+    },
+    {
+      "contractId": "media.job_receipt/1",
+      "slug": "media-job_receipt.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-job_receipt.v1.schema.json"
+    },
+    {
+      "contractId": "media.retry_episode/1",
+      "slug": "media-retry_episode.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-retry_episode.v1.schema.json"
+    },
+    {
+      "contractId": "media.asset_receipt/1",
+      "slug": "media-asset_receipt.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-asset_receipt.v1.schema.json"
+    },
+    {
+      "contractId": "media.delivery/1",
+      "slug": "media-delivery.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-delivery.v1.schema.json"
+    },
+    {
+      "contractId": "media.comic_balloon_patch/1",
+      "slug": "media-comic_balloon_patch.v1",
+      "owner": "morpheus-media",
+      "mutability": "authored",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/media-comic_balloon_patch.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/media-comic_balloon_patch.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/media-comic_balloon_patch.v1.stored.schema.json"
+    },
+    {
+      "contractId": "media.comic_flipbook/1",
+      "slug": "media-comic_flipbook.v1",
+      "owner": "morpheus-media",
+      "mutability": "derived",
+      "supportsDualSchema": true,
+      "schemaFile": "generated/schemas/media-comic_flipbook.v1.schema.json",
+      "workerInputSchemaFile": "generated/schemas/media-comic_flipbook.v1.worker-input.schema.json",
+      "storedSchemaFile": "generated/schemas/media-comic_flipbook.v1.stored.schema.json"
+    },
+    {
+      "contractId": "spatial.engine_capabilities/1",
+      "slug": "spatial-engine_capabilities.v1",
+      "owner": "SpatialLang",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-engine_capabilities.v1.schema.json"
+    },
+    {
+      "contractId": "spatial.world_bundle/2",
+      "slug": "spatial-world_bundle.v2",
+      "owner": "SpatialLang",
+      "mutability": "authored",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-world_bundle.v2.schema.json"
+    },
+    {
+      "contractId": "spatial.scene_request/1",
+      "slug": "spatial-scene_request.v1",
+      "owner": "SpatialLang",
+      "mutability": "derived",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-scene_request.v1.schema.json"
+    },
+    {
+      "contractId": "spatial.check_report/1",
+      "slug": "spatial-check_report.v1",
+      "owner": "SpatialLang",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-check_report.v1.schema.json"
+    },
+    {
+      "contractId": "spatial.capture_request/1",
+      "slug": "spatial-capture_request.v1",
+      "owner": "SpatialLang",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-capture_request.v1.schema.json"
+    },
+    {
+      "contractId": "spatial.capture_receipt/1",
+      "slug": "spatial-capture_receipt.v1",
+      "owner": "SpatialLang",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/spatial-capture_receipt.v1.schema.json"
+    },
+    {
+      "contractId": "studio.session/1",
+      "slug": "studio-session.v1",
+      "owner": "cloud-studio",
+      "mutability": "authored",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/studio-session.v1.schema.json"
+    },
+    {
+      "contractId": "studio.preference/1",
+      "slug": "studio-preference.v1",
+      "owner": "cloud-studio",
+      "mutability": "authored",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/studio-preference.v1.schema.json"
+    },
+    {
+      "contractId": "studio.project_location/1",
+      "slug": "studio-project_location.v1",
+      "owner": "cloud-studio",
+      "mutability": "authored",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/studio-project_location.v1.schema.json"
+    },
+    {
+      "contractId": "studio.user_connection/1",
+      "slug": "studio-user_connection.v1",
+      "owner": "cloud-studio",
+      "mutability": "authored",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/studio-user_connection.v1.schema.json"
+    },
+    {
+      "contractId": "skills.catalog/1",
+      "slug": "skills-catalog.v1",
+      "owner": "morpheus-skills",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/skills-catalog.v1.schema.json"
+    },
+    {
+      "contractId": "skills.release/1",
+      "slug": "skills-release.v1",
+      "owner": "morpheus-skills",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/skills-release.v1.schema.json"
+    },
+    {
+      "contractId": "skills.prompt_template/1",
+      "slug": "skills-prompt_template.v1",
+      "owner": "morpheus-skills",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/skills-prompt_template.v1.schema.json"
+    },
+    {
+      "contractId": "skills.binding/1",
+      "slug": "skills-binding.v1",
+      "owner": "morpheus-skills",
+      "mutability": "static",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/skills-binding.v1.schema.json"
+    }
+  ]
+}

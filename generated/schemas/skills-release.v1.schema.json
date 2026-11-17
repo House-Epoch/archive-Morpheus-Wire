@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/skills-release.v1.schema.json",
+  "title": "skills.release/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "skills.release/1"
+    },
+    "skillId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "releaseDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "concierge",
+        "orchestrator",
+        "worker",
+        "engine"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "superseded",
+        "revoked"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "skillId",
+    "version",
+    "releaseDigest",
+    "role",
+    "status"
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-hook_definition.v1.schema.json",
+  "title": "runtime.hook_definition/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.hook_definition/1"
+    },
+    "hookId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "release": {
+      "type": "string",
+      "minLength": 1
+    },
+    "definitionDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "handlerId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "eventType": {
+      "type": "string",
+      "minLength": 1
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "pre",
+        "post",
+        "on_error"
+      ]
+    },
+    "requirement": {
+      "type": "string",
+      "enum": [
+        "required_guard",
+        "required_prepare",
+        "required_record",
+        "required_delivery",
+        "advisory"
+      ]
+    },
+    "deadlineMs": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contract",
+    "hookId",
+    "release",
+    "definitionDigest",
+    "handlerId",
+    "eventType",
+    "phase",
+    "requirement"
+  ]
+}

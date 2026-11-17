@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_checkpoint.v1.schema.json",
+  "title": "runtime.agent_checkpoint/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_checkpoint/1"
+    },
+    "checkpointId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stepId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attachmentGeneration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "acceptedReceiptRefs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "remainingAttempts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "nextActionCandidates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "checkpointId",
+    "runId",
+    "stepId",
+    "attachmentGeneration",
+    "acceptedReceiptRefs"
+  ]
+}

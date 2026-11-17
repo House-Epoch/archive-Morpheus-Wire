@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/contract-validation-structural.v1.schema.json",
+  "title": "contract.validation.structural/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "contract.validation.structural/1"
+    },
+    "validationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetContract": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "passed": {
+      "type": "boolean"
+    },
+    "blocking": {
+      "type": "boolean",
+      "const": true
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "type": "string",
+            "enum": [
+              "closed_json_schema",
+              "dual_index_entity_or_card_link",
+              "fluid_duration_positive",
+              "contiguous_half_open_intervals",
+              "prompt_economy_5block",
+              "image_over_text_smart_baseline",
+              "banned_render_or_id_leak",
+              "deterministic_5group_slot_order_style_last",
+              "exif1_normalized_canvas",
+              "writer_epoch_fence",
+              "sha256_verified_bytes",
+              "model_registry_pin",
+              "zero_wallet_or_secret_fields"
+            ]
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "jsonPath": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "passed"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "validationId",
+    "targetContract",
+    "targetRevision",
+    "passed",
+    "blocking",
+    "checks"
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-job_receipt.v1.schema.json",
+  "title": "media.job_receipt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.job_receipt/1"
+    },
+    "jobId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "type": "string",
+      "const": "higgsfield"
+    },
+    "modelId": {
+      "type": "string",
+      "enum": [
+        "nano_banana_2_1",
+        "seedance_2_5",
+        "text2speech_v2"
+      ]
+    },
+    "providerJobId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "submitted",
+        "dispatch_uncertain",
+        "completed",
+        "failed",
+        "gave_up"
+      ]
+    },
+    "outputAssetId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "jobId",
+    "provider",
+    "modelId",
+    "status"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_host_capabilities.v1.schema.json",
+  "title": "runtime.agent_host_capabilities/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_host_capabilities/1"
+    },
+    "hostId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "adapterVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "supportsNativeHooks": {
+      "type": "boolean"
+    },
+    "supportsResume": {
+      "type": "boolean"
+    },
+    "supportsSteer": {
+      "type": "boolean"
+    },
+    "maxContextTokens": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contract",
+    "hostId",
+    "adapterVersion",
+    "supportsNativeHooks",
+    "supportsResume",
+    "supportsSteer"
+  ]
+}

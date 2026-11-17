@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-attempt.v1.schema.json",
+  "title": "runtime.attempt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.attempt/1"
+    },
+    "attemptId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stepId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "leaseToken": {
+      "type": "string",
+      "minLength": 1
+    },
+    "leaseExpiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "leased",
+        "running",
+        "succeeded",
+        "failed",
+        "uncertain",
+        "expired"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "attemptId",
+    "stepId",
+    "status"
+  ]
+}

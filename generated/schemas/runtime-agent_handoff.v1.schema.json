@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_handoff.v1.schema.json",
+  "title": "runtime.agent_handoff/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_handoff/1"
+    },
+    "handoffId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checkpointId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fromGeneration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "toGeneration": {
+      "type": "integer",
+      "minimum": 2
+    }
+  },
+  "required": [
+    "contract",
+    "handoffId",
+    "runId",
+    "checkpointId",
+    "fromGeneration",
+    "toGeneration"
+  ]
+}
