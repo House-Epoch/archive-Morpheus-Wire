@@ -1,0 +1,525 @@
+{
+  "version": "opstead.v1",
+  "revision": "1",
+  "owner": "Opstead operational standards",
+  "actors": [
+    "Maomao",
+    "Roxy",
+    "Moxxi",
+    "Claret",
+    "Kimi",
+    "Luna"
+  ],
+  "identities": {
+    "Nik": "owner",
+    "Heartbeat": "service",
+    "unknown": "unknown"
+  },
+  "domains": [
+    "luna",
+    "business",
+    "personal"
+  ],
+  "reference_lifecycles": [
+    "draft",
+    "current",
+    "archived",
+    "unknown",
+    "pending",
+    "not_applicable"
+  ],
+  "task_states": [
+    "open",
+    "in_progress",
+    "blocked",
+    "deferred",
+    "closed",
+    "unknown",
+    "pending",
+    "not_applicable"
+  ],
+  "room_states": [
+    "idle",
+    "running",
+    "pausing",
+    "paused",
+    "concluding",
+    "interrupting",
+    "interrupted",
+    "stopping",
+    "stopped",
+    "unknown"
+  ],
+  "operation_states": [
+    "requested",
+    "accepted",
+    "dispatched",
+    "running",
+    "paused",
+    "interrupting",
+    "stopping",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "unknown"
+  ],
+  "record_required": [
+    "contract",
+    "id",
+    "kind",
+    "scope",
+    "title",
+    "source",
+    "actor",
+    "created_by",
+    "created_at",
+    "changed_by",
+    "changed_at",
+    "lifecycle"
+  ],
+  "operation_required": [
+    "id",
+    "contract",
+    "actor",
+    "actor_instance",
+    "activity",
+    "scope",
+    "outcome",
+    "causation",
+    "state"
+  ],
+  "unknown_source_kinds": [
+    "knowledge",
+    "capability",
+    "room",
+    "message",
+    "legacy_history"
+  ],
+  "records": {
+    "actor": {
+      "owner": "profile catalog",
+      "required": []
+    },
+    "profile": {
+      "owner": "profile catalog",
+      "required": [
+        "profile_revision"
+      ]
+    },
+    "connector": {
+      "owner": "connector registry",
+      "required": [
+        "connector_ref",
+        "capabilities"
+      ]
+    },
+    "execution_policy": {
+      "owner": "policy registry",
+      "required": [
+        "policy"
+      ]
+    },
+    "namespace": {
+      "owner": "owning domain",
+      "required": []
+    },
+    "work": {
+      "owner": "Beads",
+      "required": [
+        "bead_ref"
+      ]
+    },
+    "work_context": {
+      "owner": "Opstead",
+      "required": [
+        "namespace_ref",
+        "work_ref",
+        "bead_ref",
+        "actor_instance",
+        "plan_ref",
+        "plan_revision"
+      ]
+    },
+    "plan": {
+      "owner": "Pluto Note or declared source plan",
+      "required": []
+    },
+    "plan_card": {
+      "owner": "owning plan",
+      "required": [
+        "plan_ref",
+        "plan_revision"
+      ]
+    },
+    "room": {
+      "owner": "Opstead purpose; Callmesh execution",
+      "required": [
+        "room_type",
+        "lead",
+        "execution_policy_ref",
+        "execution_policy_revision"
+      ]
+    },
+    "topic": {
+      "owner": "owning room",
+      "required": [
+        "room_ref",
+        "goal_revision"
+      ]
+    },
+    "message": {
+      "owner": "Callmesh conversation",
+      "required": [
+        "room_ref",
+        "original_text",
+        "author",
+        "sequence",
+        "delivery_state",
+        "interface_provenance"
+      ]
+    },
+    "control": {
+      "owner": "Callmesh kernel",
+      "required": [
+        "operation_ref",
+        "requested_state",
+        "observed_state",
+        "generation",
+        "interface_provenance"
+      ]
+    },
+    "operation": {
+      "owner": "Callmesh kernel",
+      "required": [
+        "operation_ref",
+        "actor_instance",
+        "activity",
+        "outcome",
+        "causation"
+      ]
+    },
+    "execution": {
+      "owner": "Callmesh kernel",
+      "required": [
+        "operation_ref",
+        "actor_instance",
+        "connector_ref",
+        "model_profile_ref",
+        "effort",
+        "execution_policy_ref",
+        "execution_policy_revision",
+        "execution_policy",
+        "execution_state"
+      ]
+    },
+    "receipt": {
+      "owner": "Callmesh kernel",
+      "required": [
+        "operation_ref",
+        "outcome",
+        "causation",
+        "evidence"
+      ]
+    },
+    "event": {
+      "owner": "source component",
+      "required": [
+        "operation_ref",
+        "sequence",
+        "cursor",
+        "evidence"
+      ]
+    },
+    "knowledge": {
+      "owner": "owning domain",
+      "required": []
+    },
+    "decision": {
+      "owner": "owning domain",
+      "required": [
+        "author",
+        "evidence"
+      ]
+    },
+    "capability": {
+      "owner": "capability catalog",
+      "required": []
+    },
+    "context_manifest": {
+      "owner": "Opstead projection",
+      "required": [
+        "freshness",
+        "coverage",
+        "cursor"
+      ]
+    },
+    "review": {
+      "owner": "reviewing actor",
+      "required": [
+        "finding",
+        "evidence",
+        "acceptance_test"
+      ]
+    },
+    "review_hold": {
+      "owner": "Opstead coordination",
+      "required": [
+        "target_ref",
+        "reason",
+        "release_condition",
+        "affected_dependants"
+      ]
+    },
+    "report": {
+      "owner": "owning room or domain",
+      "required": [
+        "evidence",
+        "coverage"
+      ]
+    },
+    "plan_sync": {
+      "owner": "Pluto adapter",
+      "required": [
+        "plan_ref",
+        "base_revision",
+        "source_revision",
+        "sync_state"
+      ]
+    },
+    "legacy_history": {
+      "owner": "immutable legacy source",
+      "required": [
+        "legacy_ref",
+        "evidence"
+      ]
+    }
+  },
+  "operations": {
+    "enter": {
+      "owner": "Opstead",
+      "required": [],
+      "namespace": false
+    },
+    "context.read": {
+      "owner": "Opstead",
+      "required": [],
+      "namespace": false
+    },
+    "records.read": {
+      "owner": "Opstead",
+      "required": [],
+      "namespace": false
+    },
+    "work.start": {
+      "owner": "Beads",
+      "required": [
+        "idempotency_key",
+        "title"
+      ],
+      "namespace": true
+    },
+    "work.update": {
+      "owner": "Beads",
+      "required": [
+        "bead_ref"
+      ],
+      "namespace": true
+    },
+    "work.finish": {
+      "owner": "Beads",
+      "required": [
+        "bead_ref"
+      ],
+      "namespace": true
+    },
+    "room.open": {
+      "owner": "Callmesh",
+      "required": [
+        "work_ref",
+        "interface_provenance",
+        "connector_ref",
+        "model_profile_ref",
+        "effort",
+        "execution_policy_ref",
+        "execution_policy_revision"
+      ],
+      "namespace": true
+    },
+    "room.send": {
+      "owner": "Callmesh",
+      "required": [
+        "room_ref",
+        "interface_provenance"
+      ],
+      "namespace": false
+    },
+    "room.control": {
+      "owner": "Callmesh",
+      "required": [
+        "room_ref",
+        "interface_provenance"
+      ],
+      "namespace": false
+    },
+    "room.conclude": {
+      "owner": "Callmesh",
+      "required": [
+        "room_ref",
+        "interface_provenance",
+        "expected_generation"
+      ],
+      "namespace": false
+    },
+    "room.direction": {
+      "owner": "Opstead purpose",
+      "required": [
+        "room_ref",
+        "base_revision",
+        "interface_provenance"
+      ],
+      "namespace": false
+    },
+    "application.control": {
+      "owner": "Callmesh",
+      "required": [
+        "application_ref",
+        "interface_provenance"
+      ],
+      "namespace": false
+    },
+    "execution.start": {
+      "owner": "Callmesh",
+      "required": [
+        "bead_ref",
+        "connector_ref",
+        "model_profile_ref",
+        "effort",
+        "execution_policy_ref",
+        "execution_policy_revision"
+      ],
+      "namespace": true
+    },
+    "execution.reconcile": {
+      "owner": "Callmesh",
+      "required": [
+        "execution_ref",
+        "evidence"
+      ],
+      "namespace": false
+    },
+    "plan.write": {
+      "owner": "Pluto or declared plan owner",
+      "required": [
+        "base_revision"
+      ],
+      "namespace": true
+    },
+    "knowledge.propose": {
+      "owner": "owning domain",
+      "required": [
+        "work_ref",
+        "source_revision"
+      ],
+      "namespace": true
+    },
+    "knowledge.select": {
+      "owner": "owning domain",
+      "required": [
+        "work_ref",
+        "source_revision",
+        "evidence"
+      ],
+      "namespace": true
+    },
+    "capability.evaluate": {
+      "owner": "capability catalog",
+      "required": [
+        "work_ref",
+        "evidence"
+      ],
+      "namespace": true
+    },
+    "review.hold": {
+      "owner": "Opstead",
+      "required": [
+        "target_ref",
+        "reason"
+      ],
+      "namespace": false
+    },
+    "review.release": {
+      "owner": "Opstead",
+      "required": [
+        "target_ref",
+        "evidence"
+      ],
+      "namespace": false
+    },
+    "graph.rebuild": {
+      "owner": "Graphify adapter",
+      "required": [
+        "work_ref"
+      ],
+      "namespace": true
+    },
+    "room.member.add": {
+      "owner": "Callmesh",
+      "required": [
+        "room_ref",
+        "interface_provenance",
+        "expected_generation"
+      ],
+      "namespace": false
+    }
+  },
+  "reference_fields": [
+    "namespace_ref",
+    "plan_ref",
+    "plan_revision",
+    "project_ref",
+    "work_ref",
+    "bead_ref",
+    "actor_instance",
+    "connector_ref",
+    "model_profile_ref",
+    "connector_revision",
+    "model_profile_revision",
+    "execution_policy_ref",
+    "execution_policy_revision",
+    "room_ref",
+    "topic_ref",
+    "operation_ref",
+    "execution_ref",
+    "target_ref",
+    "application_ref",
+    "legacy_ref",
+    "source_revision",
+    "base_revision",
+    "profile_revision"
+  ],
+  "execution_context_required": [
+    "contract",
+    "scope",
+    "namespace_ref",
+    "plan_ref",
+    "plan_revision",
+    "bead_ref",
+    "work_ref",
+    "actor",
+    "actor_instance",
+    "connector_ref",
+    "model_profile_ref",
+    "connector_revision",
+    "model_profile_revision",
+    "effort",
+    "execution_policy_ref",
+    "execution_policy_revision",
+    "causation"
+  ],
+  "mapping": {
+    "engine": "CamelCase at Callmesh wire; adapters preserve canonical snake_case envelope under opstead.",
+    "missing_optional_policy": "not_requested",
+    "legacy_unknown": "Only explicit legacy/knowledge sources may use unknown authors and times.",
+    "provenance": "Validation is structural. The trusted receiving boundary verifies source proof; labels confer no authority."
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "kind": "exhaustive_8flag_policy_model",
+  "status": "pass",
+  "flagNames": [
+    "CANDIDATE_ENGINE_ENABLED",
+    "DARK_LAUNCH",
+    "STORY_ATOM_TWO_STEP_ENABLED",
+    "CALLMESH_ENGINE_ENABLED",
+    "AGENT_SESSION_EXECUTION_ENABLED",
+    "CANDIDATE_PREVIEW_ENABLED",
+    "SHADOW_REPLAY_ENABLED",
+    "CANDIDATE_EMERGENCY_STOP"
+  ],
+  "executionModes": [
+    "offline",
+    "preview",
+    "shadow",
+    "authoritative"
+  ],
+  "freshnessLeaseMs": 2000,
+  "createdAtUtc": "2026-11-17T13:51:21.207Z",
+  "engineSha256": "1c71d1c9dea0c83984dfb13e60a826d652156c4eecab3a4d6a49431d8ef3cde1",
+  "checkerSha256": "ebe570eddad7321a06c560cd3abf12b2a9033590ea48f70cc57882fde7e02655",
+  "coverage": {
+    "flagStatesChecked": 256,
+    "truthTableRows": 1024,
+    "exhaustiveContextCases": 65536,
+    "transitionInvariantsChecked": 16384,
+    "namedScenarios": 6
+  },
+  "notProven": [
+    "production database concurrency without DB conformance suite",
+    "live external Higgsfield provider spend",
+    "distributed multi-host clock sync beyond local 2000ms lease"
+  ],
+  "scenarios": [
+    {
+      "name": "defaults deny all candidate effects",
+      "status": "pass"
+    },
+    {
+      "name": "2000ms lease boundary: age 2000ms passes, age 2001ms fails closed",
+      "status": "pass"
+    },
+    {
+      "name": "missing or non-boolean flags fail closed with explicit denialCode",
+      "status": "pass"
+    },
+    {
+      "name": "contradictory storeClass/transport in isolated mode fails closed",
+      "status": "pass"
+    },
+    {
+      "name": "tampered policyDigest fails closed with policy_digest_mismatch",
+      "status": "pass"
+    },
+    {
+      "name": "current lane delegates unchanged across all flag states",
+      "status": "pass"
+    }
+  ]
+}
