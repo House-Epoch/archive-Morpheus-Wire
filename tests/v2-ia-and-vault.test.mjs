@@ -30,10 +30,11 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = path.resolve(__dirname, '..');
+const STORY_ATOM_ROOT = fs.existsSync(path.resolve(STUDIO_ROOT, '..', 'story-atom'))
+  ? path.resolve(STUDIO_ROOT, '..', 'story-atom')
+  : path.resolve(STUDIO_ROOT, '..', 'morpheus-v2-story-atom');
 const STORY_ATOM_NARRATIVE_LENS = path.resolve(
-  STUDIO_ROOT,
-  '..',
-  'morpheus-v2-story-atom',
+  STORY_ATOM_ROOT,
   'display',
   'graph-navigator',
   'src',

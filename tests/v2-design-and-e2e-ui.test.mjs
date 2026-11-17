@@ -25,7 +25,9 @@ const { chromium } = require('playwright');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(STUDIO_ROOT, 'dist');
-const STORY_ATOM_ROOT = path.resolve(STUDIO_ROOT, '..', 'morpheus-v2-story-atom');
+const STORY_ATOM_ROOT = fs.existsSync(path.resolve(STUDIO_ROOT, '..', 'story-atom'))
+  ? path.resolve(STUDIO_ROOT, '..', 'story-atom')
+  : path.resolve(STUDIO_ROOT, '..', 'morpheus-v2-story-atom');
 const NAV_DIST_DIR = path.join(STORY_ATOM_ROOT, 'dist', 'navigator');
 const SV_DIST_DIR = path.join(STORY_ATOM_ROOT, 'display', 'source-view', 'dist');
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
