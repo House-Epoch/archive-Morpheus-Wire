@@ -64,9 +64,15 @@ function startFakeHiggsfieldServer() {
     submits: [],
     polls: [],
     downloads: [],
+    estimates: [],
+    uploads: [],
+    uploadPutHeadersSeen: [],
+    mcpHeadersSeen: [],
     jobsByProviderId: new Map(),
     jobsByRequestId: new Map(),
     nextSubmitMode: 'normal', // 'normal' | 'accept_then_drop_500' | 'fail_on_poll'
+    simulateRestModelNotFound: false,
+    sseMode: false,
     authHeadersSeen: [],
     outputBytes: Buffer.from('FAKE_HIGGSFIELD_PNG_BYTES_V2'),
     outputMime: 'image/png',
@@ -76,7 +82,17 @@ function startFakeHiggsfieldServer() {
     const url = new URL(req.url, 'http://127.0.0.1');
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const rawBody = Buffer.concat(chunks).toString('utf8');
+    const rawBuf = Buffer.concat(chunks);
+    const rawBody = rawBuf.toString('utf8');
+
+    if (req.method === 'PUT' && url.pathname.startsWith('/presigned-upload/')) {
+      state.uploadPutHeadersSeen.push({ ...req.headers });
+      state.uploads.push({ path: url.pathname, bytes: rawBuf, contentType: req.headers['content-type'] });
+      res.writeHead(200);
+      res.end();
+      return;
+    }
+
     const body = rawBody ? JSON.parse(rawBody) : null;
 
     if (req.method === 'GET' && url.pathname === '/outputs/result.bin') {
@@ -94,12 +110,42 @@ function startFakeHiggsfieldServer() {
       return;
     }
 
-    // Platform API: submit
+    // Platform API: generate-upload-url
+    if (req.method === 'POST' && url.pathname === '/files/generate-upload-url') {
+      const id = crypto.randomUUID().slice(0, 8);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        upload_url: `${state.baseUrl}/presigned-upload/${id}`,
+        public_url: `${state.baseUrl}/public-files/${id}`,
+        upload_headers: {
+          'x-custom-upload': 'ok',
+          Authorization: 'Bearer must_not_forward',
+        },
+      }));
+      return;
+    }
+
+    // Platform API: estimate
+    if (req.method === 'POST' && url.pathname.startsWith('/estimate/')) {
+      state.estimates.push({ path: url.pathname, body });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ credits: 12, endpoint: url.pathname.replace(/^\/estimate\//, '') }));
+      return;
+    }
+
+    // Platform API: submit (including explicit diagnostic marketing-studio/image/flare)
     if (req.method === 'POST' && (
       url.pathname.startsWith('/google/') ||
       url.pathname.startsWith('/bytedance/') ||
-      url.pathname.startsWith('/elevenlabs/')
+      url.pathname.startsWith('/elevenlabs/') ||
+      url.pathname.startsWith('/marketing-studio/')
     )) {
+      if (state.simulateRestModelNotFound && (url.pathname.startsWith('/google/') || url.pathname.startsWith('/elevenlabs/'))) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ detail: 'model_not_found' }));
+        return;
+      }
+
       const idempotencyKey = req.headers['idempotency-key'] || crypto.randomUUID();
       state.submits.push({ path: url.pathname, idempotencyKey, body, authType: auth.split(' ')[0] });
       const providerJobId = `job_${crypto.randomUUID().slice(0, 12)}`;
@@ -172,21 +218,44 @@ function startFakeHiggsfieldServer() {
 
     // Connector MCP endpoint
     if (req.method === 'POST' && url.pathname === '/mcp') {
+      state.mcpHeadersSeen.push({
+        accept: req.headers.accept,
+        protocolVersion: req.headers['mcp-protocol-version'],
+      });
       const toolName = body?.params?.name;
       const args = body?.params?.arguments ?? {};
-      if (toolName === 'generate_image' || toolName === 'generate_video' || toolName === 'text2speech_v2') {
+      const sendMcp = (rpcPayload) => {
+        if (state.sseMode) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.end(`event: message\ndata: ${JSON.stringify(rpcPayload)}\n\n`);
+        } else {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(rpcPayload));
+        }
+      };
+
+      if (toolName === 'media_import_url') {
+        state.submits.push({ path: `/mcp/${toolName}`, body: args, authType: auth.split(' ')[0] });
+        sendMcp({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: { content: [{ type: 'text', text: JSON.stringify({ media_id: 'hfp_0123456789abcdef0123456789abcdef', type: args.type || 'image' }) }] },
+        });
+        return;
+      }
+
+      if (toolName === 'generate_image' || toolName === 'generate_video' || toolName === 'generate_audio') {
         const rid = args.request_id || crypto.randomUUID();
         const providerJobId = `mcpjob_${crypto.randomUUID().slice(0, 10)}`;
         state.submits.push({ path: `/mcp/${toolName}`, idempotencyKey: rid, body: args.params, authType: auth.split(' ')[0] });
         const rec = { request_id: providerJobId, idempotency_key: rid, status: 'in_progress', error: null };
         state.jobsByProviderId.set(providerJobId, rec);
         state.jobsByRequestId.set(rid, rec);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
+        sendMcp({
           jsonrpc: '2.0',
           id: body.id,
           result: { content: [{ type: 'text', text: JSON.stringify({ job_id: providerJobId, status: 'queued' }) }] },
-        }));
+        });
         return;
       }
       if (toolName === 'jobs_wait') {
@@ -204,12 +273,11 @@ function startFakeHiggsfieldServer() {
               }],
             }
           : { jobs: [{ index: 0, job_id: j.job_id, status: 'not_found' }] };
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
+        sendMcp({
           jsonrpc: '2.0',
           id: body.id,
           result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },
-        }));
+        });
         return;
       }
     }
@@ -664,6 +732,174 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     const serialized = JSON.stringify({ imgSub, vidSub, ttsSub, logs });
     assert.doesNotMatch(serialized, /hf_test_secret_user_a_9988|oauth_connector_token_user_a_7766/);
     assert.equal(scanForForbiddenByoOrWalletFields({ imgSub, vidSub, ttsSub, logs }).valid, true);
+  });
+
+  it('enforces Higgsfield two-surface wire contracts: SSE MCP generate_audio/media_import_url, additionalProperties-clean Seedance REST, uploadMedia, 404->connector, estimateEndpoint & submitRestDiagnosticImage', async () => {
+    const resolveCredential = createVaultCredentialResolver({ sql, masterKey: MASTER_KEY_HEX });
+    const provider = createHiggsfieldProviderPort({
+      resolveCredential,
+      apiBaseUrl: fakeHf.baseUrl,
+      connectorMcpUrl: fakeHf.mcpUrl,
+    });
+
+    // 1. SSE MCP Connector: generate_audio for text2speech_v2 + required MCP headers + media_import_url
+    fakeHf.state.sseMode = true;
+    const prevMcpHeadersLen = fakeHf.state.mcpHeadersSeen.length;
+    const mcpTts = await provider.submitJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_connector' },
+      requestId: `req_mcp_tts_${TEST_PREFIX}`,
+      modelId: 'text2speech_v2',
+      kind: 'tts',
+      payload: { text: 'Hold the gate until dawn.', voice_id: 'narrator_warm' },
+    });
+    assert.equal(mcpTts.status, 'submitted');
+    const lastMcpSubmit = fakeHf.state.submits.at(-1);
+    assert.equal(lastMcpSubmit.path, '/mcp/generate_audio');
+    assert.equal(lastMcpSubmit.body.model, 'text2speech_v2');
+    assert.equal(lastMcpSubmit.body.variant, 'elevenlabs');
+    assert.equal(lastMcpSubmit.body.voice_type, 'preset');
+    assert.equal(fakeHf.state.mcpHeadersSeen.length, prevMcpHeadersLen + 1);
+    assert.equal(fakeHf.state.mcpHeadersSeen.at(-1).accept, 'application/json, text/event-stream');
+    assert.equal(fakeHf.state.mcpHeadersSeen.at(-1).protocolVersion, '2025-06-18');
+
+    // Poll SSE jobs_wait
+    fakeHf.state.jobsByProviderId.get(mcpTts.providerJobId).status = 'completed';
+    const mcpPoll = await provider.pollJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_connector' },
+      providerJobId: mcpTts.providerJobId,
+    });
+    assert.equal(mcpPoll.status, 'completed');
+    assert.equal(mcpPoll.terminal, true);
+
+    // Connector media_import_url
+    const impRes = await provider.importMediaUrl({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_connector' },
+      url: 'https://assets.example.com/char_ref.png',
+      type: 'image',
+    });
+    assert.equal(impRes.status, 'imported');
+    assert.match(impRes.mediaId, /^hfp_/);
+    fakeHf.state.sseMode = false;
+
+    // 2. REST uploadMedia strips Authorization on presigned PUT
+    const upRes = await provider.uploadMedia({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      bytes: Buffer.from('PNG_UPLOAD_BYTES'),
+      contentType: 'image/png',
+    });
+    assert.match(upRes.public_url, /\/public-files\//);
+    assert.equal(upRes.content_type, 'image/png');
+    assert.equal(upRes.size, 16);
+    assert.equal(fakeHf.state.uploadPutHeadersSeen.at(-1).authorization, undefined);
+    assert.equal(fakeHf.state.uploadPutHeadersSeen.at(-1)['x-custom-upload'], 'ok');
+
+    // 3. Seedance 2.5 REST reference-to-video enforces additionalProperties: false (no model, no audio_references)
+    const restSeedanceRef = await provider.submitJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      requestId: `req_rest_vid_ref_${TEST_PREFIX}`,
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      payload: {
+        prompt: 'Camera pushes in through rain',
+        duration: 4,
+        resolution: '480p',
+        aspect_ratio: '16:9',
+        bitrate_mode: 'standard',
+        generate_audio: true,
+        image_references: [upRes.public_url],
+        audio_references: ['https://signed.local/voice.wav'],
+      },
+    });
+    assert.equal(restSeedanceRef.status, 'submitted');
+    const refSubmit = fakeHf.state.submits.at(-1);
+    assert.equal(refSubmit.path, '/bytedance/seedance-2.5/reference-to-video');
+    assert.equal(refSubmit.body.model, undefined);
+    assert.equal(refSubmit.body.audio_references, undefined);
+    assert.deepEqual(refSubmit.body.image_urls, [upRes.public_url]);
+    assert.deepEqual(refSubmit.body.audio_urls, ['https://signed.local/voice.wav']);
+    assert.deepEqual(
+      Object.keys(refSubmit.body).sort(),
+      ['aspect_ratio', 'audio_urls', 'bitrate_mode', 'duration', 'generate_audio', 'image_urls', 'prompt', 'resolution'],
+    );
+
+    // Zero references -> routes to text-to-video
+    const restSeedanceT2v = await provider.submitJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      requestId: `req_rest_vid_t2v_${TEST_PREFIX}`,
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      payload: {
+        prompt: 'Wide establishing harbor shot at sunrise',
+        duration: 4,
+        resolution: '480p',
+      },
+    });
+    assert.equal(restSeedanceT2v.status, 'submitted');
+    const t2vSubmit = fakeHf.state.submits.at(-1);
+    assert.equal(t2vSubmit.path, '/bytedance/seedance-2.5/text-to-video');
+    assert.equal(t2vSubmit.body.model, undefined);
+
+    // 4. 404 model_not_found on REST nano_banana_2_1 & text2speech_v2 -> model_requires_higgsfield_connector (no silent substitution!)
+    fakeHf.state.simulateRestModelNotFound = true;
+    const rejNano = await provider.submitJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      requestId: `req_404_nano_${TEST_PREFIX}`,
+      modelId: 'nano_banana_2_1',
+      kind: 'image',
+      payload: { prompt: 'Portrait test' },
+    });
+    assert.equal(rejNano.status, 'rejected');
+    assert.equal(rejNano.code, 'model_requires_higgsfield_connector');
+    assert.equal(rejNano.retryable, false);
+
+    const rejTts = await provider.submitJob({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      requestId: `req_404_tts_${TEST_PREFIX}`,
+      modelId: 'text2speech_v2',
+      kind: 'tts',
+      payload: { text: 'Test line' },
+    });
+    assert.equal(rejTts.status, 'rejected');
+    assert.equal(rejTts.code, 'model_requires_higgsfield_connector');
+    assert.equal(rejTts.retryable, false);
+    fakeHf.state.simulateRestModelNotFound = false;
+
+    // 5. estimateEndpoint + submitRestDiagnosticImage (no model field, enhance_prompt: false)
+    const est = await provider.estimateEndpoint({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      endpoint: 'bytedance/seedance-2.5/reference-to-video',
+      body: { duration: 4, resolution: '480p' },
+    });
+    assert.equal(est.ok, true);
+    assert.equal(est.data.credits, 12);
+
+    const diagImg = await provider.submitRestDiagnosticImage({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_api_key' },
+      requestId: `req_diag_${TEST_PREFIX}`,
+      body: {
+        prompt: 'Character turnaround sheet',
+        resolution: '1k',
+        aspect_ratio: '16:9',
+        quality: 'low',
+        image_urls: [upRes.public_url],
+      },
+    });
+    assert.equal(diagImg.status, 'submitted');
+    const diagSubmit = fakeHf.state.submits.at(-1);
+    assert.equal(diagSubmit.path, '/marketing-studio/image/flare');
+    assert.equal(diagSubmit.body.model, undefined);
+    assert.equal(diagSubmit.body.enhance_prompt, false);
+    assert.deepEqual(diagSubmit.body.image_urls, [upRes.public_url]);
   });
 
   it('T22: split queue collects in-flight jobs while allowNewDispatch=false pauses new submits', async () => {
