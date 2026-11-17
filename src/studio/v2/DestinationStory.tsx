@@ -13,6 +13,7 @@ type Props = {
   onSelectTp: (tpId: string) => void;
   onPatchTimePoint: (cmd: PatchTimePointPayload) => Promise<void>;
   onGenerateAudioFirst: (tpId: string) => Promise<void>;
+  onUploadSuppliedAudio?: (payload: { tpId: string; fileName: string; contentBase64: string }) => Promise<void>;
 };
 
 export function DestinationStory({
@@ -26,6 +27,7 @@ export function DestinationStory({
   onSelectTp,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onUploadSuppliedAudio,
 }: Props) {
   const [scriptDraft, setScriptDraft] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -171,6 +173,44 @@ export function DestinationStory({
         onPatchTimePoint={onPatchTimePoint}
         onGenerateAudioFirst={onGenerateAudioFirst}
       />
+
+      {onUploadSuppliedAudio && timePoints.length > 0 ? (
+        <label
+          style={{
+            display: 'grid',
+            gap: 6,
+            padding: 10,
+            borderRadius: 8,
+            background: '#0f1529',
+            border: '1px solid rgba(155, 170, 255, 0.2)',
+            fontSize: 12,
+            color: '#b9c6ff',
+          }}
+        >
+          <span>Upload Supplied Audio Master (.wav / .mp3) for {selectedShotId ?? timePoints[0].tp_id}</span>
+          <input
+            type="file"
+            accept=".wav,.mp3,.m4a,audio/*"
+            data-testid="story-supplied-audio-file"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              void file.arrayBuffer().then(async (buf) => {
+                const bytes = new Uint8Array(buf);
+                let bin = '';
+                for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+                await onUploadSuppliedAudio({
+                  tpId: selectedShotId ?? timePoints[0].tp_id,
+                  fileName: file.name,
+                  contentBase64: btoa(bin),
+                });
+                setStatusMsg(`Anchored supplied audio ${file.name}`);
+              }).catch((err) => setErrMsg(err instanceof Error ? err.message : 'Supplied audio upload failed'));
+            }}
+          />
+        </label>
+      ) : null}
 
       {timePoints.length > 0 ? (
         <ul

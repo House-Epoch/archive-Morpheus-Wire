@@ -139,7 +139,8 @@ export type V2ProjectOverview = {
   name: string;
   outputs: Array<{ id: string; name: string; output: string; aspect_ratio?: string }>;
   queue: GuidedHarnessQueue;
-  spend: SpendLedger;
+  spend: SpendLedger & { credits_by_provider?: { higgsfield: number } };
+  connected_providers?: { anthropic: boolean; openai: boolean; higgsfield: boolean };
   story: {
     source_name: string | null;
     source_format: string | null;
@@ -174,7 +175,7 @@ export type V2ProjectOverview = {
     video_quality_table: VideoQualityRow[];
     continuity_mode: string;
     shot_packets: ShotPacketV2[];
-    generations: Array<{ generation_id: string; kind: string; dry_run: boolean; url: string; created_at: string }>;
+    generations: Array<{ generation_id: string; kind: string; dry_run: boolean; mimeType?: string; model_or_endpoint?: string; url: string; created_at: string }>;
     balloon_patches: ComicBalloonPatchItem[];
     flipbook: ComicFlipbookData | null;
   };
@@ -223,16 +224,30 @@ export const uploadStoryIntake = (
     { method: 'POST', body: JSON.stringify(payload) },
   );
 
-export const runStoryComprehend = (token: string, projectId: string) =>
+export const runStoryComprehend = (
+  token: string,
+  projectId: string,
+  opts?: { live?: boolean; mode?: string; maxTimePoints?: number; excerptText?: string },
+) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/comprehend`, {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify(opts || {}),
   });
 
-export const generateAudioFirstForTp = (token: string, projectId: string, tpId: string) =>
+export const generateAudioFirstForTp = (token: string, projectId: string, tpId: string, opts?: { live?: boolean }) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/audio-first`, {
     method: 'POST',
-    body: JSON.stringify({ tpId }),
+    body: JSON.stringify({ tpId, ...(opts || {}) }),
+  });
+
+export const uploadSuppliedAudioForTp = (
+  token: string,
+  projectId: string,
+  payload: { tpId: string; fileName: string; contentBase64: string },
+) =>
+  studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/supplied-audio`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 
 export const buildSpatialPrevis = (token: string, projectId: string) =>
@@ -312,7 +327,16 @@ export const compileShotPacketApi = (
 export const dispatchGenerationApi = (
   token: string,
   projectId: string,
-  payload: { kind: 'image' | 'storyboard' | 'video'; dryRun?: boolean; approvalToken?: string | null },
+  payload: {
+    kind: 'image' | 'storyboard' | 'video' | 'comic_page';
+    dryRun?: boolean;
+    live?: boolean;
+    modelId?: string;
+    aspectRatio?: string;
+    resolution?: string;
+    quality?: string;
+    approvalToken?: string | null;
+  },
 ) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/production/generate`, {
     method: 'POST',

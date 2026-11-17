@@ -118,7 +118,7 @@ function buildMinimalDocxBuffer(textContent) {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-async function startColdStudioServer() {
+async function startColdStudioServer({ disablePg = false } = {}) {
   const port = 4300 + Math.floor(Math.random() * 500);
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-cold-studio-'));
 
@@ -131,6 +131,7 @@ async function startColdStudioServer() {
       STUDIO_COLD_LOCAL: '1',
       STUDIO_DEV_NO_AUTH: '1',
       STUDIO_STORE: 'file',
+      ...(disablePg ? { MORPHEUS_LOCAL_PG_URL: 'off', LOCAL_DATABASE_URL: 'off' } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -236,7 +237,95 @@ test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Int
     assert.equal(capFail.status, 402);
     const capBody = await capFail.json();
     assert.equal(capBody.error, 'budget_cap_exceeded');
+
+    // 6. Model connector gate: nano_banana_2_1 without higgsfield_connector fails closed
+    const nanoRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/production/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'image', modelId: 'nano_banana_2_1', dryRun: true }),
+    });
+    assert.equal(nanoRes.status, 422);
+    const nanoBody = await nanoRes.json();
+    assert.equal(nanoBody.error, 'model_requires_higgsfield_connector');
+
+    // 7. Spatial layout failure matrix (within cycle, asymmetric opening, renderedProbe < 60%)
+    const spBuildRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/build`, { method: 'POST' });
+    assert.equal(spBuildRes.status, 200);
+    const cycRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/patch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ injectWithinCycle: true }),
+    });
+    assert.equal(cycRes.status, 422);
+    const asymRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/patch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ injectAsymmetricOpening: true }),
+    });
+    assert.equal(asymRes.status, 422);
+    const badCheckRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ renderedProbe: { subjectInFramePct: 35, deadFrames: 2 } }),
+    });
+    assert.equal(badCheckRes.status, 200);
+    const badCheck = await badCheckRes.json();
+    assert.equal(badCheck.passed, false);
+    assert.equal(badCheck.rendered.subjectInFramePct, 35);
+    assert.equal(badCheck.rendered.deadFrames, 2);
+
+    // 8. Comic balloon patch verifies outside_changed_pixels === 0 & supplied audio anchors flipbook
+    const compRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/story/comprehend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'deterministic' }),
+    });
+    assert.equal(compRes.status, 200);
+
+    // Minimal valid 0.5s silent 8kHz mono PCM WAV buffer
+    const sr = 8000;
+    const numSamples = 4000;
+    const wavBuf = Buffer.alloc(44 + numSamples * 2);
+    wavBuf.write('RIFF', 0);
+    wavBuf.writeUInt32LE(36 + numSamples * 2, 4);
+    wavBuf.write('WAVEfmt ', 8);
+    wavBuf.writeUInt32LE(16, 16);
+    wavBuf.writeUInt16LE(1, 20);
+    wavBuf.writeUInt16LE(1, 22);
+    wavBuf.writeUInt32LE(sr, 24);
+    wavBuf.writeUInt32LE(sr * 2, 28);
+    wavBuf.writeUInt16LE(2, 32);
+    wavBuf.writeUInt16LE(16, 34);
+    wavBuf.write('data', 36);
+    wavBuf.writeUInt32LE(numSamples * 2, 40);
+
+    const supAudioRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/story/supplied-audio`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tpId: 'tp_0001', fileName: 'spoken_sample.wav', contentBase64: wavBuf.toString('base64') }),
+    });
+    assert.equal(supAudioRes.status, 200);
+    const supAudio = await supAudioRes.json();
+    assert.equal(supAudio.timePoint.timeAnchorMode, 'supplied_audio');
+    assert.equal(supAudio.timePoint.anchor_source, 'supplied_audio');
+
+    const patchRes = await fetch(`${srv.origin}/studio-api/v2/media/comic-balloon-patch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projectId: made.project_id,
+        page_shot_id: 'page_1',
+        patch_id: 'patch_zero_spill',
+        balloon_bbox: { unit: 'normalized', x: 0.1, y: 0.08, width: 0.45, height: 0.14 },
+        normalized_text: 'Zero spill test',
+      }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patchBody = await patchRes.json();
+    assert.equal(patchBody.outside_changed_pixels, 0);
+    assert.ok(patchBody.inside_changed_pixels > 0);
   } finally {
+    await fetch(`${srv.origin}/studio-api/v2/connections/anthropic_api_key`, { method: 'DELETE' }).catch(() => {});
     await srv.stop();
   }
 });
@@ -245,7 +334,7 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
   assert.equal(fs.existsSync(EDGE_PATH), true, `Expected Edge at ${EDGE_PATH}`);
   assert.equal(fs.existsSync(path.join(STUDIO_ROOT, 'dist', 'index.html')), true, 'Run npm run build before E2E');
 
-  const srv = await startColdStudioServer();
+  const srv = await startColdStudioServer({ disablePg: true });
   const browser = await chromium.launch({
     executablePath: EDGE_PATH,
     headless: true,

@@ -99,6 +99,7 @@ type Props = {
   busyAction?: string | null;
   onPatchTimePoint?: (cmd: PatchTimePointPayload) => void | Promise<void>;
   onGenerateAudioFirst?: (tpId: string) => void | Promise<void>;
+  onUploadSuppliedAudio?: (payload: { tpId: string; fileName: string; contentBase64: string }) => Promise<void>;
   onSaveBalloonPatch?: (patch: ComicBalloonPatchItem) => void | Promise<void>;
   onApplyAlertPatch?: (patch: ConflictSuggestedPatch, alert: ConflictAlertItem) => void | Promise<void>;
   onSynthesizeStarterCards?: () => Promise<void>;
@@ -113,7 +114,7 @@ type Props = {
   onValidateCards?: () => Promise<void>;
   onApproveVideoGate?: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
   onCompileShot?: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
-  onDispatchGenerate?: (payload: { kind: 'image' | 'storyboard' | 'video'; dryRun: boolean; approvalToken?: string | null }) => Promise<void>;
+  onDispatchGenerate?: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; approvalToken?: string | null }) => Promise<void>;
   onBuildFlipbook?: () => Promise<void>;
   onRefreshScorecard?: () => Promise<void>;
   onAsk?: (text: string) => void;
@@ -145,6 +146,7 @@ export function WorkspaceOverview({
   busyAction = null,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onUploadSuppliedAudio,
   onSaveBalloonPatch,
   onApplyAlertPatch,
   onSynthesizeStarterCards,
@@ -416,6 +418,7 @@ export function WorkspaceOverview({
           onGenerateAudioFirst={async (tpId) => {
             if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId);
           }}
+          onUploadSuppliedAudio={onUploadSuppliedAudio}
         />
       ) : null}
 
@@ -461,6 +464,7 @@ export function WorkspaceOverview({
           selectedShotId={location.shotId}
           timePoints={mergedTimePoints}
           spatial={overviewData?.spatial ?? null}
+          higgsfieldConnected={Boolean(overviewData?.connected_providers?.higgsfield)}
           videoGate={overviewData?.production?.video_gate ?? null}
           videoQualityTable={overviewData?.production?.video_quality_table ?? []}
           shotPackets={overviewData?.production?.shot_packets ?? []}

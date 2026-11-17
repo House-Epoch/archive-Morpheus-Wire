@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TimeAnchorControls, type PatchTimePointPayload, type TimePointAnchorItem } from './TimeAnchorControls';
 import { ComicFlipbookPlayer, type ComicBalloonPatchItem, type ComicFlipbookData } from './ComicFlipbookPlayer';
 import type { ShotPacketV2, SpatialStateV2, VideoQualityRow } from './v2Api';
@@ -9,6 +9,7 @@ type Props = {
   selectedShotId: string | null;
   timePoints: TimePointAnchorItem[];
   spatial: SpatialStateV2 | null;
+  higgsfieldConnected?: boolean;
   videoGate: {
     resolution: '480p' | '720p' | '1080p';
     duration_seconds: number;
@@ -17,7 +18,7 @@ type Props = {
   } | null;
   videoQualityTable: VideoQualityRow[];
   shotPackets: ShotPacketV2[];
-  generations: Array<{ generation_id: string; kind: string; dry_run: boolean; url: string; created_at: string }>;
+  generations: Array<{ generation_id: string; kind: string; dry_run: boolean; mimeType?: string; model_or_endpoint?: string; url: string; created_at: string }>;
   flipbook: ComicFlipbookData | null;
   balloonPatches: ComicBalloonPatchItem[];
   busyAction: string | null;
@@ -26,7 +27,7 @@ type Props = {
   onGenerateAudioFirst?: (tpId: string) => Promise<void>;
   onApproveVideoGate: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
   onCompileShot: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
-  onDispatchGenerate: (payload: { kind: 'image' | 'storyboard' | 'video'; dryRun: boolean; approvalToken?: string | null }) => Promise<void>;
+  onDispatchGenerate: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; approvalToken?: string | null }) => Promise<void>;
   onSaveBalloonPatch?: (patch: ComicBalloonPatchItem) => Promise<void>;
   onBuildFlipbook: () => Promise<void>;
 };
@@ -37,6 +38,7 @@ export function DestinationProduction({
   selectedShotId,
   timePoints,
   spatial,
+  higgsfieldConnected = false,
   videoGate,
   videoQualityTable,
   shotPackets,
@@ -56,7 +58,12 @@ export function DestinationProduction({
   const [resolution, setResolution] = useState<'480p' | '720p' | '1080p'>(videoGate?.resolution ?? '720p');
   const [medium, setMedium] = useState<string>('film_cut');
   const [continuityMode, setContinuityMode] = useState<string>('starts');
+  const [liveMode, setLiveMode] = useState<boolean>(higgsfieldConnected);
   const [gateError, setGateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (higgsfieldConnected) setLiveMode(true);
+  }, [higgsfieldConnected]);
 
   const activeTp = timePoints.find((t) => t.tp_id === selectedShotId) ?? timePoints[0] ?? null;
   const dur = activeTp?.duration_seconds ?? videoGate?.duration_seconds ?? 5;
@@ -215,7 +222,29 @@ export function DestinationProduction({
           </table>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '4px 10px',
+              borderRadius: 6,
+              background: liveMode ? 'rgba(181, 241, 209, 0.16)' : '#0b1020',
+              border: '1px solid rgba(155,170,255,0.3)',
+              color: '#f4f6fa',
+              fontSize: 12,
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              data-testid="production-live-toggle"
+              checked={liveMode}
+              onChange={(e) => setLiveMode(e.target.checked)}
+            />
+            <span>{liveMode ? 'Live BYO Mode' : 'Dry Run ($0 preview)'}</span>
+          </label>
           <button
             type="button"
             className="splash-button"
@@ -238,15 +267,17 @@ export function DestinationProduction({
             type="button"
             className="cc-btn-quiet"
             data-testid="generate-image-btn"
-            onClick={() => void runAction(() => onDispatchGenerate({ kind: 'image', dryRun: true }))}
+            disabled={busyAction === 'generate'}
+            onClick={() => void runAction(() => onDispatchGenerate({ kind: 'image', dryRun: !liveMode, live: liveMode }))}
           >
-            Generate Image
+            {busyAction === 'generate' ? 'Generating…' : 'Generate Image'}
           </button>
           <button
             type="button"
             className="cc-btn-quiet"
             data-testid="generate-storyboard-btn"
-            onClick={() => void runAction(() => onDispatchGenerate({ kind: 'storyboard', dryRun: true }))}
+            disabled={busyAction === 'generate'}
+            onClick={() => void runAction(() => onDispatchGenerate({ kind: 'storyboard', dryRun: !liveMode, live: liveMode }))}
           >
             Generate Storyboard
           </button>
@@ -254,9 +285,10 @@ export function DestinationProduction({
             type="button"
             className="cc-btn-quiet"
             data-testid="generate-video-btn"
+            disabled={busyAction === 'generate'}
             onClick={() =>
               void runAction(() =>
-                onDispatchGenerate({ kind: 'video', dryRun: true, approvalToken: videoGate?.approval_token }),
+                onDispatchGenerate({ kind: 'video', dryRun: !liveMode, live: liveMode, approvalToken: videoGate?.approval_token }),
               )
             }
           >
@@ -330,12 +362,31 @@ export function DestinationProduction({
 
       {generations.length > 0 ? (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {generations.slice(0, 3).map((g) => (
-            <figure key={g.generation_id} style={{ margin: 0, padding: 8, borderRadius: 8, background: '#0f1529', border: '1px solid rgba(155,170,255,0.2)' }}>
-              <figcaption style={{ fontSize: 12, color: '#8df0ff', marginBottom: 4 }}>{g.kind}</figcaption>
-              <img src={g.url} alt={`Generated ${g.kind}`} style={{ width: 160, height: 'auto', borderRadius: 4, display: 'block' }} />
-            </figure>
-          ))}
+          {generations.slice(0, 6).map((g) => {
+            const isVideo = g.mimeType === 'video/mp4' || g.url.endsWith('.mp4');
+            return (
+              <figure key={g.generation_id} style={{ margin: 0, padding: 8, borderRadius: 8, background: '#0f1529', border: '1px solid rgba(155,170,255,0.2)' }}>
+                <figcaption style={{ fontSize: 12, color: '#8df0ff', marginBottom: 4 }}>
+                  {g.kind} {g.dry_run ? '(preview)' : '(live)'}
+                </figcaption>
+                {isVideo ? (
+                  <video
+                    controls
+                    src={g.url}
+                    data-testid={`generation-video-${g.kind}`}
+                    style={{ width: 220, height: 'auto', borderRadius: 4, display: 'block' }}
+                  />
+                ) : (
+                  <img
+                    src={g.url}
+                    alt={`Generated ${g.kind}`}
+                    data-testid={`generation-img-${g.kind}`}
+                    style={{ width: 160, height: 'auto', borderRadius: 4, display: 'block' }}
+                  />
+                )}
+              </figure>
+            );
+          })}
         </div>
       ) : null}
 

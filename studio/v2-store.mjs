@@ -5,6 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { toPlainText } from './convert.mjs';
 import {
+  countChangedPixelsOutsideBoxes,
   loadSiblingAdapters,
   renderSvgToPng,
   resolveVaultMasterKeyHex,
@@ -16,6 +17,7 @@ import {
 } from './v2-adapters.mjs';
 
 export const USD_CAP = 20.0;
+export const VERBATIM_SUPPLY_VOCAL_NOTE = 'Let the supplied vocal audio drive the timing of this clip.';
 
 export const VERBATIM_PREVIS_VIDEO_BANNER =
   'REPRESENTATIVE MOTION BLOCKING ONLY - DO NOT TREAT AS ACTUAL PERFORMANCE';
@@ -79,6 +81,9 @@ function defaultSpendLedger() {
     by_provider: {
       anthropic: 0,
       openai: 0,
+      higgsfield: 0,
+    },
+    credits_by_provider: {
       higgsfield: 0,
     },
     entries: [],
@@ -733,32 +738,120 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     };
   }
 
-  // ---------------- Spend Ledger ($20.00 hard cap) ----------------
-  async function recordSpend(projectId, { provider = 'higgsfield', usd = 0, operation = 'op', dryRun = true }) {
+  async function hasConnectedProvider(userId, provider) {
+    const { connections } = await listConnections(userId);
+    return Boolean(connections.find((c) => c.provider === provider && c.connected));
+  }
+
+  async function withResolvedSecret(userId, provider, callback) {
+    const adapters = await loadSiblingAdapters();
+    const ownerUuid = toDeterministicUuid(userId);
+    if (pgSql && adapters.runtimeByoVault?.withDecryptedConnectionSecret) {
+      try {
+        return await pgSql.begin(async (tx) => {
+          await tx.unsafe('SET LOCAL ROLE role_studio_app');
+          const claims = JSON.stringify({ sub: String(ownerUuid), role: 'authenticated' });
+          await tx`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+          return adapters.runtimeByoVault.withDecryptedConnectionSecret(
+            tx,
+            { ownerAuthId: ownerUuid, provider, masterKey: masterKeyHex },
+            callback,
+          );
+        });
+      } catch (pgErr) {
+        if (pgErr?.code === 'byo_provider_not_connected' || pgErr?.status === 403) {
+          // check local vault fallback before failing
+        } else {
+          // fallback cleanly if pg vault row is absent
+        }
+      }
+    }
+    const map = await readLocalVaultMap();
+    const entry = map[ownerUuid]?.[provider];
+    if (!entry || entry.status !== 'connected' || !entry.envelope || !adapters.runtime?.decryptByoSecret) {
+      throw Object.assign(new Error(`BYO credential "${provider}" is not connected.`), {
+        status: 403,
+        code: 'byo_secret_missing',
+        provider,
+      });
+    }
+    let secret = adapters.runtime.decryptByoSecret({
+      ...entry.envelope,
+      masterKey: masterKeyHex,
+      ownerAuthId: ownerUuid,
+      provider,
+    });
+    if (!secret || typeof secret !== 'string') {
+      throw Object.assign(new Error(`BYO credential "${provider}" could not be decrypted.`), {
+        status: 403,
+        code: 'byo_secret_missing',
+        provider,
+      });
+    }
+    const masked = {
+      provider,
+      keyHintLast4: entry.key_hint_last4 ?? null,
+      authMode: entry.auth_mode ?? 'api_key',
+    };
+    try {
+      return await callback({ masked, secret });
+    } finally {
+      secret = '';
+    }
+  }
+
+  function appendSpendEntry(proj, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = false, model = null, usage = null }) {
     const cost = Math.max(0, Number(usd) || 0);
+    if (!dryRun && proj.spend.spent_usd + cost > USD_CAP + 1e-9) {
+      throw Object.assign(
+        new Error(`Spend cap $${USD_CAP.toFixed(2)} exceeded (current $${proj.spend.spent_usd.toFixed(2)} + $${cost.toFixed(2)}).`),
+        { status: 402, code: 'budget_cap_exceeded' },
+      );
+    }
+    const actualCost = dryRun ? 0 : cost;
+    const provKey = ['anthropic', 'openai', 'higgsfield'].includes(provider) ? provider : 'higgsfield';
+    if (!proj.spend.credits_by_provider) proj.spend.credits_by_provider = { higgsfield: 0 };
+    proj.spend.spent_usd = Math.round((proj.spend.spent_usd + actualCost) * 10000) / 10000;
+    proj.spend.remaining_usd = Math.max(0, Math.round((USD_CAP - proj.spend.spent_usd) * 10000) / 10000);
+    proj.spend.by_provider[provKey] = Math.round(((proj.spend.by_provider[provKey] || 0) + actualCost) * 10000) / 10000;
+    if (!dryRun && provKey === 'higgsfield' && credits > 0) {
+      proj.spend.credits_by_provider.higgsfield = Math.round(((proj.spend.credits_by_provider.higgsfield || 0) + credits) * 100) / 100;
+    }
+    proj.spend.entries.unshift({
+      id: 'sp_' + crypto.randomUUID().slice(0, 8),
+      at: nowIso(),
+      provider: provKey,
+      ...(model ? { model } : {}),
+      operation,
+      usd: actualCost,
+      ...(credits > 0 && !dryRun ? { credits } : {}),
+      ...(usage ? { usage } : {}),
+      dry_run: Boolean(dryRun),
+    });
+    proj.spend.entries = proj.spend.entries.slice(0, 100);
+  }
+
+  async function probeMediaDurationSeconds(filePath, fallback = 4) {
+    try {
+      const out = await runFfprobe([
+        '-v', 'error',
+        '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        filePath,
+      ]);
+      const parsed = Number.parseFloat(String(out || '').trim());
+      return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  // ---------------- Spend Ledger ($20.00 hard cap) ----------------
+  async function recordSpend(projectId, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = true }) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      if (!dryRun && proj.spend.spent_usd + cost > USD_CAP + 1e-9) {
-        throw Object.assign(
-          new Error(`Spend cap $${USD_CAP.toFixed(2)} exceeded (current $${proj.spend.spent_usd.toFixed(2)} + $${cost.toFixed(2)}).`),
-          { status: 402, code: 'budget_cap_exceeded' },
-        );
-      }
-      const actualCost = dryRun ? 0 : cost;
-      const provKey = ['anthropic', 'openai', 'higgsfield'].includes(provider) ? provider : 'higgsfield';
-      proj.spend.spent_usd = Math.round((proj.spend.spent_usd + actualCost) * 10000) / 10000;
-      proj.spend.remaining_usd = Math.max(0, Math.round((USD_CAP - proj.spend.spent_usd) * 10000) / 10000);
-      proj.spend.by_provider[provKey] = Math.round(((proj.spend.by_provider[provKey] || 0) + actualCost) * 10000) / 10000;
-      proj.spend.entries.unshift({
-        id: 'sp_' + crypto.randomUUID().slice(0, 8),
-        at: nowIso(),
-        provider: provKey,
-        operation,
-        usd: actualCost,
-        dry_run: Boolean(dryRun),
-      });
-      proj.spend.entries = proj.spend.entries.slice(0, 100);
+      appendSpendEntry(proj, { provider, usd, credits, operation, dryRun });
       await saveProject(proj);
       return proj.spend;
     });
@@ -812,14 +905,317 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
-  async function comprehendStory(projectId) {
+  function extractJsonPayload(rawText) {
+    const cleaned = String(rawText ?? '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch {
+      const start = cleaned.indexOf('{');
+      const end = cleaned.lastIndexOf('}');
+      if (start >= 0 && end > start) {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+      throw Object.assign(new Error('Anthropic comprehension did not return valid JSON.'), { status: 502 });
+    }
+  }
+
+  function computeAnthropicCostUsd(usage, modelName = '') {
+    const isOpus = /opus/i.test(modelName);
+    const rates = isOpus
+      ? { input: 5.0, cache_write: 6.25, cache_read: 0.5, output: 25.0 }
+      : { input: 3.0, cache_write: 3.75, cache_read: 0.3, output: 15.0 };
+    const inp = Number(usage?.input_tokens ?? 0);
+    const cw = Number(usage?.cache_creation_input_tokens ?? 0);
+    const cr = Number(usage?.cache_read_input_tokens ?? 0);
+    const out = Number(usage?.output_tokens ?? 0);
+    return Math.round(((inp * rates.input + cw * rates.cache_write + cr * rates.cache_read + out * rates.output) / 1_000_000) * 1_000_000) / 1_000_000;
+  }
+
+  async function pickAnthropicModel(apiKey, preferred = 'claude-sonnet-4-5') {
+    const res = await fetch('https://api.anthropic.com/v1/models?limit=20', {
+      method: 'GET',
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+    });
+    if (!res.ok) return preferred;
+    const data = await res.json().catch(() => null);
+    const ids = (data?.data || []).map((m) => m?.id).filter(Boolean);
+    if (ids.includes(preferred)) return preferred;
+    return (
+      ids.find((id) => /claude-sonnet-4/i.test(id)) ||
+      ids.find((id) => /claude-3-7-sonnet|claude-3-5-sonnet/i.test(id)) ||
+      ids.find((id) => /claude-/i.test(id)) ||
+      preferred
+    );
+  }
+
+  async function callAnthropicJson(apiKey, { model, maxTokens = 2000, systemBlocks, userContent }) {
+    const attempt = async (modelId) => {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        signal: AbortSignal.timeout(45_000),
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: modelId,
+          max_tokens: maxTokens,
+          temperature: 0,
+          system: systemBlocks,
+          messages: [{ role: 'user', content: userContent }],
+        }),
+      });
+      const text = await res.text().catch(() => '');
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = null;
+      }
+      return { res, data, text };
+    };
+
+    let activeModel = model || 'claude-sonnet-4-5';
+    let first = await attempt(activeModel);
+    if (first.res.status === 404) {
+      activeModel = await pickAnthropicModel(apiKey, activeModel);
+      first = await attempt(activeModel);
+    }
+    if (!first.res.ok) {
+      throw Object.assign(
+        new Error(`Anthropic comprehension failed (${first.res.status}): ${first.data?.error?.message || first.text.slice(0, 200)}`),
+        { status: first.res.status === 401 || first.res.status === 403 ? 401 : 502, code: 'anthropic_api_error' },
+      );
+    }
+    const textOut = (first.data?.content || [])
+      .filter((b) => b?.type === 'text')
+      .map((b) => b.text)
+      .join('\n');
+    return {
+      model: first.data?.model || activeModel,
+      usage: first.data?.usage || {},
+      parsed: extractJsonPayload(textOut),
+      stop_reason: first.data?.stop_reason || 'end_turn',
+    };
+  }
+
+  async function comprehendStory(projectId, opts = {}, userId = 'local_dev_user') {
     const adapters = await loadSiblingAdapters();
+    const anthropicConnected = await hasConnectedProvider(userId, 'anthropic_api_key');
+    const wantLive =
+      opts?.mode === 'deterministic' || opts?.dryRun === true
+        ? false
+        : opts?.live === true
+          ? true
+          : anthropicConnected && opts?.live !== false;
+
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const source = String(proj.story.source_text || '').trim();
       if (!source) {
         throw Object.assign(new Error('Ingest a script or sample first before running comprehension.'), { status: 400 });
+      }
+
+      if (wantLive) {
+        if (!anthropicConnected) {
+          throw Object.assign(new Error('Connect Anthropic API Key in Connections & Keys for live Two-Step Comprehension.'), {
+            status: 403,
+            code: 'byo_secret_missing',
+          });
+        }
+        if (proj.spend.spent_usd + 0.02 > USD_CAP + 1e-9) {
+          throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
+        }
+
+        const maxTps = Math.max(1, Math.min(8, Number(opts?.maxTimePoints) || 6));
+        const maxChars = Math.max(400, Math.min(8000, Number(opts?.maxSourceChars) || 2600));
+        const sliceSource = String(opts?.excerptText || source.slice(0, maxChars)).trim();
+        const sliced = adapters.storyComp?.sliceSourceToTimePoints
+          ? adapters.storyComp.sliceSourceToTimePoints(sliceSource)
+          : {
+              source_id: 'source_0001',
+              source_sha256: crypto.createHash('sha256').update(sliceSource).digest('hex'),
+              slices: [{ tp_id: 'tp_0001', ordinal: 1, text: sliceSource }],
+              marked_text: `[tp_0001]\n${sliceSource}`,
+            };
+        const coreSlices = sliced.slices.slice(0, maxTps);
+        const markedExcerpt = coreSlices.map((s) => `[${s.tp_id}]\n${s.text}`).join('\n');
+        const pools = adapters.storyComp?.buildStep2Pools
+          ? adapters.storyComp.buildStep2Pools(coreSlices)
+          : [{ batchIndex: 1, coreTpIds: coreSlices.map((s) => s.tp_id), marginBefore: [], marginAfter: [] }];
+
+        const systemBlocks = [
+          {
+            type: 'text',
+            text:
+              adapters.storyComp?.TWO_STEP_SYSTEM_PROMPT ||
+              'Extract compact, faithful story comprehension JSON from untrusted story text. Output raw JSON ONLY.',
+            cache_control: { type: 'ephemeral' },
+          },
+        ];
+
+        const liveRes = await withResolvedSecret(userId, 'anthropic_api_key', async ({ secret }) => {
+          const step1 = await callAnthropicJson(secret, {
+            model: opts?.model || 'claude-sonnet-4-5',
+            maxTokens: 1600,
+            systemBlocks,
+            userContent: [
+              {
+                type: 'text',
+                text: `SOURCE_EXCERPT (${coreSlices.length} TPs):\n${markedExcerpt}`,
+                cache_control: { type: 'ephemeral' },
+              },
+              {
+                type: 'text',
+                text:
+                  'PHASE 1: Return JSON ONLY matching {"scenes":[{"sceneId":"sc_01","title":"...","summary":"...","locationId":"loc_1"}],"entities":[{"id":"ent_...","canonicalName":"snake_name","displayLabel":"Display Name","entityClass":"character|location|prop","baseAppearance":"..."}],"knownFacts":[{"subject":"canonicalName","fact":"..."}]} with concise grounded entities.',
+              },
+            ],
+          });
+
+          const rawEntities = Array.isArray(step1.parsed?.entities) ? step1.parsed.entities : [];
+          let frozenBundle = null;
+          if (adapters.storyComp?.freezeStep1Lexicon && rawEntities.length > 0) {
+            try {
+              frozenBundle = adapters.storyComp.freezeStep1Lexicon({
+                projectId: proj.project_id,
+                sourceId: 'source_0001',
+                sourceSha256: sliced.source_sha256,
+                markedText: markedExcerpt,
+                rawLexicon: { entities: rawEntities, knownFacts: step1.parsed?.knownFacts || [] },
+                lexiconRevision: 1,
+              });
+            } catch {
+              frozenBundle = null;
+            }
+          }
+
+          const step2 = await callAnthropicJson(secret, {
+            model: step1.model,
+            maxTokens: 2000,
+            systemBlocks,
+            userContent: [
+              {
+                type: 'text',
+                text: `SOURCE_EXCERPT (${coreSlices.length} TPs):\n${markedExcerpt}`,
+                cache_control: { type: 'ephemeral' },
+              },
+              {
+                type: 'text',
+                text: `FROZEN_LEXICON:\n${JSON.stringify({ entities: rawEntities, scenes: step1.parsed?.scenes || [] })}`,
+                cache_control: { type: 'ephemeral' },
+              },
+              {
+                type: 'text',
+                text: `PHASE 2: Return JSON ONLY matching {"tps":[{"tp_id":"tp_0001","sceneId":"sc_01","label":"short label","duration_seconds":4,"action_summary":"...","dialogue":[{"speaker":"Name","text":"spoken line"}]}]} for ONLY these tp_ids: ${coreSlices.map((s) => s.tp_id).join(', ')}. Keep durations realistic 3-6 seconds.`,
+              },
+            ],
+          });
+
+          return { step1, step2, frozenBundle };
+        });
+
+        const { step1, step2, frozenBundle } = liveRes;
+        const step1Usd = computeAnthropicCostUsd(step1.usage, step1.model);
+        const step2Usd = computeAnthropicCostUsd(step2.usage, step2.model);
+        const totalUsd = Math.round((step1Usd + step2Usd) * 1_000_000) / 1_000_000;
+        const combinedUsage = {
+          input_tokens: (step1.usage?.input_tokens || 0) + (step2.usage?.input_tokens || 0),
+          cache_creation_input_tokens: (step1.usage?.cache_creation_input_tokens || 0) + (step2.usage?.cache_creation_input_tokens || 0),
+          cache_read_input_tokens: (step1.usage?.cache_read_input_tokens || 0) + (step2.usage?.cache_read_input_tokens || 0),
+          output_tokens: (step1.usage?.output_tokens || 0) + (step2.usage?.output_tokens || 0),
+        };
+        appendSpendEntry(proj, {
+          provider: 'anthropic',
+          model: step2.model,
+          usd: totalUsd,
+          operation: 'story_two_step_comprehension',
+          usage: combinedUsage,
+          dryRun: false,
+        });
+
+        const lexEntities = frozenBundle?.lexicon?.entities || (step1.parsed?.entities || []).map((e, i) => ({
+          entityId: e.id || `ent_${i + 1}`,
+          canonicalName: e.canonicalName || `entity_${i + 1}`,
+          displayLabel: e.displayLabel || e.name || `Entity ${i + 1}`,
+          entityClass: e.entityClass || 'character',
+          baseAppearance: e.baseAppearance || '',
+        }));
+
+        const characters = lexEntities
+          .filter((e) => e.entityClass === 'character')
+          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'character', appearance: e.baseAppearance || e.displayLabel }));
+        const locations = lexEntities
+          .filter((e) => e.entityClass === 'location')
+          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'location', description: e.baseAppearance || e.displayLabel }));
+        const props = lexEntities
+          .filter((e) => e.entityClass === 'prop')
+          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'prop', description: e.baseAppearance || e.displayLabel }));
+
+        const scenes = (Array.isArray(step1.parsed?.scenes) && step1.parsed.scenes.length > 0
+          ? step1.parsed.scenes
+          : [{ sceneId: 'sc_01', title: locations[0]?.name || 'Scene 1', summary: sliceSource.slice(0, 140), locationId: locations[0]?.entityId || 'loc_1' }]
+        ).map((sc, i) => ({
+          sceneId: sc.sceneId || `sc_${String(i + 1).padStart(2, '0')}`,
+          title: sc.title || `Scene ${i + 1}`,
+          summary: sc.summary || '',
+          locationId: sc.locationId || locations[0]?.entityId || 'loc_1',
+        }));
+
+        const rawTps = Array.isArray(step2.parsed?.tps) ? step2.parsed.tps : [];
+        const timePoints = (rawTps.length > 0 ? rawTps : coreSlices.map((s) => ({ tp_id: s.tp_id, action_summary: s.text }))).slice(0, maxTps).map((tp, idx) => ({
+          tp_id: tp.tp_id || coreSlices[idx]?.tp_id || `tp_${String(idx + 1).padStart(4, '0')}`,
+          ordinal: idx,
+          label: tp.label || `Beat ${idx + 1}`,
+          sceneId: tp.sceneId || scenes[0].sceneId,
+          duration_seconds: Math.max(2, Math.min(10, Number(tp.duration_seconds) || 4)),
+          duration_source: 'model_estimate',
+          timeAnchorMode: 'opus_context',
+          audio_anchor_asset_id: null,
+          action_summary: String(tp.action_summary || coreSlices[idx]?.text || '').slice(0, 260),
+          dialogue: Array.isArray(tp.dialogue) ? tp.dialogue : [],
+        }));
+
+        proj.story.scenes = scenes;
+        proj.story.characters = characters.length ? characters : [{ entityId: 'char_lead', name: 'Lead Character', role: 'character', appearance: 'Story protagonist.' }];
+        proj.story.locations = locations.length ? locations : [{ entityId: 'loc_main', name: scenes[0].title, role: 'location', description: scenes[0].summary }];
+        proj.story.props = props;
+        proj.story.timePoints = timePoints;
+        proj.story.comprehended_at = nowIso();
+        proj.story.two_step_pools = pools.length;
+        proj.story.two_step = {
+          mode: 'anthropic_live_two_step',
+          model: step2.model,
+          pools: pools.length,
+          tp_count: timePoints.length,
+          slice_chars: sliceSource.length,
+          combinedPrefixDigest: frozenBundle?.combinedPrefixDigest || null,
+          usage: combinedUsage,
+          cost_usd: totalUsd,
+        };
+        pushActivity(proj, 'story', `Live Anthropic two-step comprehension (${step2.model}) indexed ${timePoints.length} TPs ($${totalUsd.toFixed(4)}).`);
+        await saveProject(proj);
+
+        return {
+          project_id: proj.project_id,
+          two_step: proj.story.two_step,
+          spend: proj.spend,
+          scenes: proj.story.scenes,
+          characters: proj.story.characters,
+          locations: proj.story.locations,
+          props: proj.story.props,
+          timePoints: proj.story.timePoints,
+        };
       }
 
       const lines = source
@@ -999,42 +1395,154 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
-  async function generateAudioFirst(projectId, { tpId }) {
+  async function generateAudioFirst(projectId, { tpId, live, voice = 'alloy', text: overrideText } = {}, userId = 'local_dev_user') {
+    const openaiConnected = await hasConnectedProvider(userId, 'openai_api_key');
+    const wantLive = live === false ? false : live === true ? true : openaiConnected;
+
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const idx = proj.story.timePoints.findIndex((t) => t.tp_id === tpId);
       if (idx < 0) throw Object.assign(new Error(`Unknown time point ${tpId}`), { status: 404 });
       const tp = proj.story.timePoints[idx];
-      const dur = Math.max(1.5, Number(tp.duration_seconds) || 4);
       const wavName = `audio_${sanitizeId(tp.tp_id)}.wav`;
       const wavPath = path.join(assetsDir, sanitizeId(projectId), wavName);
       await fsp.mkdir(path.dirname(wavPath), { recursive: true });
-      await runFfmpeg([
-        '-y',
-        '-f', 'lavfi',
-        '-i', `sine=frequency=330:duration=${dur.toFixed(2)}`,
-        '-af', 'volume=0.06',
-        '-ar', '22050',
-        '-ac', '1',
-        wavPath,
-      ]);
+
+      let dur = Math.max(1.5, Number(tp.duration_seconds) || 4);
+      let modeTag = 'local_sine_fallback';
+      let ttsCostUsd = 0;
+
+      if (wantLive) {
+        if (!openaiConnected) {
+          throw Object.assign(new Error('Connect OpenAI API Key in Connections & Keys for live TTS generation.'), {
+            status: 403,
+            code: 'byo_secret_missing',
+          });
+        }
+        const spokenText = String(
+          overrideText ||
+            tp.dialogue?.[0]?.text ||
+            tp.action_summary ||
+            'Hold the lantern steady by the doorway.',
+        )
+          .trim()
+          .slice(0, 600);
+        ttsCostUsd = Math.max(0.001, Math.round(spokenText.length * 0.000015 * 10000) / 10000);
+        if (proj.spend.spent_usd + ttsCostUsd > USD_CAP + 1e-9) {
+          throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
+        }
+        const wavBytes = await withResolvedSecret(userId, 'openai_api_key', async ({ secret }) => {
+          const res = await fetch('https://api.openai.com/v1/audio/speech', {
+            method: 'POST',
+            signal: AbortSignal.timeout(30_000),
+            headers: {
+              Authorization: `Bearer ${secret}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: 'tts-1',
+              voice: String(voice || 'alloy'),
+              input: spokenText,
+              response_format: 'wav',
+            }),
+          });
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw Object.assign(new Error(`OpenAI TTS failed (${res.status}): ${errTxt.slice(0, 160)}`), {
+              status: res.status === 401 || res.status === 403 ? 401 : 502,
+              code: 'openai_tts_error',
+            });
+          }
+          return Buffer.from(await res.arrayBuffer());
+        });
+        await fsp.writeFile(wavPath, wavBytes);
+        dur = await probeMediaDurationSeconds(wavPath, dur);
+        modeTag = 'openai_tts_1';
+        appendSpendEntry(proj, {
+          provider: 'openai',
+          model: 'tts-1',
+          usd: ttsCostUsd,
+          operation: `audio_first_tts:${tp.tp_id}`,
+          dryRun: false,
+        });
+      } else {
+        await runFfmpeg([
+          '-y',
+          '-f', 'lavfi',
+          '-i', `sine=frequency=330:duration=${dur.toFixed(2)}`,
+          '-af', 'volume=0.06',
+          '-ar', '22050',
+          '-ac', '1',
+          wavPath,
+        ]);
+      }
+
       const audioAsset = {
         assetId: wavName,
         url: `/studio-api/v2/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(wavName)}`,
         duration_seconds: dur,
+        tts_mode: modeTag,
+        cost_usd: ttsCostUsd,
       };
       proj.story.timePoints[idx] = {
         ...tp,
         timeAnchorMode: 'audio_first_tts',
+        anchor_source: 'audio_first_tts',
         duration_source: 'measured_audio',
         duration_seconds: dur,
         audio_anchor_asset_id: wavName,
         audio_url: audioAsset.url,
       };
-      pushActivity(proj, 'audio', `Generated measured audio anchor ${wavName} (${dur}s) for ${tp.tp_id}.`);
+      pushActivity(proj, 'audio', `Generated measured audio anchor ${wavName} (${dur}s, ${modeTag}) for ${tp.tp_id}.`);
       await saveProject(proj);
-      return { audioAsset, timePoint: proj.story.timePoints[idx], timePoints: proj.story.timePoints };
+      return { audioAsset, timePoint: proj.story.timePoints[idx], timePoints: proj.story.timePoints, spend: proj.spend };
+    });
+  }
+
+  async function uploadSuppliedAudio(projectId, { tpId = 'tp_0001', fileName = 'supplied_audio.wav', contentBase64, durationSeconds = null } = {}) {
+    if (!contentBase64 || typeof contentBase64 !== 'string') {
+      throw Object.assign(new Error('contentBase64 is required for supplied audio upload.'), { status: 400 });
+    }
+    return withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId);
+      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const idx = proj.story.timePoints.findIndex((t) => t.tp_id === tpId);
+      const targetIdx = idx >= 0 ? idx : 0;
+      const tp = proj.story.timePoints[targetIdx];
+      if (!tp) throw Object.assign(new Error('No time points available to anchor audio.'), { status: 400 });
+
+      const buf = Buffer.from(contentBase64, 'base64');
+      if (buf.length === 0) throw Object.assign(new Error('Supplied audio file is empty.'), { status: 400 });
+      const ext = path.extname(fileName).toLowerCase() || '.wav';
+      const safeName = `supplied_${sanitizeId(tp.tp_id)}_${Date.now()}${ext}`;
+      const saved = await saveAsset(projectId, safeName, buf);
+      const measuredDur = await probeMediaDurationSeconds(saved.path, Number(durationSeconds) || tp.duration_seconds || 4);
+
+      proj.story.timePoints[targetIdx] = {
+        ...tp,
+        timeAnchorMode: 'supplied_audio',
+        anchor_source: 'supplied_audio',
+        duration_source: 'measured_audio',
+        duration_seconds: measuredDur,
+        audio_anchor_asset_id: saved.assetId,
+        audio_url: saved.url,
+      };
+      if (proj.production.comic_pages[0]) {
+        proj.production.comic_pages[0].duration_seconds = measuredDur;
+        if (proj.production.comic_pages[0].panels?.[0]) {
+          proj.production.comic_pages[0].panels[0].audio_asset_id = saved.assetId;
+          proj.production.comic_pages[0].panels[0].audio_url = saved.url;
+          proj.production.comic_pages[0].panels[0].end_seconds = measuredDur;
+        }
+      }
+      pushActivity(proj, 'audio', `Anchored supplied vocal audio ${saved.assetId} (${measuredDur}s) onto ${tp.tp_id}.`);
+      await saveProject(proj);
+      return {
+        audioAsset: { ...saved, duration_seconds: measuredDur, anchor_source: 'supplied_audio' },
+        timePoint: proj.story.timePoints[targetIdx],
+        timePoints: proj.story.timePoints,
+      };
     });
   }
 
@@ -1464,10 +1972,21 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     const actor = g.standIns[0] ?? { x: 3, y: 0, z: 5, height: 1.72 };
     const inBounds = actor.x >= 0 && actor.x <= g.world.bounds.width && actor.z >= 0 && actor.z <= g.world.bounds.depth;
     const dist = Math.hypot(actor.x - cam.position[0], actor.z - cam.position[2]);
-    const subjectInFramePct = inBounds && dist >= 1.5 && dist <= 16 ? 78 : 25;
-    const deadFrames = inBounds && openingsSymmetric && withinAcyclic ? 0 : 2;
+    const activeProbe = renderedProbe || proj.spatial.last_rendered_probe || null;
+    const subjectInFramePct =
+      activeProbe && activeProbe.subjectInFramePct !== undefined
+        ? Number(activeProbe.subjectInFramePct)
+        : inBounds && dist >= 1.5 && dist <= 16
+          ? 78
+          : 25;
+    const deadFrames =
+      activeProbe && (activeProbe.deadFramesCount !== undefined || activeProbe.deadFrames !== undefined)
+        ? Number(activeProbe.deadFramesCount ?? activeProbe.deadFrames)
+        : inBounds && openingsSymmetric && withinAcyclic
+          ? 0
+          : 2;
     const staticPass = withinAcyclic && openingsSymmetric && inBounds;
-    const sampledPass = staticPass && dist > 1.0;
+    const sampledPass = staticPass && dist > 1.0 && subjectInFramePct >= 60;
     const renderedPass = subjectInFramePct >= 60 && deadFrames === 0;
 
     return {
@@ -1552,60 +2071,97 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       }
 
       if (adapters.spatialNode?.amend_scene_graph && proj.spatial.engine_state) {
-        try {
-          const ops = [];
-          if (typeof patch.addProp === 'string' && patch.addProp.trim()) {
-            ops.push({
-              op: 'upsert_dressing',
-              scopeId: '/world/set',
-              sticker: {
-                id: `prop_${Date.now()}`,
-                name: patch.addProp.trim(),
-                type: 'CUSTOM',
-                x: 4.5,
-                y: 4.5,
-                w: 0.5,
-                d: 0.5,
-                h: 0.4,
-                facing: 'S',
-                layer: 'L4',
+        const ops = Array.isArray(patch.ops) ? [...patch.ops] : [];
+        if (patch.injectAsymmetricOpening) {
+          ops.push(
+            {
+              op: 'upsert_layout_card',
+              card: {
+                owner: '/world/set',
+                openings: [
+                  { id: 'asym_door_1', to: '/world/alcove', wall: 'east', kind: 'door', at: 2, width: 1.1, height: 2.2 },
+                ],
               },
-            });
-          }
-          if (patch.cameraPosition && Array.isArray(patch.cameraPosition)) {
-            ops.push({
-              op: 'upsert_camera',
-              scopeId: '/world/set',
-              light: {
-                id: 'cam_main',
-                type: 'CAMERA_VIEW',
-                x: Number(patch.cameraPosition[0]) || 7,
-                y: Number(patch.cameraPosition[2]) || 12,
-                z: Number(patch.cameraPosition[1]) || 1.7,
-                elevationZ: Number(patch.cameraPosition[1]) || 1.7,
-                yaw: 0,
-                pitch: -8,
-                fov: 55,
+            },
+            {
+              op: 'upsert_layout_card',
+              card: {
+                owner: '/world/alcove',
+                openings: [],
               },
-            });
+            },
+          );
+        }
+        if (patch.injectWithinCycle || patch.withinCycle) {
+          ops.push({
+            op: 'upsert_layout_card',
+            card: {
+              owner: '/world/set',
+              within: '/world/set',
+            },
+          });
+        }
+        if (typeof patch.addProp === 'string' && patch.addProp.trim()) {
+          ops.push({
+            op: 'upsert_dressing',
+            scopeId: '/world/set',
+            sticker: {
+              id: `prop_${Date.now()}`,
+              name: patch.addProp.trim(),
+              type: 'CUSTOM',
+              x: 4.5,
+              y: 4.5,
+              w: 0.5,
+              d: 0.5,
+              h: 0.4,
+              facing: 'S',
+              layer: 'L4',
+            },
+          });
+        }
+        if (patch.cameraPosition && Array.isArray(patch.cameraPosition)) {
+          ops.push({
+            op: 'upsert_camera',
+            scopeId: '/world/set',
+            light: {
+              id: 'cam_main',
+              type: 'CAMERA_VIEW',
+              x: Number(patch.cameraPosition[0]) || 7,
+              y: Number(patch.cameraPosition[2]) || 12,
+              z: Number(patch.cameraPosition[1]) || 1.7,
+              elevationZ: Number(patch.cameraPosition[1]) || 1.7,
+              yaw: 0,
+              pitch: -8,
+              fov: 55,
+            },
+          });
+        }
+        if (ops.length > 0) {
+          const amended = adapters.spatialNode.amend_scene_graph(proj.spatial.engine_state, { ops });
+          if (amended && amended.ok === false) {
+            throw Object.assign(
+              new Error(`Spatial layout validation failed: ${(amended.errors || []).map((e) => e.message || e.code).join('; ') || amended.error}`),
+              {
+                status: 422,
+                code: amended.error || 'spatial_validation_failed',
+                errors: amended.errors || [],
+                issues: amended.errors || [],
+              },
+            );
           }
-          if (ops.length > 0) {
-            const amended = adapters.spatialNode.amend_scene_graph(proj.spatial.engine_state, { ops });
-            if (amended?.ok && amended.state) {
-              proj.spatial.engine_state = amended.state;
-              proj.spatial.revision = amended.revision;
-              const propsComment = g.dressing.map((d) => `  <!-- Dressing: ${d.name} -->`).join('\n');
-              proj.spatial.scene_jsx = [amended.state.scenes?.shot_1 || proj.spatial.scene_jsx, propsComment].filter(Boolean).join('\n');
-            }
+          if (amended?.ok && amended.state) {
+            proj.spatial.engine_state = amended.state;
+            proj.spatial.revision = amended.revision;
+            const propsComment = g.dressing.map((d) => `  <!-- Dressing: ${d.name} -->`).join('\n');
+            proj.spatial.scene_jsx = [amended.state.scenes?.shot_1 || proj.spatial.scene_jsx, propsComment].filter(Boolean).join('\n');
           }
-        } catch {
-          proj.spatial.revision += 1;
         }
       } else {
         proj.spatial.revision += 1;
         proj.spatial.scene_jsx = sceneGraphToJsx(g);
       }
 
+      proj.spatial.last_rendered_probe = null;
       proj.spatial.patch_history.unshift({
         revision: proj.spatial.revision,
         at: nowIso(),
@@ -1620,7 +2176,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
-  async function checkSpatialScene(projectId) {
+  async function checkSpatialScene(projectId, opts = {}) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
@@ -1629,7 +2185,23 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         proj.spatial.revision = Math.max(1, proj.spatial.revision);
         proj.spatial.scene_jsx = sceneGraphToJsx(proj.spatial.scene_graph);
       }
-      proj.spatial.checkReport = await evaluateThreeStageCheck(proj);
+      const rawProbe = opts?.renderedProbe || (opts?.subjectInFramePct !== undefined || opts?.deadFrames !== undefined || opts?.deadFramesCount !== undefined ? opts : null);
+      const deadCount = rawProbe
+        ? Number(rawProbe.deadFramesCount ?? (Array.isArray(rawProbe.deadFrames) ? rawProbe.deadFrames.length : rawProbe.deadFrames) ?? 0)
+        : 0;
+      const probe = rawProbe
+        ? {
+            hasEvidence: true,
+            subjectInFramePct: Number(rawProbe.subjectInFramePct ?? 78),
+            deadFramesCount: deadCount,
+            ...(Array.isArray(rawProbe.deadFrames) ? { deadFrames: rawProbe.deadFrames } : {}),
+            fpsMeasured: Number(rawProbe.fpsMeasured ?? 12),
+            nonBlank: rawProbe.nonBlank !== false,
+            frameCount: Number(rawProbe.frameCount ?? 16),
+          }
+        : null;
+      proj.spatial.last_rendered_probe = probe;
+      proj.spatial.checkReport = await evaluateThreeStageCheck(proj, probe);
       await saveProject(proj);
       return proj.spatial.checkReport;
     });
@@ -2054,7 +2626,21 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
-  async function dispatchGeneration(projectId, { kind = 'image', dryRun = true, approvalToken = null } = {}) {
+  async function dispatchGeneration(projectId, opts = {}, userId = 'local_dev_user') {
+    const kind = opts?.kind || 'image';
+    const approvalToken = opts?.approvalToken ?? null;
+    const requestedModelId = opts?.modelId ? String(opts.modelId) : null;
+    const hfKeyConnected = await hasConnectedProvider(userId, 'higgsfield_api_key');
+    const hfConnectorConnected = await hasConnectedProvider(userId, 'higgsfield_connector');
+    const isDryRun =
+      opts?.dryRun !== undefined
+        ? Boolean(opts.dryRun)
+        : opts?.live === true
+          ? false
+          : !(hfKeyConnected || hfConnectorConnected);
+
+    const adapters = await loadSiblingAdapters();
+
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
@@ -2078,20 +2664,253 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         }
       }
 
+      if ((requestedModelId === 'nano_banana_2_1' || requestedModelId === 'text2speech_v2') && !hfConnectorConnected) {
+        throw Object.assign(
+          new Error('Connect Higgsfield OAuth Connector in Connections & Keys for Nano Banana 2.1 / text2speech_v2, or use marketing-studio/image/flare or Seedance 2.5 via API key'),
+          { status: 422, code: 'model_requires_higgsfield_connector' },
+        );
+      }
+
       const table = buildVideoQualityTable(proj.production.video_gate.duration_seconds, proj.production.video_gate.resolution);
       const selectedRow = table.find((r) => r.selected) || table[1];
-      const estUsd = kind === 'video' ? selectedRow.estimated_usd : kind === 'storyboard' ? 0.12 : 0.04;
+      const credits = kind === 'video' ? selectedRow.total_credits : 1;
+      const defaultUsd = kind === 'video' ? selectedRow.estimated_usd : 0.04;
+      const estUsd = opts?.simulatedCostUsd !== undefined ? Number(opts.simulatedCostUsd) : defaultUsd;
 
-      if (!dryRun && proj.spend.spent_usd + estUsd > USD_CAP + 1e-9) {
+      if (!isDryRun && proj.spend.spent_usd + estUsd > USD_CAP + 1e-9) {
         throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
+      }
+
+      if (!isDryRun && !opts?.simulateOnly) {
+        if (!hfKeyConnected && !hfConnectorConnected) {
+          throw Object.assign(new Error('Connect Higgsfield API Key in Connections & Keys before live generation.'), {
+            status: 403,
+            code: 'byo_secret_missing',
+          });
+        }
+        if (!adapters.mediaHiggsfield?.createHiggsfieldProviderPort) {
+          throw Object.assign(new Error('Higgsfield provider port unavailable.'), { status: 500 });
+        }
+
+        const ownerUuid = toDeterministicUuid(userId);
+        const hfPort = adapters.mediaHiggsfield.createHiggsfieldProviderPort({
+          resolveCredential: ({ provider }, fn) => withResolvedSecret(userId, provider, fn),
+          timeoutMs: 60_000,
+        });
+
+        const latestPacket = proj.production.shot_packets[0] || null;
+        const tp = proj.story.timePoints[0] || {};
+        const uploadedImageUrls = [];
+        const uploadedRefs = {};
+
+        // Upload Actor-Free 3D Location Grid (@image1) + Style Sheet / Character Sheet if present
+        if (proj.spatial.assets.locationGrid?.assetId) {
+          const locAsset = await readAsset(projectId, proj.spatial.assets.locationGrid.assetId);
+          if (locAsset?.bytes) {
+            const up = await hfPort.uploadMedia({
+              ownerAuthId: ownerUuid,
+              connection: { provider: 'higgsfield_api_key' },
+              bytes: locAsset.bytes,
+              contentType: 'image/png',
+            });
+            uploadedImageUrls.push(up.public_url);
+            uploadedRefs.location_grid_url = up.public_url;
+          }
+        }
+        if (proj.references.entity_stamps?.[0]?.assetId) {
+          const charAsset = await readAsset(projectId, proj.references.entity_stamps[0].assetId);
+          if (charAsset?.bytes) {
+            const up = await hfPort.uploadMedia({
+              ownerAuthId: ownerUuid,
+              connection: { provider: 'higgsfield_api_key' },
+              bytes: charAsset.bytes,
+              contentType: 'image/png',
+            });
+            uploadedImageUrls.push(up.public_url);
+            uploadedRefs.character_sheet_url = up.public_url;
+          }
+        }
+        if (proj.references.style_collage?.assetId) {
+          const styleAsset = await readAsset(projectId, proj.references.style_collage.assetId);
+          if (styleAsset?.bytes) {
+            const up = await hfPort.uploadMedia({
+              ownerAuthId: ownerUuid,
+              connection: { provider: 'higgsfield_api_key' },
+              bytes: styleAsset.bytes,
+              contentType: 'image/png',
+            });
+            uploadedImageUrls.push(up.public_url);
+            uploadedRefs.style_collage_url = up.public_url;
+          }
+        }
+        if (proj.spatial.assets.blockingStill?.assetId && (kind === 'storyboard' || kind === 'image')) {
+          const blockAsset = await readAsset(projectId, proj.spatial.assets.blockingStill.assetId);
+          if (blockAsset?.bytes) {
+            const up = await hfPort.uploadMedia({
+              ownerAuthId: ownerUuid,
+              connection: { provider: 'higgsfield_api_key' },
+              bytes: blockAsset.bytes,
+              contentType: 'image/png',
+            });
+            uploadedImageUrls.push(up.public_url);
+            uploadedRefs.blocking_still_url = up.public_url;
+          }
+        }
+
+        let previsVideoUrl = null;
+        if (kind === 'video' && proj.spatial.assets.previsVideo?.assetId) {
+          const prevAsset = await readAsset(projectId, proj.spatial.assets.previsVideo.assetId);
+          if (prevAsset?.bytes) {
+            const upVid = await hfPort.uploadMedia({
+              ownerAuthId: ownerUuid,
+              connection: { provider: 'higgsfield_api_key' },
+              bytes: prevAsset.bytes,
+              contentType: 'video/mp4',
+            });
+            previsVideoUrl = upVid.public_url;
+            uploadedRefs.previs_video_url = previsVideoUrl;
+          }
+        }
+
+        const requestId = `req_${kind}_${crypto.randomUUID().slice(0, 12)}`;
+        const aspectRatio =
+          opts?.aspectRatio ||
+          (kind === 'comic_page' ? '2:3' : '16:9');
+        const promptText = String(
+          opts?.prompt ||
+            opts?.shotPrompt ||
+            latestPacket?.assembled_prompt ||
+            [
+              `1. Camera: Eye-level 35mm cinematic framing matching @image1 spatial layout.`,
+              `2. Composition: ${proj.story.locations[0]?.name || 'Scene set'} anchoring ${proj.story.characters[0]?.name || 'lead character'}.`,
+              `3. Action: ${tp.action_summary || 'Subject holds steady in atmospheric light.'}`,
+              VERBATIM_LOCATION_REF_PROMPT,
+              VERBATIM_PERFORMANCE_DECOUPLING,
+            ].join('\n'),
+        )
+          .trim()
+          .slice(0, 1950);
+
+        let sub;
+        let usedEndpointOrModel;
+        if (kind === 'video') {
+          usedEndpointOrModel = 'bytedance/seedance-2.5/reference-to-video';
+          sub = await hfPort.submitJob({
+            ownerAuthId: ownerUuid,
+            connection: { provider: 'higgsfield_api_key' },
+            requestId,
+            modelId: 'seedance_2_5',
+            kind: 'video',
+            payload: {
+              prompt: promptText,
+              duration: Math.min(8, Math.max(4, Math.round(Number(proj.production.video_gate.duration_seconds) || 4))),
+              resolution: proj.production.video_gate.resolution || '480p',
+              aspect_ratio: aspectRatio,
+              bitrate_mode: 'standard',
+              generate_audio: true,
+              image_references: uploadedImageUrls.slice(0, 8),
+              video_references: previsVideoUrl ? [previsVideoUrl] : [],
+            },
+          });
+        } else {
+          usedEndpointOrModel = opts?.endpoint || 'marketing-studio/image/flare';
+          sub = await hfPort.submitRestDiagnosticImage({
+            ownerAuthId: ownerUuid,
+            connection: { provider: 'higgsfield_api_key' },
+            requestId,
+            endpoint: usedEndpointOrModel,
+            body: {
+              prompt: promptText,
+              resolution: opts?.resolution || '1k',
+              aspect_ratio: aspectRatio,
+              quality: opts?.quality || 'low',
+              image_urls: uploadedImageUrls.slice(0, 8),
+            },
+          });
+        }
+
+        if (sub.status !== 'submitted' || !sub.providerJobId) {
+          throw Object.assign(
+            new Error(`Higgsfield submit did not succeed (${sub.code || sub.uncertaintyReason || sub.status}): ${sub.detail || ''}`),
+            {
+              status: sub.status === 'auth_failed' ? 401 : 422,
+              code: sub.code || sub.uncertaintyReason || 'higgsfield_submit_failed',
+            },
+          );
+        }
+
+        const maxPollMs = kind === 'video' ? 240_000 : 90_000;
+        const startedAt = Date.now();
+        let polled = null;
+        while (Date.now() - startedAt < maxPollMs) {
+          polled = await hfPort.pollJob({
+            ownerAuthId: ownerUuid,
+            connection: { provider: 'higgsfield_api_key' },
+            providerJobId: sub.providerJobId,
+            requestId,
+          });
+          if (polled?.terminal) break;
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+
+        if (!polled?.terminal || polled.status !== 'completed' || !polled.outputs?.length) {
+          throw Object.assign(
+            new Error(`Higgsfield job ${sub.providerJobId} did not complete (${polled?.status || 'timeout'}: ${polled?.failureReason || 'no outputs'}).`),
+            { status: 502, code: 'higgsfield_job_failed', providerJobId: sub.providerJobId },
+          );
+        }
+
+        const primaryOut =
+          (kind === 'video'
+            ? polled.outputs.find((o) => /video|mp4/i.test(o.mimeType || o.url))
+            : polled.outputs[0]) || polled.outputs[0];
+
+        const downloaded = await hfPort.downloadOutput({ url: primaryOut.url });
+        const ext = kind === 'video' || /mp4|video/i.test(downloaded.mimeType || primaryOut.url) ? '.mp4' : '.png';
+        const saved = await saveAsset(projectId, `live_${kind}_${Date.now()}${ext}`, downloaded.bytes);
+
+        const gen = {
+          generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
+          kind,
+          dry_run: false,
+          live: true,
+          model_or_endpoint: usedEndpointOrModel,
+          provider_job_id: sub.providerJobId,
+          credits_spent: credits,
+          estimated_usd: estUsd,
+          aspect_ratio: aspectRatio,
+          uploaded_refs: uploadedRefs,
+          prompt_excerpt: promptText.slice(0, 200),
+          mimeType: ext === '.mp4' ? 'video/mp4' : 'image/png',
+          created_at: nowIso(),
+          ...saved,
+        };
+        proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
+        if (kind === 'comic_page' || (kind === 'image' && aspectRatio === '2:3')) {
+          const page = await ensureInitialComicPage(proj);
+          page.clean_art_asset_id = saved.assetId;
+          page.composited_asset_id = saved.assetId;
+          page.image_url = saved.url;
+        }
+        appendSpendEntry(proj, {
+          provider: 'higgsfield',
+          model: usedEndpointOrModel,
+          usd: estUsd,
+          credits,
+          operation: `higgsfield_live_${kind}`,
+          dryRun: false,
+        });
+        pushActivity(proj, 'production', `Live Higgsfield ${kind} (${usedEndpointOrModel}, ${credits} cr / $${estUsd.toFixed(2)}) saved as ${saved.assetId}.`);
+        await saveProject(proj);
+        return { generation: gen, spend: proj.spend };
       }
 
       const png = await renderSvgToPng({
         width: 720,
-        height: kind === 'storyboard' ? 1080 : 405,
+        height: kind === 'storyboard' || kind === 'comic_page' ? 1080 : 405,
         background: '#131b31',
         svgInner: `
-          <rect x="24" y="24" width="672" height="${kind === 'storyboard' ? 1032 : 357}" rx="12" fill="#1b2645" stroke="#8df0ff" stroke-width="2"/>
+          <rect x="24" y="24" width="672" height="${kind === 'storyboard' || kind === 'comic_page' ? 1032 : 357}" rx="12" fill="#1b2645" stroke="#8df0ff" stroke-width="2"/>
           <text x="360" y="90" text-anchor="middle" fill="#f4f6fa" font-size="22" font-weight="bold" font-family="Arial">${xmlSafe(proj.name)} · ${xmlSafe(kind.toUpperCase())} PREVIEW</text>
           <text x="360" y="140" text-anchor="middle" fill="#b9c6ff" font-size="14" font-family="Arial">Local $0 Preview Artifact (BYO Gate Ready)</text>
         `,
@@ -2100,18 +2919,23 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const gen = {
         generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
         kind,
-        dry_run: Boolean(dryRun),
-        estimated_usd: dryRun ? 0 : estUsd,
+        dry_run: Boolean(isDryRun),
+        estimated_usd: isDryRun ? 0 : estUsd,
+        mimeType: 'image/png',
         created_at: nowIso(),
         ...saved,
       };
       proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
-      if (!dryRun) {
-        proj.spend.spent_usd = Math.round((proj.spend.spent_usd + estUsd) * 10000) / 10000;
-        proj.spend.remaining_usd = Math.max(0, Math.round((USD_CAP - proj.spend.spent_usd) * 10000) / 10000);
-        proj.spend.by_provider.higgsfield = Math.round(((proj.spend.by_provider.higgsfield || 0) + estUsd) * 10000) / 10000;
+      if (!isDryRun) {
+        appendSpendEntry(proj, {
+          provider: 'higgsfield',
+          usd: estUsd,
+          credits,
+          operation: `simulated_${kind}`,
+          dryRun: false,
+        });
       }
-      pushActivity(proj, 'production', `Generated ${kind} (${dryRun ? '$0 local preview' : '$' + estUsd.toFixed(2)}).`);
+      pushActivity(proj, 'production', `Generated ${kind} (${isDryRun ? '$0 local preview' : '$' + estUsd.toFixed(2)}).`);
       await saveProject(proj);
       return { generation: gen, spend: proj.spend };
     });
@@ -2162,15 +2986,25 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const page = await ensureInitialComicPage(proj);
+      const requestedCleanId = patch?.clean_art_asset_id || patch?.cleanArtAssetId || null;
+      if (requestedCleanId) {
+        const candidateClean = await readAsset(projectId, requestedCleanId);
+        if (!candidateClean?.bytes) {
+          throw Object.assign(new Error(`Clean art asset "${requestedCleanId}" not found.`), { status: 404 });
+        }
+        page.clean_art_asset_id = requestedCleanId;
+      }
       const cleanAsset = await readAsset(projectId, page.clean_art_asset_id);
       const existingPatches = proj.production.balloon_patches.filter((p) => p.patch_id !== patch.patch_id);
-      const nextPatches = [...existingPatches, patch];
+      const nextPatches = [...existingPatches, { ...patch, page_shot_id: patch.page_shot_id || page.page_shot_id }];
       proj.production.balloon_patches = nextPatches;
 
+      let pixelStats = { outside_changed_pixels: 0, inside_changed_pixels: 0, width: 720, height: 1080 };
       if (cleanAsset?.bytes) {
         const meta = await sharp(cleanAsset.bytes).metadata();
         const w = meta.width || 720;
         const h = meta.height || 1080;
+        const boxList = [];
         const overlays = nextPatches
           .filter((p) => p.page_shot_id === page.page_shot_id)
           .map((p) => {
@@ -2179,6 +3013,8 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             const by = Math.round((p.balloon_bbox?.y ?? 0.08) * (unitNorm ? h : 1));
             const bw = Math.max(80, Math.round((p.balloon_bbox?.width ?? 0.45) * (unitNorm ? w : 1)));
             const bh = Math.max(44, Math.round((p.balloon_bbox?.height ?? 0.14) * (unitNorm ? h : 1)));
+            const left = Math.max(0, Math.min(w - bw, bx));
+            const top = Math.max(0, Math.min(h - bh, by));
             const fontSize = Math.max(12, Number(p.font_spec?.size_px) || 18);
             const svg = Buffer.from(
               `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}">` +
@@ -2186,24 +3022,35 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
                 `<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-family="Arial" font-size="${fontSize}" font-weight="bold" fill="#111111">${xmlSafe(p.normalized_text || '')}</text>` +
                 `</svg>`,
             );
-            return { input: svg, left: Math.max(0, Math.min(w - bw, bx)), top: Math.max(0, Math.min(h - bh, by)) };
+            boxList.push({ left, top, width: bw, height: bh });
+            return { input: svg, left, top };
           });
 
         const composited = overlays.length
-          ? await sharp(cleanAsset.bytes).composite(overlays).png().toBuffer()
+          ? await sharp(cleanAsset.bytes).rotate().composite(overlays).png().toBuffer()
           : cleanAsset.bytes;
+        pixelStats = await countChangedPixelsOutsideBoxes(cleanAsset.bytes, composited, boxList);
         const compSaved = await saveAsset(projectId, `comic_page_1_comp_${Date.now()}.png`, composited);
         page.composited_asset_id = compSaved.assetId;
         page.image_url = compSaved.url;
       }
 
-      pushActivity(proj, 'production', `Applied comic balloon patch "${patch.normalized_text?.slice(0, 40) || patch.patch_id}".`);
+      pushActivity(
+        proj,
+        'production',
+        `Applied comic balloon patch "${patch.normalized_text?.slice(0, 40) || patch.patch_id}" (outside_changed_pixels=${pixelStats.outside_changed_pixels}).`,
+      );
       await saveProject(proj);
-      return { patch, page, balloonPatches: proj.production.balloon_patches };
+      return {
+        patch,
+        page,
+        balloonPatches: proj.production.balloon_patches,
+        ...pixelStats,
+      };
     });
   }
 
-  async function buildVoicedFlipbook(projectId) {
+  async function buildVoicedFlipbook(projectId, opts = {}) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
@@ -2211,32 +3058,63 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const pageAsset = await readAsset(projectId, page.composited_asset_id);
       if (!pageAsset?.path) throw Object.assign(new Error('Comic page image missing'), { status: 500 });
 
-      const dur = Math.max(2, Number(page.duration_seconds) || 4);
+      const tp = proj.story.timePoints.find((t) => t.tp_id === opts?.tpId) || proj.story.timePoints[0] || null;
+      const audioAssetId = opts?.audio_asset_id || tp?.audio_anchor_asset_id || page.audio_segments?.[0]?.audio_asset_id || null;
+      const audioAsset = audioAssetId && audioAssetId !== 'tts_default' ? await readAsset(projectId, audioAssetId) : null;
+
+      let dur = Math.max(2, Number(page.duration_seconds) || Number(tp?.duration_seconds) || 4);
       const mp4Name = `flipbook_${Date.now()}.mp4`;
       const mp4Path = path.join(assetsDir, sanitizeId(projectId), mp4Name);
-      await runFfmpeg([
-        '-y',
-        '-loop', '1',
-        '-i', pageAsset.path,
-        '-f', 'lavfi',
-        '-i', `sine=frequency=293:duration=${dur.toFixed(2)}`,
-        '-filter:a', 'volume=0.05',
-        '-t', dur.toFixed(2),
-        '-vf', 'scale=720:1080,format=yuv420p',
-        '-c:v', 'libx264',
-        '-c:a', 'aac',
-        '-shortest',
-        '-movflags', '+faststart',
-        mp4Path,
-      ]);
+
+      if (audioAsset?.path) {
+        dur = await probeMediaDurationSeconds(audioAsset.path, dur);
+        await runFfmpeg([
+          '-y',
+          '-loop', '1',
+          '-i', pageAsset.path,
+          '-i', audioAsset.path,
+          '-map', '0:v:0',
+          '-map', '1:a:0',
+          '-t', dur.toFixed(2),
+          '-vf', 'scale=720:1080:force_original_aspect_ratio=decrease,pad=720:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
+          '-c:v', 'libx264',
+          '-c:a', 'aac',
+          '-shortest',
+          '-movflags', '+faststart',
+          mp4Path,
+        ]);
+      } else {
+        await runFfmpeg([
+          '-y',
+          '-loop', '1',
+          '-i', pageAsset.path,
+          '-f', 'lavfi',
+          '-i', `sine=frequency=293:duration=${dur.toFixed(2)}`,
+          '-filter:a', 'volume=0.05',
+          '-t', dur.toFixed(2),
+          '-vf', 'scale=720:1080,format=yuv420p',
+          '-c:v', 'libx264',
+          '-c:a', 'aac',
+          '-shortest',
+          '-movflags', '+faststart',
+          mp4Path,
+        ]);
+      }
       const mp4Buf = await fsp.readFile(mp4Path);
+      const anchorSource =
+        tp?.anchor_source ||
+        (tp?.timeAnchorMode === 'supplied_audio' ? 'supplied_audio' : audioAsset ? 'audio_first_tts' : 'fallback_sine');
       const flipbook = {
         contract: 'media.comic_flipbook/1',
         flipbook_id: 'fb_' + crypto.randomUUID().slice(0, 10),
         projectId: proj.project_id,
         outputWorkspaceId: 'ws_comic_1',
         presentation_plan_revision: 1,
-        timeAnchorMode: proj.story.timePoints[0]?.timeAnchorMode || 'audio_first_tts',
+        timeAnchorMode: tp?.timeAnchorMode || 'audio_first_tts',
+        anchor_source: anchorSource,
+        audio_anchor_asset_id: audioAsset ? audioAsset.assetId : null,
+        audio_timing_note: VERBATIM_SUPPLY_VOCAL_NOTE,
+        audio_timing_instruction: VERBATIM_AUDIO_MASTER_TIMING,
         aspect_ratio: '2:3',
         total_duration_seconds: dur,
         pages: [page],
@@ -2246,13 +3124,13 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         bytes: mp4Buf.length,
       };
       proj.production.flipbook = flipbook;
-      pushActivity(proj, 'production', `Assembled voiced comic flipbook MP4 (${dur}s, ${(mp4Buf.length / 1024).toFixed(1)} KB).`);
+      pushActivity(proj, 'production', `Assembled voiced comic flipbook MP4 (${dur}s, anchor=${anchorSource}, ${(mp4Buf.length / 1024).toFixed(1)} KB).`);
       await saveProject(proj);
       return flipbook;
     });
   }
 
-  async function buildOverviewPayload(projectId) {
+  async function buildOverviewPayload(projectId, userId = 'local_dev_user') {
     const proj = await withProjectLock(projectId, async () => {
       const p = await loadProject(projectId);
       if (!p) return null;
@@ -2263,6 +3141,13 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       return p;
     });
     if (!proj) return null;
+    const connectedProviders = {
+      anthropic: await hasConnectedProvider(userId, 'anthropic_api_key'),
+      openai: await hasConnectedProvider(userId, 'openai_api_key'),
+      higgsfield:
+        (await hasConnectedProvider(userId, 'higgsfield_api_key')) ||
+        (await hasConnectedProvider(userId, 'higgsfield_connector')),
+    };
     const page = proj.production.comic_pages[0];
     const flipbook = proj.production.flipbook || {
       contract: 'media.comic_flipbook/1',
@@ -2284,6 +3169,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       outputs: proj.outputs,
       queue: buildGuidedHarness(proj),
       spend: proj.spend,
+      connected_providers: connectedProviders,
       story: {
         source_name: proj.story.source_name,
         source_format: proj.story.source_format,
@@ -2349,6 +3235,15 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       deliverables.push({ id: 'deliv_flipbook_mp4', label: 'Voiced Comic Flipbook MP4', url: proj.production.flipbook.mp4_url, kind: 'video/mp4' });
     }
 
+    for (const g of proj.production.generations || []) {
+      deliverables.push({
+        id: g.generation_id,
+        label: `${g.kind.toUpperCase()} (${g.dry_run ? 'preview' : 'live'})`,
+        url: g.url,
+        kind: g.mimeType || (g.url?.endsWith('.mp4') ? 'video/mp4' : 'image/png'),
+      });
+    }
+
     return {
       project_id: proj.project_id,
       scorecard: {
@@ -2365,6 +3260,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         spent_usd: proj.spend.spent_usd,
         remaining_usd: proj.spend.remaining_usd,
         by_provider: proj.spend.by_provider,
+        credits_by_provider: proj.spend.credits_by_provider || { higgsfield: 0 },
         entry_count: proj.spend.entries.length,
         redacted: true,
       },
@@ -2408,11 +3304,13 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     setConnection,
     removeConnection,
     verifyConnection,
+    withResolvedSecret,
     recordSpend,
     intakeStory,
     comprehendStory,
     patchTimePoint,
     generateAudioFirst,
+    uploadSuppliedAudio,
     synthesizeStarterCards,
     validateCards,
     applyCardPatch,

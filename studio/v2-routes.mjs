@@ -105,7 +105,7 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
   router.get('/projects/:id/overview', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.params.id);
-    const ov = await v2Store.buildOverviewPayload(projectId);
+    const ov = await v2Store.buildOverviewPayload(projectId, person.id);
     if (!ov) return res.status(404).json({ error: 'not_found' });
     res.json(sanitizeResponsePayload(ov));
   }));
@@ -150,13 +150,13 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
   router.post('/projects/:id/story/comprehend', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.params.id);
-    res.json(sanitizeResponsePayload(await v2Store.comprehendStory(projectId)));
+    res.json(sanitizeResponsePayload(await v2Store.comprehendStory(projectId, req.body || {}, person.id)));
   }));
 
   router.post('/story/comprehend', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.body?.projectId);
-    res.json(sanitizeResponsePayload(await v2Store.comprehendStory(projectId)));
+    res.json(sanitizeResponsePayload(await v2Store.comprehendStory(projectId, req.body || {}, person.id)));
   }));
 
   router.post('/story/patch-time-point', wrap(async (req, res) => {
@@ -168,8 +168,16 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
   router.post('/projects/:id/story/audio-first', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.params.id);
-    res.json(sanitizeResponsePayload(await v2Store.generateAudioFirst(projectId, req.body || {})));
+    res.json(sanitizeResponsePayload(await v2Store.generateAudioFirst(projectId, req.body || {}, person.id)));
   }));
+
+  for (const suffix of ['/projects/:id/story/supplied-audio', '/story/supplied-audio']) {
+    router.post(suffix, wrap(async (req, res) => {
+      const person = await personFor(req);
+      const projectId = await resolveProject(person, req.params.id ?? req.body?.projectId);
+      res.json(sanitizeResponsePayload(await v2Store.uploadSuppliedAudio(projectId, req.body || {})));
+    }));
+  }
 
   // ---------------- SpatialLang 3D Previs ----------------
   router.get('/projects/:id/spatial/state', wrap(async (req, res) => {
@@ -207,13 +215,13 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
   router.post('/projects/:id/spatial/check', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.params.id);
-    res.json(sanitizeResponsePayload(await v2Store.checkSpatialScene(projectId)));
+    res.json(sanitizeResponsePayload(await v2Store.checkSpatialScene(projectId, req.body || {})));
   }));
 
   router.post('/spatial/check-scene', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(person, req.body?.projectId);
-    res.json(sanitizeResponsePayload(await v2Store.checkSpatialScene(projectId)));
+    res.json(sanitizeResponsePayload(await v2Store.checkSpatialScene(projectId, req.body || {})));
   }));
 
   router.post('/projects/:id/spatial/render', wrap(async (req, res) => {
@@ -315,7 +323,7 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
     router.post(suffix, wrap(async (req, res) => {
       const person = await personFor(req);
       const projectId = await resolveProject(person, req.params.id ?? req.body?.projectId);
-      res.json(sanitizeResponsePayload(await v2Store.dispatchGeneration(projectId, req.body || {})));
+      res.json(sanitizeResponsePayload(await v2Store.dispatchGeneration(projectId, req.body || {}, person.id)));
     }));
   }
 
@@ -328,7 +336,7 @@ export function createV2Router({ v2Store, personFor, canonicalProjectId }) {
     router.post(suffix, wrap(async (req, res) => {
       const person = await personFor(req);
       const projectId = await resolveProject(person, req.params.id ?? req.body?.projectId);
-      res.json(sanitizeResponsePayload(await v2Store.buildVoicedFlipbook(projectId)));
+      res.json(sanitizeResponsePayload(await v2Store.buildVoicedFlipbook(projectId, req.body || {})));
     }));
   }
 

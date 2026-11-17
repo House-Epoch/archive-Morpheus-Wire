@@ -35,6 +35,7 @@ import {
   runStoryComprehend,
   synthesizeStarterCards,
   uploadStoryIntake,
+  uploadSuppliedAudioForTp,
   validateOrthogonalCardsApi,
   type V2DeliveryScorecard,
   type V2ProjectOverview,
@@ -1396,6 +1397,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             }}
             onGenerateAudioFirst={async (tpId: string) => {
               await withV2Busy('audio-first', () => generateAudioFirstForTp(token, project, tpId));
+            }}
+            onUploadSuppliedAudio={async (payload) => {
+              await withV2Busy('supplied-audio', () => uploadSuppliedAudioForTp(token, project, payload));
             }}
             onSaveBalloonPatch={async (patch: ComicBalloonPatchItem) => {
               await withV2Busy('balloon-patch', () =>

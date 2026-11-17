@@ -56,11 +56,13 @@ export async function loadSiblingAdapters() {
     runtimeHttp,
     runtimeConnections,
     runtimeDispatcher,
+    runtimeByoVault,
     skills,
     skillsCompiler,
     skillsAlerts,
     mediaV2,
     mediaShot,
+    mediaHiggsfield,
     storyComp,
     spatialEngine,
     spatialNode,
@@ -71,11 +73,13 @@ export async function loadSiblingAdapters() {
     tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'http.mjs')),
     tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'connections.mjs')),
     tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'dispatcher.mjs')),
+    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'security', 'byo-vault.mjs')),
     tryImport(roots.skills && path.join(roots.skills, 'src', 'index.mjs')),
     tryImport(roots.skills && path.join(roots.skills, 'src', 'prompt-economy', 'compiler.mjs')),
     tryImport(roots.skills && path.join(roots.skills, 'src', 'prompt-economy', 'conflict-alerts.mjs')),
     tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'index.mjs')),
     tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'shot-packet', 'compiler.mjs')),
+    tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'higgsfield-port.mjs')),
     tryImport(roots.storyAtom && path.join(roots.storyAtom, 'src', 'v2-comprehension', 'index.mjs')),
     tryImport(roots.spatialLang && path.join(roots.spatialLang, 'dist', 'engine', 'index.js')),
     tryImport(roots.spatialLang && path.join(roots.spatialLang, 'dist', 'hosts', 'node', 'index.js')),
@@ -109,12 +113,14 @@ export async function loadSiblingAdapters() {
     runtimeHttp,
     runtimeConnections,
     runtimeDispatcher,
+    runtimeByoVault,
     skills,
     skillsCompiler,
     skillsAlerts,
     playbooksCatalog,
     mediaV2,
     mediaShot,
+    mediaHiggsfield,
     storyComp,
     spatialEngine,
     spatialNode,
@@ -310,4 +316,45 @@ export async function stampExifDerivative({
 
 export function xmlSafe(v) {
   return escapeXml(v);
+}
+
+/**
+ * Counts how many pixels changed outside every supplied bounding box
+ * between `cleanBytes` and `compositedBytes` (normalized to RGBA).
+ */
+export async function countChangedPixelsOutsideBoxes(cleanBytes, compositedBytes, boxes = []) {
+  const [{ data: cleanRaw, info }, { data: compRaw }] = await Promise.all([
+    sharp(cleanBytes).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+    sharp(compositedBytes).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+  ]);
+  const w = info.width;
+  const h = info.height;
+  const channels = info.channels || 4;
+  let insideChanged = 0;
+  let outsideChanged = 0;
+
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = (y * w + x) * channels;
+      let diff = false;
+      for (let c = 0; c < channels; c += 1) {
+        if (cleanRaw[idx + c] !== compRaw[idx + c]) {
+          diff = true;
+          break;
+        }
+      }
+      if (!diff) continue;
+      const inBox = boxes.some(
+        (b) => x >= b.left && x < b.left + b.width && y >= b.top && y < b.top + b.height,
+      );
+      if (inBox) insideChanged += 1;
+      else outsideChanged += 1;
+    }
+  }
+  return {
+    width: w,
+    height: h,
+    inside_changed_pixels: insideChanged,
+    outside_changed_pixels: outsideChanged,
+  };
 }

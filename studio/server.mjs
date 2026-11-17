@@ -21,7 +21,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SPA_ROUTE } from '../studio-guard.mjs';
-import { connectLocalPostgres, loadSiblingAdapters, STUDIO_ROOT, toDeterministicUuid } from './v2-adapters.mjs';
+import { connectLocalPostgres, loadSiblingAdapters, resolveVaultMasterKeyHex, STUDIO_ROOT, toDeterministicUuid } from './v2-adapters.mjs';
 import { createV2CompositionStore } from './v2-store.mjs';
 import { createV2Router } from './v2-routes.mjs';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
@@ -281,7 +281,7 @@ mountExternalAgent(app, {
   },
 });
 // Room for a 600k-character attached script. Attachment uploads are raw bytes (their own route below), never JSON.
-app.use(express.json({ limit: '2mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
+app.use(express.json({ limit: '25mb', type: req => req.path !== '/studio-api/attachments' && !req.path.startsWith('/studio-api/serve/') && req.is('application/json') }));
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
@@ -2100,7 +2100,19 @@ for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_m
 }
 
 if (v2Adapters.runtimeDispatcher?.createRuntimeDispatcher && v2Adapters.runtimeHttp?.createHttpHandler) {
-  const runtimeDispatcher = v2Adapters.runtimeDispatcher.createRuntimeDispatcher({ sql: localPgSql });
+  const vaultMasterKey = resolveVaultMasterKeyHex(env);
+  const runtimeV2Ports = {};
+  if (v2Adapters.mediaHiggsfield?.createHiggsfieldProviderPort) {
+    runtimeV2Ports.higgsfield = v2Adapters.mediaHiggsfield.createHiggsfieldProviderPort({
+      resolveCredential: ({ ownerAuthId, provider }, fn) => v2Store.withResolvedSecret(ownerAuthId || 'local_dev_user', provider, fn),
+    });
+    runtimeV2Ports.media = runtimeV2Ports.higgsfield;
+  }
+  const runtimeDispatcher = v2Adapters.runtimeDispatcher.createRuntimeDispatcher({
+    sql: localPgSql,
+    masterKey: vaultMasterKey,
+    v2Ports: runtimeV2Ports,
+  });
   const runtimeHttpHandler = v2Adapters.runtimeHttp.createHttpHandler({
     dispatcher: runtimeDispatcher,
     authenticateRequest: async (req) => {
