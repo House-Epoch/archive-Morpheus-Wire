@@ -176,9 +176,6 @@ export function ConnectionsVaultPanel({ token, initialConnections, onConnections
       <div className="st-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
           <h2>Connections &amp; Keys</h2>
-          <p className="splash-hint">
-            Enter your own API keys, Higgsfield connector, or CLI subscription profile. Keys are encrypted write-only; only masked hints are readable.
-          </p>
         </div>
         <button
           type="button"
@@ -212,7 +209,6 @@ export function ConnectionsVaultPanel({ token, initialConnections, onConnections
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div>
                   <strong>{meta.label}</strong>
-                  <div className="splash-hint" style={{ marginTop: 2 }}>{meta.description}</div>
                   <div style={{ fontSize: 12, marginTop: 4 }} data-testid={`vault-status-${provider}`}>
                     <span>{conn?.connected ? 'Connected' : 'Disconnected'}</span>
                     {' · '}
@@ -283,7 +279,7 @@ export function ConnectionsVaultPanel({ token, initialConnections, onConnections
                     <input
                       type="text"
                       value={labelInput}
-                      placeholder="Personal or team key"
+                      placeholder="Label"
                       maxLength={80}
                       data-testid={`vault-label-input-${provider}`}
                       onChange={(e) => setLabelInput(e.target.value)}
@@ -311,8 +307,7 @@ export function ConnectionsVaultPanel({ token, initialConnections, onConnections
           data-testid="vault-activity-panel"
           style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 10, marginTop: 8, fontSize: 13 }}
         >
-          <h3>Activity &amp; technical details</h3>
-          <p className="splash-hint">Storage: studio_private.user_connections (AES-256-GCM encrypted, masked readback only).</p>
+          <h3>Activity</h3>
           {activity.length ? (
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {activity.map((item) => (
@@ -323,7 +318,7 @@ export function ConnectionsVaultPanel({ token, initialConnections, onConnections
               ))}
             </ul>
           ) : (
-            <p className="splash-hint">No credential updates recorded in this session.</p>
+            <p className="splash-hint">No updates</p>
           )}
         </div>
       ) : null}

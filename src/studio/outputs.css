@@ -138,7 +138,7 @@
 .st-ce-skel-btn { width: 140px; height: 36px; border-radius: 999px; }
 .st-ce-skel-thumb { aspect-ratio: 2 / 3; width: 100%; border: 1px solid #1f2944; }
 @keyframes st-ce-shine { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .st-ce-skel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .st-ce-skel, .st-ce-card, .st-ce-grip, .st-ce-mv, .st-ed-bar > div { transition: none; animation: none; } }
 
 @media (max-width: 480px) {
   .st-ce-dl { width: 100%; }

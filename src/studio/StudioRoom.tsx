@@ -79,6 +79,7 @@ type GraphPanelProps = {
   onRename?: (node: string, name: string) => Promise<void>;
   onMerge?: (node: string, into: string) => Promise<void>;
   onUnmerge?: (node: string) => Promise<void>;
+  onAddSource?: () => void;
 };
 // The Story Atom navigator module (src/studio/navigator.ts); null until it has loaded. A failed load is retried quietly.
 function useNavigator() {
@@ -96,7 +97,7 @@ function useNavigator() {
   return mod?.GraphNavigator ?? null;
 }
 
-function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge }: GraphPanelProps) {
+function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
   const Navigator = useNavigator();
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
@@ -297,11 +298,14 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
         </p>
       ) : null}
       {phase === 'loading' ? (
-        <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
+        <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Loading graph…</p>{slow ? <p className="st-wait-slow">Still loading…</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
       {phase === 'empty' || (phase === 'live' && nodes === 0) ? (
         <div className="st-fill st-graph-overlay" data-testid="graph-empty">
-          <div className="st-empty"><strong>No story yet</strong><p>Send Morpheus a script in the chat and your graph appears here.</p></div>
+          <div className="st-empty">
+            <strong>No story</strong>
+            {onAddSource ? <button type="button" className="splash-button" onClick={onAddSource}>Add source</button> : null}
+          </div>
         </div>
       ) : null}
     </div>
@@ -472,21 +476,21 @@ function ApproveRun({ token, run, project, status, offer, catchUp, onOpen, onNot
     : phase === 'partial' ? <StateBadge tone="mint" label="First part done" />
     : phase === 'declined' ? <StateBadge tone="muted" label="Not approved" />
     : <StateBadge tone="red" label="Didn't finish" />;
-  const line = starting ? 'Starting your story'
-    : phase === 'building' ? 'Building your story. Watch it grow in the graph.'
-    : phase === 'done' ? 'Your story graph is ready.'
-    : phase === 'partial' ? 'The first part is done.'
-    : phase === 'declined' ? 'Not started.'
-    : phase === 'failed' ? (stopped ? 'This step stopped.' : DIDNT_FINISH) : '';
+  const line = starting ? 'Starting'
+    : phase === 'building' ? 'Building graph'
+    : phase === 'done' ? 'Graph ready'
+    : phase === 'partial' ? 'First part complete'
+    : phase === 'declined' ? 'Not approved'
+    : phase === 'failed' ? (stopped ? 'Stopped' : DIDNT_FINISH) : '';
   const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'partial' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
   return (
     <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
-      <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>
+      <div className="st-card-head"><strong>Build graph</strong>{badge}</div>
       {phase === 'waiting' ? <>
-        <p>{offer ? 'Your story is ready to continue. Picks up where it stopped. Uses credits.' : 'Your story is ready. Builds the story graph from it. Uses credits.'}</p>
+        <p>{offer ? 'Continue graph build' : 'Build story graph'}</p>
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={declining} onClick={decline}>Not yet</button>
-          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">{offer ? 'Continue building' : 'Approve'}</button>
+          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">{offer ? 'Continue' : 'Approve'}</button>
         </div>
       </> : <>
         {showTicker ? <ol className="st-ticker" aria-label="Build steps" data-testid="build-ticker">
@@ -1132,7 +1136,6 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
             <form onSubmit={e => { e.preventDefault(); createConversation(true); }} style={{ width: 'min(100%, 420px)', display: 'grid', gap: 12, padding: 20, borderRadius: 14, background: 'var(--st-panel, #151a2a)', boxShadow: '0 16px 48px rgba(0,0,0,.4)' }}>
               <h2 id="st-new-conversation-title">New conversation</h2>
-              <p>Same story and graph, a new workspace. These settings are optional: the chat can set them with you.</p>
               <label>Output
                 <select value={newOutput} onChange={e => setNewOutput(e.target.value)} required data-testid="studio-new-output">
                   {CONVERSATION_OUTPUTS.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
@@ -1163,10 +1166,10 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             if (at >= 0 && at >= items.length - 3) toEnd();
           }}
           onScroll={e => { const s = e.currentTarget, d = s.scrollHeight - s.scrollTop - s.clientHeight; stick.current = d < 80; setScrolled(s.scrollTop > 4); setAboveEnd(d > 8); }}>
-          {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading the conversation…</p> : null}
-          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
-            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
-              <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
+          {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading…</p> : null}
+          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>No messages</strong>
+            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => picker.current?.click()}>Add source</button>
+              <button type="button" className="cc-btn-quiet" onClick={() => ask('Project status')}>Project status</button></div></div>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
@@ -1218,18 +1221,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           ))}
           {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
             <div className="st-msg is-assistant st-failed is-neutral" role="status" data-testid="chat-dangling">
-              <p>No reply yet</p>
-              <p className="st-failed-sub">This message didn't get an answer.</p>
-              {messages[messages.length - 1].attachment || messages[messages.length - 1].files?.length ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
+              <p>No reply</p>
+              {messages[messages.length - 1].attachment || messages[messages.length - 1].files?.length ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Retry</button></div>}
             </div>
           ) : null}
           {failed ? (
             <div className="st-msg is-assistant st-failed" role="alert">
-              <p>Morpheus couldn't reply just now.</p>
-              <p className="st-failed-sub">Your message is kept.</p>
+              <p>Reply failed</p>
               <div className="st-failed-row">
-                <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Try again</button>
-                {failed.text ? <CopyReply text={failed.text} label="Copy your message" word="Copy message" /> : null}
+                <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Retry</button>
+                {failed.text ? <CopyReply text={failed.text} label="Copy message" word="Copy message" /> : null}
               </div>
             </div>
           ) : null}
@@ -1333,7 +1334,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         />
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel

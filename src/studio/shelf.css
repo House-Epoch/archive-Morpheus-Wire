@@ -40,7 +40,7 @@
 .st-shelf-page .st-empty-shelf strong { font-size: 15px; line-height: 1.4; }
 .st-shelf-page .st-empty-shelf p { margin: 6px 0 18px; font-size: 13px; line-height: 1.5; color: rgba(200, 210, 240, 0.9); }
 .st-shelf-page .st-empty-shelf .splash-button { height: 40px; }
-.st-shelf-page .st-loading-line { margin: 0; padding: 4px 0 18px; text-align: center; font-size: 13px; color: rgba(170, 186, 230, 0.6); }
+.st-shelf-page .st-loading-line { margin: 0; padding: 4px 0 18px; text-align: center; font-size: 13px; color: var(--mw-text-muted, #9aa8cf); }
 .st-shelf-page .st-skel { border-radius: 6px; }
 .st-shelf-page .st-shelf-head { gap: 10px 12px; min-height: 40px; }
 .st-shelf-page .st-shelf-head h1 { margin-right: auto; }
@@ -89,4 +89,8 @@
 @media (hover: hover) and (pointer: fine) {
   .st-shelf-page .st-label-btn { opacity: 0; transition: opacity 0.15s; }
   .st-shelf-page .st-cover-wrap:hover .st-label-btn, .st-shelf-page .st-cover-wrap:focus-within .st-label-btn, .st-shelf-page .st-label-btn[aria-expanded="true"] { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-shelf-page .st-cover-wrap, .st-shelf-page .st-label-btn { transition: none; }
+  .st-shelf-page .st-cover-wrap:hover, .st-shelf-page .st-cover-wrap:focus-within { transform: none; }
 }

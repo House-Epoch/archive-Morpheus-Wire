@@ -3,8 +3,8 @@ import { useState } from 'react';
 const FILES = [
   { file: 'morpheus-mark-animated.svg', name: 'Animated mark', kind: 'SVG · loops one full turn', preview: true },
   { file: 'morpheus-mark.svg', name: 'Mark', kind: 'SVG', preview: true },
-  { file: 'morpheus-wordmark.svg', name: 'Wordmark', kind: 'SVG · on dark · uses Manrope', preview: true },
-  { file: 'morpheus-wordmark-light-bg.svg', name: 'Wordmark', kind: 'SVG · on light · uses Manrope', preview: true, light: true },
+  { file: 'morpheus-wordmark.svg', name: 'Wordmark', kind: 'SVG · on dark', preview: true },
+  { file: 'morpheus-wordmark-light-bg.svg', name: 'Wordmark', kind: 'SVG · on light', preview: true, light: true },
   { file: 'morpheus-app-icon.png', name: 'App icon', kind: 'PNG · 512 px', preview: true },
   { file: 'morpheus-app-icon.ico', name: 'App icon', kind: 'ICO · Windows, 16–256 px', preview: false },
 ];
@@ -21,8 +21,8 @@ const COLORS = [
 ];
 
 const TYPE = [
-  { name: 'Manrope', use: 'Wordmark, headings and the app', href: 'https://fonts.google.com/specimen/Manrope', sample: 'MORPHEUS' },
-  { name: 'JetBrains Mono', use: 'Code, timecodes, small labels', href: 'https://fonts.google.com/specimen/JetBrains+Mono', sample: '00:10 · v0.5.0' },
+  { name: 'Segoe UI Variable', family: "var(--mw-font-sans)", use: 'App shell, headings and controls', sample: 'MORPHEUS' },
+  { name: 'Cascadia Mono', family: "var(--mw-font-mono)", use: 'Timecodes, technical labels and source', sample: '00:10 · v0.5.0' },
 ];
 
 /** The team's brand files: the mark (still and animated), the wordmark, the icon, colours and type. */
@@ -55,11 +55,11 @@ export function Branding() {
       <h2>Type</h2>
       <div className="brand-type">
         {TYPE.map((t) => (
-          <a key={t.name} className="brand-font" href={t.href} target="_blank" rel="noreferrer">
-            <span style={{ fontFamily: `'${t.name}', sans-serif` }}>{t.sample}</span>
+          <div key={t.name} className="brand-font">
+            <span style={{ fontFamily: t.family }}>{t.sample}</span>
             <b>{t.name}</b>
-            <small>{t.use} · free (SIL Open Font License) ↗</small>
-          </a>
+            <small>{t.use} · Local system stack</small>
+          </div>
         ))}
       </div>
     </div>

@@ -31,17 +31,17 @@ const MODE_OPTIONS: Array<{ id: TimeAnchorMode; label: string; hint: string }> =
   {
     id: 'opus_context',
     label: 'Opus Context Duration',
-    hint: 'Duration estimated from story pacing and dialogue length.',
+    hint: 'Estimated duration',
   },
   {
     id: 'supplied_audio',
     label: 'Supplied Audio',
-    hint: 'Lock timing to an uploaded or selected audio file before generating visuals.',
+    hint: 'Locked to supplied audio',
   },
   {
     id: 'audio_first_tts',
     label: 'Generate Audio First',
-    hint: 'Generate spoken dialogue with Text2Speech v2 first to lock measured duration.',
+    hint: 'Measured TTS audio duration',
   },
 ];
 
@@ -89,7 +89,7 @@ export function TimeAnchorControls({
     return (
       <section className="st-approve" data-testid="time-anchor-controls">
         <strong>Timing &amp; audio anchor</strong>
-        <p className="splash-hint">No time points are available for this selection yet.</p>
+        <p className="splash-hint">No time points</p>
       </section>
     );
   }

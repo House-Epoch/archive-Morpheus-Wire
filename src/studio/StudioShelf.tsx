@@ -283,16 +283,14 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           </>
         ) : loadFailed ? (
           <div className="st-empty st-empty-shelf" data-testid="shelf-error" role="alert">
-            <strong>Couldn't load your projects</strong>
-            <p>Your projects are safe. Check your connection and try again.</p>
-            {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
+            <strong>Projects unavailable</strong>
+            {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Retrying…</p>
               : retryAt ? <Countdown at={retryAt} /> : null}
-            <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Try again</button>
+            <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Retry</button>
           </div>
         ) : projects !== null && !projects.length && !naming ? (
           <div className="st-empty st-empty-shelf">
-            <strong>No projects yet</strong>
-            <p>A project holds one story: its script, graph, video and comic.</p>
+            <strong>No projects</strong>
             <button type="button" className="splash-button" onClick={() => setNaming(true)}>New project</button>
           </div>
         ) : projects !== null && projects.length && !shown.length && !naming ? (
@@ -300,13 +298,11 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             {q ? (
               <>
                 <strong>No projects match “{query.trim()}”</strong>
-                <p>Try a different name.</p>
                 <button type="button" className="splash-button" onClick={() => setQuery('')}>Clear search</button>
               </>
             ) : (
               <>
-                <strong>No projects to show</strong>
-                <p>Archived projects are hidden.</p>
+                <strong>No active projects</strong>
                 <button type="button" className="splash-button" onClick={() => setShowArchived(true)}>Show archived</button>
               </>
             )}
@@ -360,11 +356,11 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
         })() : null}
         {deleting ? <dialog ref={deleteDialog} aria-labelledby="delete-project-title" className="st-delete-dialog" onCancel={e=>{if(saving)e.preventDefault();else setDeleting(null);}}>
           <form onSubmit={deleteProject} className="st-empty">
-            <h2 id="delete-project-title">Permanently delete {deleting.name}?</h2>
-            <p>This erases the story, conversations and media. It cannot be undone. Account and operational audit records remain.</p>
+            <h2 id="delete-project-title">Delete {deleting.name}</h2>
+            <p>Deletes story, conversations, and media. Cannot be undone.</p>
             {error ? <p role="alert" className="splash-error">{error}</p> : null}
-            <label>Type the project name to confirm<input autoFocus value={deleteName} onChange={e=>setDeleteName(e.target.value)} disabled={saving}/></label>
-            <button type="submit" className="splash-button" disabled={saving || deleteName!==deleting.name}>{saving?'Deleting…':'Delete permanently'}</button>
+            <label>Project name<input autoFocus value={deleteName} onChange={e=>setDeleteName(e.target.value)} disabled={saving}/></label>
+            <button type="submit" className="splash-button" disabled={saving || deleteName!==deleting.name}>{saving?'Deleting…':'Delete project'}</button>
             <button type="button" className="splash-link" disabled={saving} onClick={()=>setDeleting(null)}>Cancel</button>
           </form>
         </dialog> : null}

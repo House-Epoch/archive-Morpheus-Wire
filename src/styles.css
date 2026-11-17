@@ -1,11 +1,12 @@
 /* The page is the app's launch splash: one card, the mark, the name, one line. */
+@import './design/foundations/tokens.css';
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body {
   min-height: 100vh; display: grid; place-items: center; padding: 16px;
-  background: #05070b; color: #f4f6fa;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  background: var(--mw-surface-canvas, #05070b); color: var(--mw-text-primary, #f4f6fa);
+  font-family: var(--mw-font-sans, 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif); -webkit-font-smoothing: antialiased;
 }
 #root { width: 100%; display: grid; place-items: center; }
 
@@ -36,7 +37,7 @@ body {
 .splash.is-compact .splash-name span { font-size: 20px; }
 .splash-line { position: relative; margin: 22px 0 14px; font-size: 14px; letter-spacing: 0.04em; color: rgba(214, 226, 255, 0.78); animation: fade 0.6s 0.3s ease both; }
 .splash-body { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; animation: fade 0.5s 0.35s ease both; }
-.splash-foot { position: absolute; bottom: 16px; left: 0; right: 0; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(170, 186, 230, 0.45); }
+.splash-foot { position: absolute; bottom: 16px; left: 0; right: 0; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--mw-text-muted, #9aa8cf); }
 
 /* One field and an arrow, like the splash's progress bar grown into an input. */
 .splash-field {
@@ -60,16 +61,16 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .splash-button.is-wide { width: min(320px, 100%); height: 46px; font-size: 15px; }
 .splash-button small { font-weight: 600; opacity: 0.7; }
 
-.splash-hint { margin: 0 0 14px; max-width: 360px; font-size: 13px; line-height: 1.6; color: rgba(214, 226, 255, 0.7); }
+.splash-hint { margin: 0 0 14px; max-width: 360px; font-size: 13px; line-height: 1.6; color: rgba(214, 226, 255, 0.85); }
 .splash-hint b { color: #f4f6fa; font-weight: 600; }
 .splash-body .splash-button.is-wide + .splash-hint { margin-top: 12px; }
 .splash-error { margin: 12px 0 0; max-width: 360px; font-size: 13px; color: #ff9f9f; }
 /* "Sign in, or forgot it? Change your password": a quiet italic line under the password. */
-.splash-suggest { margin: 12px 0 0; font-size: 12px; font-style: italic; color: rgba(170, 186, 230, 0.55); }
+.splash-suggest { margin: 12px 0 0; font-size: 12px; font-style: italic; color: var(--mw-text-muted, #9aa8cf); }
 .splash-suggest button { padding: 0; border: 0; background: none; font: inherit; font-style: italic; color: #b9c6ff; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(185, 198, 255, 0.35); text-underline-offset: 3px; }
 .splash-suggest button:hover, .splash-suggest button:focus-visible { color: #f4f6fa; }
 .splash-suggest button:disabled { opacity: 0.5; cursor: default; }
-.splash-link { margin-top: 14px; padding: 0; border: 0; background: none; color: rgba(170, 186, 230, 0.6); font: inherit; font-size: 12.5px; cursor: pointer; }
+.splash-link { margin-top: 14px; padding: 0; border: 0; background: none; color: var(--mw-text-muted, #9aa8cf); font: inherit; font-size: 12.5px; cursor: pointer; }
 .splash-link:hover { color: #f4f6fa; }
 
 .splash-terms {
@@ -84,14 +85,14 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .splash-actions .splash-link { margin: 0; }
 
 .splash-account { width: min(360px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin: 20px 0 0; padding: 14px 16px; text-align: left; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); }
-.splash-account dt { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.splash-account dt { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mw-text-muted, #9aa8cf); }
 .splash-account dd { margin: 2px 0 0; font-size: 12.5px; color: #f4f6fa; overflow-wrap: anywhere; }
 
 /* Settings and the team console, inside the same card. */
 .splash.is-wide { width: min(820px, 100%); }
-.splash-hint.is-quiet { margin: 16px 0 0; font-size: 12px; color: rgba(170, 186, 230, 0.55); }
+.splash-hint.is-quiet { margin: 16px 0 0; font-size: 12px; color: var(--mw-text-muted, #9aa8cf); }
 .splash-panel { width: min(440px, 100%); margin: 14px 0 0; padding: 14px 16px; text-align: left; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); }
-.splash-panel h2 { margin: 0 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.splash-panel h2 { margin: 0 0 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mw-text-muted, #9aa8cf); }
 .splash-record + .splash-record { border-top: 1px solid rgba(155, 170, 255, 0.1); }
 .splash-record-head { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border: 0; background: none; color: #f4f6fa; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .splash-record-head span:last-child { color: rgba(170, 186, 230, 0.7); white-space: nowrap; }
@@ -102,7 +103,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 /* Brand files. */
 .brand { width: 100%; text-align: left; }
-.brand h2 { margin: 20px 0 10px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.55); }
+.brand h2 { margin: 20px 0 10px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mw-text-muted, #9aa8cf); }
 .brand-files { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .brand-file, .brand-color, .brand-font { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; border: 1px solid rgba(155, 170, 255, 0.14); background: rgba(6, 9, 16, 0.45); color: #f4f6fa; text-decoration: none; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.2s, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
 .brand-file:hover, .brand-color:hover, .brand-font:hover { border-color: rgba(185, 198, 255, 0.5); transform: translateY(-1px); }
@@ -111,7 +112,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .brand-preview img { width: 82%; height: 82%; object-fit: contain; }
 .brand-ico { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: rgba(185, 198, 255, 0.8); }
 .brand-file b, .brand-color b, .brand-font b { font-size: 12.5px; font-weight: 600; }
-.brand-file small, .brand-color small, .brand-font small { font-size: 10.5px; color: rgba(170, 186, 230, 0.6); }
+.brand-file small, .brand-color small, .brand-font small { font-size: 10.5px; color: var(--mw-text-muted, #9aa8cf); }
 .brand-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .brand-color i { display: block; height: 34px; margin-bottom: 6px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .brand-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -133,17 +134,19 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 @media (prefers-reduced-motion: reduce) {
   .splash-glow, .splash-mark, .splash-name, .splash-line, .splash-body { animation: none; }
+  .splash-field button, .splash-button, .brand-file, .brand-color, .brand-font { transition: none; }
+  .splash-field button:hover:not(:disabled), .splash-button:hover:not(:disabled), .brand-file:hover, .brand-color:hover, .brand-font:hover { transform: none; }
 }
 
 /* The floating menu: plain text straight on the dark background, right of the card. */
 .splash-aside { position: fixed; right: clamp(24px, 5vw, 72px); top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 /* Stacked: the heading, the number over the bar, then the menu along the bar. */
 .splash-aside-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.splash-aside-stat small { font-size: 12px; font-style: italic; color: rgba(170, 186, 230, 0.6); white-space: nowrap; }
+.splash-aside-stat small { font-size: 12px; font-style: italic; color: var(--mw-text-muted, #9aa8cf); white-space: nowrap; }
 .splash-aside-stat span { font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .splash-aside nav { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .splash-aside nav { border-left: 1px solid rgba(185, 198, 255, 0.35); padding-left: 18px; }
-.splash-aside nav button { all: unset; cursor: pointer; font-size: 13px; letter-spacing: 0.04em; color: rgba(196, 206, 236, 0.62); transition: color 0.2s; }
+.splash-aside nav button { all: unset; cursor: pointer; font-size: 13px; letter-spacing: 0.04em; color: var(--mw-text-muted, #9aa8cf); transition: color 0.2s; }
 .splash-aside nav button:hover, .splash-aside nav button:focus-visible, .splash-aside nav button.is-on { color: #f4f6fa; }
 .splash-aside nav button:focus-visible { outline: 1px solid rgba(141, 240, 255, 0.5); outline-offset: 4px; }
 /* Phones and narrow windows: the floating menu becomes a top bar with the wordmark and a dropdown. */

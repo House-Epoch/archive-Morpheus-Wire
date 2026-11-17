@@ -1,7 +1,7 @@
 /* The Studio's video editor. Palette follows the Studio: deep navy, quiet borders, soft violet accent. */
 .ed-root {
-  --ed-bg: #0b1020; --ed-card: rgba(6, 9, 16, 0.55); --ed-line: rgba(155, 170, 255, 0.16); --ed-line-2: rgba(155, 170, 255, 0.28);
-  --ed-text: #f4f6fa; --ed-muted: rgba(170, 186, 230, 0.7); --ed-focus: #b4f0ce; --ed-bad: #ff9a9a;
+  --ed-bg: var(--mw-surface-panel, #0b1020); --ed-card: var(--mw-surface-card, rgba(6, 9, 16, 0.55)); --ed-line: var(--mw-border-quiet, rgba(155, 170, 255, 0.16)); --ed-line-2: rgba(155, 170, 255, 0.28);
+  --ed-text: var(--mw-text-primary, #f4f6fa); --ed-muted: #aab4d4; --ed-focus: var(--mw-focus-mint, #b4f0ce); --ed-bad: #ff9a9a;
   --ed-video: #6f58e8; --ed-audio: #1f9c88; --ed-dialogue: #b8862b; --ed-overlay: #c0507f;
   --ed-head: 150px; --ed-top-h: clamp(240px, calc(100dvh - 584px), 322px); --ed-lane-h: 34px; --ed-radius: 10px;
   container: ed / inline-size;

@@ -365,7 +365,7 @@ export function WorkspaceOverview({
               ))}
             </ul>
           ) : (
-            <p className="splash-hint">No output workspaces created yet.</p>
+            <p className="splash-hint">No outputs</p>
           )}
         </section>
       ) : null}
@@ -392,7 +392,7 @@ export function WorkspaceOverview({
               ))}
             </ul>
           ) : (
-            <p className="splash-hint">No authored story scenes yet.</p>
+            <p className="splash-hint">No scenes</p>
           )}
         </section>
       ) : null}
@@ -424,7 +424,7 @@ export function WorkspaceOverview({
               ))}
             </ul>
           ) : (
-            <p className="splash-hint">No shared references assigned yet.</p>
+            <p className="splash-hint">No references</p>
           )}
         </section>
       ) : null}
@@ -491,7 +491,7 @@ export function WorkspaceOverview({
               ))}
             </ul>
           ) : (
-            <p className="splash-hint">No assembled delivery versions yet.</p>
+            <p className="splash-hint">No deliveries</p>
           )}
         </section>
       ) : null}
@@ -508,7 +508,7 @@ export function WorkspaceOverview({
               ))}
             </ul>
           ) : (
-            <p className="splash-hint" style={{ margin: 0 }}>No recent run activity for this context.</p>
+            <p className="splash-hint" style={{ margin: 0 }}>No recent activity</p>
           )}
         </aside>
       ) : null}

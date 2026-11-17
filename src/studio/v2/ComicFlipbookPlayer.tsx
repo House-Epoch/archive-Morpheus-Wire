@@ -213,7 +213,7 @@ export function ComicFlipbookPlayer({
       balloon_bbox: { x: 0.1, y: 0.08, width: 0.45, height: 0.14, unit: 'normalized' },
       infill_mode: 'clean_infill',
       normalized_text: '',
-      font_spec: { family: 'Manrope, sans-serif', size_px: 14, color: '#111111', align: 'center' },
+      font_spec: { family: 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif', size_px: 14, color: '#111111', align: 'center' },
       contrast_ok: true,
       balloon_type: 'speech',
       reading_order: pagePatches.length + 1,
@@ -247,7 +247,7 @@ export function ComicFlipbookPlayer({
           balloon_bbox: { x: 0.1, y: 0.08, width: 0.45, height: 0.14, unit: 'normalized' },
           infill_mode: draftInfill,
           normalized_text: draftText,
-          font_spec: { family: 'Manrope, sans-serif', size_px: Math.max(8, Number(draftFontSize) || 14), color: '#111111', align: 'center' },
+          font_spec: { family: 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif', size_px: Math.max(8, Number(draftFontSize) || 14), color: '#111111', align: 'center' },
           contrast_ok: true,
           balloon_type: draftType,
           reading_order: pagePatches.length + 1,
@@ -269,7 +269,7 @@ export function ComicFlipbookPlayer({
     return (
       <section className="st-approve" data-testid="flipbook-player">
         <strong>Animated Voiced Comic Flipbook</strong>
-        <p className="splash-hint">No flipbook pages are assembled for this output yet.</p>
+        <p className="splash-hint">No flipbook pages</p>
       </section>
     );
   }
@@ -421,7 +421,7 @@ export function ComicFlipbookPlayer({
                 {activeSegment.text || '(audio cue)'}
               </p>
             ) : (
-              <p className="splash-hint" style={{ margin: '4px 0 0' }}>No spoken cue on this page.</p>
+              <p className="splash-hint" style={{ margin: '4px 0 0' }}>No spoken cue</p>
             )}
           </div>
 
