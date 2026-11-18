@@ -1,9 +1,10 @@
+import crypto from 'node:crypto';
 import {
   CONTRACT_BY_ID,
   ModelRegistry,
   STRIPPED_WORKER_OPERATIONAL_FIELDS,
   buildDualSchemas,
-  computeRequestDigest,
+  canonicalizeJcs,
   validateContract,
 } from '@morpheus/contracts';
 
@@ -49,18 +50,13 @@ export function buildContractFragment(contractId, options = {}) {
     writableFacets,
     requiredFields,
     schema,
-    fragmentDigest: computeRequestDigest({
-      contractId: def.contractId,
-      schemaVariant: audience,
-      writableFacets,
-      requiredFields,
-    }),
   };
 
   if (def.owner === 'morpheus-media' || contractId === 'media.shot_packet/1') {
     fragment.higgsfieldModelRegistry = ModelRegistry;
   }
 
+  fragment.fragmentDigest = crypto.createHash('sha256').update(canonicalizeJcs(fragment), 'utf8').digest('hex');
   return fragment;
 }
 

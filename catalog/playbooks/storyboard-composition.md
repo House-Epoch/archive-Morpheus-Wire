@@ -1,8 +1,8 @@
 ---
 skillId: storyhouse/storyboard-composition
-version: 1.0.0
+version: 1.0.1
 role: worker
-lifecycleState: external-seat-qualified
+lifecycleState: fixture-tested
 mediums:
   - storyboard
   - film_cut

@@ -47,11 +47,11 @@ const REQUIRED_17_PLAYBOOK_IDS = [
   'storyhouse/room-coordination',
 ];
 
-test('foundry loads all 18 versioned playbooks with verified digests, 4-layer roles, and @morpheus/contracts parity', () => {
+test('foundry loads all 19 versioned playbooks with verified digests, 4-layer roles, and @morpheus/contracts parity', () => {
   const foundry = createFoundryRegistry();
   const playbooks = foundry.listPlaybooks();
 
-  assert.equal(playbooks.length, 18);
+  assert.equal(playbooks.length, 19);
   assert.equal(foundry.lintResult.valid, true);
   assert.equal(validateContract('skills.catalog/1', foundry.catalogContract).valid, true);
 
@@ -139,7 +139,7 @@ test('5-layer progressive discovery bounds context, pins versions, generates wor
   });
   assert.equal(entryPage1.layer, 'entry');
   assert.equal(entryPage1.returnedCount, 6);
-  assert.equal(entryPage1.remainingItems, 12);
+  assert.equal(entryPage1.remainingItems, 13);
   assert.equal(entryPage1.truncated, true);
   assert.ok(entryPage1.continuationHandle);
   assert.equal(entryPage1.items[0].playbookMarkdown, undefined);
@@ -148,11 +148,11 @@ test('5-layer progressive discovery bounds context, pins versions, generates wor
   const task = foundry.loadTask('storyhouse/film-direction', {
     projectId: 'proj-01',
     runId: 'run-01',
-    pinnedVersion: '1.0.0',
+    pinnedVersion: '1.0.1',
     participationProfile: 'collaborate',
   });
   assert.equal(task.layer, 'task');
-  assert.equal(task.version, '1.0.0');
+  assert.equal(task.version, '1.0.1');
   assert.equal(task.role, 'worker');
   assert.equal(validateContract('skills.release/1', task.releaseContract).valid, true);
   assert.throws(() => foundry.loadTask('storyhouse/film-direction', { pinnedVersion: '9.9.9' }));
@@ -312,7 +312,7 @@ test('participation profile switches preserve attempt state and never expand spe
   );
 });
 
-test('T25 fresh-seat black-box qualification harness passes 3 independent runs per profile without human handholding', () => {
+test('T25 scripted fixture driver repeats three runs per profile; no live model qualification', () => {
   const result = runT25QualificationSuite({ runsPerProfile: 3 });
 
   assert.equal(result.suite, 'T25');

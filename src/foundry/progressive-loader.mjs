@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  computeRequestDigest,
+  canonicalizeJcs,
   validateContract,
 } from '@morpheus/contracts';
 import { compilePromptEconomy } from '../prompt-economy/compiler.mjs';
@@ -77,15 +77,11 @@ export function computeSkillReleaseDigest(entry, markdownBody) {
     .update(String(markdownBody ?? ''), 'utf8')
     .digest('hex');
 
-  return computeRequestDigest({
-    skillId: entry.skillId,
-    version: entry.version,
-    role: entry.role,
-    compatibleContracts: entry.compatibleContracts ?? [],
-    d12Tools: entry.d12Tools ?? [],
-    ownedFacets: entry.ownedFacets ?? [],
+  const { releaseDigest: ignoredDigest, archivedReleases: ignoredArchives, ...metadata } = entry;
+  return crypto.createHash('sha256').update(canonicalizeJcs({
+    metadata,
     markdownSha256,
-  });
+  }), 'utf8').digest('hex');
 }
 
 function normalizeParticipationMode(mode) {

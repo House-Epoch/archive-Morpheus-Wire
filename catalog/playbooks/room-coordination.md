@@ -1,8 +1,8 @@
 ---
 skillId: storyhouse/room-coordination
-version: 1.0.0
+version: 1.0.1
 role: concierge
-lifecycleState: external-seat-qualified
+lifecycleState: fixture-tested
 mediums:
   - comic_book
   - storyboard

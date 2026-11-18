@@ -1,0 +1,74 @@
+{
+  "storyhouse/intake-concept": {
+    "version": "1.0.1",
+    "releaseDigest": "6a27138c2751d10ec6387c8b9363b77693fc090f2b97f727f5bd50e0a988f35f"
+  },
+  "storyhouse/adaptation": {
+    "version": "1.0.1",
+    "releaseDigest": "4e9a243fc733a55150ff6774b94946c7c3a4eb41722e2ebd2db5a8601949c328"
+  },
+  "storyhouse/scene-development": {
+    "version": "1.0.1",
+    "releaseDigest": "7e61c1a7d284579f94aabb0b437089ef679dc4bcfa2fab73a4cca976290f75bf"
+  },
+  "storyhouse/world-character": {
+    "version": "1.0.1",
+    "releaseDigest": "5542fa2a6862b06be106d6c8d54aee40bc530b010f02e719835276fb67d46413"
+  },
+  "storyhouse/continuity-revision": {
+    "version": "1.0.1",
+    "releaseDigest": "b6adcf6c61fa29218661aa08752b75672b1a07702708dd2682c50e3d0749233e"
+  },
+  "storyhouse/story-atom-two-step": {
+    "version": "1.0.1",
+    "releaseDigest": "26430f77b4e57a4345b3d757f9ea237dfedcc1fa9d40f9c98265c36e6a8d8f6c"
+  },
+  "storyhouse/reference-creation": {
+    "version": "1.0.1",
+    "releaseDigest": "00072d00f04f2eb5602b5b3ad441afa7ae283b5cfe9afa83c6c8837fac50f88f"
+  },
+  "storyhouse/spatial-staging": {
+    "version": "1.0.1",
+    "releaseDigest": "e6bd2ded8ae3f2f3234612a7cabd3d5d8e91aab18421a4c290d740176cf8f8f8"
+  },
+  "storyhouse/comic-composition": {
+    "version": "1.0.1",
+    "releaseDigest": "e953fd70351212194b1f3caf4e885e005ab33d855a39508f9fa8674616cfb325"
+  },
+  "storyhouse/storyboard-composition": {
+    "version": "1.0.1",
+    "releaseDigest": "e5edc0be7a23e3499edd3ddab313c28d0cf967906936ab37c1a904d1141b62eb"
+  },
+  "storyhouse/film-direction": {
+    "version": "1.0.1",
+    "releaseDigest": "19f34768d4db3dc7a87d8f6fc04c955071695c8d9e53728181b9dd8927e43566"
+  },
+  "storyhouse/trailer-editing": {
+    "version": "1.0.1",
+    "releaseDigest": "68ec6373760cf13acb8d041b72e5edf47150135848c28894cadefce10eb551ca"
+  },
+  "storyhouse/music-video-performance": {
+    "version": "1.0.1",
+    "releaseDigest": "a71094a0be1c8ada45ac32ff67645fc9dea188e40c9178a3cd5e89e68531d278"
+  },
+  "storyhouse/dialogue-audio": {
+    "version": "1.0.1",
+    "releaseDigest": "b66d92005d68373df1e8485bbf61c8bea8b118b44e26cafc35a57debb77eb83d"
+  },
+  "storyhouse/review-correction": {
+    "version": "1.0.1",
+    "releaseDigest": "c9f01bcdab04e84db1c130109684710b75d8ce65aa9e8495362c909941e403c3"
+  },
+  "storyhouse/assembly-delivery": {
+    "version": "1.0.1",
+    "releaseDigest": "455e5caa0d86a2d0d77b1f13e4bba761b972304a38bd94c0231641a34736f619"
+  },
+  "storyhouse/room-coordination": {
+    "version": "1.0.1",
+    "releaseDigest": "2545525d19a197f8770abb106895b5b17280cc2df193341e096d9712283d8cfe"
+  },
+  "storyhouse/media-execution": {
+    "version": "1.0.1",
+    "releaseDigest": "78ff77e27f7a3c1cc56a0c34acd2a08ad1950edf9e7e672a8a80eb1cb434206b"
+  }
+}

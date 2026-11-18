@@ -344,6 +344,9 @@ export function runT25QualificationSuite(options = {}) {
 
   return {
     suite: 'T25',
+    evidenceScope: 'scripted_fixture',
+    modelInvocations: 0,
+    t25FullyQualified: false,
     passed: allPassed,
     caseCount: cases.length,
     runsPerProfile,

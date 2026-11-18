@@ -249,7 +249,7 @@
       "entrySkillQuery": { "role": "concierge" },
       "startingSkillId": "storyhouse/room-coordination",
       "nextSkillId": "storyhouse/scene-development",
-      "pinnedVersion": "1.0.0",
+      "pinnedVersion": "1.0.1",
       "switchProfileTo": "delegate",
       "allowedOperations": [
         "room.packet.dispatch",

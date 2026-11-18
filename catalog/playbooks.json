@@ -1,5 +1,5 @@
 {
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.0.2",
   "goalVersion": 9,
   "mediumPlaybooks": {
     "film_cut": {
@@ -573,13 +573,13 @@
   "entries": [
     {
       "skillId": "storyhouse/intake-concept",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "concierge",
       "layerRoles": [
         "concierge",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -659,17 +659,17 @@
         "intake-concept"
       ],
       "path": "playbooks/intake-concept.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "6a27138c2751d10ec6387c8b9363b77693fc090f2b97f727f5bd50e0a988f35f"
     },
     {
       "skillId": "storyhouse/adaptation",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -745,17 +745,17 @@
         "source-adoption"
       ],
       "path": "playbooks/adaptation.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "4e9a243fc733a55150ff6774b94946c7c3a4eb41722e2ebd2db5a8601949c328"
     },
     {
       "skillId": "storyhouse/scene-development",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -832,17 +832,17 @@
         "scene-development"
       ],
       "path": "playbooks/scene-development.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "7e61c1a7d284579f94aabb0b437089ef679dc4bcfa2fab73a4cca976290f75bf"
     },
     {
       "skillId": "storyhouse/world-character",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -921,17 +921,17 @@
         "world-character"
       ],
       "path": "playbooks/world-character.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "5542fa2a6862b06be106d6c8d54aee40bc530b010f02e719835276fb67d46413"
     },
     {
       "skillId": "storyhouse/continuity-revision",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1007,18 +1007,18 @@
         "continuity-revision"
       ],
       "path": "playbooks/continuity-revision.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "b6adcf6c61fa29218661aa08752b75672b1a07702708dd2682c50e3d0749233e"
     },
     {
       "skillId": "storyhouse/story-atom-two-step",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "orchestrator",
       "layerRoles": [
         "orchestrator",
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1105,17 +1105,17 @@
         "two-step-comprehension"
       ],
       "path": "playbooks/story-atom-two-step.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "26430f77b4e57a4345b3d757f9ea237dfedcc1fa9d40f9c98265c36e6a8d8f6c"
     },
     {
       "skillId": "storyhouse/reference-creation",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1197,17 +1197,17 @@
         "reference-direction"
       ],
       "path": "playbooks/reference-creation.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "00072d00f04f2eb5602b5b3ad441afa7ae283b5cfe9afa83c6c8837fac50f88f"
     },
     {
       "skillId": "storyhouse/spatial-staging",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1286,17 +1286,17 @@
         "spatial-staging"
       ],
       "path": "playbooks/spatial-staging.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "e6bd2ded8ae3f2f3234612a7cabd3d5d8e91aab18421a4c290d740176cf8f8f8"
     },
     {
       "skillId": "storyhouse/comic-composition",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "animated_flipbook"
@@ -1374,17 +1374,17 @@
         "comic-composition"
       ],
       "path": "playbooks/comic-composition.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "e953fd70351212194b1f3caf4e885e005ab33d855a39508f9fa8674616cfb325"
     },
     {
       "skillId": "storyhouse/storyboard-composition",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "storyboard",
         "film_cut"
@@ -1459,17 +1459,17 @@
         "storyboard-composition"
       ],
       "path": "playbooks/storyboard-composition.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "e5edc0be7a23e3499edd3ddab313c28d0cf967906936ab37c1a904d1141b62eb"
     },
     {
       "skillId": "storyhouse/film-direction",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "film_cut"
       ],
@@ -1547,17 +1547,17 @@
         "timed-shot-direction"
       ],
       "path": "playbooks/film-direction.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "19f34768d4db3dc7a87d8f6fc04c955071695c8d9e53728181b9dd8927e43566"
     },
     {
       "skillId": "storyhouse/trailer-editing",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "trailer"
       ],
@@ -1632,17 +1632,17 @@
         "trailer-direction"
       ],
       "path": "playbooks/trailer-editing.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "68ec6373760cf13acb8d041b72e5edf47150135848c28894cadefce10eb551ca"
     },
     {
       "skillId": "storyhouse/music-video-performance",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "music_video"
       ],
@@ -1718,17 +1718,17 @@
         "music-video-direction"
       ],
       "path": "playbooks/music-video-performance.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "a71094a0be1c8ada45ac32ff67645fc9dea188e40c9178a3cd5e89e68531d278"
     },
     {
       "skillId": "storyhouse/dialogue-audio",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "film_cut",
         "trailer",
@@ -1815,17 +1815,17 @@
         "dialogue-audio"
       ],
       "path": "playbooks/dialogue-audio.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "b66d92005d68373df1e8485bbf61c8bea8b118b44e26cafc35a57debb77eb83d"
     },
     {
       "skillId": "storyhouse/review-correction",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "worker",
       "layerRoles": [
         "worker",
         "concierge"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1907,17 +1907,17 @@
         "review-correction"
       ],
       "path": "playbooks/review-correction.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "c9f01bcdab04e84db1c130109684710b75d8ce65aa9e8495362c909941e403c3"
     },
     {
       "skillId": "storyhouse/assembly-delivery",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "engine",
       "layerRoles": [
         "engine",
         "concierge"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -1995,11 +1995,11 @@
         "assembly-delivery"
       ],
       "path": "playbooks/assembly-delivery.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "455e5caa0d86a2d0d77b1f13e4bba761b972304a38bd94c0231641a34736f619"
     },
     {
       "skillId": "storyhouse/room-coordination",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "concierge",
       "layerRoles": [
         "concierge",
@@ -2007,7 +2007,7 @@
         "worker",
         "engine"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -2089,17 +2089,17 @@
         "room-coordination"
       ],
       "path": "playbooks/room-coordination.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "2545525d19a197f8770abb106895b5b17280cc2df193341e096d9712283d8cfe"
     },
     {
       "skillId": "storyhouse/media-execution",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "role": "engine",
       "layerRoles": [
         "engine",
         "worker"
       ],
-      "lifecycleState": "external-seat-qualified",
+      "lifecycleState": "fixture-tested",
       "mediums": [
         "comic_book",
         "storyboard",
@@ -2186,7 +2186,89 @@
         "media-execution"
       ],
       "path": "playbooks/media-execution.md",
-      "releaseDigest": "f41c00b7fbccb500a1bd30754ee4150563441ae6c2900f5d917c80962428b48a"
+      "releaseDigest": "78ff77e27f7a3c1cc56a0c34acd2a08ad1950edf9e7e672a8a80eb1cb434206b"
+    },
+    {
+      "skillId": "storyhouse/manual-timing-edit",
+      "version": "1.0.0",
+      "role": "worker",
+      "layerRoles": [
+        "worker",
+        "engine"
+      ],
+      "lifecycleState": "fixture-tested",
+      "mediums": [
+        "comic_book",
+        "storyboard",
+        "film_cut",
+        "trailer",
+        "music_video",
+        "animated_flipbook"
+      ],
+      "purpose": "Inspect and manually edit timing or duration on an existing story beat or TimePoint, preserving dialogue and identity. No comprehension or audio generation.",
+      "reads": "Selected owned TimePoint, current revision, requested duration or delta, and scoped prior failure receipt.",
+      "produces": "One revision-aware manual duration edit and an observed readback.",
+      "prerequisites": [
+        "story.project/1"
+      ],
+      "compatibleContracts": [
+        "story.time_point/1",
+        "story.advisory_notice/1"
+      ],
+      "d12Tools": [
+        {
+          "name": "story.time_point.read",
+          "scope": "job"
+        },
+        {
+          "name": "story.time_point.patch",
+          "scope": "job"
+        }
+      ],
+      "ownedFacets": [
+        "duration_seconds",
+        "duration_source"
+      ],
+      "readBudget": {
+        "maxTokens": 900,
+        "maxHandles": 2
+      },
+      "writeBudget": {
+        "maxCardsPerTurn": 1
+      },
+      "boundaryRules": [
+        "Inspect the selected owned revision before editing. Preserve dialogue, speakers and identity handles.",
+        "Use duration_source=user_edit for an explicit manual duration change. Never generate new comprehension, audio or media for this edit.",
+        "Participation changes collaboration style, never effect authority. Explicit user edit values do not need repeated approval."
+      ],
+      "outputInstruction": "Return saved revision and requested duration with nonblocking advisories and the smallest useful next step.",
+      "deepContextHandles": [
+        "context.time_points",
+        "context.dialogue_fragments"
+      ],
+      "repairSummary": "Read the actual scoped failure receipt, re-read the selected TimePoint on a revision conflict, and reconcile the explicit requested edit. Do not repeat uncertain writes.",
+      "participationProfiles": {
+        "hands_on": {
+          "checkpointRule": "Show the exact edit; apply an already explicit value or delta without asking the same choice again.",
+          "expandsSpendAuthorization": false
+        },
+        "collaborate": {
+          "checkpointRule": "Apply the requested scoped edit, inspect its result, and summarize its effect.",
+          "expandsSpendAuthorization": false
+        },
+        "delegate": {
+          "checkpointRule": "Finish the explicit bounded edit and report the saved result.",
+          "expandsSpendAuthorization": false
+        }
+      },
+      "next": "storyhouse/scene-development",
+      "aliases": [
+        "manual-timing",
+        "edit-beat-duration",
+        "existing-timepoint-edit"
+      ],
+      "path": "playbooks/manual-timing-edit.md",
+      "releaseDigest": "d11dd6e4427cd4904fd2a8b196da740310b640c4065952676bc45123f5d14653"
     }
   ]
 }
