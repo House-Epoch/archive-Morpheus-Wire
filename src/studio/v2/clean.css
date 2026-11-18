@@ -201,3 +201,8 @@ button.mw-crumb:focus-visible { outline: 2px solid var(--mw-focus-ring); outline
 .mw-icon-btn:disabled { opacity: 0.35; cursor: default; }
 .mw-disclosures { display: grid; gap: 8px; padding: 8px 14px; flex: none; max-height: 38%; overflow-y: auto; border-bottom: 1px solid rgba(155, 170, 255, 0.1); }
 .mw-activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+@media (max-width: 760px) {
+  .mw-tabbar { flex-wrap: wrap; padding-right: 0; }
+  .mw-tabnav { flex-basis: 100%; }
+  .mw-bar-tools { width: 100%; justify-content: flex-end; padding: 0 8px 4px; }
+}
