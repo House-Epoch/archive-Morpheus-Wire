@@ -21,6 +21,11 @@ import {
   withRuntimeTx,
   findOrClaimCommandReceiptInTx,
   saveCommandReceiptInTx,
+  buildCommandReceiptId,
+  commandLifecycleEventId,
+  ensureCommandLifecycleInTx,
+  processLifecycleEvent,
+  safeDeliverPendingOutbox,
   startRun,
   readRun,
   readRunEvents,
@@ -55,7 +60,6 @@ import {
   estimateVideoQualityTable,
   issueVideoQualityApproval,
   verifyVideoQualityGate,
-  createApiSpendTracker,
   createV2ProjectStore,
   checkSpatialPrevisGrounding,
   buildDeliveryScorecard,
@@ -107,9 +111,8 @@ export function createRuntimeDispatcher({
   adapters = {},
   v2Ports = {},
   projectStore = null,
-  spendTracker = null,
   masterKey = null,
-  skillsCatalog = [],
+  skillsCatalog = null,
   onTelemetryEvent = null,
 } = {}) {
   const hooks = hookDispatcher ?? createHookDispatcher({
@@ -119,73 +122,85 @@ export function createRuntimeDispatcher({
   });
 
   const memoryIdempotency = new Map();
+  const memoryLifecycle = new Map();
+  const lifecycleDiagnostics = new Map();
+  const commandFlights=new Map(),deliveryFlights=new Map();
   const memoryVault = sql ? null : new Map();
   const effectiveMasterKey = masterKey ?? (sql ? null : crypto.randomBytes(32));
   const activeProjectStore = projectStore ?? createV2ProjectStore();
-  const activeSpendTracker = spendTracker ?? createApiSpendTracker();
 
-  async function checkOrRecordIdempotency({
-    operationSpec,
-    authContext,
-    command,
-    requestDigestSha256,
-    executeFn,
-  }) {
-    if (operationSpec.idempotencyScope === 'read_only') {
-      const data = await executeFn();
-      return { replayed: false, conflict: false, data };
+  function receiptIdentity(operationSpec,authContext,command){
+    return buildCommandReceiptId({ownerNamespace:operationSpec.owner,principalId:authContext.principalId??authContext.ownerAuthId,projectId:command.projectId,requestId:command.requestId});
+  }
+
+  async function lookupCommitted({operationSpec,authContext,command,requestDigestSha256}){
+    if(operationSpec.idempotencyScope==='read_only')return null;
+    const receiptId=receiptIdentity(operationSpec,authContext,command),eventId=commandLifecycleEventId(receiptId);
+    if(!sql){
+      const prior=memoryIdempotency.get(receiptId);
+      return prior?{replayed:true,conflict:prior.requestDigestSha256!==requestDigestSha256,data:prior.result,receiptId,eventId}:null;
     }
+    return withRuntimeTx(sql,authContext.ownerAuthId,async tx=>{
+      const found=await findOrClaimCommandReceiptInTx(tx,{ownerNamespace:operationSpec.owner,principalId:authContext.principalId??authContext.ownerAuthId,
+        projectId:command.projectId,ownerAuthId:authContext.ownerAuthId,requestId:command.requestId,requestDigestSha256});
+      if(found.status==='new')return null;
+      if(found.status==='conflict')return {replayed:false,conflict:true,receiptId,eventId};
+      await ensureCommandLifecycleInTx(tx,{receiptId,projectId:command.projectId,ownerAuthId:authContext.ownerAuthId,
+        operation:command.operation,requestId:command.requestId,requestDigestSha256,result:found.existing.result});
+      return {replayed:true,conflict:false,data:found.existing.result,receiptId,eventId};
+    });
+  }
 
-    const principalId = authContext.principalId ?? authContext.ownerAuthId;
-    if (!sql) {
-      const key = `${operationSpec.owner}:${principalId}:${command.projectId}:${command.requestId}`;
-      const existing = memoryIdempotency.get(key);
-      if (existing) {
-        if (existing.requestDigestSha256 !== requestDigestSha256) {
-          return { replayed: false, conflict: true };
-        }
-        return { replayed: true, conflict: false, data: existing.result };
+  async function deliverCommitted(command,authContext,idem){
+    if(!idem.eventId)return;
+    const key=authContext.ownerAuthId+':'+command.projectId+':'+idem.eventId;
+    if(deliveryFlights.has(key))return deliveryFlights.get(key);
+    const work=(async()=>{
+      try{
+        if(sql)return safeDeliverPendingOutbox({sql,hookDispatcher:hooks,projectId:command.projectId,ownerAuthId:authContext.ownerAuthId,onTelemetryEvent});
+        const event=memoryLifecycle.get(idem.eventId);
+        if(!event)return;
+        return processLifecycleEvent({event,hookDispatcher:hooks,
+          persist:async patch=>{const updated={...memoryLifecycle.get(idem.eventId),...patch};memoryLifecycle.set(idem.eventId,updated);return updated;},
+          acknowledge:async()=>({ok:true,deduplicated:false}),
+          diagnostic:async report=>{lifecycleDiagnostics.set(idem.eventId,report);if(onTelemetryEvent)await onTelemetryEvent(report);},
+        });
+      }catch(error){lifecycleDiagnostics.set(idem.eventId,{code:error.code??'post_commit_delivery_deferred',committedPreserved:true});}
+    })();
+    deliveryFlights.set(key,work);
+    try{return await work;}finally{deliveryFlights.delete(key);}
+  }
+
+  async function finishCommitted(command,authContext,requestDigestSha256,idem){
+    if(idem.conflict)return makeResult({requestId:command.requestId,requestDigestSha256,outcome:'conflict',error:{code:'idempotency_digest_mismatch',message:'Request ID already committed with different semantic input'}});
+    await deliverCommitted(command,authContext,idem);
+    const out=idem.data;
+    return makeResult({requestId:command.requestId,requestDigestSha256,outcome:idem.replayed?'unchanged':out.outcome??'applied',revision:out.revision??0,data:out.data??null,error:out.error??null});
+  }
+
+  async function checkOrRecordIdempotency({operationSpec,authContext,command,requestDigestSha256,executeFn}){
+    if(operationSpec.idempotencyScope==='read_only')return {replayed:false,conflict:false,data:await executeFn()};
+    const receiptId=receiptIdentity(operationSpec,authContext,command),eventId=commandLifecycleEventId(receiptId);
+    if(commandFlights.has(receiptId)){
+      await commandFlights.get(receiptId);
+      return lookupCommitted({operationSpec,authContext,command,requestDigestSha256});
+    }
+    const work=(async()=>{
+      const prior=await lookupCommitted({operationSpec,authContext,command,requestDigestSha256});
+      if(prior)return prior;
+      const data=await executeFn();
+      if(sql){
+        await withRuntimeTx(sql,authContext.ownerAuthId,tx=>saveCommandReceiptInTx(tx,{receiptId,projectId:command.projectId,ownerAuthId:authContext.ownerAuthId,
+          operation:command.operation,requestId:command.requestId,requestDigestSha256,result:data}));
+      }else{
+        memoryIdempotency.set(receiptId,{requestDigestSha256,result:data});
+        memoryLifecycle.set(eventId,{eventId,projectId:command.projectId,ownerAuthId:authContext.ownerAuthId,aggregateId:receiptId,
+          committedReceiptId:receiptId,commitHookPending:true,deliveredAt:null,payload:{requestId:command.requestId,operation:command.operation,runId:command.payload?.runId??'run_none'}});
       }
-      const data = await executeFn();
-      memoryIdempotency.set(key, { requestDigestSha256, result: data });
-      return { replayed: false, conflict: false, data };
-    }
-
-    // For operations that already manage their own DB tx (or simple writes),
-    // check command receipt first, run executeFn, then persist command receipt atomically where possible.
-    const existingClaim = await withRuntimeTx(sql, authContext.ownerAuthId, (tx) =>
-      findOrClaimCommandReceiptInTx(tx, {
-        ownerNamespace: operationSpec.owner,
-        principalId,
-        projectId: command.projectId,
-        ownerAuthId: authContext.ownerAuthId,
-        requestId: command.requestId,
-        requestDigestSha256,
-      }),
-    );
-
-    if (existingClaim.status === 'conflict') {
-      return { replayed: false, conflict: true };
-    }
-    if (existingClaim.status === 'replay') {
-      return { replayed: true, conflict: false, data: existingClaim.existing.result };
-    }
-
-    const data = await executeFn();
-
-    await withRuntimeTx(sql, authContext.ownerAuthId, (tx) =>
-      saveCommandReceiptInTx(tx, {
-        receiptId: existingClaim.receiptId,
-        projectId: command.projectId,
-        ownerAuthId: authContext.ownerAuthId,
-        operation: command.operation,
-        requestId: command.requestId,
-        requestDigestSha256,
-        result: data,
-      }),
-    );
-
-    return { replayed: false, conflict: false, data };
+      return {replayed:false,conflict:false,data,receiptId,eventId};
+    })();
+    commandFlights.set(receiptId,work);
+    try{return await work;}finally{commandFlights.delete(receiptId);}
   }
 
   async function executeOperation(command, authContext, spanContext) {
@@ -198,12 +213,26 @@ export function createRuntimeDispatcher({
       case 'runtime.capabilities':
         return { outcome: 'applied', data: getRuntimeCapabilities() };
 
+      case 'skills.discover':
+      case 'skills.read': {
+        const port = v2Ports.skills;
+        const fn = operation === 'skills.discover' ? port?.discover : port?.read;
+        return typeof fn === 'function'
+          ? fn({projectId,ownerAuthId,principalId,payload})
+          : {outcome:'blocked',data:null,error:{code:'skills_port_not_configured',message:'The shipped skill foundry is not configured on this host.'}};
+      }
+
       case 'catalog.list':
+        if (payload.kind === 'skills' && skillsCatalog === null) {
+          if (typeof v2Ports.skills?.discover !== 'function') return {outcome:'blocked',data:null,error:{code:'skills_port_not_configured',message:'The shipped skill foundry is not configured on this host.'}};
+          const found = await v2Ports.skills.discover({projectId,payload:{limit:6}});
+          return {...found,data:found.data ? {kind:'skills',...found.data} : null};
+        }
         return {
           outcome: 'applied',
           data: {
             kind: payload.kind ?? 'tools',
-            items: getCatalog(payload.kind ?? 'tools', { hookRegistry, skillsCatalog }),
+            items: getCatalog(payload.kind ?? 'tools', { hookRegistry, skillsCatalog: skillsCatalog ?? [] }),
           },
         };
 
@@ -216,7 +245,7 @@ export function createRuntimeDispatcher({
           authMode: payload.authMode ?? payload.auth_mode ?? null,
           plaintextSecret: payload.plaintextSecret ?? payload.plaintext_secret ?? null,
           cliCommandRef: payload.cliCommandRef ?? payload.cli_command_ref ?? null,
-          masterKey: payload.masterKey ?? effectiveMasterKey,
+          masterKey: effectiveMasterKey,
           keyVersion: payload.keyVersion ?? 1,
         });
         return { outcome: 'applied', data: dto };
@@ -233,7 +262,7 @@ export function createRuntimeDispatcher({
           memoryVault,
           ownerAuthId,
           provider: payload.provider,
-          masterKey: payload.masterKey ?? effectiveMasterKey,
+          masterKey: effectiveMasterKey,
           verifyProbeFn: activeAdapters.verifyProbeFn ?? null,
         });
         return {
@@ -294,8 +323,15 @@ export function createRuntimeDispatcher({
           : { outcome: 'blocked', data: null, error: { code: assembled.code, message: assembled.code } };
       }
 
-      case 'agent.describeHost':
+      case 'agent.describeHost': {
+        if (payload.hostId === 'morpheus-callmesh-host' && v2Ports.callmesh) {
+          const {pinnedVendor, engineAvailable, ...caps} = await v2Ports.callmesh.capabilities();
+          return {outcome: 'applied', data: {...describeHostCapabilities(caps), engineAvailable,
+            vendor: {version: pinnedVendor.packageVersion, revision: pinnedVendor.sourceRevision,
+              artifactSha256: pinnedVendor.artifactSha256}}};
+        }
         return { outcome: 'applied', data: describeHostCapabilities(payload) };
+      }
 
       case 'agent.attachSession': {
         const attached = await attachAgentSession({
@@ -380,10 +416,11 @@ export function createRuntimeDispatcher({
           runId: payload.runId,
           sessionId: payload.sessionId,
           kind: payload.kind,
+          requestId,
           detail: payload.detail ?? {},
           spanContext,
         });
-        return { outcome: 'applied', data: ev };
+        return ev.ok?{outcome:'applied',data:ev}:{outcome:'blocked',data:null,error:{code:ev.code,message:'Host observation does not match an owned current session'}};
       }
 
       case 'agent.checkpoint': {
@@ -463,6 +500,7 @@ export function createRuntimeDispatcher({
           ownerAuthId,
           runId: payload.runId,
           sessionId: payload.sessionId,
+          requestId,
           ownedTempHandles: payload.ownedTempHandles ?? [],
           spanContext,
         });
@@ -691,89 +729,39 @@ export function createRuntimeDispatcher({
             return { outcome: 'applied', data: { ...extracted, sourceCount: nextSources.length, ...(portResult ? { portResult } : {}) } };
           }
 
-          case 'story.comprehend': {
-            if (typeof activePorts.story?.comprehend === 'function') {
-              const out = await activePorts.story.comprehend({ projectId, payload, state, spendTracker: activeSpendTracker });
-              if (out?.nextState) {
-                activeProjectStore.saveProject(projectId, { ...state, ...out.nextState, comprehended: true });
-              } else {
-                activeProjectStore.saveProject(projectId, {
-                  ...state,
-                  comprehended: true,
-                  lexicon: out?.lexicon ?? state.lexicon,
-                  timePoints: out?.timePoints ?? state.timePoints,
-                  scenes: out?.scenes ?? state.scenes,
-                  progressions: out?.progressions ?? state.progressions,
-                });
-              }
-              return { outcome: 'applied', data: out };
-            }
-            const sourceText = payload.text ?? state.sources?.[state.sources.length - 1]?.text ?? '';
-            const sentences = String(sourceText).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
-            const tps = (sentences.length > 0 ? sentences : ['Opening beat']).slice(0, 24).map((line, i) => ({
-              tp_id: `tp_${String(i + 1).padStart(4, '0')}`,
-              ordinal: i + 1,
-              source_text: line,
-              duration_seconds: Math.max(2, Math.min(12, Math.round(line.split(/\s+/).length / 3) || 4)),
-              duration_source: 'model_estimate',
-              timeAnchorMode: 'opus_context',
-              action_summary: line,
-            }));
-            const lexicon = Array.isArray(payload.lexicon) && payload.lexicon.length > 0
-              ? payload.lexicon
-              : state.lexicon.length > 0
-                ? state.lexicon
-                : [
-                    { entity_id: 'ent_01J00000000000000000000001', canonical_name: 'protagonist', entity_class: 'character' },
-                    { entity_id: 'ent_01J00000000000000000000002', canonical_name: 'main_setting', entity_class: 'location' },
-                  ];
-            const scenes = state.scenes.length > 0
-              ? state.scenes
-              : [{ sceneId: 'scene_01', title: 'Scene 1', location: lexicon.find((e) => e.entity_class === 'location')?.canonical_name ?? 'main_setting', tpIds: tps.map((t) => t.tp_id) }];
-            activeProjectStore.saveProject(projectId, {
-              ...state,
-              comprehended: true,
-              lexicon,
-              timePoints: tps,
-              scenes,
-            });
-            return { outcome: 'applied', data: { projectId, comprehended: true, lexicon, timePoints: tps, scenes } };
-          }
-
-          case 'story.patchTimePoint': {
-            if (typeof activePorts.story?.patchTimePoint === 'function') {
-              const out = await activePorts.story.patchTimePoint({ projectId, payload, state });
-              return { outcome: 'applied', data: out };
-            }
-            const tpId = payload.tpId ?? payload.tp_id;
-            const patch = payload.patch ?? payload;
-            const existingTps = Array.isArray(state.timePoints) ? state.timePoints : [];
-            const idx = existingTps.findIndex((t) => t.tp_id === tpId);
-            const updatedTp = {
-              ...(idx >= 0 ? existingTps[idx] : { tp_id: tpId, ordinal: existingTps.length + 1 }),
-              ...(patch.duration_seconds !== undefined ? { duration_seconds: Number(patch.duration_seconds) } : {}),
-              ...(patch.duration_source !== undefined ? { duration_source: patch.duration_source } : {}),
-              ...(patch.timeAnchorMode !== undefined ? { timeAnchorMode: patch.timeAnchorMode } : {}),
-              ...(patch.audio_anchor_asset_id !== undefined ? { audio_anchor_asset_id: patch.audio_anchor_asset_id } : {}),
-            };
-            const nextTps = idx >= 0
-              ? existingTps.map((t, i) => (i === idx ? updatedTp : t))
-              : [...existingTps, updatedTp];
-            activeProjectStore.saveProject(projectId, { ...state, timePoints: nextTps });
-            return { outcome: 'applied', data: { projectId, timePoint: updatedTp, timePoints: nextTps } };
-          }
-
+          case 'story.comprehend':
+          case 'story.prepareLexicon':
+          case 'story.resumeTimeGraph':
+          case 'story.readComprehension':
+          case 'story.adoptComprehension':
+          case 'story.patchTimePoint':
+          case 'story.inspect':
           case 'story.patchCard': {
-            if (typeof activePorts.story?.patchCard === 'function') {
-              const out = await activePorts.story.patchCard({ projectId, payload, state });
-              return { outcome: 'applied', data: out };
+            const method = {
+              'story.comprehend': 'comprehend',
+              'story.prepareLexicon': 'prepareLexicon',
+              'story.resumeTimeGraph': 'resumeTimeGraph',
+              'story.readComprehension': 'readComprehension',
+              'story.adoptComprehension': 'adoptComprehension',
+              'story.patchTimePoint': 'patchTimePoint',
+              'story.inspect': 'inspect',
+              'story.patchCard': 'patchCard',
+            }[operation];
+            const storyOperation = activePorts.story?.[method];
+            if (typeof storyOperation !== 'function') {
+              return {
+                outcome: 'blocked',
+                data: null,
+                error: { code: 'story_port_not_configured', message: 'The Story Atom operation is unavailable.' },
+              };
             }
-            const cardId = payload.card_id ?? payload.cardId ?? payload.name;
-            const nextCards = (state.cards ?? []).map((c) =>
-              c.card_id === cardId || c.name === cardId ? { ...c, ...(payload.patch ?? payload) } : c,
-            );
-            activeProjectStore.saveProject(projectId, { ...state, cards: nextCards });
-            return { outcome: 'applied', data: { projectId, cards: nextCards } };
+            const result = await storyOperation({ projectId, payload, ownerAuthId, principalId, requestId, command });
+            return {
+              outcome: result?.outcome ?? 'applied',
+              data: result?.data ?? result,
+              error: result?.error ?? null,
+              revision: result?.revision ?? 0,
+            };
           }
 
           case 'spatial.buildPrevis':
@@ -794,7 +782,7 @@ export function createRuntimeDispatcher({
                 error: { code: 'spatial_port_not_configured', message: `SpatialLang adapter port (${methodMap[operation]}) is not configured` },
               };
             }
-            const out = await fn({ projectId, payload, state });
+            const out = await fn({ projectId, payload, state, requestId, command, context: { ownerAuthId, principalId, projectId } });
             const nextSpatial = {
               ...(state.spatial ?? {}),
               ...(out?.worldBundle ? { worldBundle: out.worldBundle } : {}),
@@ -846,7 +834,6 @@ export function createRuntimeDispatcher({
           }
 
           case 'concierge.videoQualityEstimate': {
-            const ledger = activeSpendTracker.getLedgerSummary({ projectId });
             const shotDurations = Array.isArray(payload.shotDurations)
               ? payload.shotDurations
               : (state.timePoints ?? []).map((t) => Number(t.duration_seconds || 4));
@@ -856,7 +843,6 @@ export function createRuntimeDispatcher({
               shotDurations,
               modelId: payload.modelId ?? 'seedance_2_5',
               usdPerCredit: payload.usdPerCredit ?? 0.05,
-              remainingUsd: ledger.remaining_usd,
             });
             return { outcome: 'applied', data: table };
           }
@@ -872,49 +858,21 @@ export function createRuntimeDispatcher({
               ownerAuthId,
               usdPerCredit: payload.usdPerCredit ?? 0.05,
             });
-            const budgetCheck = activeSpendTracker.checkBudget({
-              estimatedUsd: approval.estimated_usd,
-              projectId,
-            });
-            if (!budgetCheck.allowed) {
-              return {
-                outcome: 'blocked',
-                data: budgetCheck,
-                error: { code: 'budget_cap_exceeded', message: budgetCheck.message },
-              };
-            }
             activeProjectStore.saveProject(projectId, { ...state, videoQualityGate: approval });
             return { outcome: 'applied', data: approval };
           }
 
           case 'concierge.spendStatus':
-            return { outcome: 'applied', data: activeSpendTracker.getLedgerSummary({ projectId }) };
-
-          case 'concierge.spendRecord': {
-            try {
-              const rec = activeSpendTracker.record({
-                provider: payload.provider,
-                model: payload.model ?? 'unknown',
-                operation: payload.operation ?? 'api_call',
-                usd: payload.usd ?? 0,
-                projectId,
-                requestId,
-                keyHintLast4: payload.keyHintLast4 ?? null,
-                metadata: payload.metadata ?? {},
-              });
-              return { outcome: 'applied', data: rec };
-            } catch (err) {
-              return {
-                outcome: 'blocked',
-                data: err?.detail ?? activeSpendTracker.getLedgerSummary({ projectId }),
-                error: { code: err?.code ?? 'budget_cap_exceeded', message: err?.message ?? 'Spend cap exceeded' },
-              };
-            }
-          }
+          case 'concierge.spendRecord':
+            return {
+              outcome: 'blocked',
+              data: null,
+              error: { code: 'byo_provider_billing', message: 'Usage and billing are managed by the connected provider.' },
+            };
 
           case 'media.compileShot': {
             const kind = String(payload.kind ?? payload.medium ?? state.medium ?? 'film_cut');
-            if (kind !== 'comic_book') {
+            if (!activePorts.media?.enforcesPreparedMedia && kind !== 'comic_book') {
               const gate3d = checkSpatialPrevisGrounding(state);
               if (!gate3d.ok) {
                 return {
@@ -924,7 +882,7 @@ export function createRuntimeDispatcher({
                 };
               }
             }
-            const compileFn = activePorts.media?.compileShot ?? activePorts.skills?.compilePrompt;
+            const compileFn = activePorts.media?.compileShot;
             if (typeof compileFn !== 'function') {
               return {
                 outcome: 'blocked',
@@ -932,7 +890,7 @@ export function createRuntimeDispatcher({
                 error: { code: 'media_compile_port_not_configured', message: 'Media/skills compileShot port is not configured' },
               };
             }
-            const compiled = await compileFn({ projectId, payload, state });
+            const compiled = await compileFn({ projectId, payload, state, ownerAuthId, principalId, requestId, command });
             activeProjectStore.saveProject(projectId, {
               ...state,
               production: {
@@ -943,11 +901,12 @@ export function createRuntimeDispatcher({
             return { outcome: 'applied', data: compiled };
           }
 
+          case 'media.submitPrepared':
           case 'media.prepareShot': {
             const kind = String(payload.kind ?? payload.medium ?? state.medium ?? 'film_cut');
             const isVideo = kind === 'clip' || kind === 'film_cut' || kind === 'trailer' || kind === 'music_video' || payload.mediaKind === 'video';
             const isStoryboard = kind === 'storyboard' || payload.mediaKind === 'storyboard';
-            if (isVideo || isStoryboard) {
+            if (!activePorts.media?.enforcesPreparedMedia && (isVideo || isStoryboard)) {
               const gate3d = checkSpatialPrevisGrounding(state);
               if (!gate3d.ok) {
                 return {
@@ -957,7 +916,7 @@ export function createRuntimeDispatcher({
                 };
               }
             }
-            if (isVideo) {
+            if (!activePorts.media?.enforcesPreparedMedia && isVideo) {
               const gateCheck = verifyVideoQualityGate({
                 projectId,
                 resolution: payload.resolution ?? state.videoQualityGate?.resolution,
@@ -973,15 +932,6 @@ export function createRuntimeDispatcher({
                 };
               }
             }
-            const estimatedUsd = Number(payload.estimatedUsd ?? payload.estimated_usd ?? 0);
-            const budgetCheck = activeSpendTracker.checkBudget({ estimatedUsd, projectId });
-            if (!budgetCheck.allowed) {
-              return {
-                outcome: 'blocked',
-                data: budgetCheck,
-                error: { code: 'budget_cap_exceeded', message: budgetCheck.message },
-              };
-            }
             const dispatchFn = activePorts.media?.dispatchGeneration ?? activePorts.media?.prepareShot;
             if (typeof dispatchFn !== 'function') {
               return {
@@ -990,8 +940,24 @@ export function createRuntimeDispatcher({
                 error: { code: 'media_dispatch_port_not_configured', message: 'Media dispatch port is not configured' },
               };
             }
-            const dispatched = await dispatchFn({ projectId, payload, state, spendTracker: activeSpendTracker });
+            const dispatched = await dispatchFn({ projectId, payload, state, ownerAuthId, principalId, requestId, command });
             return { outcome: 'applied', data: dispatched };
+          }
+
+          case 'media.generateAudioFirst':
+          case 'media.attachSuppliedAudio': {
+            const fn=operation==='media.generateAudioFirst'?activePorts.media?.generateAudioFirst:activePorts.media?.attachSuppliedAudio;
+            if(typeof fn!=='function')return {outcome:'blocked',data:null,error:{code:'media_audio_owner_unavailable',message:'The owned Media audio operation is unavailable'}};
+            return {outcome:'applied',data:await fn({projectId,payload,state,ownerAuthId,principalId,requestId,command})};
+          }
+
+          case 'media.readJob':
+          case 'media.reconcileJob': {
+            const fn = operation === 'media.readJob' ? activePorts.media?.readJob : activePorts.media?.reconcileJob;
+            if (typeof fn !== 'function') return { outcome: 'blocked', data: null,
+              error: { code: 'media_execution_owner_unavailable', message: 'Media-owned read/reconciliation port is unavailable' } };
+            const receipt = await fn({ projectId, payload, state, ownerAuthId, principalId, requestId, command });
+            return { outcome: 'applied', data: receipt };
           }
 
           case 'media.comicBalloonPatch': {
@@ -999,15 +965,11 @@ export function createRuntimeDispatcher({
               const out = await activePorts.media.applyComicBalloonPatch({ projectId, payload, state });
               return { outcome: 'applied', data: out };
             }
-            const existingPatches = Array.isArray(state.production?.balloonPatches) ? state.production.balloonPatches : [];
-            const patchId = payload.patch_id ?? `patch_${crypto.randomUUID().slice(0, 8)}`;
-            const nextPatch = { ...payload, patch_id: patchId, projectId };
-            const nextPatches = [...existingPatches.filter((p) => p.patch_id !== patchId), nextPatch];
-            activeProjectStore.saveProject(projectId, {
-              ...state,
-              production: { ...(state.production ?? {}), balloonPatches: nextPatches },
-            });
-            return { outcome: 'applied', data: { projectId, patch: nextPatch, balloonPatches: nextPatches } };
+            return {
+              outcome: 'blocked',
+              data: null,
+              error: { code: 'media_comic_port_not_configured', message: 'The Media comic correction operation is unavailable.' },
+            };
           }
 
           case 'media.comicFlipbook': {
@@ -1031,11 +993,10 @@ export function createRuntimeDispatcher({
               const out = await activePorts.media.getDeliveryScorecard({
                 projectId,
                 state,
-                spendSummary: activeSpendTracker.getLedgerSummary({ projectId }),
               });
               return { outcome: 'applied', data: out };
             }
-            const scorecard = buildDeliveryScorecard(state, activeSpendTracker.getLedgerSummary({ projectId }));
+            const scorecard = buildDeliveryScorecard(state);
             return { outcome: 'applied', data: scorecard };
           }
 
@@ -1114,6 +1075,11 @@ export function createRuntimeDispatcher({
 
     const requestDigestSha256 = computeRequestDigest(rawCommand);
 
+    try{
+      const committed=await lookupCommitted({operationSpec,authContext,command:rawCommand,requestDigestSha256});
+      if(committed)return finishCommitted(rawCommand,authContext,requestDigestSha256,committed);
+    }catch(error){return makeResult({requestId,requestDigestSha256,outcome:'failed',error:{code:error.code??'command_receipt_lookup_failed',message:error.message}});}
+
     // 3. command.precommit (<250ms pure revision/generation guard)
     const precommit = await hooks.dispatchBoundary({
       boundary: 'command.precommit',
@@ -1181,27 +1147,7 @@ export function createRuntimeDispatcher({
         executeFn: () => executeOperation(rawCommand, authContext, spanContext),
       });
 
-      if (idem.conflict) {
-        return makeResult({
-          requestId,
-          requestDigestSha256,
-          outcome: 'conflict',
-          error: {
-            code: 'idempotency_digest_mismatch',
-            message: `Request ID "${requestId}" already committed with a different semantic digest`,
-          },
-        });
-      }
-
-      const execOut = idem.data;
-      return makeResult({
-        requestId,
-        requestDigestSha256,
-        outcome: idem.replayed ? 'unchanged' : (execOut.outcome ?? 'applied'),
-        revision: execOut.revision ?? 0,
-        data: execOut.data ?? null,
-        error: execOut.error ?? null,
-      });
+      return finishCommitted(rawCommand,authContext,requestDigestSha256,idem);
     } catch (err) {
       return makeResult({
         requestId,
@@ -1220,9 +1166,10 @@ export function createRuntimeDispatcher({
     dispatch,
     hooks,
     registry: hookRegistry,
+    lifecycleDiagnostics,
+    deliverPendingLifecycle:options=>safeDeliverPendingOutbox({sql,hookDispatcher:hooks,onTelemetryEvent,...options}),
     v2Context: {
       projectStore: activeProjectStore,
-      spendTracker: activeSpendTracker,
       v2Ports,
     },
   };

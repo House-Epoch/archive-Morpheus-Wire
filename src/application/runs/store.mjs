@@ -26,6 +26,17 @@ export function buildCommandReceiptId({ ownerNamespace = 'runtime', principalId,
   return `cmdrcpt_${hash}`;
 }
 
+export function commandLifecycleEventId(receiptId) {
+  const hex=crypto.createHash('sha256').update('command-lifecycle:'+receiptId).digest('hex');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-5${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
+}
+
+export async function ensureCommandLifecycleInTx(tx,{receiptId,projectId,ownerAuthId,operation,requestId,requestDigestSha256,result}){
+  return insertOutboxEventInTx(tx,{eventId:commandLifecycleEventId(receiptId),projectId,ownerAuthId,
+    aggregateId:receiptId,eventType:'runtime.command.receipt_committed',committedReceiptId:receiptId,
+    payload:{receiptId,requestId,operation,requestDigestSha256,outcome:result?.outcome??'applied',runId:result?.data?.run?.runId??'run_none'}});
+}
+
 /**
  * Checks or claims an idempotent command receipt inside an active runtime_private transaction.
  * Enforces `(ownerNamespace, principalId, projectId, requestId)` + requestDigestSha256 conflict detection.
@@ -93,6 +104,7 @@ export async function saveCommandReceiptInTx(tx, {
     ON CONFLICT (receipt_id) DO NOTHING
     RETURNING *
   `;
+  if(row)await ensureCommandLifecycleInTx(tx,{receiptId,projectId,ownerAuthId,operation,requestId,requestDigestSha256,result});
   return row ?? null;
 }
 
@@ -108,6 +120,9 @@ export async function insertOutboxEventInTx(tx, {
   ownerEpoch = 1,
   eventType,
   payload,
+  committedReceiptId = null,
+  turnEndInput = null,
+  postHookBoundary = null, postHookInput = null,
 }) {
   const cleanPayload = sanitizeTelemetryPayload(payload);
   const payloadDigest = crypto
@@ -127,6 +142,9 @@ export async function insertOutboxEventInTx(tx, {
     payloadDigest,
     payload: cleanPayload,
     deliveredAt: null,
+    ...(committedReceiptId?{committedReceiptId,commitHookPending:true}:{}),
+    ...(turnEndInput?{turnEndInput:sanitizeTelemetryPayload(turnEndInput),turnEndHookPending:true}:{}),
+    ...(postHookBoundary?{postHookBoundary,postHookInput:sanitizeTelemetryPayload(postHookInput??{}),postHookPending:true}:{}),
   };
 
   const [row] = await tx`
@@ -140,8 +158,14 @@ export async function insertOutboxEventInTx(tx, {
       ${eventId},
       ${tx.json(body)}
     )
+    ON CONFLICT(receipt_id) DO NOTHING
     RETURNING *
   `;
+  if(!row){
+    const [existing]=await tx`SELECT * FROM runtime_private.hook_receipts WHERE receipt_id=${receiptId} AND project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid`;
+    if(!existing||existing.payload?.payloadDigest!==payloadDigest)throw Object.assign(new Error('outbox_event_digest_conflict'),{code:'outbox_event_digest_conflict'});
+    return {row:existing,event:existing.payload};
+  }
   return { row, event: body };
 }
 
@@ -152,7 +176,7 @@ export async function listPendingOutboxEvents(sql, { projectId, ownerAuthId }) {
       WHERE project_id = ${projectId}
         AND owner_auth_id = ${ownerAuthId}::uuid
         AND hook_name = 'runtime.outbox'
-        AND (payload->>'deliveredAt') IS NULL
+        AND ((payload->>'deliveredAt') IS NULL OR payload->>'deliveryHookPending'='true' OR payload->>'commitHookPending'='true' OR payload->>'turnEndHookPending'='true' OR payload->>'postHookPending'='true')
       ORDER BY created_at ASC
     `;
     return rows.map((r) => r.payload);
@@ -172,6 +196,16 @@ export async function listAllOutboxEvents(sql, { projectId, ownerAuthId }) {
   });
 }
 
+/** Update Runtime-owned delivery state only; never touch the command or its domain result. */
+export async function patchOutboxEvent(sql,{projectId,ownerAuthId,eventId,patch}){
+  return withRuntimeTx(sql,ownerAuthId,async tx=>{
+    const [row]=await tx`UPDATE runtime_private.hook_receipts SET payload=payload||${tx.json(sanitizeTelemetryPayload(patch))}
+      WHERE receipt_id=${'outbox_'+eventId} AND project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid RETURNING payload`;
+    if(!row)throw Object.assign(new Error('outbox_event_missing'),{code:'outbox_event_missing'});
+    return row.payload;
+  });
+}
+
 /**
  * Applies an outbox event into a consumer's transactional inbox with idempotent dedup (H07, H18).
  */
@@ -184,6 +218,7 @@ export async function applyInboxEvent(sql, {
   payloadDigest,
   eventPayload,
 }) {
+  if(!projectId||projectId==='__legacy_unscoped__')throw new Error('Explicit owned project is required for delivery');
   return withRuntimeTx(sql, ownerAuthId, async (tx) => {
     const inboxId = `inbox_${consumerName}_${producerDomain}_${eventId}`;
     const body = sanitizeTelemetryPayload({
@@ -230,16 +265,17 @@ export async function applyInboxEvent(sql, {
 
     await tx`
       INSERT INTO runtime_private.outbox_delivery_cursors (
-        consumer_name, producer_domain, owner_auth_id, last_event_id, last_delivered_at, updated_at
+        consumer_name, producer_domain, owner_auth_id, project_id, last_event_id, last_delivered_at, updated_at
       ) VALUES (
         ${consumerName},
         ${producerDomain},
         ${ownerAuthId}::uuid,
+        ${projectId},
         ${eventId}::uuid,
         now(),
         now()
       )
-      ON CONFLICT (consumer_name, producer_domain) DO UPDATE SET
+      ON CONFLICT (owner_auth_id, project_id, consumer_name, producer_domain) DO UPDATE SET
         last_event_id     = EXCLUDED.last_event_id,
         last_delivered_at = EXCLUDED.last_delivered_at,
         updated_at        = now()
@@ -250,7 +286,7 @@ export async function applyInboxEvent(sql, {
     const deliveredAt = new Date().toISOString();
     await tx`
       UPDATE runtime_private.hook_receipts
-      SET payload = jsonb_set(payload, '{deliveredAt}', to_jsonb(${deliveredAt}::text), true)
+      SET payload = jsonb_set(payload, '{deliveredAt}', to_jsonb(${deliveredAt}::text), true)||${tx.json({deliveryHookPending:true})}
       WHERE receipt_id = ${outboxId}
         AND project_id = ${projectId}
         AND owner_auth_id = ${ownerAuthId}::uuid

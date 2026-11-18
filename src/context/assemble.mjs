@@ -5,10 +5,13 @@ import { selectBoundedContext } from './select.mjs';
 export const AGENT_ROLES = Object.freeze(['concierge', 'orchestrator', 'worker', 'engine']);
 
 const DEFAULT_ROLE_TOOLS = Object.freeze({
-  concierge: ['runtime.capabilities', 'catalog.list', 'context.select', 'run.read', 'connections.list'],
+  concierge: ['runtime.capabilities', 'catalog.list', 'skills.discover', 'skills.read', 'story.inspect', 'context.select', 'run.read', 'connections.list'],
   orchestrator: [
     'runtime.capabilities',
     'catalog.list',
+    'skills.discover',
+    'skills.read',
+    'story.inspect',
     'context.select',
     'context.assemble',
     'run.start',
@@ -24,6 +27,8 @@ const DEFAULT_ROLE_TOOLS = Object.freeze({
     'hooks.readReceipt',
   ],
   worker: [
+    'skills.discover',
+    'story.inspect',
     'context.select',
     'run.read',
     'agent.checkpoint',
@@ -31,16 +36,29 @@ const DEFAULT_ROLE_TOOLS = Object.freeze({
     'story.patchCard',
     'story.resolveScene',
     'story.patchTimePoint',
+    'media.submitPrepared',
+    'media.generateAudioFirst',
+    'media.attachSuppliedAudio',
     'media.prepareShot',
+    'media.readJob',
+    'media.reconcileJob',
     'spatial.checkScene',
     'skills.read',
   ],
   engine: [
+    'skills.discover',
+    'skills.read',
+    'story.inspect',
     'context.select',
     'run.read',
     'agent.checkpoint',
     'agent.reportEvent',
+    'media.submitPrepared',
+    'media.generateAudioFirst',
+    'media.attachSuppliedAudio',
     'media.prepareShot',
+    'media.readJob',
+    'media.reconcileJob',
     'spatial.checkScene',
   ],
 });
@@ -147,7 +165,14 @@ export function resolveJobScopedTools({ role, requestedTools = null, allowedTool
   if (!AGENT_ROLES.includes(role)) {
     throw new Error(`Invalid agent role "${role}"; expected one of ${AGENT_ROLES.join(', ')}`);
   }
-  const roleAllowed = new Set(allowedToolsOverride ?? DEFAULT_ROLE_TOOLS[role]);
+  const roleAllowed = new Set(DEFAULT_ROLE_TOOLS[role]);
+  if (allowedToolsOverride !== null) {
+    if (!Array.isArray(allowedToolsOverride)) throw new TypeError('A job tool selection must be a list');
+    const selected = new Set(allowedToolsOverride);
+    for (const name of roleAllowed) {
+      if (!selected.has(name)) roleAllowed.delete(name);
+    }
+  }
   const forbidden = new Set(['raw_sql', 'direct_provider_dispatch', 'db_admin', 'exec_shell']);
 
   const candidateList = Array.isArray(requestedTools) && requestedTools.length > 0

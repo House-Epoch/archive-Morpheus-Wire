@@ -202,7 +202,7 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
     assert.ok(synthesized.inverse_links['@rainy_alley_loc_ref'].includes('shot_001'));
   });
 
-  it('enforces One Human Gate Video Quality Table, hard $20.00 persistent ApiSpendTracker, and OPENAI_API / OPENAI_API_KEY detection', () => {
+  it('enforces One Human Gate Video Quality Table, the separate qualification-only tracker, and OPENAI_API / OPENAI_API_KEY detection', () => {
     const table = estimateVideoQualityTable({
       projectId: 'proj_vq',
       shotDurations: [4, 6],
@@ -256,16 +256,16 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
     assert.equal(resolveEnvByoSecret('openai', fakeEnv).envVar, 'OPENAI_API');
   });
 
-  it('serves all /v2/* and /studio-api/v2/* routes end-to-end with 3D gate, human video gate, spend cap, and customRoutes', async () => {
+  it('serves all /v2/* and /studio-api/v2/* routes end-to-end with 3D gate, human video gate, owner ports and custom routes', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morpheus-http-v2-'));
     tempDirs.push(tmpDir);
 
     const projectStore = createV2ProjectStore({ persistDir: path.join(tmpDir, 'projects') });
-    const spendTracker = createApiSpendTracker({ usdCap: 20.0, persistPath: path.join(tmpDir, 'spend.json') });
 
     const v2Ports = {
       story: {
-        comprehend: async ({ projectId }) => ({
+        comprehend: async ({ projectId }) => {
+          const result = {
           projectId,
           comprehended: true,
           lexicon: [
@@ -274,7 +274,11 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
           ],
           timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 4, duration_source: 'model_estimate', timeAnchorMode: 'opus_context', action_summary: 'Mara enters alley.' }],
           scenes: [{ sceneId: 'scene_01', title: 'Alley', location: 'Alley', tpIds: ['tp_0001'] }],
-        }),
+          };
+          projectStore.saveProject(projectId, { ...projectStore.getProject(projectId), ...result });
+          return result;
+        },
+        patchTimePoint: async ({ projectId, payload }) => ({ projectId, patch: payload.patch }),
       },
       spatial: {
         buildPrevis: async ({ projectId }) => ({
@@ -335,10 +339,13 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
       },
     };
 
-    const dispatcher = createRuntimeDispatcher({ v2Ports, projectStore, spendTracker });
+    const dispatcher = createRuntimeDispatcher({ v2Ports, projectStore });
     const srv = await startHttpServer({
       dispatcher,
       v2Ports,
+      authenticateRequest: (request) => request.headers.authorization === 'Bearer synthetic-owner'
+        ? { ownerAuthId: OWNER_A, principalId: OWNER_A, projectId: 'proj_e2e_v2' }
+        : null,
       customRoutes: [
         {
           method: 'GET',
@@ -352,7 +359,7 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
 
     const headers = {
       'content-type': 'application/json',
-      'x-morpheus-owner-auth-id': OWNER_A,
+      authorization: 'Bearer synthetic-owner',
     };
 
     try {
@@ -381,7 +388,7 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
       assert.equal(getConn.status, 200);
       const getConnJson = await getConn.json();
       assert.equal(getConnJson.connections.length, 1);
-      assert.ok(Array.isArray(getConnJson.envDetected));
+      assert.equal(Object.hasOwn(getConnJson, 'envDetected'), false);
 
       const verifyConn = await fetch(`${srv.baseUrl}/v2/connections/higgsfield_api_key/verify`, {
         method: 'POST',
@@ -539,14 +546,13 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
       assert.equal(dispatchOk.status, 200);
       assert.equal((await dispatchOk.json()).dispatched, true);
 
-      // Spend cap enforcement over HTTP (402 budget_cap_exceeded)
+      // Product routes expose no spend ledger.
       const spendOver = await fetch(`${srv.baseUrl}/v2/projects/${projectId}/spend/record`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ provider: 'higgsfield', model: 'seedance_2_5', usd: 20.01 }),
       });
-      assert.equal(spendOver.status, 402);
-      assert.equal((await spendOver.json()).error.code, 'budget_cap_exceeded');
+      assert.equal(spendOver.status, 404);
 
       // Comic balloon patch & Delivery scorecard & Overview
       const balloon = await fetch(`${srv.baseUrl}/v2/media/comic-balloon-patch`, {
@@ -570,14 +576,14 @@ describe('Morpheus Runtime v2 Concierge: Guided Harness, Engine-Made Cards, Inta
       const overview = await fetch(`${srv.baseUrl}/v2/projects/${projectId}/overview`, { headers });
       assert.equal(overview.status, 200);
       const ovJson = await overview.json();
-      assert.equal(ovJson.usdCap, 20.0);
+      assert.equal(Object.hasOwn(ovJson, 'usdCap'), false);
       assert.ok(ovJson.queue.completed.length >= 2);
 
       const delivery = await fetch(`${srv.baseUrl}/v2/projects/${projectId}/delivery`, { headers });
       assert.equal(delivery.status, 200);
       const delJson = await delivery.json();
       assert.equal(delJson.contract, 'media.delivery_scorecard/1');
-      assert.equal(delJson.spend_receipt.usd_cap, 20.0);
+      assert.equal(delJson.scorecard.measured_review_status, 'not_run');
 
       // Revoke BYO connection via DELETE /v2/connections/:provider
       const delConn = await fetch(`${srv.baseUrl}/v2/connections/higgsfield_api_key`, {

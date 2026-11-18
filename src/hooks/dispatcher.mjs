@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import { canonicalizeJcs, validateContract } from '@morpheus/contracts';
 import {
   buildFailureReport,
@@ -58,7 +59,7 @@ export function createHookDispatcher({
   onTelemetryEvent = null,
 } = {}) {
   const memoryReceipts = new Map();
-  const activeBoundaries = new Set();
+  const boundaryScope = new AsyncLocalStorage();
 
   async function persistOrDeduplicateReceipt({
     receiptId,
@@ -68,12 +69,18 @@ export function createHookDispatcher({
     eventKey,
     inputDigest,
     recordPayload,
+    retryFailedPost = false,
   }) {
     if (!sql || !ownerAuthId) {
       const existing = memoryReceipts.get(receiptId);
       if (existing) {
         if (existing.inputDigest !== inputDigest) {
           return { conflict: true, existing };
+        }
+        if(retryFailedPost && Number(existing.record.deliveryAttempt??1)<recordPayload.deliveryAttempt){
+          recordPayload.attemptHistory=[...(existing.record.attemptHistory??[]),{deliveryAttempt:existing.record.deliveryAttempt??1,hookResult:existing.record.hookResult}].slice(-10);
+          memoryReceipts.set(receiptId,{inputDigest,record:recordPayload});
+          return {deduplicated:false,receipt:recordPayload};
         }
         return { deduplicated: true, receipt: existing.record };
       }
@@ -118,6 +125,16 @@ export function createHookDispatcher({
       if (existing.payload?.inputDigest !== inputDigest) {
         return { conflict: true, code: 'hook_invocation_digest_mismatch', existing: existing.payload };
       }
+      if(retryFailedPost && Number(existing.payload.deliveryAttempt??1)<recordPayload.deliveryAttempt){
+        const updated={...storedBody,attemptHistory:[...(existing.payload.attemptHistory??[]),{deliveryAttempt:existing.payload.deliveryAttempt??1,hookResult:existing.payload.hookResult}].slice(-10)};
+        const [row]=await tx`UPDATE runtime_private.hook_receipts SET payload=${tx.json(updated)}
+          WHERE receipt_id=${receiptId} AND project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid
+            AND coalesce((payload->>'deliveryAttempt')::integer,1)<${recordPayload.deliveryAttempt}
+            AND payload->'hookResult'->>'outcome' IN ('block','defer','failed','timed_out') RETURNING *`;
+        if(row)return {deduplicated:false,receipt:updated,row};
+        const [winner]=await tx`SELECT * FROM runtime_private.hook_receipts WHERE receipt_id=${receiptId} AND project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid`;
+        return {deduplicated:true,receipt:winner.payload,row:winner};
+      }
       return { deduplicated: true, receipt: existing.payload, row: existing };
     });
   }
@@ -125,7 +142,7 @@ export function createHookDispatcher({
   async function readReceipt({ projectId, ownerAuthId, receiptId }) {
     if (!sql) {
       const rec = memoryReceipts.get(receiptId);
-      if (!rec || rec.record?.projectId !== projectId) return null;
+      if (!rec || rec.record?.projectId !== projectId || rec.record?.ownerAuthId!==ownerAuthId) return null;
       return {
         receiptId,
         projectId,
@@ -152,7 +169,11 @@ export function createHookDispatcher({
     });
   }
 
-  async function dispatchBoundary({
+  async function dispatchBoundary(args) {
+    return boundaryScope.run(new Set(boundaryScope.getStore()??[]),()=>dispatchBoundaryInScope(args));
+  }
+
+  async function dispatchBoundaryInScope({
     boundary,
     phase = null,
     eventId = `evt_${crypto.randomUUID()}`,
@@ -164,6 +185,7 @@ export function createHookDispatcher({
     input = {},
     spanContext = createSpanContext(),
   }) {
+    const activeBoundaries=boundaryScope.getStore();
     const definitions = registry.getHooksForBoundary(boundary, phase);
     const results = [];
     let blocked = false;
@@ -244,6 +266,10 @@ export function createHookDispatcher({
             };
           }
           const cachedResult = existingReceipt.hookResult ?? existingReceipt;
+          const retryFailedPost=def.phase==='post' && ['required_record','required_delivery'].includes(def.requirement)
+            && ['block','defer','failed','timed_out'].includes(cachedResult.outcome)
+            && deliveryAttempt>Number(existingReceipt.deliveryAttempt??1);
+          if(!retryFailedPost){
           results.push({ ...cachedResult, deduplicated: true });
           if (['block', 'defer'].includes(cachedResult.outcome) && def.requirement !== 'advisory') {
             blocked = true;
@@ -257,8 +283,10 @@ export function createHookDispatcher({
             break;
           }
           continue;
+          }
         }
 
+        const retryFailedPost=Boolean(existingReceipt);
         const handler = registry.resolveHandler(def.handlerId);
         let rawOutcome;
         let executionError = null;
@@ -277,6 +305,7 @@ export function createHookDispatcher({
               ownerAuthId,
               runId,
               invocationId,
+              eventId,deliveryAttempt,
               dispatchNestedBoundary: (nestedArgs) => dispatchBoundary(nestedArgs),
             }), effectiveDeadline);
           } catch (err) {
@@ -339,8 +368,9 @@ export function createHookDispatcher({
           hookName: `${boundary}:${def.hookId}`,
           eventKey: eventId,
           inputDigest: safeInputDigest,
+          retryFailedPost,
           recordPayload: {
-            projectId,
+            projectId,ownerAuthId,deliveryAttempt,
             boundary,
             hookId: def.hookId,
             handlerId: def.handlerId,
@@ -362,6 +392,7 @@ export function createHookDispatcher({
           };
         }
 
+        if(persisted.deduplicated && persisted.receipt?.hookResult)resultDto=persisted.receipt.hookResult;
         results.push({
           ...resultDto,
           hookId: def.hookId,
@@ -384,7 +415,9 @@ export function createHookDispatcher({
           },
         });
         if (typeof onTelemetryEvent === 'function') {
-          await onTelemetryEvent(telemetryEvent);
+          try{await onTelemetryEvent(telemetryEvent);}catch(error){
+            advisoryFailures.push({hookId:def.hookId,handlerId:def.handlerId,outcome:'failed',diagnosticCodes:['telemetry_observer_error'],detail:'Telemetry observation failed; authoritative hook outcome is preserved'});
+          }
         }
 
         if (isAdvisory && (resultDto.outcome === 'failed' || resultDto.outcome === 'timed_out')) {

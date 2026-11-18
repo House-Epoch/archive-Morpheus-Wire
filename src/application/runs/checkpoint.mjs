@@ -1,3 +1,4 @@
+import {safeDeliverPendingOutbox} from './outbox-delivery.mjs';
 import crypto from 'node:crypto';
 import { canonicalizeJcs, validateContract } from '@morpheus/contracts';
 import { createSpanContext } from '../../observability/trace-and-report.mjs';
@@ -194,14 +195,7 @@ export async function saveCheckpoint({
   });
 
   if (txResult.ok && !txResult.replayed && hookDispatcher) {
-    await hookDispatcher.dispatchBoundary({
-      boundary: 'command.receiptCommitted',
-      projectId,
-      ownerAuthId,
-      runId,
-      input: { receiptId: checkpointId, outboxEventId: txResult.outboxEventId },
-      spanContext,
-    });
+    await safeDeliverPendingOutbox({sql,hookDispatcher,projectId,ownerAuthId,onlyCommit:true});
   }
 
   return txResult;

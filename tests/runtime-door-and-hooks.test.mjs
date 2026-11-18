@@ -98,7 +98,7 @@ describe('T23/T24 & H01-H22: Morpheus Runtime 16-Surface Door, BYO Vault, 19 Hoo
     assert.ok(precommit.deadlineMs <= 250);
   });
 
-  it('T24 & H01: single dispatcher powers HTTP, SDK, CLI (--json), MCP & BYO Connections CLI against real Postgres 56322', async () => {
+  it('T24 & H01: single dispatcher powers HTTP, SDK, CLI (--json), MCP & BYO Connections CLI against the configured local Postgres', async () => {
     const projectId = `${TEST_PREFIX}_proj_doors`;
     const dispatcher = createRuntimeDispatcher({ sql, masterKey: MASTER_KEY });
     const syntheticKey = 'hf_synthetic_supersecret_key_7421';
@@ -158,11 +158,16 @@ describe('T23/T24 & H01-H22: Morpheus Runtime 16-Surface Door, BYO Vault, 19 Hoo
     assert.equal(stdoutVerify[0].includes(syntheticKey), false);
 
     // 4. HTTP /v1/* surface + SDK over HTTP transport + W3C traceparent
-    const httpSrv = await startHttpServer({ dispatcher });
+    const bearer = 'Bearer local-runtime-door-test';
+    const httpSrv = await startHttpServer({ dispatcher,
+      authenticateRequest: request => request.headers.authorization === bearer
+        ? { ownerAuthId: USER_A, principalId: USER_A, projectId, role: 'orchestrator' } : null,
+    });
     try {
       const sdk = createRuntimeClient({
         baseUrl: httpSrv.baseUrl,
         defaultProjectId: projectId,
+        fetchImpl: (url, options) => fetch(url, { ...options, headers: { ...options.headers, authorization: bearer } }),
         authContext: { ownerAuthId: USER_A, principalId: USER_A, projectId },
       });
 
@@ -180,7 +185,7 @@ describe('T23/T24 & H01-H22: Morpheus Runtime 16-Surface Door, BYO Vault, 19 Hoo
       const runId = started.data.run.runId;
 
       const httpGetRun = await fetch(`${httpSrv.baseUrl}/v1/projects/${projectId}/runs/${runId}`, {
-        headers: { 'x-morpheus-owner-auth-id': USER_A },
+        headers: { 'authorization': bearer, 'x-morpheus-owner-auth-id': USER_A },
       });
       assert.equal(httpGetRun.status, 200);
       assert.ok(httpGetRun.headers.get('traceparent'));

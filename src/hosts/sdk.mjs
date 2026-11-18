@@ -41,7 +41,8 @@ export function createRuntimeClient({
 
     const headers = {
       'content-type': 'application/json',
-      'x-morpheus-owner-auth-id': authContext.ownerAuthId ?? '',
+      ...(authContext.bearerToken ? {authorization:'Bearer '+authContext.bearerToken} : {}),
+      ...(authContext.ownerAuthId ? {'x-morpheus-owner-auth-id':authContext.ownerAuthId} : {}),
       ...(authContext.projectId ? { 'x-morpheus-project-id': authContext.projectId } : {}),
       ...(authContext.spanContext ? injectTraceHeaders(authContext.spanContext) : {}),
     };
@@ -52,8 +53,14 @@ export function createRuntimeClient({
         headers,
         body: JSON.stringify(command),
         signal: options.signal,
+        redirect: 'error',
       });
-      return await response.json();
+      const result=await response.json();
+      if (result?.contract==='runtime.result/1') return result;
+      if (response.ok) throw new Error('Runtime response missing its result contract');
+      return {contract:'runtime.result/1',requestId,outcome:[401,403].includes(response.status)?'blocked':'failed',data:null,
+        error:{code:result?.error?.code ?? 'runtime_http_'+response.status,message:'Runtime returned HTTP '+response.status,retryable:false}};
+
     } catch (err) {
       return {
         contract: 'runtime.result/1',
@@ -74,6 +81,20 @@ export function createRuntimeClient({
     dispatch,
     capabilities: (options) => dispatch('runtime.capabilities', {}, options),
     listCatalog: (kind, options) => dispatch('catalog.list', { kind }, options),
+    story: {
+      inspect:(payload={},options)=>dispatch('story.inspect',payload,options),
+      prepareLexicon:(payload,options)=>dispatch('story.prepareLexicon',payload,options),
+      resumeTimeGraph:(payload,options)=>dispatch('story.resumeTimeGraph',payload,options),
+      comprehend:(payload,options)=>dispatch('story.comprehend',payload,options),
+      readComprehension:(input,options)=>dispatch('story.readComprehension',typeof input==='string'?{proposalId:input}:input,options),
+      adoptComprehension:(input,options)=>dispatch('story.adoptComprehension',typeof input==='string'?{proposalId:input}:input,options),
+      patchTimePoint:(payload,options)=>dispatch('story.patchTimePoint',payload,options),
+      patchCard:(payload,options)=>dispatch('story.patchCard',payload,options),
+    },
+    skills: {
+      discover: (payload = {}, options) => dispatch('skills.discover', payload, options),
+      read: (payload, options) => dispatch('skills.read', payload, options),
+    },
     connections: {
       set: (payload, options) => dispatch('connections.set', payload, options),
       list: (options) => dispatch('connections.list', {}, options),
@@ -101,6 +122,16 @@ export function createRuntimeClient({
       checkpoint: (payload, options) => dispatch('agent.checkpoint', payload, options),
       handoff: (payload, options) => dispatch('agent.handoff', payload, options),
       detachSession: (payload, options) => dispatch('agent.detachSession', payload, options),
+    },
+    media: {
+      compileShot: (payload, options) => dispatch('media.compileShot', payload, options),
+      submitPrepared: (payload, options) => dispatch('media.submitPrepared', payload, options),
+      /** @deprecated Legacy alias. Prefer submitPrepared; identical owner and permit. */
+      prepareShot: (payload, options) => dispatch('media.prepareShot', payload, options),
+      generateAudioFirst:(payload,options)=>dispatch('media.generateAudioFirst',payload,options),
+      attachSuppliedAudio:(payload,options)=>dispatch('media.attachSuppliedAudio',payload,options),
+      readJob: (query, options) => dispatch('media.readJob', query, options),
+      reconcileJob: (query, options) => dispatch('media.reconcileJob', query, options),
     },
     hooks: {
       list: (options) => dispatch('hooks.list', {}, options),

@@ -128,7 +128,7 @@ export function checkSpatialPrevisGrounding(projectState = {}) {
 /**
  * Builds the Delivery Scorecard (Quality / Accuracy / Completion) + redacted spend summary.
  */
-export function buildDeliveryScorecard(projectState = {}, spendSummary = null) {
+export function buildDeliveryScorecard(projectState = {}) {
   const projectId = projectState?.projectId ?? 'proj_default';
   const deliveries = Array.isArray(projectState?.deliveries) ? projectState.deliveries : [];
   const outputs = Array.isArray(projectState?.production?.outputs) ? projectState.production.outputs : [];
@@ -141,16 +141,6 @@ export function buildDeliveryScorecard(projectState = {}, spendSummary = null) {
   const totalOutputs = outputs.length;
   const dialogueGaps = deliveries.reduce((acc, d) => acc + Number(d.dialogueGapCount ?? 0), 0);
 
-  const qualityScore = Math.max(0, Math.min(100, Math.round(
-    (stagesDone >= 3 ? 50 : stagesDone * 15) +
-    (openAlerts.length === 0 ? 30 : Math.max(0, 30 - openAlerts.length * 10)) +
-    (dialogueGaps === 0 ? 20 : 5),
-  )));
-  const accuracyScore = Math.max(0, Math.min(100, Math.round(
-    (projectState?.comprehended ? 40 : 10) +
-    (stagesDone >= 3 ? 40 : stagesDone * 10) +
-    (openAlerts.length === 0 ? 20 : 0),
-  )));
   const completionPct = totalOutputs > 0
     ? Math.round((approvedOutputs / totalOutputs) * 100)
     : deliveries.length > 0
@@ -166,8 +156,9 @@ export function buildDeliveryScorecard(projectState = {}, spendSummary = null) {
         ? 'complete'
         : 'in_progress',
     scorecard: {
-      quality: qualityScore,
-      accuracy: accuracyScore,
+      quality: null,
+      accuracy: null,
+      measured_review_status: 'not_run',
       completion: completionPct,
       spatial_stages_completed: stagesDone,
       open_conflict_alerts: openAlerts.length,
@@ -176,14 +167,5 @@ export function buildDeliveryScorecard(projectState = {}, spendSummary = null) {
       total_outputs: totalOutputs,
     },
     deliverables: deliveries,
-    spend_receipt: spendSummary
-      ? {
-          usd_cap: spendSummary.usd_cap,
-          spent_usd: spendSummary.spent_usd,
-          remaining_usd: spendSummary.remaining_usd,
-          by_provider: spendSummary.by_provider,
-          entry_count: spendSummary.entry_count,
-        }
-      : null,
   };
 }

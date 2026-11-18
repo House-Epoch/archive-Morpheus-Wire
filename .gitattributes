@@ -1,0 +1,2 @@
+# The CallMesh pin verifies exact bytes, including original line endings.
+vendor/callmesh/** -text whitespace=cr-at-eol

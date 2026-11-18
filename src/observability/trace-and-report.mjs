@@ -176,7 +176,11 @@ export function sanitizeTelemetryPayload(value, depth = 0) {
   if (typeof value === 'object') {
     const out = {};
     for (const [key, val] of Object.entries(value)) {
-      if (!SAFE_KEY_ALLOWLIST.has(key) && SENSITIVE_KEY_RE.test(key)) {
+      // Public policy facts are booleans, never credentials. Do not exempt
+      // strings/objects with the same key from normal secret redaction.
+      if (key === 'expandsSpendAuthorization' && typeof val === 'boolean') {
+        out[key] = val;
+      } else if (!SAFE_KEY_ALLOWLIST.has(key) && SENSITIVE_KEY_RE.test(key)) {
         out[key] = '[REDACTED]';
       } else {
         out[key] = sanitizeTelemetryPayload(val, depth + 1);
@@ -453,22 +457,25 @@ export async function upsertOutboxDeliveryCursor(sql, {
   consumerName,
   producerDomain,
   ownerAuthId,
+  projectId,
   lastEventId,
   lastDeliveredAt = new Date().toISOString(),
 }) {
+  if(!projectId||projectId==='__legacy_unscoped__')throw new Error('Explicit owned project is required for delivery cursor');
   return withRuntimeRoleTx(sql, ownerAuthId, async (tx) => {
     const [row] = await tx`
       INSERT INTO runtime_private.outbox_delivery_cursors (
-        consumer_name, producer_domain, owner_auth_id, last_event_id, last_delivered_at, updated_at
+        consumer_name, producer_domain, owner_auth_id, project_id, last_event_id, last_delivered_at, updated_at
       ) VALUES (
         ${consumerName},
         ${producerDomain},
         ${ownerAuthId}::uuid,
+        ${projectId},
         ${lastEventId}::uuid,
         ${lastDeliveredAt}::timestamptz,
         now()
       )
-      ON CONFLICT (consumer_name, producer_domain) DO UPDATE SET
+      ON CONFLICT (owner_auth_id, project_id, consumer_name, producer_domain) DO UPDATE SET
         last_event_id     = EXCLUDED.last_event_id,
         last_delivered_at = EXCLUDED.last_delivered_at,
         updated_at        = now()

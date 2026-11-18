@@ -52,7 +52,6 @@ export function estimateVideoQualityTable({
   shotDurations = [],
   modelId = 'seedance_2_5',
   usdPerCredit = 0.05,
-  remainingUsd = 20.0,
 } = {}) {
   const summedShots = Array.isArray(shotDurations) && shotDurations.length > 0
     ? shotDurations.reduce((acc, s) => acc + (Number(s) > 0 ? Number(s) : 0), 0)
@@ -68,7 +67,6 @@ export function estimateVideoQualityTable({
   const rows = VIDEO_QUALITY_TIERS.map((tier) => {
     const totalCredits = round2(tier.credits_per_second * totalDuration);
     const estimatedUsd = round4(totalCredits * usdPerCredit);
-    const withinBudget = estimatedUsd <= Number(remainingUsd) + 1e-9;
     return {
       resolution: tier.resolution,
       label: tier.label,
@@ -78,8 +76,6 @@ export function estimateVideoQualityTable({
       total_credits: totalCredits,
       usd_per_credit: usdPerCredit,
       estimated_usd: estimatedUsd,
-      within_budget: withinBudget,
-      remaining_usd_after: round4(Math.max(0, Number(remainingUsd) - estimatedUsd)),
       recommended_for: tier.recommended_for,
     };
   });
@@ -89,7 +85,6 @@ export function estimateVideoQualityTable({
     projectId,
     model_id: modelId,
     duration_seconds: totalDuration,
-    remaining_usd: round4(remainingUsd),
     one_human_gate: true,
     note: 'Video quality is the single human gate before paid video generation. Image jobs have no gate.',
     rows,

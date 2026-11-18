@@ -4,16 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
-import {
-  DEFAULT_POLICY_FLAGS,
-  insertPolicySnapshot,
-  fetchLatestPolicySnapshot,
-} from '../src/policy/flags-engine.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..');
-const BACKUP_DIR = 'D:\\Luna Portal\\Repos\\_backups\\2026-11-17-R0-cold-backups';
-const BASELINE_SQL_PATH = path.join(REPO_ROOT, 'migrations', '0001_v2_baseline.sql');
+const repoDirectory = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+export const BACKUP_DIR = process.env.MORPHEUS_R0_BACKUP_DIR ||
+  path.join(path.dirname(repoDirectory), '_backups', '2026-11-17-R0-cold-backups');
 
 const LUNA_SECRETS_PATH = 'Z:\\Dropbox\\Luna Portal\\Access\\LUNA_SECRETS.env';
 const MORPHEUS_WIRE_ENV_PATH = 'Z:\\Dropbox\\Luna Portal\\Access\\envs\\morpheus-wire.env';
@@ -27,33 +21,6 @@ const SPATIAL_REF = 'iozeexkqizcefbaxrdyl';
 const LOCAL_DOCKER_CONTAINER = 'supabase_db_morpheuswire';
 const LOCAL_VERIFY_DB_MW = 'r0_verify_restore';
 const LOCAL_VERIFY_DB_SPATIAL = 'r0_verify_spatial_restore';
-
-const V2_SCHEMAS = [
-  'story_private',
-  'spatial_private',
-  'media_private',
-  'runtime_private',
-  'studio_private',
-];
-
-const V2_ROLES = [
-  'role_story_app',
-  'role_spatial_app',
-  'role_media_app',
-  'role_runtime_app',
-  'role_studio_app',
-];
-
-const V2_BUCKETS = [
-  'morpheus-sources',
-  'morpheus-assets',
-  'morpheus-deliveries',
-  'morpheus-shadow',
-];
-
-const SEEDED_BASELINE_OWNER_AUTH_ID = '00000000-0000-4000-8000-000000000001';
-const SEEDED_BASELINE_PROJECT_ID = 'proj_r3_staging_baseline';
-const SEEDED_BASELINE_SNAPSHOT_ID = 'ps_r3_staging_baseline_1';
 
 function parseEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -722,6 +689,10 @@ function verifyRestoredScratchDb(databaseName, targetSchemas) {
 }
 
 async function runPhaseR0({ skipDump = process.argv.includes('--skip-dump') } = {}) {
+  const manifestPath = path.join(BACKUP_DIR, 'R0-MANIFEST.json');
+  if (fs.existsSync(manifestPath)) {
+    throw new Error('The original cold archive is already sealed. Use a new archive for future snapshots.');
+  }
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const { mwDbPassword } = loadCredentialsInMemory();
   const token = readSupabaseCliTokenInMemory();
@@ -895,7 +866,6 @@ async function runPhaseR0({ skipDump = process.argv.includes('--skip-dump') } = 
       },
     };
 
-    const manifestPath = path.join(BACKUP_DIR, 'R0-MANIFEST.json');
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
     console.log(`[R0] SUCCESS: R0 cold backup + local test restore verified 100% (0 errors). Manifest: ${manifestPath}`);
     return manifest;
@@ -905,199 +875,21 @@ async function runPhaseR0({ skipDump = process.argv.includes('--skip-dump') } = 
 }
 
 async function runPhaseR3() {
-  const manifestPath = path.join(BACKUP_DIR, 'R0-MANIFEST.json');
-  if (!fs.existsSync(manifestPath)) {
-    throw new Error(`HARD STOP: R0 manifest missing at ${manifestPath}. Run --phase r0 first.`);
-  }
-  const r0 = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  if (
-    r0.r0_verified !== true
-    || r0.zero_errors !== true
-    || r0.morpheus_wire?.local_restore_verification?.restored_table_count !== 80
-    || r0.morpheus_wire?.local_restore_verification?.row_counts_exact_match !== true
-    || r0.spatiallang?.local_restore_verification?.row_counts_exact_match !== true
-  ) {
-    throw new Error('HARD STOP: R0 cold backup & local restore verification did not pass 100%. Refusing R3 cutover.');
-  }
-
-  const { mwDbPassword } = loadCredentialsInMemory();
-  const baselineSql = fs.readFileSync(BASELINE_SQL_PATH, 'utf8');
-  const sql = connectHostedMwSql(mwDbPassword);
-
-  try {
-    console.log(`[R3] R0 verified (${r0.morpheus_wire.user_tables_total} mw tables, ${r0.spatiallang.user_tables_total} spatial tables). Executing R3 cutover on hosted ${MW_REF} ONLY...`);
-
-    const preAuthUsers = await sql`SELECT count(*)::int AS cnt FROM auth.users`;
-    const preStorageObjects = await sql`SELECT count(*)::int AS cnt FROM storage.objects`;
-
-    // 1. Clean-slate drop of legacy_mwcp and legacy public tables/views/routines/sequences/types (preserve auth.* & storage.*)
-    await sql.begin(async (tx) => {
-      await tx.unsafe(`DROP SCHEMA IF EXISTS legacy_mwcp CASCADE`);
-
-      const pubViews = await tx`
-        SELECT table_name FROM information_schema.views
-        WHERE table_schema = 'public'
-        ORDER BY table_name
-      `;
-      for (const v of pubViews) {
-        await tx.unsafe(`DROP VIEW IF EXISTS ${quoteIdent('public')}.${quoteIdent(v.table_name)} CASCADE`);
-      }
-
-      const pubTables = await tx`
-        SELECT tablename FROM pg_tables
-        WHERE schemaname = 'public'
-        ORDER BY tablename
-      `;
-      for (const t of pubTables) {
-        await tx.unsafe(`DROP TABLE IF EXISTS ${quoteIdent('public')}.${quoteIdent(t.tablename)} CASCADE`);
-      }
-
-      // Drop user-defined functions/procedures in public not owned by an extension
-      const pubProcs = await tx`
-        SELECT p.oid::regprocedure::text AS sig, p.prokind
-        FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace
-        LEFT JOIN pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
-        WHERE n.nspname = 'public' AND d.objid IS NULL
-        ORDER BY p.proname
-      `;
-      for (const fn of pubProcs) {
-        const kind = fn.prokind === 'p' ? 'PROCEDURE' : 'FUNCTION';
-        await tx.unsafe(`DROP ${kind} IF EXISTS ${fn.sig} CASCADE`);
-      }
-
-      // Drop user-defined sequences in public not owned by an extension
-      const pubSeqs = await tx`
-        SELECT c.relname AS seq_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        LEFT JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
-        WHERE n.nspname = 'public' AND c.relkind = 'S' AND d.objid IS NULL
-        ORDER BY c.relname
-      `;
-      for (const sq of pubSeqs) {
-        await tx.unsafe(`DROP SEQUENCE IF EXISTS ${quoteIdent('public')}.${quoteIdent(sq.seq_name)} CASCADE`);
-      }
-    });
-
-    // 2. Apply 0001_v2_baseline.sql cleanly
-    console.log('[R3] Applying migrations/0001_v2_baseline.sql to hosted kvxxkubbdhexasypmvil...');
-    await sql.unsafe(baselineSql);
-
-    // 3. Verify 0 business tables left in public & auth/storage preserved
-    const postPublicTables = await sql`
-      SELECT table_name FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-    `;
-    const postSchemas = await sql`
-      SELECT schema_name FROM information_schema.schemata
-      WHERE schema_name = ANY(${V2_SCHEMAS})
-      ORDER BY schema_name
-    `;
-    const postRoles = await sql`
-      SELECT rolname, rolsuper, rolcanlogin, rolbypassrls
-      FROM pg_roles
-      WHERE rolname = ANY(${V2_ROLES})
-      ORDER BY rolname
-    `;
-    const postBuckets = await sql`
-      SELECT id, name, public FROM storage.buckets
-      WHERE id = ANY(${V2_BUCKETS})
-      ORDER BY id
-    `;
-    const postAuthUsers = await sql`SELECT count(*)::int AS cnt FROM auth.users`;
-    const postStorageObjects = await sql`SELECT count(*)::int AS cnt FROM storage.objects`;
-
-    if (postPublicTables.length !== 0) {
-      throw new Error(`Expected 0 tables in public after R3, found ${postPublicTables.length}`);
-    }
-    if (postSchemas.length !== 5) {
-      throw new Error(`Expected 5 v2 private schemas, found ${postSchemas.length}`);
-    }
-    if (postRoles.length !== 5) {
-      throw new Error(`Expected 5 v2 roles, found ${postRoles.length}`);
-    }
-    if (postBuckets.length !== 4 || postBuckets.some((b) => b.public !== false)) {
-      throw new Error('Expected all 4 private buckets with public=false');
-    }
-    if (postAuthUsers[0].cnt !== preAuthUsers[0].cnt) {
-      throw new Error(`auth.users count changed: ${preAuthUsers[0].cnt} -> ${postAuthUsers[0].cnt}`);
-    }
-    if (postStorageObjects[0].cnt !== preStorageObjects[0].cnt) {
-      throw new Error(`storage.objects count changed: ${preStorageObjects[0].cnt} -> ${postStorageObjects[0].cnt}`);
-    }
-
-    // 4. Seed initial runtime_private.policy_snapshots with DARK_LAUNCH=true & CANDIDATE_EMERGENCY_STOP=true
-    console.log('[R3] Seeding initial policy_snapshots (DARK_LAUNCH=true, CANDIDATE_EMERGENCY_STOP=true)...');
-    const existingSeed = await fetchLatestPolicySnapshot(sql, {
-      projectId: SEEDED_BASELINE_PROJECT_ID,
-      ownerAuthId: SEEDED_BASELINE_OWNER_AUTH_ID,
-    });
-    const seededSnapshot = existingSeed ?? await insertPolicySnapshot(sql, {
-      snapshotId: SEEDED_BASELINE_SNAPSHOT_ID,
-      projectId: SEEDED_BASELINE_PROJECT_ID,
-      ownerAuthId: SEEDED_BASELINE_OWNER_AUTH_ID,
-      policyRevision: 1,
-      flags: DEFAULT_POLICY_FLAGS,
-      executionMode: 'shadow',
-    });
-
-    if (
-      seededSnapshot.flags.DARK_LAUNCH !== true
-      || seededSnapshot.flags.CANDIDATE_EMERGENCY_STOP !== true
-      || seededSnapshot.flags.CANDIDATE_ENGINE_ENABLED !== false
-    ) {
-      throw new Error('Seeded policy snapshot failed safe DARK_LAUNCH=true / CANDIDATE_EMERGENCY_STOP=true verification');
-    }
-
-    const receipt = {
-      receipt_version: 'r3-cutover.v1',
-      executed_at: new Date().toISOString(),
-      project_ref: MW_REF,
-      spatiallang_untouched: SPATIAL_REF,
-      public_tables_remaining: postPublicTables.length,
-      v2_schemas: postSchemas.map((s) => s.schema_name),
-      v2_roles: postRoles.map((r) => ({
-        rolname: r.rolname,
-        rolsuper: r.rolsuper,
-        rolcanlogin: r.rolcanlogin,
-        rolbypassrls: r.rolbypassrls,
-      })),
-      v2_private_buckets: postBuckets,
-      auth_users_preserved: postAuthUsers[0].cnt,
-      storage_objects_preserved: postStorageObjects[0].cnt,
-      seeded_policy_snapshot: {
-        snapshotId: seededSnapshot.snapshotId,
-        projectId: seededSnapshot.projectId,
-        policyRevision: seededSnapshot.policyRevision,
-        executionMode: seededSnapshot.executionMode,
-        policyDigest: seededSnapshot.policyDigest,
-        flags: seededSnapshot.flags,
-      },
-    };
-
-    const receiptPath = path.join(BACKUP_DIR, 'R3-CUTOVER-RECEIPT.json');
-    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2), 'utf8');
-    console.log(`[R3] SUCCESS: Hosted ${MW_REF} clean-slate 5-schema cutover complete. Receipt: ${receiptPath}`);
-    return receipt;
-  } finally {
-    await sql.end({ timeout: 2 }).catch(() => {});
-  }
+  throw new Error(
+    'The original hosted reset has been retired. Apply reviewed forward migrations after a staging rehearsal.',
+  );
 }
 
 async function main() {
   const phaseIdx = process.argv.indexOf('--phase');
-  const phase = phaseIdx >= 0 ? process.argv[phaseIdx + 1] : 'r0';
+  const phase = phaseIdx >= 0 ? process.argv[phaseIdx + 1] : undefined;
 
   if (phase === 'r0') {
     await runPhaseR0();
-  } else if (phase === 'r3') {
-    await runPhaseR3();
-  } else if (phase === 'all') {
-    await runPhaseR0();
+  } else if (phase === 'r3' || phase === 'all') {
     await runPhaseR3();
   } else {
-    throw new Error(`Unknown --phase "${phase}". Expected r0 | r3 | all`);
+    throw new Error('Use --phase r0 to create the original one-time cold archive.');
   }
 }
 

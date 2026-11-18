@@ -64,6 +64,7 @@ import {
   CallMeshAgentHostAdapter,
 } from '../src/agent-host/callmesh-adapter.mjs';
 import { buildFailureReport } from '../src/observability/trace-and-report.mjs';
+import { createRuntimeTestCreditGuard, createVaultCredentialResolver } from '../src/adapters/media.mjs';
 
 const RUNTIME_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PORTAL_ROOT = path.resolve(RUNTIME_ROOT, '..', '..');
@@ -785,7 +786,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
       },
     };
     const mediaStore = mediaMod.createMediaStore({ sql, accountSelectionPort });
-    const credentialResolver = mediaMod.createVaultCredentialResolver({ sql, masterKey: MASTER_KEY });
+    const credentialResolver = createVaultCredentialResolver({ sql, masterKey: MASTER_KEY });
     const providerPort = mediaMod.createHiggsfieldProviderPort({
       resolveCredential: credentialResolver,
       apiBaseUrl: fakeHiggsfield.baseUrl,
@@ -1335,10 +1336,10 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
       });
       await mediaStore.createJob(mediaCtx, {
         requestId: `create_job_${projectId}`,
-        jobId: `job_nb_${projectId}`,
-        modelId: 'nano_banana_2_1',
-        kind: 'image',
-        medium: 'comic_book',
+        jobId: `job_video_${projectId}`,
+        modelId: 'seedance_2_5',
+        kind: 'video',
+        medium: 'film_cut',
         shotPacketId,
         inputFingerprint: shotCompiled.shotPacket.dependencyDigest,
       });
@@ -1347,7 +1348,8 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         store: mediaStore,
         assetStore: fsAssetStore,
         provider: providerPort,
-        testCreditGuard: mediaMod.createRuntimeTestCreditGuard(sql),
+        resolveJobPayload: async () => ({ prompt: 'Queue recording fixture', duration: 4 }),
+        testCreditGuard: createRuntimeTestCreditGuard(sql),
       });
 
       const tick1 = await runner.tick(mediaCtx, {
@@ -1429,7 +1431,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         expectedGeneration: 1,
         acceptedReceiptRefs: ['rcpt_1'],
         readSet: [{ id: 'card_1', facet: 'summary', revision: 1 }],
-        pendingUncertainEffects: [{ requestId: 'eff_u1', jobId: `job_nb_${PROJ_A}` }],
+        pendingUncertainEffects: [{ requestId: 'eff_u1', jobId: `job_video_${PROJ_A}` }],
       });
       assert.equal(chk.outcome, 'applied');
 
@@ -1512,9 +1514,9 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
     await mediaStore.createJob(tenantA.mediaCtx, {
       requestId: `create_${uncertainJobId}`,
       jobId: uncertainJobId,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
-      medium: 'storyboard',
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      medium: 'film_cut',
       inputFingerprint: `fp_${uncertainJobId}`,
     });
     fakeHiggsfield.state.defaultSubmitMode = 'accept_then_drop_500';
@@ -1544,7 +1546,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
     fakeHiggsfield.state.jobsByRequestId.get(submitIdemKey).status = 'completed';
     const jobAFirst = (await sql`
       SELECT provider_job_id FROM media_private.job_attempts
-      WHERE project_id = ${PROJ_A} AND job_id = ${`job_nb_${PROJ_A}`}
+      WHERE project_id = ${PROJ_A} AND job_id = ${`job_video_${PROJ_A}`}
     `)[0];
     fakeHiggsfield.state.jobsByProviderId.get(jobAFirst.provider_job_id).status = 'completed';
 

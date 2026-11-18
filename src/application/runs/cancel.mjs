@@ -1,3 +1,4 @@
+import {safeDeliverPendingOutbox} from './outbox-delivery.mjs';
 import crypto from 'node:crypto';
 import { createSpanContext } from '../../observability/trace-and-report.mjs';
 import {
@@ -33,7 +34,7 @@ export async function requestCancelRun({
   spanContext = createSpanContext(),
 }) {
   if (hookDispatcher) {
-    await hookDispatcher.dispatchBoundary({
+    const admission=await hookDispatcher.dispatchBoundary({
       boundary: 'run.cancelRequested',
       projectId,
       ownerAuthId,
@@ -41,6 +42,7 @@ export async function requestCancelRun({
       input: { runId, reason },
       spanContext,
     });
+    if(!admission.ok)return {ok:false,outcome:'blocked',code:admission.denialCode??'cancel_record_required'};
   }
 
   // 1 & 2: Persist cancel intent & fence active sessions
@@ -136,19 +138,8 @@ export async function requestCancelRun({
         });
       }
     } else {
-      cleanedHandles.push(handle.id ?? handle);
+      cleanupGaps.push({handleId:handle.id??String(handle),status:'cleanup_pending',error:'No admitted cleanup implementation is configured'});
     }
-  }
-
-  if (hookDispatcher) {
-    await hookDispatcher.dispatchBoundary({
-      boundary: 'agent.session.detaching',
-      projectId,
-      ownerAuthId,
-      runId,
-      input: { sessionId: preStop.fencedSessions[0]?.session_id ?? null, ownedTempHandles },
-      spanContext,
-    });
   }
 
   const cancelCheckpointId = `chk_cancel_${crypto.randomUUID()}`;
@@ -176,6 +167,7 @@ export async function requestCancelRun({
       aggregateId: runId,
       aggregateRev: 3,
       eventType: 'run.cancelReconciled',
+      postHookBoundary:'agent.session.detaching',postHookInput:{sessionId:preStop.fencedSessions[0]?.session_id??null,ownedTempHandles},
       payload: {
         runId,
         requestedState: 'cancel_requested',
@@ -187,6 +179,8 @@ export async function requestCancelRun({
     });
     return { outboxEvent: event };
   });
+
+  if(hookDispatcher)await safeDeliverPendingOutbox({sql,hookDispatcher,projectId,ownerAuthId,eventIds:[persisted.outboxEvent.eventId]});
 
   return {
     ok: true,

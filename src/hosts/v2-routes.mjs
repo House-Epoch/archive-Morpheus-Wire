@@ -1,18 +1,23 @@
 import crypto from 'node:crypto';
 import {
   buildGuidedHarnessQueue,
-  detectEnvByoStatus,
   estimateVideoQualityTable,
 } from '../concierge/index.mjs';
 
 function makeCmd(projectId, operation, payload = {}, requestId = null) {
+  const { projectId: bodyProject, requestId: bodyRequest, expectedRevision, readSet, limits, ...storyPayload } = payload;
+  const isStory = operation.startsWith('story.');
+  const {projectId: ignoredMediaProject,requestId: ignoredMediaRequest,...mediaPayload}=payload;
   return {
     contract: 'runtime.command/1',
     contractVersion: '1.0.0',
     requestId: requestId ?? `req_http_${crypto.randomUUID()}`,
     projectId,
     operation,
-    payload,
+    payload: isStory ? storyPayload : operation.startsWith('media.') ? mediaPayload : payload,
+    ...(isStory && expectedRevision !== undefined ? { expectedRevision } : {}),
+    ...(isStory && readSet !== undefined ? { readSet } : {}),
+    ...(isStory && limits !== undefined ? { limits } : {}),
   };
 }
 
@@ -24,8 +29,9 @@ function resolveProjectId(urlProjectId, body, url, authContext) {
   return authContext.projectId ?? 'proj_default';
 }
 
-function projectScopeDenied(authContext, projectId) {
-  return Boolean(authContext.projectId && authContext.projectId !== projectId);
+async function projectScopeDenied(authContext, projectId) {
+  if (authContext.projectId) return authContext.projectId !== projectId;
+  return !await authContext.authorizeProject?.(projectId);
 }
 
 function sendDispatchOutcome(sendJson, res, result, spanContext, outcomeToStatus) {
@@ -52,6 +58,8 @@ function sendDispatchOutcome(sendJson, res, result, spanContext, outcomeToStatus
 const POST_V2_TOP_ROUTES = Object.freeze({
   '/v2/story/intake': 'concierge.intakeScript',
   '/v2/story/comprehend': 'story.comprehend',
+  '/v2/story/read-comprehension': 'story.readComprehension',
+  '/v2/story/adopt-comprehension': 'story.adoptComprehension',
   '/v2/story/patch-card': 'story.patchCard',
   '/v2/story/patch-time-point': 'story.patchTimePoint',
   '/v2/spatial/build-previs': 'spatial.buildPrevis',
@@ -72,8 +80,12 @@ const POST_V2_TOP_ROUTES = Object.freeze({
   '/v2/production/video-quality/estimate': 'concierge.videoQualityEstimate',
   '/v2/production/video-quality/approve': 'concierge.videoQualityApprove',
   '/v2/production/compile-shot': 'media.compileShot',
-  '/v2/production/dispatch': 'media.prepareShot',
-  '/v2/production/generate': 'media.prepareShot',
+  '/v2/production/dispatch': 'media.submitPrepared',
+  '/v2/production/generate': 'media.submitPrepared',
+  '/v2/story/audio-first':'media.generateAudioFirst',
+  '/v2/story/supplied-audio':'media.attachSuppliedAudio',
+  '/v2/production/read-job': 'media.readJob',
+  '/v2/production/reconcile-job': 'media.reconcileJob',
   '/v2/media/comic-balloon-patch': 'media.comicBalloonPatch',
   '/v2/media/comic-flipbook': 'media.comicFlipbook',
   '/v2/production/flipbook': 'media.comicFlipbook',
@@ -84,9 +96,10 @@ const POST_V2_PROJECT_SUBROUTES = Object.freeze({
   'harness/submit': 'concierge.harnessSubmit',
   'cards/starter': 'concierge.synthesizeCards',
   'cards/synthesize': 'concierge.synthesizeCards',
-  'spend/record': 'concierge.spendRecord',
   'story/intake': 'concierge.intakeScript',
   'story/comprehend': 'story.comprehend',
+  'story/read-comprehension': 'story.readComprehension',
+  'story/adopt-comprehension': 'story.adoptComprehension',
   'story/patch-card': 'story.patchCard',
   'story/patch-time-point': 'story.patchTimePoint',
   'spatial/build-previs': 'spatial.buildPrevis',
@@ -107,8 +120,12 @@ const POST_V2_PROJECT_SUBROUTES = Object.freeze({
   'production/video-quality/estimate': 'concierge.videoQualityEstimate',
   'production/video-quality/approve': 'concierge.videoQualityApprove',
   'production/compile-shot': 'media.compileShot',
-  'production/dispatch': 'media.prepareShot',
-  'production/generate': 'media.prepareShot',
+  'production/dispatch': 'media.submitPrepared',
+  'production/generate': 'media.submitPrepared',
+  'story/audio-first':'media.generateAudioFirst',
+  'story/supplied-audio':'media.attachSuppliedAudio',
+  'production/read-job': 'media.readJob',
+  'production/reconcile-job': 'media.reconcileJob',
   'media/comic-balloon-patch': 'media.comicBalloonPatch',
   'media/comic-flipbook': 'media.comicFlipbook',
   'production/flipbook': 'media.comicFlipbook',
@@ -137,7 +154,6 @@ export async function handleV2HttpRoute({
 
   const v2Ctx = dispatcher?.v2Context ?? {};
   const projectStore = v2Ctx.projectStore ?? null;
-  const spendTracker = v2Ctx.spendTracker ?? null;
   const activePorts = { ...(v2Ctx.v2Ports ?? {}), ...v2Ports };
   const scopedAuthContext = { ...authContext, v2Ports: activePorts };
 
@@ -148,14 +164,12 @@ export async function handleV2HttpRoute({
     if (listRes.outcome !== 'applied') {
       return sendDispatchOutcome(sendJson, res, listRes, spanContext, outcomeToStatus);
     }
-    const envDetected = detectEnvByoStatus(process.env);
     sendJson(
       res,
       200,
       {
         outcome: 'applied',
         connections: listRes.data?.connections ?? [],
-        envDetected,
         result: listRes,
       },
       spanContext,
@@ -222,7 +236,7 @@ export async function handleV2HttpRoute({
   if (method === 'POST' && POST_V2_TOP_ROUTES[pathname]) {
     const body = await readJsonBody(req);
     const projectId = resolveProjectId(null, body, url, authContext);
-    if (projectScopeDenied(authContext, projectId)) {
+    if (await projectScopeDenied(authContext, projectId)) {
       sendJson(res, 403, { error: { code: 'cross_project_denied', message: 'Token project scope mismatch' } }, spanContext);
       return true;
     }
@@ -241,7 +255,7 @@ export async function handleV2HttpRoute({
   const projectId = decodeURIComponent(projMatch[1]);
   const subPath = projMatch[2];
 
-  if (projectScopeDenied(authContext, projectId)) {
+  if (await projectScopeDenied(authContext, projectId)) {
     sendJson(res, 403, { error: { code: 'cross_project_denied', message: 'Token project scope mismatch' } }, spanContext);
     return true;
   }
@@ -249,9 +263,6 @@ export async function handleV2HttpRoute({
   if (method === 'GET' && subPath === 'overview') {
     const state = projectStore ? projectStore.getProject(projectId) : { projectId };
     const queue = buildGuidedHarnessQueue(state);
-    const spend = spendTracker
-      ? spendTracker.getLedgerSummary({ projectId })
-      : { usd_cap: 20.0, spent_usd: 0, remaining_usd: 20.0, by_provider: { anthropic: 0, openai: 0, higgsfield: 0 }, entries: [] };
     const connRes = await dispatcher.dispatch(makeCmd(projectId, 'connections.list', {}), scopedAuthContext);
     sendJson(
       res,
@@ -261,13 +272,8 @@ export async function handleV2HttpRoute({
         outcome: 'applied',
         projectId,
         queue,
-        spend,
-        totalUsd: spend.spent_usd,
-        usdCap: spend.usd_cap,
-        remainingUsd: spend.remaining_usd,
         videoQualityGate: state.videoQualityGate ?? null,
         connections: connRes.data?.connections ?? [],
-        envDetected: detectEnvByoStatus(process.env),
         stateSummary: {
           medium: state.medium ?? 'film_cut',
           sourceCount: state.sources?.length ?? 0,
@@ -286,14 +292,9 @@ export async function handleV2HttpRoute({
     return true;
   }
 
-  if (method === 'GET' && subPath === 'spend') {
-    const result = await dispatcher.dispatch(makeCmd(projectId, 'concierge.spendStatus', {}), scopedAuthContext);
-    return sendDispatchOutcome(sendJson, res, result, spanContext, outcomeToStatus);
-  }
-
   if (method === 'GET' && subPath === 'story') {
     if (typeof activePorts.story?.getState === 'function') {
-      const storyState = await activePorts.story.getState({ projectId });
+      const storyState = await activePorts.story.getState({ projectId, ownerAuthId: authContext.ownerAuthId, context: { ownerAuthId: authContext.ownerAuthId, principalId: authContext.principalId ?? authContext.ownerAuthId, projectId } });
       sendJson(res, 200, { outcome: 'applied', projectId, ...storyState }, spanContext);
       return true;
     }
@@ -319,7 +320,7 @@ export async function handleV2HttpRoute({
 
   if (method === 'GET' && subPath === 'spatial/state') {
     if (typeof activePorts.spatial?.getState === 'function') {
-      const spatialState = await activePorts.spatial.getState({ projectId });
+      const spatialState = await activePorts.spatial.getState({ projectId, context: { ownerAuthId: authContext.ownerAuthId, principalId: authContext.principalId ?? authContext.ownerAuthId, projectId } });
       sendJson(res, 200, { outcome: 'applied', projectId, ...spatialState }, spanContext);
       return true;
     }
@@ -333,7 +334,7 @@ export async function handleV2HttpRoute({
     const assetId = decodeURIComponent(spatialMediaMatch[1]);
     let media = null;
     if (typeof activePorts.spatial?.getMedia === 'function') {
-      media = await activePorts.spatial.getMedia({ projectId, assetId });
+      media = await activePorts.spatial.getMedia({ projectId, assetId, context: { ownerAuthId: authContext.ownerAuthId, principalId: authContext.principalId ?? authContext.ownerAuthId, projectId } });
     } else if (projectStore) {
       media = projectStore.getProject(projectId)?.spatial?.mediaAssets?.[assetId] ?? null;
     }
@@ -370,14 +371,10 @@ export async function handleV2HttpRoute({
 
   if (method === 'GET' && subPath === 'production') {
     const state = projectStore ? projectStore.getProject(projectId) : { projectId };
-    const spend = spendTracker
-      ? spendTracker.getLedgerSummary({ projectId })
-      : { usd_cap: 20.0, spent_usd: 0, remaining_usd: 20.0 };
     const shotDurations = (state.timePoints ?? []).map((t) => Number(t.duration_seconds || 4));
     const videoQualityTable = estimateVideoQualityTable({
       projectId,
       shotDurations,
-      remainingUsd: spend.remaining_usd,
     });
     sendJson(
       res,
@@ -391,7 +388,6 @@ export async function handleV2HttpRoute({
         outputs: state.production?.outputs ?? [],
         balloonPatches: state.production?.balloonPatches ?? [],
         flipbook: state.production?.flipbook ?? null,
-        spend,
       },
       spanContext,
     );

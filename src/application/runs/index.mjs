@@ -3,6 +3,9 @@ export {
   buildCommandReceiptId,
   findOrClaimCommandReceiptInTx,
   saveCommandReceiptInTx,
+  commandLifecycleEventId,
+  ensureCommandLifecycleInTx,
+  patchOutboxEvent,
   insertOutboxEventInTx,
   listPendingOutboxEvents,
   listAllOutboxEvents,
@@ -16,7 +19,6 @@ export {
   readRun,
   readRunEvents,
   evaluateRunCompletion,
-  deliverPendingOutbox,
 } from './runs.mjs';
 
 export {
@@ -43,3 +45,5 @@ export {
 export {
   requestCancelRun,
 } from './cancel.mjs';
+
+export {processLifecycleEvent,deliverPendingOutbox,safeDeliverPendingOutbox} from './outbox-delivery.mjs';

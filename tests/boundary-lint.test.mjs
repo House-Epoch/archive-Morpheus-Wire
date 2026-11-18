@@ -117,6 +117,26 @@ describe('release lock verification (releases/lock.json)', () => {
 });
 
 describe('synthetic AST/import, SQL, and legacy boundary violation detection', () => {
+  it('admits only an exact RLS integration fixture/schema while source, siblings and lookalike paths remain forbidden', () => {
+    const admitted = 'tests/project-access-and-storage.sql';
+    const sqlText = `SELECT * FROM ${T_STORY_PRIVATE_TP};\n`;
+    const dir = makeTempRepo({
+      'package.json': JSON.stringify({ name: '@morpheus/runtime', version: '1.0.0', exports: { '.': './src/index.mjs' } }),
+      'src/index.mjs': 'export const ok = true;\n',
+      [admitted]: sqlText + 'SELECT * FROM ' + ['media_private', 'assets'].join('.') + ';\n',
+      'tests/project-access-and-storage.sql.bypass.sql': sqlText,
+      'tests/other.sql': sqlText,
+      'src/access.sql': sqlText,
+    });
+    const report = lintRepository(dir, { repoId: 'morpheus-runtime' });
+    const cross = report.violations.filter(row => row.rule === 'cross_schema_sql');
+    assert.ok(!cross.some(row => row.fileLine === admitted + ':1'));
+    assert.ok(cross.some(row => row.fileLine === admitted + ':2'));
+    for (const file of ['tests/project-access-and-storage.sql.bypass.sql', 'tests/other.sql', 'src/access.sql']) {
+      assert.ok(cross.some(row => row.file === file), file + ' must retain schema isolation');
+    }
+  });
+
   it('catches legacy SA root dynamic imports with exact file:line', () => {
     const dir = makeTempRepo({
       'package.json': JSON.stringify({

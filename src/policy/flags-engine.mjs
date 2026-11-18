@@ -120,6 +120,8 @@ export function assertStrictPolicyFlags(value) {
   return res.flags;
 }
 
+const successfulDatabaseReads = new WeakMap();
+
 function parseSnapshotTimestampMs(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return null;
   if (typeof snapshot.createdAtMs === 'number' && Number.isFinite(snapshot.createdAtMs)) {
@@ -174,7 +176,7 @@ export function evaluateSnapshotLease(snapshot, { nowMs = Date.now(), leaseMs = 
   if (!snapshot || typeof snapshot !== 'object') {
     return { fresh: false, ageMs: null, denialCode: 'policy_unavailable' };
   }
-  const tsMs = parseSnapshotTimestampMs(snapshot);
+  const tsMs = successfulDatabaseReads.get(snapshot) ?? parseSnapshotTimestampMs(snapshot);
   if (tsMs === null || !Number.isFinite(nowMs) || !Number.isFinite(leaseMs) || leaseMs <= 0) {
     return { fresh: false, ageMs: null, denialCode: 'policy_unavailable' };
   }
@@ -550,6 +552,7 @@ export async function insertPolicySnapshot(sql, {
  * under role_runtime_app RLS enforcement.
  */
 export async function fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId }) {
+  const readStartedAt = Date.now();
   const row = await withRuntimeRoleTx(sql, ownerAuthId, async (tx) => {
     const [latest] = await tx`
       SELECT *, EXTRACT(EPOCH FROM (now() - created_at)) * 1000 AS db_age_ms
@@ -564,6 +567,8 @@ export async function fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId })
 
   if (!row) return null;
   const snapshot = rowToPolicySnapshot(row);
+  // A new authoritative read renews only this process-local lease. Wire data cannot set it.
+  successfulDatabaseReads.set(snapshot, readStartedAt);
   snapshot.dbAgeMs = row.db_age_ms !== undefined ? Number(row.db_age_ms) : null;
   return snapshot;
 }

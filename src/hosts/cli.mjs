@@ -2,9 +2,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import postgres from 'postgres';
 import { sanitizeTelemetryPayload } from '../observability/trace-and-report.mjs';
-import { createRuntimeDispatcher } from './dispatcher.mjs';
+import { createConnectedDispatcher } from './connected-host.mjs';
 
 function parseArgv(argv) {
   const positionals = [];
@@ -56,7 +55,6 @@ function readSecretFromInputs(flags, env = process.env, stdinText = null) {
  */
 export async function runCli(argv, {
   dispatcher = null,
-  sql = null,
   env = process.env,
   stdinText = null,
   stdout = (line) => process.stdout.write(`${line}\n`),
@@ -74,7 +72,9 @@ export async function runCli(argv, {
     ? flags['request-id']
     : `req_cli_${crypto.randomUUID()}`;
 
-  const activeDispatcher = dispatcher ?? createRuntimeDispatcher({ sql });
+  const activeDispatcher = dispatcher ?? createConnectedDispatcher({
+    baseUrl: env.MORPHEUS_RUNTIME_URL, token: env.MORPHEUS_BEARER_TOKEN,
+  });
   const authContext = {
     ownerAuthId,
     principalId: ownerAuthId,
@@ -113,14 +113,12 @@ export async function runCli(argv, {
         const authMode = typeof flags['auth-mode'] === 'string' ? flags['auth-mode'] : null;
         const cliCommandRef = typeof flags['cli-ref'] === 'string' ? flags['cli-ref'] : null;
         const plaintextSecret = readSecretFromInputs(flags, env, stdinText);
-        const masterKey = typeof flags['master-key'] === 'string' ? flags['master-key'] : (env.MORPHEUS_VAULT_MASTER_KEY ?? null);
-        payload = { provider, authMode, plaintextSecret, cliCommandRef, masterKey };
+        payload = { provider, authMode, plaintextSecret, cliCommandRef };
       } else if (sub === 'list') {
         operation = 'connections.list';
       } else if (sub === 'verify') {
         operation = 'connections.verify';
-        const masterKey = typeof flags['master-key'] === 'string' ? flags['master-key'] : (env.MORPHEUS_VAULT_MASTER_KEY ?? null);
-        payload = { provider: flags.provider, masterKey };
+        payload = { provider: flags.provider };
       } else if (sub === 'remove') {
         operation = 'connections.remove';
         payload = { provider: flags.provider };
@@ -218,25 +216,10 @@ export async function runCli(argv, {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const usePg = Boolean(process.env.MORPHEUS_PG_HOST || process.env.MORPHEUS_PG_PORT);
-  const sql = usePg
-    ? postgres({
-        host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
-        port: Number(process.env.MORPHEUS_PG_PORT || 56322),
-        database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
-        username: process.env.MORPHEUS_PG_USER || 'postgres',
-        password: process.env.PGPASSWORD || 'postgres',
-      })
-    : null;
-
-  runCli(process.argv.slice(2), { sql })
-    .then(async (code) => {
-      if (sql) await sql.end();
-      process.exitCode = code;
-    })
-    .catch(async (err) => {
-      process.stderr.write(`${err?.message ?? err}\n`);
-      if (sql) await sql.end();
-      process.exitCode = 1;
-    });
+  const args = process.argv.slice(2);
+  const stdinText = args.includes('--secret-stdin') ? fs.readFileSync(0, 'utf8') : null;
+  runCli(args, { stdinText }).then(code => { process.exitCode = code; }).catch(err => {
+    process.stderr.write((err?.message ?? 'CLI failed') + '\n');
+    process.exitCode = 1;
+  });
 }

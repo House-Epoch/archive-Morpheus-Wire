@@ -9,7 +9,10 @@
   },
   "main": "./src/index.mjs",
   "bin": {
-    "morpheus": "./src/hosts/cli.mjs"
+    "morpheus": "./src/hosts/cli.mjs",
+    "morpheus-mcp": "./src/hosts/stdio.mjs",
+    "morpheus-callmesh": "./src/agent-host/callmesh-operator.mjs",
+    "morpheus-qualify": "./src/qualification/fresh-agent.mjs"
   },
   "exports": {
     ".": "./src/index.mjs",
@@ -19,12 +22,20 @@
     "./runs": "./src/application/runs/index.mjs",
     "./context": "./src/context/index.mjs",
     "./policy": "./src/policy/index.mjs",
+    "./local-story-policy": "./scripts/local-story-policy.mjs",
     "./policy/flags-engine": "./src/policy/flags-engine.mjs",
     "./policy/flags-checker": "./src/policy/flags-checker.mjs",
     "./policy/effect-gateway": "./src/policy/effect-gateway.mjs",
     "./observability": "./src/observability/trace-and-report.mjs",
     "./security/byo-vault": "./src/security/byo-vault.mjs",
-    "./package.json": "./package.json"
+    "./adapters/media": "./src/adapters/media.mjs",
+    "./package.json": "./package.json",
+    "./agent-host/callmesh": "./src/agent-host/callmesh-adapter.mjs",
+    "./agent-host/callmesh-operator": "./src/agent-host/callmesh-operator.mjs",
+    "./qualification": "./src/qualification/fresh-agent.mjs",
+    "./qualification/gpt-seat": "./src/qualification/gpt-seat.mjs",
+    "./qualification/gpt-campaign": "./src/qualification/gpt-campaign.mjs",
+    "./qualification/campaign-budget": "./src/qualification/campaign-budget.mjs"
   },
   "scripts": {
     "test": "node --test tests/db-conformance.test.mjs tests/policy-and-outbox.test.mjs",

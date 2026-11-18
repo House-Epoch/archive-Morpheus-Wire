@@ -548,6 +548,7 @@ describe('Morpheus v2 8-Flag Policy Engine, Exhaustive Checker, Effect Permits &
     assert.equal(traceRow.detail.keyHintLast4, '4321');
 
     const cursorRow = await upsertOutboxDeliveryCursor(sql, {
+      projectId:projId,
       consumerName: `${TEST_PREFIX}_collector`,
       producerDomain: 'media',
       ownerAuthId: USER_A,

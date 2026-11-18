@@ -616,6 +616,11 @@ function getAllowedSchemasForFile(relPath, spec) {
   if (spec.migrationOwnedSchemas && relPath.startsWith('migrations/')) {
     return new Set(spec.migrationOwnedSchemas);
   }
+  // Integration fixtures may exercise ownership/RLS against a disposable DB.
+  // Require the exact admitted test path; never exempt tests/ or prefix matches.
+  if (isTestFilePath(relPath) && Object.hasOwn(spec.scopedTestSchemas ?? {}, relPath)) {
+    return new Set([...(spec.allowedSchemas ?? []), ...spec.scopedTestSchemas[relPath]]);
+  }
   if (spec.scopedAdapterSchemas) {
     for (const [prefix, schemas] of Object.entries(spec.scopedAdapterSchemas)) {
       if (relPath === prefix || relPath.startsWith(prefix)) {

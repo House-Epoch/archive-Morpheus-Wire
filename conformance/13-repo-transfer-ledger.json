@@ -99,7 +99,8 @@
           "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
           "files": [
             "src/hosts/catalog.mjs",
-            "src/application/runs/store.mjs"
+            "src/application/runs/store.mjs",
+            "src/application/runs/runs.mjs"
           ],
           "symbols": [
             "OPERATION_CATALOG",
@@ -781,7 +782,8 @@
           "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
           "files": [
             "src/hosts/dispatcher.mjs",
-            "src/application/runs/store.mjs"
+            "src/application/runs/store.mjs",
+            "src/application/runs/runs.mjs"
           ],
           "symbols": [
             "createRuntimeDispatcher",

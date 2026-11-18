@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { CONTRACT_DEFINITIONS } from '@morpheus/contracts';
+import { STORY_OWNER_PAYLOAD_SCHEMAS } from './story-owner-port.mjs';
+import { SKILLS_PAYLOAD_SCHEMAS } from './skills-foundry-port.mjs';
 import { sanitizeTelemetryPayload } from '../observability/trace-and-report.mjs';
 import { OPERATION_CATALOG, OPERATION_BY_NAME, buildToolDescriptors } from './catalog.mjs';
 
@@ -11,20 +14,24 @@ export function createMcpHost({
   authContext = {},
   contextResources = new Map(),
 } = {}) {
-  const toolDescriptors = buildToolDescriptors();
+  const allowed=Array.isArray(authContext.jobScopedTools) ? new Set(authContext.jobScopedTools) : null;
+  const toolDescriptors=buildToolDescriptors().filter(tool=>!allowed || allowed.has(tool.toolName));
 
   function listTools() {
     return toolDescriptors.map((td) => {
       const spec = OPERATION_BY_NAME[td.toolName];
       return {
         name: td.toolName,
-        description: `Morpheus operation ${td.toolName} (${spec?.owner ?? 'morpheus-runtime'})`,
+        description: td.description ?? `Morpheus operation ${td.toolName} (${spec?.owner ?? 'morpheus-runtime'})`,
         inputSchema: {
           type: 'object',
           properties: {
             projectId: { type: 'string' },
             requestId: { type: 'string' },
-            payload: { type: 'object' },
+            payload: SKILLS_PAYLOAD_SCHEMAS[td.toolName] ?? STORY_OWNER_PAYLOAD_SCHEMAS[td.toolName] ?? (td.toolName.startsWith('media.') ? CONTRACT_DEFINITIONS.find(def => def.contractId === td.inputSchemaRef)?.schema : null) ?? { type: 'object' },
+            expectedRevision: { type: 'integer', minimum: 0 },
+            readSet: { type: 'array', items: { type: 'object' } },
+            limits: { type: 'object' },
           },
           required: ['projectId', 'payload'],
         },
@@ -109,6 +116,8 @@ export function createMcpHost({
 
       if (method === 'tools/call') {
         const toolName = params.name;
+        if (allowed && !allowed.has(toolName)) return {jsonrpc:'2.0',id,error:{code:-32602,message:'Tool is outside this session'}};
+
         const args = params.arguments ?? {};
         const result = await dispatcher.dispatch(
           {
@@ -118,11 +127,14 @@ export function createMcpHost({
             operation: toolName,
             contractVersion: '1.0.0',
             payload: args.payload ?? {},
+            ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
+            ...(args.readSet !== undefined ? { readSet: args.readSet } : {}),
+            ...(args.limits !== undefined ? { limits: args.limits } : {}),
           },
           callerAuth,
         );
 
-        const isError = ['blocked', 'conflict', 'failed'].includes(result.outcome);
+        const isError = ['blocked', 'conflict', 'failed', 'uncertain'].includes(result.outcome);
         return {
           jsonrpc: '2.0',
           id,

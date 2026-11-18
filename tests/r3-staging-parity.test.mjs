@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import postgres from 'postgres';
 import {
   DEFAULT_POLICY_FLAGS,
@@ -11,6 +12,7 @@ import {
 } from '../src/policy/flags-engine.mjs';
 import {
   loadCredentialsInMemory,
+  BACKUP_DIR,
   readSupabaseCliTokenInMemory,
   querySupabaseManagementApi,
 } from '../scripts/r0-r3-cutover.mjs';
@@ -27,7 +29,7 @@ const LOCAL_DB_CONFIG = {
 const MW_REF = 'kvxxkubbdhexasypmvil';
 const MW_POOLER_HOST = 'aws-0-us-west-1.pooler.supabase.com';
 const SPATIAL_REF = 'iozeexkqizcefbaxrdyl';
-const R0_MANIFEST_PATH = 'D:\\Luna Portal\\Repos\\_backups\\2026-11-17-R0-cold-backups\\R0-MANIFEST.json';
+const R0_MANIFEST_PATH = path.join(BACKUP_DIR, 'R0-MANIFEST.json');
 
 const V2_SCHEMAS = [
   'media_private',

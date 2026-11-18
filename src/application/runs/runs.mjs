@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import {safeDeliverPendingOutbox} from './outbox-delivery.mjs';
+export {deliverPendingOutbox} from './outbox-delivery.mjs';
 import { validateContract } from '@morpheus/contracts';
 import {
   DEFAULT_POLICY_FLAGS,
@@ -157,6 +159,7 @@ export async function startRun({
       aggregateId: runId,
       aggregateRev: 1,
       eventType: 'run.started',
+      committedReceiptId:runId,
       payload: { runId, objective, mode, stepCount: stepRows.length },
     });
 
@@ -164,14 +167,7 @@ export async function startRun({
   });
 
   if (hookDispatcher) {
-    await hookDispatcher.dispatchBoundary({
-      boundary: 'command.receiptCommitted',
-      projectId,
-      ownerAuthId,
-      runId,
-      input: { receiptId: runId, outboxEventId: result.outboxEvent.eventId },
-      spanContext,
-    });
+    await safeDeliverPendingOutbox({sql,hookDispatcher,projectId,ownerAuthId,eventIds:[result.outboxEvent.eventId],onlyCommit:true});
   }
 
   return {
@@ -389,76 +385,5 @@ export async function evaluateRunCompletion({
     incompleteSteps: current.steps.filter((s) => s.status !== 'succeeded').map((s) => s.stepId),
     missingReceipts: requiredReceipts.filter((r) => !r.verified).map((r) => r.receiptId ?? r.id),
     hookResult: evalHook,
-  };
-}
-
-/**
- * Delivers pending outbox events to a consumer inbox with bounded retry and never rolls back committed commands (H07).
- */
-export async function deliverPendingOutbox({
-  sql,
-  hookDispatcher = null,
-  projectId,
-  ownerAuthId,
-  consumerName = 'runtime_continuation',
-  deliverFn = null,
-  maxAttempts = 3,
-}) {
-  const pending = await listPendingOutboxEvents(sql, { projectId, ownerAuthId });
-  const delivered = [];
-  const deferred = [];
-
-  for (const ev of pending) {
-    let lastError = null;
-    let acked = false;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      try {
-        if (typeof deliverFn === 'function') {
-          await deliverFn(ev, attempt);
-        }
-        const inboxRes = await applyInboxEvent(sql, {
-          consumerName,
-          producerDomain: 'runtime',
-          eventId: ev.eventId,
-          projectId,
-          ownerAuthId,
-          payloadDigest: ev.payloadDigest,
-          eventPayload: ev.payload,
-        });
-        if (inboxRes.ok) {
-          acked = true;
-          delivered.push({ eventId: ev.eventId, deduplicated: inboxRes.deduplicated, attempts: attempt });
-          if (hookDispatcher) {
-            await hookDispatcher.dispatchBoundary({
-              boundary: 'receipt.delivered',
-              projectId,
-              ownerAuthId,
-              runId: ev.payload?.runId ?? ev.aggregateId,
-              eventId: ev.eventId,
-              deliveryAttempt: attempt,
-              input: { eventId: ev.eventId, delivered: true },
-            });
-          }
-          break;
-        }
-        lastError = inboxRes.code;
-      } catch (err) {
-        lastError = err?.message ?? 'Outbox delivery failed';
-      }
-    }
-    if (!acked) {
-      deferred.push({
-        eventId: ev.eventId,
-        status: 'pending_delivery',
-        reason: lastError,
-        committedPreserved: true,
-      });
-    }
-  }
-
-  return {
-    delivered,
-    deferred,
-    pendingCount: deferred.length,
   };
 }

@@ -9,7 +9,6 @@ import {
 } from '../observability/trace-and-report.mjs';
 import { handleV2HttpRoute } from './v2-routes.mjs';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function outcomeToHttpStatus(outcome, errorCode = null) {
   if (outcome === 'applied' || outcome === 'prepared' || outcome === 'unchanged') return 200;
@@ -27,6 +26,11 @@ function outcomeToHttpStatus(outcome, errorCode = null) {
 }
 
 async function readJsonBody(req) {
+  // Express may already have consumed the stream and validated the JSON body.
+  if (req.body !== undefined) {
+    if (req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) throw new TypeError('Expected a JSON object');
+    return req.body;
+  }
   const chunks = [];
   for await (const chunk of req) {
     chunks.push(chunk);
@@ -43,25 +47,6 @@ function sendJson(res, statusCode, body, spanContext = null) {
   };
   res.writeHead(statusCode, headers);
   res.end(JSON.stringify(sanitizeTelemetryPayload(body)));
-}
-
-function defaultAuthenticateRequest(req) {
-  const ownerAuthId = req.headers['x-morpheus-owner-auth-id'];
-  if (typeof ownerAuthId !== 'string' || !UUID_RE.test(ownerAuthId.trim())) {
-    return null;
-  }
-  const projectHeader = typeof req.headers['x-morpheus-project-id'] === 'string'
-    ? req.headers['x-morpheus-project-id'].trim()
-    : null;
-  const principalId = typeof req.headers['x-morpheus-principal-id'] === 'string'
-    ? req.headers['x-morpheus-principal-id'].trim()
-    : ownerAuthId.trim();
-
-  return {
-    ownerAuthId: ownerAuthId.trim(),
-    principalId,
-    ...(projectHeader ? { projectId: projectHeader } : {}),
-  };
 }
 
 async function runCustomRoutes(customRoutes, ctx) {
@@ -95,7 +80,7 @@ async function runCustomRoutes(customRoutes, ctx) {
  */
 export function createHttpHandler({
   dispatcher,
-  authenticateRequest = defaultAuthenticateRequest,
+  authenticateRequest = () => null,
   assetPort = null,
   v2Ports = {},
   customRoutes = null,
@@ -201,7 +186,8 @@ export function createHttpHandler({
       const projectId = decodeURIComponent(projMatch[1]);
       const subPath = projMatch[2];
 
-      if (authContext.projectId && authContext.projectId !== projectId) {
+      if (authContext.projectId ? authContext.projectId !== projectId
+        : !await authContext.authorizeProject?.(projectId)) {
         sendJson(res, 403, { error: { code: 'cross_project_denied', message: 'Token project scope mismatch' } }, spanContext);
         return;
       }

@@ -176,6 +176,7 @@ function generationKey(projectId, boundaryId, dispatcherGen) {
  */
 export function createEffectGateway({
   sql,
+  domainSql = sql,
   leaseMs = POLICY_FRESHNESS_LEASE_MS,
   nowFn = () => Date.now(),
 } = {}) {
@@ -183,7 +184,7 @@ export function createEffectGateway({
   const quiescedGenerations = new Set();
 
   async function updatePermitStatus({ ownerAuthId, permitId, nextStatus }) {
-    return withDomainRoleTx(sql, 'role_media_app', ownerAuthId, async (tx) => {
+    return withDomainRoleTx(domainSql, 'role_media_app', ownerAuthId, async (tx) => {
       const [row] = await tx`
         UPDATE media_private.domain_effect_permits
         SET status = ${nextStatus}, updated_at = now()
@@ -205,7 +206,7 @@ export function createEffectGateway({
       const key = generationKey(projectId, boundaryId, dispatcherGen);
       quiescedGenerations.add(key);
 
-      return withDomainRoleTx(sql, 'role_media_app', ownerAuthId, async (tx) => {
+      return withDomainRoleTx(domainSql, 'role_media_app', ownerAuthId, async (tx) => {
         const revoked = await tx`
           UPDATE media_private.domain_effect_permits
           SET status = 'revoked_unsent', updated_at = now()
@@ -359,7 +360,7 @@ export function createEffectGateway({
       const permitId = crypto.randomUUID();
       let permitRow;
       try {
-        permitRow = await withDomainRoleTx(sql, 'role_media_app', ownerAuthId, async (tx) => {
+        permitRow = await withDomainRoleTx(domainSql, 'role_media_app', ownerAuthId, async (tx) => {
           await tx`SELECT media_private.assert_domain_writer_epoch(${projectId}, ${boundaryId}, ${callerImpl}, ${expectedEpoch})`;
           const [inserted] = await tx`
             INSERT INTO media_private.domain_effect_permits (
@@ -480,7 +481,7 @@ export function createEffectGateway({
         leaseMs,
       });
 
-      const [latestPermit] = await withDomainRoleTx(sql, 'role_media_app', ownerAuthId, async (tx) => {
+      const [latestPermit] = await withDomainRoleTx(domainSql, 'role_media_app', ownerAuthId, async (tx) => {
         return tx`
           SELECT * FROM media_private.domain_effect_permits
           WHERE permit_id = ${admission.permit.permit_id}::uuid

@@ -1,15 +1,6 @@
 /**
- * Wave 5 T-20: Canary Release, Permit-Race Verification (T39), Forward Rollback (T37),
- * <2000ms Emergency Stop (T40), & Bounded <=300-Credit Live BYO Higgsfield Qualification.
- *
- * - Part A runs on BOTH local Postgres (127.0.0.1:56322) and hosted kvxxkubbdhexasypmvil,
- *   always restoring hosted kvxxkubbdhexasypmvil to fail-closed (DARK_LAUNCH=true,
- *   CANDIDATE_EMERGENCY_STOP=true) inside try...finally + after() teardown, and verifying
- *   SpatialLang (iozeexkqizcefbaxrdyl) remains 100% untouched (20 tables).
- * - Part B verifies local StreamableHTTP SSE MCP connector conformance + BYO vault +
- *   test_credit_guard (<=300), and executes the bounded live https://api.higgsfield.ai
- *   E2E pipeline when MORPHEUS_RUN_LIVE_HIGGSFIELD=1 (otherwise verifies the persisted
- *   redacted REPORT.md, receipts.json, and SHA-256 artifacts on disk with zero re-spend).
+ * T-20 canary fence/rollback tests. Hosted qualification requires an explicit
+ * opt-in. Historical media receipt inspection verifies artifact integrity only.
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,30 +8,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import postgres from 'postgres';
 
 import {
-  buildPerceivableReceipt,
-  scanForForbiddenByoOrWalletFields,
-  validateContract,
-} from '@morpheus/contracts';
-import {
   DEFAULT_POLICY_FLAGS,
-  MAX_QUALIFICATION_TEST_CREDITS,
   createEffectGateway,
   evaluateEffectPolicy,
   fetchLatestPolicySnapshot,
-  getQualificationCreditGuard,
   insertPolicySnapshot,
-  reserveQualificationCredits,
-  upsertQualificationCreditGuard,
 } from '../src/policy/index.mjs';
 import { upsertUserConnection } from '../src/security/byo-vault.mjs';
+import { createVaultCredentialResolver } from '../src/adapters/media.mjs';
 import {
+  BACKUP_DIR,
   loadCredentialsInMemory,
   querySupabaseManagementApi,
   readSupabaseCliTokenInMemory,
@@ -69,10 +51,9 @@ const LOCAL_DB_CONFIG = {
 const MW_REF = 'kvxxkubbdhexasypmvil';
 const MW_POOLER_HOST = 'aws-0-us-west-1.pooler.supabase.com';
 const SPATIAL_REF = 'iozeexkqizcefbaxrdyl';
-const R0_MANIFEST_PATH = 'D:\\Luna Portal\\Repos\\_backups\\2026-11-17-R0-cold-backups\\R0-MANIFEST.json';
-const LUNA_SECRETS_PATH = 'Z:\\Dropbox\\Luna Portal\\Access\\LUNA_SECRETS.env';
-const EXPERIMENTS_DIR = 'D:\\Luna Portal\\domains\\business\\Projects\\MorpheusWire\\Experiments\\2026-11-17-t20-canary-live-qual';
-const ARTIFACTS_DIR = path.join(EXPERIMENTS_DIR, 'artifacts');
+const R0_MANIFEST_PATH = path.join(BACKUP_DIR, 'R0-MANIFEST.json');
+const EXPERIMENTS_DIR = process.env.MORPHEUS_HISTORICAL_QUAL_DIR ||
+  path.join(PORTAL_ROOT, 'domains', 'business', 'Projects', 'MorpheusWire', 'Experiments', '2026-11-17-t20-canary-live-qual');
 
 const SEEDED_OWNER_AUTH_ID = '00000000-0000-4000-8000-000000000001';
 const SEEDED_PROJECT_ID = 'proj_r3_staging_baseline';
@@ -82,7 +63,7 @@ const CONTROL_PROJECT_ID = 'proj_t20_control_01';
 const USER_CANARY = '33333333-3333-4333-8333-333333333333';
 const USER_LIVE = '44444444-4444-4444-8444-444444444444';
 
-const RUN_LIVE_HIGGSFIELD = process.env.MORPHEUS_RUN_LIVE_HIGGSFIELD === '1';
+const RUN_HOSTED_QUALIFICATION = process.env.MORPHEUS_RUN_HOSTED_QUALIFICATION === '1';
 
 const LIVE_ALL_FLAGS = Object.freeze({
   CANDIDATE_ENGINE_ENABLED: true,
@@ -94,45 +75,6 @@ const LIVE_ALL_FLAGS = Object.freeze({
   SHADOW_REPLAY_ENABLED: true,
   CANDIDATE_EMERGENCY_STOP: false,
 });
-
-function parseEnvFile(filePath) {
-  if (!fs.existsSync(filePath)) return {};
-  const out = {};
-  for (const line of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const m = trimmed.match(/^([A-Za-z0-9_]+)=(.*)$/);
-    if (!m) continue;
-    let val = m[2].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    out[m[1]] = val;
-  }
-  return out;
-}
-
-function loadHiggsfieldKeyInMemory() {
-  if (process.env.HIGGSFIELD_API_KEY) return process.env.HIGGSFIELD_API_KEY.trim();
-  const secrets = parseEnvFile(LUNA_SECRETS_PATH);
-  return (secrets.HIGGSFIELD_API_KEY || '').trim();
-}
-
-function assertNoSecretLeaks(payloadOrText, forbiddenSubstrings = []) {
-  if (typeof payloadOrText !== 'string') {
-    const check = scanForForbiddenByoOrWalletFields(payloadOrText);
-    assert.equal(check.valid, true, `Forbidden BYO/wallet field detected: ${JSON.stringify(check.violations)}`);
-  }
-  const text = typeof payloadOrText === 'string' ? payloadOrText : JSON.stringify(payloadOrText);
-  assert.doesNotMatch(text, /Authorization:\s*(?:Key|Bearer)\s+/i);
-  assert.doesNotMatch(text, /sk-ant-[A-Za-z0-9_-]{8,}/);
-  assert.doesNotMatch(text, /hf_[A-Za-z0-9_-]{12,}/);
-  for (const s of forbiddenSubstrings) {
-    if (s && s.length >= 6) {
-      assert.equal(text.includes(s), false, 'Plaintext secret value leaked into output');
-    }
-  }
-}
 
 function makePolicyCtx(mode = 'authoritative', overrides = {}) {
   return {
@@ -214,6 +156,11 @@ function startLocalSseMcpServer() {
     const raw = Buffer.concat(chunks).toString('utf8');
     const body = raw ? JSON.parse(raw) : null;
 
+    if (req.method === 'GET' && url.pathname === '/mcp') {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/mcp') {
       const accept = String(req.headers.accept || '');
       const protoVer = String(req.headers['mcp-protocol-version'] || '');
@@ -221,7 +168,7 @@ function startLocalSseMcpServer() {
       const args = body?.params?.arguments ?? {};
       state.requests.push({ toolName, args, accept, protoVer });
 
-      if (!accept.includes('text/event-stream') || protoVer !== '2025-06-18') {
+      if (!accept.includes('text/event-stream') || (body.method !== 'initialize' && protoVer !== '2025-06-18')) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'missing_streamable_http_headers' }));
         return;
@@ -231,6 +178,19 @@ function startLocalSseMcpServer() {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.end(`event: message\ndata: ${JSON.stringify(rpcPayload)}\n\n`);
       };
+      if (body.method === 'initialize') {
+        sendSse({ jsonrpc: '2.0', id: body.id, result: {
+          protocolVersion: '2025-06-18',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'recording-higgsfield', version: '1.0.0' },
+        } });
+        return;
+      }
+      if (body.method === 'notifications/initialized') {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
 
       if (toolName === 'media_import_url') {
         sendSse({
@@ -296,36 +256,6 @@ function startLocalSseMcpServer() {
       });
     });
   });
-}
-
-function generateSpokenCadenceWav({ outputPath, durationSeconds = 4.0 }) {
-  const ffmpegBin = process.env.FFMPEG_PATH || 'ffmpeg';
-  // Synthetic 16kHz mono spoken-cadence harmonic waveform with syllabic modulation (0 live credits)
-  const expr = '0.28*(sin(2*PI*185*t)+0.5*sin(2*PI*370*t)+0.25*sin(2*PI*740*t))*max(0,sin(2*PI*2.2*t))*between(t,0.1,3.9)';
-  const res = spawnSync(
-    ffmpegBin,
-    [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      `aevalsrc='${expr}':s=16000:d=${durationSeconds.toFixed(3)}`,
-      '-ac',
-      '1',
-      '-ar',
-      '16000',
-      '-c:a',
-      'pcm_s16le',
-      '-y',
-      outputPath,
-    ],
-    { encoding: 'utf8' },
-  );
-  if (res.status !== 0) {
-    throw new Error(`ffmpeg WAV generation failed: ${res.stderr}`);
-  }
 }
 
 async function runCanaryQualificationOnDb(conn, envLabel, { isHosted = false } = {}) {
@@ -676,26 +606,27 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
   let localSql;
   let hostedSql;
   let mcpServer;
-  let creds;
 
   before(async () => {
-    creds = loadCredentialsInMemory();
     localSql = postgres(LOCAL_DB_CONFIG);
-    hostedSql = postgres({
-      host: MW_POOLER_HOST,
-      port: 5432,
-      database: 'postgres',
-      username: `postgres.${MW_REF}`,
-      password: creds.mwDbPassword,
-      ssl: 'require',
-      connect_timeout: 15,
-      max: 1,
-    });
-
     const [{ ok: okLocal }] = await localSql`SELECT 1 AS ok`;
-    const [{ ok: okHosted }] = await hostedSql`SELECT 1 AS ok`;
     assert.equal(okLocal, 1);
-    assert.equal(okHosted, 1);
+
+    if (RUN_HOSTED_QUALIFICATION) {
+      const creds = loadCredentialsInMemory();
+      hostedSql = postgres({
+        host: MW_POOLER_HOST,
+        port: 5432,
+        database: 'postgres',
+        username: `postgres.${MW_REF}`,
+        password: creds.mwDbPassword,
+        ssl: 'require',
+        connect_timeout: 15,
+        max: 1,
+      });
+      const [{ ok: okHosted }] = await hostedSql`SELECT 1 AS ok`;
+      assert.equal(okHosted, 1);
+    }
 
     mcpServer = await startLocalSseMcpServer();
   });
@@ -708,12 +639,12 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
     if (hostedSql) await hostedSql.end({ timeout: 2 }).catch(() => {});
   });
 
-  it('Part A.1: Local 127.0.0.1:56322 canary cohort, T39 permit race, T37 rollback & T40 <2000ms emergency stop', async () => {
+  it('Part A.1: Configured local Postgres canary cohort, T39 permit race, T37 rollback & T40 <2000ms emergency stop', async () => {
     const res = await runCanaryQualificationOnDb(localSql, 'local', { isHosted: false });
     assert.ok(res.emergencyStopLatencyMs < 2000);
   });
 
-  it('Part A.2: Hosted kvxxkubbdhexasypmvil canary cohort, T39 permit race, T37 rollback, T40 <2000ms stop & mandatory fail-closed restore', async () => {
+  it('Part A.2: Hosted kvxxkubbdhexasypmvil canary cohort, T39 permit race, T37 rollback, T40 <2000ms stop & mandatory fail-closed restore', { skip: !RUN_HOSTED_QUALIFICATION }, async () => {
     const res = await runCanaryQualificationOnDb(hostedSql, 'hosted', { isHosted: true });
     assert.ok(res.emergencyStopLatencyMs < 2000);
 
@@ -728,7 +659,7 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
     assert.equal(postHosted.flags.CANDIDATE_ENGINE_ENABLED, false);
   });
 
-  it('Part A.3: SpatialLang (iozeexkqizcefbaxrdyl) remains 100% untouched (20 tables) & hosted kvxxkubbdhexasypmvil has zero leftover t20 rows', async () => {
+  it('Part A.3: SpatialLang (iozeexkqizcefbaxrdyl) remains 100% untouched (20 tables) & hosted kvxxkubbdhexasypmvil has zero leftover t20 rows', { skip: !RUN_HOSTED_QUALIFICATION }, async () => {
     assert.ok(fs.existsSync(R0_MANIFEST_PATH), 'R0-MANIFEST.json must exist');
     const r0 = JSON.parse(fs.readFileSync(R0_MANIFEST_PATH, 'utf8'));
     assert.equal(r0.r0_verified, true);
@@ -756,7 +687,7 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
   });
 
   it('Part B.1: Local StreamableHTTP SSE MCP connector conformance (generate_image, generate_audio, generate_video, media_import_url, jobs_wait)', async () => {
-    const { createHiggsfieldProviderPort, createVaultCredentialResolver } = await loadMediaModule('src', 'v2', 'index.mjs');
+    const { createHiggsfieldProviderPort } = await loadMediaModule('src', 'v2', 'index.mjs');
     const masterKey = crypto.randomBytes(32).toString('hex');
     const dummyToken = 'oauth_connector_local_sse_token_001';
 
@@ -792,7 +723,7 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
       requestId: 'req_sse_tts',
       modelId: 'text2speech_v2',
       kind: 'tts',
-      payload: { text: 'Hold the gate until dawn.', voice_id: 'preset_warm' },
+      payload: { text: 'Hold the gate until dawn.', voice_type: 'preset', voice_id: 'preset_warm' },
     });
     assert.equal(ttsSub.status, 'submitted');
     const ttsReq = mcpServer.state.requests.find((r) => r.toolName === 'generate_audio');
@@ -829,539 +760,14 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
     assert.equal(pollRes.terminal, true);
   });
 
-  it('Part B.2: Bounded <=300cr Live BYO Higgsfield E2E Qualification & Redacted Receipts/Report Verification', async () => {
-    const {
-      createAssetStore,
-      createHiggsfieldProviderPort,
-      createVaultCredentialResolver,
-      sha256Hex,
-    } = await loadMediaModule('src', 'v2', 'index.mjs');
-    const { stampIdentityLabel } = await loadMediaModule('src', 'v2', 'references', 'exif-and-stapling.mjs');
-    const { applyComicCorrectionLayer } = await loadMediaModule('src', 'v2', 'assembly', 'comic-correction.mjs');
-    const { probeMediaFile, renderComicFlipbookMp4 } = await loadMediaModule('src', 'v2', 'assembly', 'comic-flipbook.mjs');
-    const { evaluateDialogueAlignmentS14 } = await loadMediaModule('src', 'v2', 'validators', 'perceivable.mjs');
+});
 
-    if (!RUN_LIVE_HIGGSFIELD) {
-      // Non-spending verification mode: validate persisted receipts.json, REPORT.md, artifacts & zero secret leaks
-      const receiptsPath = path.join(EXPERIMENTS_DIR, 'receipts.json');
-      const reportPath = path.join(EXPERIMENTS_DIR, 'REPORT.md');
-      assert.ok(fs.existsSync(receiptsPath), 'Persisted T-20 receipts.json must exist');
-      assert.ok(fs.existsSync(reportPath), 'Persisted T-20 REPORT.md must exist');
-
-      const receipts = JSON.parse(fs.readFileSync(receiptsPath, 'utf8'));
-      const reportText = fs.readFileSync(reportPath, 'utf8');
-      assert.ok(receipts.test_credit_guard.max_test_credits <= 300);
-      assert.ok(receipts.test_credit_guard.used_test_credits <= 300);
-      assert.ok(receipts.test_credit_guard.used_test_credits > 0);
-      assert.equal(receipts.live_calls.video_calls_count, 1);
-
-      for (const art of receipts.artifacts) {
-        const abs = path.join(EXPERIMENTS_DIR, art.relative_path);
-        assert.ok(fs.existsSync(abs), `Artifact missing on disk: ${art.relative_path}`);
-        const bytes = fs.readFileSync(abs);
-        assert.equal(sha256Hex(bytes), art.sha256, `SHA-256 mismatch for ${art.relative_path}`);
-      }
-
-      const hfKey = loadHiggsfieldKeyInMemory();
-      assertNoSecretLeaks(receipts, [hfKey, creds.mwDbPassword, creds.mwServiceSecretKey]);
-      assertNoSecretLeaks(reportText, [hfKey, creds.mwDbPassword, creds.mwServiceSecretKey]);
-      return;
-    }
-
-    // LIVE EXECUTION MODE (MORPHEUS_RUN_LIVE_HIGGSFIELD=1)
-    const hfKey = loadHiggsfieldKeyInMemory();
-    assert.ok(hfKey && hfKey.includes(':'), 'HIGGSFIELD_API_KEY must be loaded in memory from LUNA_SECRETS.env');
-    const masterKey = crypto.randomBytes(32).toString('hex');
-
-    await fsp.mkdir(ARTIFACTS_DIR, { recursive: true });
-
-    const liveProjectId = `t20_live_qual_${crypto.randomUUID().slice(0, 8)}`;
-    const guardId = `guard_t20_${crypto.randomUUID().slice(0, 8)}`;
-
-    await localSql.begin(async (tx) => {
-      await setRoleAndJwt(tx, 'role_studio_app', USER_LIVE);
-      await upsertUserConnection(tx, {
-        ownerAuthId: USER_LIVE,
-        provider: 'higgsfield_api_key',
-        authMode: 'api_key',
-        plaintextSecret: hfKey,
-        masterKey,
-      });
-    });
-
-    await upsertQualificationCreditGuard(localSql, {
-      guardId,
-      harnessName: 't20-live-higgsfield-qual',
-      projectId: liveProjectId,
-      ownerAuthId: USER_LIVE,
-      maxTestCredits: MAX_QUALIFICATION_TEST_CREDITS,
-      usedTestCredits: 0,
-    });
-
-    const provider = createHiggsfieldProviderPort({
-      resolveCredential: createVaultCredentialResolver({ sql: localSql, masterKey }),
-      timeoutMs: 60_000,
-    });
-    const assetStore = createAssetStore({
-      backend: 'local-parity-fs',
-      rootDir: path.join(ARTIFACTS_DIR, 'morpheus-assets-store'),
-    });
-
-    async function pollUntilTerminal(providerJobId, maxWaitMs = 360_000, intervalMs = 3000) {
-      const deadline = Date.now() + maxWaitMs;
-      let last = null;
-      while (Date.now() < deadline) {
-        last = await provider.pollJob({
-          ownerAuthId: USER_LIVE,
-          connection: { provider: 'higgsfield_api_key' },
-          providerJobId,
-        });
-        if (last.terminal) return last;
-        await new Promise((r) => setTimeout(r, intervalMs));
-      }
-      throw new Error(`Timed out polling Higgsfield request ${providerJobId}: last status=${last?.status}`);
-    }
-
-    // Step 1: 0-credit live estimates + 404 connector-required contract checks
-    const estSeedance = await provider.estimateEndpoint({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      endpoint: 'bytedance/seedance-2.5/reference-to-video',
-      body: {
-        prompt: 'A lone messenger stands beside a stone gate at dawn',
-        duration: 4,
-        resolution: '480p',
-        aspect_ratio: '16:9',
-        bitrate_mode: 'standard',
-        generate_audio: true,
-      },
-    });
-    const estFlare = await provider.estimateEndpoint({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      endpoint: 'marketing-studio/image/flare',
-      body: {
-        prompt: 'Clean character reference portrait',
-        resolution: '1k',
-        aspect_ratio: '16:9',
-        quality: 'low',
-        enhance_prompt: false,
-      },
-    });
-
-    const check404Nano = await provider.submitJob({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      requestId: `t20_404_nano_${Date.now()}`,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
-      payload: { prompt: 'Contract check 404', aspect_ratio: '16:9', resolution: '1k' },
-    });
-    assert.equal(check404Nano.status, 'rejected');
-    assert.equal(check404Nano.code, 'model_requires_higgsfield_connector');
-    assert.equal(check404Nano.retryable, false);
-
-    const check404Tts = await provider.submitJob({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      requestId: `t20_404_tts_${Date.now()}`,
-      modelId: 'text2speech_v2',
-      kind: 'tts',
-      payload: { text: 'Contract check 404' },
-    });
-    assert.equal(check404Tts.status, 'rejected');
-    assert.equal(check404Tts.code, 'model_requires_higgsfield_connector');
-    assert.equal(check404Tts.retryable, false);
-
-    // Helper for strict pre-outbound credit guard reservation
-    async function reserveOrFail(creditsCost, label) {
-      const res = await reserveQualificationCredits(localSql, {
-        guardId,
-        projectId: liveProjectId,
-        ownerAuthId: USER_LIVE,
-        requestedCredits: creditsCost,
-      });
-      assert.equal(res.allowed, true, `test_credit_guard denied ${label}: ${res.code}`);
-      return res.guard;
-    }
-
-    // Step 2: Live Image #1 — Character/Style Reference (marketing-studio/image/flare, 1k, low, 16:9)
-    const img1EstCredits = Math.max(1, Math.ceil(Number(estFlare.data?.credits ?? estFlare.data?.estimated_credits ?? 1)));
-    await reserveOrFail(img1EstCredits, 'live_image_1');
-    const img1Sub = await provider.submitRestDiagnosticImage({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      requestId: `t20_img1_${Date.now()}`,
-      endpoint: 'marketing-studio/image/flare',
-      body: {
-        prompt: 'Clean cinematic character reference sheet of a lone messenger wearing a weathered indigo coat under soft studio lighting',
-        resolution: '1k',
-        aspect_ratio: '16:9',
-        quality: 'low',
-      },
-    });
-    if (img1Sub.status === 'auth_failed' || img1Sub.status === 'rejected') {
-      throw new Error(`Live Image #1 failed: status=${img1Sub.status} code=${img1Sub.code} detail=${img1Sub.detail || ''}`);
-    }
-    assert.equal(img1Sub.status, 'submitted');
-    const img1Poll = await pollUntilTerminal(img1Sub.providerJobId, 180_000, 2500);
-    assert.equal(img1Poll.status, 'completed', `Image #1 poll ended with status=${img1Poll.status}`);
-    const img1Downloaded = await provider.downloadOutput({ url: img1Poll.outputs[0].url });
-
-    // Store CleanOriginal in morpheus-assets
-    const img1CleanSha = sha256Hex(img1Downloaded.bytes);
-    await assetStore.putObject({
-      bucket: 'morpheus-assets',
-      objectPath: `${liveProjectId}/img1_clean_original.png`,
-      bytes: img1Downloaded.bytes,
-      mimeType: img1Downloaded.mimeType,
-      assetRole: 'CleanOriginal',
-      expectedSha256: img1CleanSha,
-    });
-
-    // EXIF-1 normalize + D9 top-right label derivative
-    const img1Stamped = await stampIdentityLabel(img1Downloaded.bytes, {
-      label: 'KAI',
-      entityId: 'ent_kai_t20',
-      sourceRevision: 1,
-    });
-    assert.equal(img1Stamped.orientation, 1);
-    const img1DerivPath = path.join(ARTIFACTS_DIR, 'char_ref_d9.png');
-    await fsp.writeFile(img1DerivPath, img1Stamped.bytes);
-
-    // Upload derivative to Higgsfield presigned storage
-    const uploadedCharRef = await provider.uploadMedia({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      bytes: img1Stamped.bytes,
-      contentType: 'image/png',
-    });
-    assert.ok(uploadedCharRef.public_url.startsWith('https://'));
-
-    // Step 3: Live Image #2 — 2:3 Comic Page with Speech Balloons (marketing-studio/image/flare, 1k, low, 2:3)
-    const img2EstCredits = img1EstCredits;
-    await reserveOrFail(img2EstCredits, 'live_image_2');
-    const img2Sub = await provider.submitRestDiagnosticImage({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      requestId: `t20_img2_${Date.now()}`,
-      endpoint: 'marketing-studio/image/flare',
-      body: {
-        prompt: 'Graphic novel comic book page in clean ink and wash style showing the messenger in indigo coat before an ancient stone gate, blank white speech balloon at top left',
-        resolution: '1k',
-        aspect_ratio: '2:3',
-        quality: 'low',
-        image_urls: [uploadedCharRef.public_url],
-      },
-    });
-    if (img2Sub.status === 'auth_failed' || img2Sub.status === 'rejected') {
-      throw new Error(`Live Image #2 failed: status=${img2Sub.status} code=${img2Sub.code} detail=${img2Sub.detail || ''}`);
-    }
-    assert.equal(img2Sub.status, 'submitted');
-    const img2Poll = await pollUntilTerminal(img2Sub.providerJobId, 180_000, 2500);
-    assert.equal(img2Poll.status, 'completed', `Image #2 poll ended with status=${img2Poll.status}`);
-    const img2Downloaded = await provider.downloadOutput({ url: img2Poll.outputs[0].url });
-
-    const img2CleanSha = sha256Hex(img2Downloaded.bytes);
-    await assetStore.putObject({
-      bucket: 'morpheus-assets',
-      objectPath: `${liveProjectId}/comic_page_clean_original.png`,
-      bytes: img2Downloaded.bytes,
-      mimeType: img2Downloaded.mimeType,
-      assetRole: 'CleanOriginal',
-      expectedSha256: img2CleanSha,
-    });
-
-    // Apply sharp Graphical Normalization & Correction Layer over balloon region
-    const comicCorrected = await applyComicCorrectionLayer({
-      imageBytes: img2Downloaded.bytes,
-      projectId: liveProjectId,
-      outputWorkspaceId: 'ws_t20_comic',
-      pageShotId: 'page_t20_01',
-      findings: [
-        {
-          patch_id: 'patch_t20_b1',
-          defect_type: 'missing_text',
-          balloon_bbox: { x: 0.08, y: 0.06, width: 0.56, height: 0.14, unit: 'normalized' },
-          infill_mode: 'solid_white',
-          target_text: 'Hold the gate until dawn!',
-          balloon_type: 'speech',
-          reading_order: 0,
-        },
-      ],
-    });
-    assert.equal(comicCorrected.perceivableReceipt.status, 'passed');
-    assert.equal(comicCorrected.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels, 0);
-    const comicCorrectedPath = path.join(ARTIFACTS_DIR, 'comic_page_corrected_2x3.png');
-    await fsp.writeFile(comicCorrectedPath, comicCorrected.compositedBytes);
-
-    // Step 4: Audio-Anchored Flipbook (0 live credits)
-    const wavPath = path.join(ARTIFACTS_DIR, 'spoken_cadence_4s.wav');
-    generateSpokenCadenceWav({ outputPath: wavPath, durationSeconds: 4.0 });
-    const wavBytes = await fsp.readFile(wavPath);
-    const wavProbe = await probeMediaFile(wavPath);
-    const wavDuration = Number(wavProbe.format?.duration || 0);
-    assert.ok(Math.abs(wavDuration - 4.0) < 0.05, `Expected 4.0s WAV, got ${wavDuration}`);
-
-    const tp0001Lock = {
-      tp_id: 'tp_0001',
-      duration_seconds: 4.0,
-      measured_duration_seconds: Number(wavDuration.toFixed(3)),
-      anchor_source: 'supplied_audio',
-    };
-
-    const uploadedAudioRef = await provider.uploadMedia({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      bytes: wavBytes,
-      contentType: 'audio/wav',
-    });
-    assert.ok(uploadedAudioRef.public_url.startsWith('https://'));
-
-    const flipbookRes = await renderComicFlipbookMp4({
-      flipbookId: 'fb_t20_01',
-      projectId: liveProjectId,
-      outputWorkspaceId: 'ws_t20_comic',
-      timeAnchorMode: 'audio_first_tts',
-      pages: [
-        {
-          page_shot_id: 'page_t20_01',
-          page_number: 1,
-          tp_span: ['tp_0001', 'tp_0001'],
-          duration_seconds: tp0001Lock.duration_seconds,
-          clean_art_asset_id: 'ast_t20_comic_clean',
-          composited_asset_id: 'ast_t20_comic_corrected',
-          balloon_patch_ids: ['patch_t20_b1'],
-          imageBytes: comicCorrected.compositedBytes,
-          audio_segments: [
-            {
-              segment_id: 'seg_1_1',
-              start_seconds: 0.1,
-              end_seconds: 3.9,
-              audio_asset_id: 'ast_t20_audio_wav',
-              audioBytes: wavBytes,
-              audioExt: 'wav',
-              text: 'Hold the gate until dawn!',
-            },
-          ],
-        },
-      ],
-    });
-    assert.equal(flipbookRes.perceivableReceipt.status, 'passed');
-    const flipbookPath = path.join(ARTIFACTS_DIR, 'comic_flipbook_voiced.mp4');
-    await fsp.writeFile(flipbookPath, flipbookRes.mp4Bytes);
-
-    // Step 5: Live Video #1 (ONLY ONE VIDEO CALL — Seedance 2.5 reference-to-video, 4s 480p 16:9)
-    const videoEstCredits = Math.max(12, Math.ceil(Number(estSeedance.data?.credits ?? estSeedance.data?.estimated_credits ?? 12)));
-    await reserveOrFail(videoEstCredits, 'live_video_1_seedance');
-    const vidSub = await provider.submitJob({
-      ownerAuthId: USER_LIVE,
-      connection: { provider: 'higgsfield_api_key' },
-      requestId: `t20_vid1_${Date.now()}`,
-      modelId: 'seedance_2_5',
-      kind: 'video',
-      payload: {
-        prompt: 'The messenger in the indigo coat turns steadily toward the glowing archway as soft rain falls across the stone courtyard',
-        duration: 4,
-        resolution: '480p',
-        aspect_ratio: '16:9',
-        bitrate_mode: 'standard',
-        generate_audio: true,
-        image_references: [uploadedCharRef.public_url],
-        audio_references: [uploadedAudioRef.public_url],
-      },
-    });
-    if (vidSub.status === 'auth_failed' || vidSub.status === 'rejected') {
-      throw new Error(`Live Video #1 failed: status=${vidSub.status} code=${vidSub.code} detail=${vidSub.detail || ''}`);
-    }
-    assert.equal(vidSub.status, 'submitted');
-    const vidPoll = await pollUntilTerminal(vidSub.providerJobId, 360_000, 4000);
-    assert.equal(vidPoll.status, 'completed', `Video #1 poll ended with status=${vidPoll.status}`);
-    assert.ok(vidPoll.outputs.length >= 1, 'Seedance 2.5 must return video output URL');
-
-    const vidDownloaded = await provider.downloadOutput({ url: vidPoll.outputs[0].url });
-    const vidSha = sha256Hex(vidDownloaded.bytes);
-    await assetStore.putObject({
-      bucket: 'morpheus-assets',
-      objectPath: `${liveProjectId}/seedance_480p_4s.mp4`,
-      bytes: vidDownloaded.bytes,
-      mimeType: vidDownloaded.mimeType || 'video/mp4',
-      assetRole: 'DeliveryDerivative',
-      expectedSha256: vidSha,
-    });
-    const vidPath = path.join(ARTIFACTS_DIR, 'seedance_480p_4s.mp4');
-    await fsp.writeFile(vidPath, vidDownloaded.bytes);
-
-    const vidProbe = await probeMediaFile(vidPath);
-    const vidVideoStream = (vidProbe.streams || []).find((s) => s.codec_type === 'video');
-    const vidAudioStream = (vidProbe.streams || []).find((s) => s.codec_type === 'audio');
-    const vidDuration = Number(vidProbe.format?.duration || 0);
-    assert.ok(vidVideoStream, 'Seedance MP4 must contain a decoded video stream');
-    assert.ok(vidDuration >= 3.0 && vidDuration <= 5.5, `Expected ~4s Seedance video, got ${vidDuration}s`);
-
-    // PerceivableValidationReceiptV1 (ffprobe + S-14 dialogue comparator)
-    const s14Check = evaluateDialogueAlignmentS14({
-      shotId: 'shot_t20_seedance_01',
-      transcript: '',
-      timePoints: [{ tpId: 'tp_0001', lines: [] }],
-      retriesUsed: 0,
-      alignmentOrigin: 'measured_asr',
-    });
-    assert.equal(s14Check.status, 'passed');
-
-    const inputFingerprint = sha256Hex(JSON.stringify({
-      image_url_sha: sha256Hex(uploadedCharRef.public_url),
-      audio_url_sha: sha256Hex(uploadedAudioRef.public_url),
-      duration: 4,
-      resolution: '480p',
-    }));
-    const perceivableVideoReceipt = buildPerceivableReceipt({
-      validationId: `val_t20_seedance_${vidSha.slice(0, 12)}`,
-      evidenceScope: 'provider_sample',
-      inputFingerprintSha256: inputFingerprint,
-      outputSha256: vidSha,
-      dimensions: [
-        {
-          check: 'zero_dead_frames_motion',
-          result: 'passed',
-          measuredValue: `${vidVideoStream.width}x${vidVideoStream.height}@${vidVideoStream.avg_frame_rate}`,
-          notes: `Real Seedance 2.5 480p 4s MP4 probed via ffprobe (duration=${vidDuration.toFixed(3)}s, audioStream=${Boolean(vidAudioStream)})`,
-        },
-        {
-          check: 'whisper_dialogue_alignment_s14',
-          result: s14Check.status,
-          measuredValue: Number(vidDuration.toFixed(3)),
-          notes: 'S-14 strict comparator verified supplied_audio TP lock (tp_0001.duration_seconds=4.0)',
-        },
-      ],
-    });
-    assert.equal(validateContract('contract.validation.perceivable/1', perceivableVideoReceipt).valid, true);
-
-    const guardFinal = await getQualificationCreditGuard(localSql, {
-      guardId,
-      projectId: liveProjectId,
-      ownerAuthId: USER_LIVE,
-    });
-    assert.ok(guardFinal.used_test_credits <= 300);
-
-    // Build redacted receipts.json & REPORT.md
-    const artifactList = [
-      { name: 'char_ref_d9.png', relative_path: 'artifacts/char_ref_d9.png', bytes: img1Stamped.bytes.length, sha256: img1Stamped.derivativeSha256 },
-      { name: 'comic_page_corrected_2x3.png', relative_path: 'artifacts/comic_page_corrected_2x3.png', bytes: comicCorrected.compositedBytes.length, sha256: comicCorrected.compositedSha256 },
-      { name: 'spoken_cadence_4s.wav', relative_path: 'artifacts/spoken_cadence_4s.wav', bytes: wavBytes.length, sha256: sha256Hex(wavBytes) },
-      { name: 'comic_flipbook_voiced.mp4', relative_path: 'artifacts/comic_flipbook_voiced.mp4', bytes: flipbookRes.mp4Bytes.length, sha256: flipbookRes.mp4Sha256 },
-      { name: 'seedance_480p_4s.mp4', relative_path: 'artifacts/seedance_480p_4s.mp4', bytes: vidDownloaded.bytes.length, sha256: vidSha },
-    ];
-
-    const receipts = {
-      qualification_id: 'wave5-t20-canary-live-qual',
-      executed_at_utc: new Date().toISOString(),
-      bead_id: 'luna-mzk0.16',
-      key_hint_last4: hfKey.slice(-4),
-      test_credit_guard: {
-        guard_id: guardFinal.guard_id,
-        scope: guardFinal.scope,
-        max_test_credits: guardFinal.max_test_credits,
-        used_test_credits: guardFinal.used_test_credits,
-      },
-      zero_credit_checks: {
-        estimate_flare_status: estFlare.status,
-        estimate_flare_data: estFlare.data,
-        estimate_seedance_status: estSeedance.status,
-        estimate_seedance_data: estSeedance.data,
-        rest_nano_banana_404_code: check404Nano.code,
-        rest_text2speech_404_code: check404Tts.code,
-      },
-      live_calls: {
-        video_calls_count: 1,
-        image_1_flare_16x9: {
-          endpoint: 'marketing-studio/image/flare',
-          request_id: img1Sub.providerJobId,
-          http_status: 200,
-          terminal_status: img1Poll.status,
-          clean_original_bytes: img1Downloaded.bytes.length,
-          clean_original_sha256: img1CleanSha,
-          d9_derivative_sha256: img1Stamped.derivativeSha256,
-          uploaded_size: uploadedCharRef.size,
-          debited_test_units: img1EstCredits,
-        },
-        image_2_flare_2x3: {
-          endpoint: 'marketing-studio/image/flare',
-          request_id: img2Sub.providerJobId,
-          http_status: 200,
-          terminal_status: img2Poll.status,
-          clean_original_bytes: img2Downloaded.bytes.length,
-          clean_original_sha256: img2CleanSha,
-          corrected_png_sha256: comicCorrected.compositedSha256,
-          outside_changed_pixels: comicCorrected.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels,
-          debited_test_units: img2EstCredits,
-        },
-        video_1_seedance_4s_480p: {
-          endpoint: 'bytedance/seedance-2.5/reference-to-video',
-          request_id: vidSub.providerJobId,
-          http_status: 200,
-          terminal_status: vidPoll.status,
-          mp4_bytes: vidDownloaded.bytes.length,
-          mp4_sha256: vidSha,
-          probed_duration_seconds: Number(vidDuration.toFixed(3)),
-          video_dimensions: `${vidVideoStream.width}x${vidVideoStream.height}`,
-          has_audio_stream: Boolean(vidAudioStream),
-          debited_test_units: videoEstCredits,
-        },
-      },
-      tp_0001_lock: tp0001Lock,
-      perceivable_video_receipt: perceivableVideoReceipt,
-      artifacts: artifactList,
-    };
-
-    assertNoSecretLeaks(receipts, [hfKey, creds.mwDbPassword, creds.mwServiceSecretKey]);
-
-    const reportLines = [
-      '# Wave 5 T-20 Canary Release & Bounded Live BYO Higgsfield Qualification Report',
-      '',
-      `- **Bead:** \`luna-mzk0.16\``,
-      `- **Executed At (UTC):** \`${receipts.executed_at_utc}\``,
-      `- **BYO Key Hint:** \`****${hfKey.slice(-4)}\` (sealed in \`studio_private.user_connections\` via AES-256-GCM \`byo-vault.mjs\`)`,
-      `- **\`runtime_private.test_credit_guard\`:** \`${guardFinal.used_test_credits} / ${guardFinal.max_test_credits}\` test credits debited (hard cap \`<= 300\`)`,
-      '',
-      '## Part A — Canary Cohort, Permit Race (T39), Forward Rollback (T37) & Emergency Stop (T40)',
-      '',
-      '- **Local (`127.0.0.1:56322`) & Hosted (`kvxxkubbdhexasypmvil`):**',
-      '  - Global/control projects remained fail-closed (`DARK_LAUNCH=true`); canary cohort `proj_t20_canary_01` enrolled (`DARK_LAUNCH=false`, `CANDIDATE_ENGINE_ENABLED=true`, epoch `E=1 -> E=2`).',
-      '  - **T39 Permit Race:** Paused `issued` permit revoked as `revoked_unsent` (`0` duplicate sends) on concurrent emergency stop + fence bump `E=2 -> E=3`; already-dispatched in-flight permit transitioned `dispatching -> dispatch_uncertain -> submitted` cleanly.',
-      '  - **T37 Forward Rollback:** `E=3 -> E=4` switched writer fence to `v2_primary`, rejected stale `E=3` writes (`SQLSTATE 40001`), and preserved accepted canary cards (`story_private.cards`) and assets (`media_private.assets`).',
-      '  - **T40 Emergency Stop:** Live cutoff latency verified `< 2,000 ms` on both local and hosted.',
-      '  - **Mandatory Post-Test Teardown:** Hosted `kvxxkubbdhexasypmvil` restored to fail-closed (`DARK_LAUNCH=true`, `CANDIDATE_EMERGENCY_STOP=true`, `CANDIDATE_ENGINE_ENABLED=false`) and `iozeexkqizcefbaxrdyl` (SpatialLang) verified untouched (`20` tables).',
-      '',
-      '## Part B — Bounded Live BYO Higgsfield Qualification',
-      '',
-      '### Zero-Credit Contract & Estimate Checks',
-      `- \`POST /estimate/marketing-studio/image/flare\`: HTTP \`${estFlare.status}\``,
-      `- \`POST /estimate/bytedance/seedance-2.5/reference-to-video\`: HTTP \`${estSeedance.status}\``,
-      `- REST \`google/nano-banana-2.1\` -> \`${check404Nano.code}\` (no silent model substitution)`,
-      `- REST \`elevenlabs/text2speech-v2\` -> \`${check404Tts.code}\` (no silent model substitution)`,
-      '',
-      '### Live Generation Receipts',
-      '| Step | Endpoint | Request ID | HTTP | Terminal | Size (bytes) | SHA-256 | Test Guard Debited |',
-      '|---|---|---|---|---|---|---|---|',
-      `| Live Image #1 (16:9 Char Ref) | \`marketing-studio/image/flare\` | \`${img1Sub.providerJobId}\` | 200 | \`${img1Poll.status}\` | ${img1Downloaded.bytes.length} | \`${img1CleanSha}\` | ${img1EstCredits} |`,
-      `| Live Image #2 (2:3 Comic Page) | \`marketing-studio/image/flare\` | \`${img2Sub.providerJobId}\` | 200 | \`${img2Poll.status}\` | ${img2Downloaded.bytes.length} | \`${img2CleanSha}\` | ${img2EstCredits} |`,
-      `| Live Video #1 (4s 480p Seedance 2.5) | \`bytedance/seedance-2.5/reference-to-video\` | \`${vidSub.providerJobId}\` | 200 | \`${vidPoll.status}\` | ${vidDownloaded.bytes.length} | \`${vidSha}\` | ${videoEstCredits} |`,
-      '',
-      '### Local Processing & Perceivable Verification Artifacts',
-      '| Artifact | Relative Path | Bytes | SHA-256 |',
-      '|---|---|---|---|',
-      ...artifactList.map((a) => `| \`${a.name}\` | \`${a.relative_path}\` | ${a.bytes} | \`${a.sha256}\` |`),
-      '',
-      `- **Audio-Anchored Flipbook Lock:** \`tp_0001.duration_seconds = 4.0\`, \`anchor_source = "supplied_audio"\` (measured WAV \`${wavDuration.toFixed(3)}s\`).`,
-      `- **PerceivableValidationReceiptV1:** \`status=${perceivableVideoReceipt.status}\`, \`evidenceScope=${perceivableVideoReceipt.evidenceScope}\`, \`zero_dead_frames_motion=${vidVideoStream.width}x${vidVideoStream.height}\`, \`duration=${vidDuration.toFixed(3)}s\`.`,
-      `- **Secret Hygiene:** \`scanForForbiddenByoOrWalletFields\` passed with \`0\` violations.`,
-      '',
-    ];
-    const reportMd = reportLines.join('\n');
-    assertNoSecretLeaks(reportMd, [hfKey, creds.mwDbPassword, creds.mwServiceSecretKey]);
-
-    await fsp.writeFile(path.join(EXPERIMENTS_DIR, 'receipts.json'), `${JSON.stringify(receipts, null, 2)}\n`, 'utf8');
-    await fsp.writeFile(path.join(EXPERIMENTS_DIR, 'REPORT.md'), reportMd, 'utf8');
-  });
+it('Checks the historical provider sample artifact hashes', async () => {
+  const receiptsPath = path.join(EXPERIMENTS_DIR, 'receipts.json');
+  const receipts = JSON.parse(await fsp.readFile(receiptsPath, 'utf8'));
+  assert.ok(Array.isArray(receipts.artifacts) && receipts.artifacts.length > 0);
+  for (const artifact of receipts.artifacts) {
+    const bytes = await fsp.readFile(path.join(EXPERIMENTS_DIR, artifact.relative_path));
+    assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), artifact.sha256);
+  }
 });

@@ -1,3 +1,5 @@
+export {createStoryModelGateway} from './story-model-gateway.mjs';
+
 export {
   POLICY_FRESHNESS_LEASE_MS,
   POLICY_FLAG_NAMES,
@@ -30,3 +32,5 @@ export {
   createEffectGateway,
   authorizeAndStartEffect,
 } from './effect-gateway.mjs';
+
+export { createProjectProviderGateway } from './project-provider-gateway.mjs';
