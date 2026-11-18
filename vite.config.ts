@@ -16,6 +16,9 @@ const toLive = live ? {
 
 return {
   plugins: [react()],
+  // Bundled fonts (Manrope, JetBrains Mono) ship as files, never inlined as data: URLs: the Studio's CSP allows fonts from
+  // 'self' only (studio/server.mjs coldCsp), and small subsets would otherwise be inlined and blocked.
+  build: { assetsInlineLimit: (file: string) => (/\.woff2?$/.test(file) ? false : undefined) },
   server: {
     port: 5180,
     // The local stores (chats, logs, attachments, sketches) are never served by the dev server (security review: they were readable at
