@@ -64,6 +64,12 @@ export const PARTICIPATION_POLICIES = Object.freeze({
 const DEFAULT_CATALOG_PATH = fileURLToPath(new URL('../../catalog/playbooks.json', import.meta.url));
 const DEFAULT_PLAYBOOKS_DIR = fileURLToPath(new URL('../../catalog/playbooks', import.meta.url));
 
+function normalizeLineEndings(text) {
+  // Git autocrlf checkouts on Windows rewrite LF to CRLF; a release digest
+  // pins content, not the host's newline convention.
+  return String(text ?? '').replace(/\r\n?/g, '\n');
+}
+
 /**
  * Computes a deterministic SHA-256 release digest for a skill/playbook entry
  * and its markdown body using RFC 8785 JCS canonicalization from `@morpheus/contracts`.
@@ -71,10 +77,12 @@ const DEFAULT_PLAYBOOKS_DIR = fileURLToPath(new URL('../../catalog/playbooks', i
  * @param {string} markdownBody
  * @returns {string}
  */
-export function computeSkillReleaseDigest(entry, markdownBody) {
+export function computeSkillReleaseDigest(entry, markdownBody, options = {}) {
+  const canonicalBody = normalizeLineEndings(markdownBody);
+  const encodedBody = options.newline === 'crlf' ? canonicalBody.replace(/\n/g, '\r\n') : canonicalBody;
   const markdownSha256 = crypto
     .createHash('sha256')
-    .update(String(markdownBody ?? ''), 'utf8')
+    .update(encodedBody, 'utf8')
     .digest('hex');
 
   const { releaseDigest: ignoredDigest, archivedReleases: ignoredArchives, ...metadata } = entry;
@@ -82,6 +90,21 @@ export function computeSkillReleaseDigest(entry, markdownBody) {
     metadata,
     markdownSha256,
   }), 'utf8').digest('hex');
+}
+
+/**
+ * Verifies a recorded release digest against content independent of the
+ * checkout's newline convention. Releases up to 1.0.1 were pinned over the
+ * CRLF encoding of the same canonical body; those pins stay valid (they still
+ * bind exact content) and are reported as `legacy_crlf`.
+ * @returns {{ valid: boolean, encoding: 'lf' | 'legacy_crlf' | null, expected: string }}
+ */
+export function verifySkillReleaseDigest(entry, markdownBody) {
+  const lf = computeSkillReleaseDigest(entry, markdownBody);
+  if (entry.releaseDigest === lf) return { valid: true, encoding: 'lf', expected: lf };
+  const crlf = computeSkillReleaseDigest(entry, markdownBody, { newline: 'crlf' });
+  if (entry.releaseDigest === crlf) return { valid: true, encoding: 'legacy_crlf', expected: crlf };
+  return { valid: false, encoding: null, expected: lf };
 }
 
 function normalizeParticipationMode(mode) {
@@ -163,15 +186,15 @@ export function createFoundryRegistry(options = {}) {
     if (!fs.existsSync(fileToRead)) {
       throw new Error(`Missing playbook markdown file for "${entry.skillId}": ${fileToRead}`);
     }
-    markdownBySkillId[entry.skillId] = fs.readFileSync(fileToRead, 'utf8');
+    markdownBySkillId[entry.skillId] = normalizeLineEndings(fs.readFileSync(fileToRead, 'utf8'));
   }
 
   if (options.verifyDigests !== false) {
     for (const entry of catalog.entries ?? []) {
-      const expectedDigest = computeSkillReleaseDigest(entry, markdownBySkillId[entry.skillId]);
-      if (entry.releaseDigest !== expectedDigest) {
+      const verdict = verifySkillReleaseDigest(entry, markdownBySkillId[entry.skillId]);
+      if (!verdict.valid) {
         throw new Error(
-          `Release digest mismatch for "${entry.skillId}" (expected ${expectedDigest}, got ${entry.releaseDigest})`,
+          `Release digest mismatch for "${entry.skillId}" (expected ${verdict.expected}, got ${entry.releaseDigest})`,
         );
       }
     }

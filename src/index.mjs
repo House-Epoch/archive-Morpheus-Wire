@@ -56,6 +56,7 @@ export {
   PARTICIPATION_POLICIES,
   PROGRESSIVE_LAYERS,
   computeSkillReleaseDigest,
+  verifySkillReleaseDigest,
   createFoundryRegistry,
   switchParticipationProfile,
 } from './foundry/progressive-loader.mjs';
