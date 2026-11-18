@@ -105,7 +105,17 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   const sheet = await sharp(await bytes(r.sheets.cast)).raw().toBuffer({ resolveWithObject: true });
   const colors = new Set();
   for (let i = 0; i < sheet.data.length; i += 3 * 97) colors.add(sheet.data.slice(i, i + 3).join(','));
-  assert.ok(colors.has('0,0,170'), 'wet front present'); assert.ok(!colors.has('0,170,0'), 'dry front replaced by the state');
+  assert.ok(colors.has('0,0,170'), 'wet front present');
+  // Multi-outfit boards (71a5ccf): time_point_0002 has Julie with no state pinned, so her base (dry) outfit is on the sheet too, next to the wet one.
+  assert.ok(colors.has('0,170,0'), 'dry base outfit present for the time point where no state is pinned');
+  // On a board holding only the time point the state is pinned to, the state replaces the dry front.
+  const only = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0002', time_points: [tps[0]],
+    cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie, states: [{ node: 'state_julie_wet', time_points: ['time_point_0001'], images: wet }] }],
+    location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_line: 'Hand-inked noir, rain-soaked streets.' }));
+  const onlySheet = await sharp(await bytes(only.sheets.cast)).raw().toBuffer({ resolveWithObject: true });
+  const onlyColors = new Set();
+  for (let i = 0; i < onlySheet.data.length; i += 3 * 97) onlyColors.add(onlySheet.data.slice(i, i + 3).join(','));
+  assert.ok(onlyColors.has('0,0,170'), 'wet front present'); assert.ok(!onlyColors.has('0,170,0'), 'dry front replaced by the state');
   assert.ok(!colors.has('170,170,0'), 'cast not in these time points stays off the sheet');
   // Working files are listed like any other media.
   const listed = ok(await call('list_media', { project_id: PROJECT })).media.map(m => m.media_id);

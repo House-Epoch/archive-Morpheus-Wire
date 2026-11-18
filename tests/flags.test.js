@@ -119,6 +119,8 @@ test('a clean reference is never fed to generation without the node it is named 
 // (references → storyboards → video / comic → audio), with no approval form: paid as it runs.
 test('the REBASE FORM press makes the ordered rebuild of every stale item, approved at once; a later stage waits for the earlier one', async t => {
   const { sa, s, call, internal } = await wired(t);
+  // The rebuild wave prices its clip, which needs the workspace aspect; Story Atom must state it (the code fails closed without it).
+  sa.state.boards = new Map([['board_0001', { node: 'board_0001', time_points: [], cast: [], props: [], location: null, workspace_aspect_ratio_supported: true, workspace_aspect_ratio: '16:9' }]]);
   const items = [];
   const add = async (node, role, slot, time_point) => {
     const m = await readyMedia(s.db);
@@ -137,7 +139,7 @@ test('the REBASE FORM press makes the ordered rebuild of every stale item, appro
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
   // The press: everything stale, in build order, approved as it is made.
   const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 3, rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
-  assert.deepEqual(pressed.rebuild.map(i => [i.route, i.stage]), [['cast_turnaround', 1], ['storyboard', 3], ['clip', 4], ['voiceover', 5]]);
+  assert.deepEqual(pressed.rebuild.map(i => [i.route, i.stage]), [['cast_turnaround', 1], ['board_frame', 3], ['clip', 4], ['voiceover', 5]]);
   assert.equal(pressed.rebuild_wave.state, 'approved');
   assert.equal(pressed.rebuild_wave.estimate_credits, pressed.estimate_credits);
   const wave = await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: pressed.rebuild_wave.wave_id });

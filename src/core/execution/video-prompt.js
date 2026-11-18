@@ -22,11 +22,11 @@ export const AUDIT_BOARD_SLICES_INSTRUCTIONS = [
   '4. Return JSON only: {"repaired_slices":[...],"entry_state":"...","exit_state":"...","issues":["..."]}.',
 ].join('\n');
 
-// { version: 'v2', text }; the version is env VIDEO_PROMPT_PRESET, else the highest vN.md in the folder.
+// { version: 'v2', text }; a leading vault index header (--- ... ---) is not prompt text and is stripped; the version is env VIDEO_PROMPT_PRESET, else the highest vN.md in the folder.
 export function loadVideoPromptPreset(version = process.env.VIDEO_PROMPT_PRESET || null) {
   version ||= readdirSync(DIR).map(f => /^v(\d+)\.md$/.exec(f)?.[1]).filter(Boolean).map(Number).sort((a, b) => b - a).map(n => 'v' + n)[0];
   if (!/^v\d+$/.test(version ?? '')) throw fail('video_prompt_preset_unknown', 500, { version });
-  return { version, text: readFileSync(new URL(version + '.md', DIR), 'utf8').replace(/\r\n/g, '\n').trim() };
+  return { version, text: readFileSync(new URL(version + '.md', DIR), 'utf8').replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').trim() };
 }
 
 const textOf = data => (data?.output ?? []).filter(o => o?.type === 'message').flatMap(o => o.content ?? []).filter(c => c?.type === 'output_text').map(c => c.text).join('\n');
