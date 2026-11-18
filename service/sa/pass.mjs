@@ -23,8 +23,11 @@ import { runEvents } from './runs.mjs';
 
 // leading <!-- ... --> lines are audit notes for people (e.g. NOT USED by the Studio pipeline); never part of the prompt text
 const stripNotes = t => t.replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');
-const prompt = name => stripNotes(readFileSync(new URL(`../../skill/prompts/${name}.md`, import.meta.url), 'utf8').trim());
-const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8').trim();
+// the vault index adds a leading '---' permalink/title block to every Markdown file; it is metadata, never prompt text
+const stripFrontMatter = t => t.replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)\s*/, '');
+const readText = rel => stripFrontMatter(readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/^﻿/, '')).trim();
+const prompt = name => stripNotes(readText(`../../skill/prompts/${name}.md`));
+const loop = readText('../../skill/LOOP.md');
 const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
 export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
 export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 4);   // 4 time points per window (D-parallel)
