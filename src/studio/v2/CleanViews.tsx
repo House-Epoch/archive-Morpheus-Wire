@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { EmptyRecovery } from '../../design';
+import { Action, EmptyRecovery, StatusBadge } from '../../design';
 import type { ProjectDestination } from './resolveProjectLocation.mjs';
 import type { PatchTimePointPayload } from './TimeAnchorControls';
 import type { SpatialStateV2, V2ProjectOverview } from './v2Api';
@@ -92,8 +92,8 @@ export function OverviewView({ projectName, data, outputs, onGo, onSelectOutput,
             <strong>{nextMeta.title}</strong>
           </div>
           <div className="mw-row">
-            {onAsk ? <button type="button" className="splash-button" onClick={() => onAsk(nextMeta.ask)}>Ask Morpheus to do it</button> : null}
-            <button type="button" className="cc-btn-quiet" onClick={() => onGo(nextMeta.tab)}>Open</button>
+            {onAsk ? <Action variant="primary" onClick={() => onAsk(nextMeta.ask)}>Ask Morpheus to do it</Action> : null}
+            <Action variant="secondary" onClick={() => onGo(nextMeta.tab)}>Open</Action>
           </div>
         </div>
       ) : steps.length && steps.every(s => s.status === 'completed') ? (
@@ -110,7 +110,7 @@ export function OverviewView({ projectName, data, outputs, onGo, onSelectOutput,
                   <span className="mw-dot" aria-hidden="true" />
                   <span className="mw-step-title">{m.title}</span>
                   <span className="mw-step-state" data-testid={'harness-status-' + s.step_id}>
-                    {s.status === 'completed' ? 'Done' : s.status === 'ready' ? 'Ready' : m.waiting}
+                    {s.status === 'completed' ? <StatusBadge tone="mint" label="Done" /> : s.status === 'ready' ? <StatusBadge tone="cyan" label="Ready" /> : m.waiting}
                   </span>
                 </button>
               </li>
@@ -358,7 +358,7 @@ export function PrevisView({ sceneId, story, spatial, selectedTpId, onSelectTp, 
           <div className="mw-presets">
             {CAMERA_PRESETS.map(p => <button key={p.label} type="button" className="mw-chip" onClick={() => setDirection(p.text)}>{p.label}</button>)}
           </div>
-          <button type="submit" className="splash-button" disabled={!onAsk || !direction.trim()} data-testid="previs-direct-send">Send to Morpheus</button>
+          <Action variant="primary" type="submit" disabled={!onAsk || !direction.trim()} data-testid="previs-direct-send">Send to Morpheus</Action>
         </div>
       </form>
 
@@ -386,14 +386,14 @@ export function PrevisView({ sceneId, story, spatial, selectedTpId, onSelectTp, 
             <XYZFields label="Stand-in" value={standIn} onChange={setStandIn} testId="previs-standin-xyz" />
           </div>
           <div className="mw-row">
-            <button type="button" className="cc-btn-quiet" disabled={!hasScene || (!cam && !who) || busyAction === 'spatial-patch'} data-testid="previs-apply-positions"
+            <Action variant="secondary" disabled={!hasScene || (!cam && !who) || busyAction === 'spatial-patch'} data-testid="previs-apply-positions"
               onClick={() => void run(() => onPatchScene({ ...(cam ? { cameraPosition: cam } : {}), ...(who ? { standInPosition: who } : {}) }), 'Positions applied')}>
               Apply positions
-            </button>
-            <button type="button" className="cc-btn-quiet" disabled={!hasScene || busyAction === 'spatial-render'}
+            </Action>
+            <Action variant="secondary" disabled={!hasScene || busyAction === 'spatial-render'}
               onClick={() => void run(onRenderCaptures, 'Previs rendered')}>
               {busyAction === 'spatial-render' ? 'Rendering…' : 'Render previs'}
-            </button>
+            </Action>
           </div>
           {!hasScene ? <p className="mw-muted">Needs a staged scene</p> : null}
         </div>
@@ -407,10 +407,10 @@ export function PrevisView({ sceneId, story, spatial, selectedTpId, onSelectTp, 
               <textarea className="mw-code" rows={10} spellCheck={false} value={sceneText} aria-label="Scene description in SpatialLang" data-testid="previs-scene-text"
                 onChange={e => setSceneText(e.target.value)} />
               <div className="mw-row">
-                <button type="button" className="cc-btn-quiet" disabled={sceneText === spatial?.scene_jsx || busyAction === 'spatial-patch'}
+                <Action variant="secondary" disabled={sceneText === spatial?.scene_jsx || busyAction === 'spatial-patch'}
                   onClick={() => void run(() => onPatchScene({ ops: [{ op: 'patch_scene_jsx', sceneId: spatial?.scene_id || 'shot_1', jsx: sceneText }] }), 'Scene updated')}>
                   Save scene text
-                </button>
+                </Action>
                 <button type="button" className="mw-link" disabled={sceneText === spatial?.scene_jsx} onClick={() => setSceneText(spatial?.scene_jsx ?? '')}>Undo edits</button>
               </div>
             </>
@@ -463,7 +463,7 @@ export function ShotsView({ data, outputName, onAsk }: { data: V2ProjectOverview
             <li key={b.tp_id} className="mw-beat" data-testid={'shot-row-' + b.tp_id}>
               <div className="mw-beat-head">
                 <span className="mw-beat-name"><span className="mw-beat-n">{b.ordinal + 1}</span>{b.label || `Beat ${b.ordinal + 1}`}</span>
-                <span className={p ? 'mw-ok' : 'mw-muted'}>{p ? 'Prepared' : 'Not prepared'} · {secs(b.duration_seconds)}</span>
+                <span className="mw-row"><StatusBadge tone={p ? 'mint' : 'muted'} label={p ? 'Prepared' : 'Not prepared'} /><span className="mw-muted">{secs(b.duration_seconds)}</span></span>
               </div>
               {p?.seven_parts?.camera ? <p className="mw-beat-action">Camera: {p.seven_parts.camera}</p> : b.action_summary ? <p className="mw-beat-action">{b.action_summary}</p> : null}
               {onAsk ? <div className="mw-beat-tools"><button type="button" className="mw-link" onClick={() => onAsk(`Prepare the shot for beat ${b.ordinal + 1} “${b.label || 'untitled'}”${forOutput} and show it to me.`)}>{p ? 'Redo this shot' : 'Prepare this shot'}</button></div> : null}
@@ -644,9 +644,9 @@ export function TimelineView({ story, outputs, outputWorkspaceId, plans, selecte
             })}
           </ol>
           <div className="mw-row">
-            <button type="button" className="splash-button" disabled={!dirty || !onSavePlan || state === 'saving'} onClick={() => void save()} data-testid="timeline-save">
+            <Action variant="primary" disabled={!dirty || !onSavePlan || state === 'saving'} onClick={() => void save()} data-testid="timeline-save">
               {state === 'saving' ? 'Saving…' : 'Save order'}
-            </button>
+            </Action>
             <button type="button" className="mw-link" disabled={!dirty} onClick={() => { setState('idle'); setOrder(saved); }}>Reset</button>
             {state === 'saved' ? <span className="mw-ok" role="status">Order saved</span>
               : state === 'conflict' ? <span className="splash-error" role="alert">Changed elsewhere. Reset and try again.</span>

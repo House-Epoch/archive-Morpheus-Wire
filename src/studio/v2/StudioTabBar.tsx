@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { TabList } from '../../design';
 import type { ProjectDestination } from './resolveProjectLocation.mjs';
 import type { InvolvementMode, ProjectLocationAction } from './projectLocationState.mjs';
 import './clean.css';
@@ -31,7 +32,6 @@ type Props = {
 
 export function StudioTabBar({ destination, activityOpen, detailsOpen, vaultOpen, onToggleVault, dispatch }: Props) {
   const active = tabOf(destination);
-  const row = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -44,27 +44,11 @@ export function StudioTabBar({ destination, activityOpen, detailsOpen, vaultOpen
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [menu]);
   const go = (id: ProjectDestination) => dispatch({ type: 'SELECT_DESTINATION', destination: id });
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = STUDIO_TABS.findIndex(t => t.id === active);
-    const next = e.key === 'ArrowRight' ? (i + 1) % STUDIO_TABS.length : e.key === 'ArrowLeft' ? (i - 1 + STUDIO_TABS.length) % STUDIO_TABS.length
-      : e.key === 'Home' ? 0 : e.key === 'End' ? STUDIO_TABS.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    go(STUDIO_TABS[next].id);
-    row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-  };
   return (
     <header className="mw-tabbar" data-testid="v2-ia-bar">
       <nav className="mw-tabnav" aria-label="Project destinations">
-        <div ref={row} className="st-tabs mw-tabs" role="tablist" aria-label="Project destinations" onKeyDown={onKeyDown}>
-          {STUDIO_TABS.map(t => (
-            <button key={t.id} type="button" role="tab" id={'dest-tab-' + t.id} data-testid={'dest-tab-' + t.id}
-              aria-selected={active === t.id} aria-controls="mw-view" tabIndex={active === t.id ? 0 : -1}
-              onClick={() => go(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <TabList items={STUDIO_TABS} value={active} onChange={go} prefix="dest-tab-" testIdPrefix="dest-tab-" label="Project destinations"
+          className="st-tabs mw-tabs" controls={() => 'mw-view'} />
       </nav>
       <div className="mw-bar-tools">
         <button type="button" className={'mw-disclose' + (activityOpen ? ' is-on' : '')} aria-expanded={activityOpen} aria-controls="mw-activity"

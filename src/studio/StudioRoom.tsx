@@ -15,6 +15,7 @@ import {
   projectLocationReducer,
 } from './v2/projectLocationState.mjs';
 import { InvolvementControl, StudioTabBar, tabOf } from './v2/StudioTabBar';
+import { toGraphThemeAdapter } from '../design/foundations/adapters.mjs';
 import { ContextBar, LensBar } from './v2/ContextBar';
 import { Disclosures } from './v2/CleanViews';
 import { OutputStrip } from './v2/OutputStrip';
@@ -190,7 +191,10 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
       const [lo, hi] = built.windowRange();
       setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
     };
+    // The Studio look through the explicit theme bridge (PLAN-022 T-17): DOM variables and Pixi colors and fonts. Reduced motion
+    // follows the OS preference, which the navigator watches itself.
     const nav = built = new Navigator(box.current, {
+      theme: toGraphThemeAdapter('studio'),
       onWindow: readWindow,
       onViewChange: () => {
         readWindow();
