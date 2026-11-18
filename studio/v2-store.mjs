@@ -327,7 +327,7 @@ export function buildVideoQualityTable(durationSeconds = 5, selectedResolution =
 
 export function createV2CompositionStore({
   dataDir, pgSql = null, env = process.env, higgsfieldPortFactory = null, localVault = false,
-  storyOwner = null, sourceStorage = null, publicStoryPort = null, workspaceViews = null,
+  storyOwner = null, sourceStorage = null, publicStoryPort = null, workspaceViews = null, projectJoin = null,
   spatialAssetResolver = null, spatialOwner = null, spatialContext = null, diagnosticSpatialStore = false, mediaAssets = null, mediaContext = null, mediaEffectGateway = null, mediaExecution = null,
 }) {
   const rootDir = path.join(dataDir, 'v2-store');
@@ -514,11 +514,13 @@ export function createV2CompositionStore({
     return out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   }
 
-  async function createProject(name, ownerAuthId) {
+  async function createProject(name, ownerAuthId, userId = null) {
     const cleanName = String(name ?? '').trim() || 'Untitled project';
     const id = 'project_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
     const proj = createEmptyProjectState(id, cleanName);
     if (workspaceViews) await storyOwner.createProject({projectId:id,ownerAuthId,title:cleanName});
+    // A new project joins its owner domains: the Media route and fence, and the Spatial fence (studio/project-join.mjs).
+    if (projectJoin && workspaceViews && ownerAuthId) await projectJoin.join({ projectId: id, ownerAuthId, userId });
     await saveProject(proj);
     return proj;
   }

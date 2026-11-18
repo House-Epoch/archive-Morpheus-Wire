@@ -2,37 +2,37 @@
   {
     "name": "@morpheus/contracts",
     "version": "1.0.0",
-    "file": "morpheus-contracts-1.0.0-063eeb5705c91bb8.tgz",
-    "sha256": "063eeb5705c91bb8d73772039ba579e1025bfc954cbda390a5b9eb1a737f423d"
+    "file": "morpheus-contracts-1.0.0-e795dadd4a83722e.tgz",
+    "sha256": "e795dadd4a83722e204ff43641ef5426cecd750c9f2599158e29c7bcc8243888"
   },
   {
     "name": "@morpheus/skills",
-    "version": "1.0.2",
-    "file": "morpheus-skills-1.0.2-4ef7117f8767a745.tgz",
-    "sha256": "4ef7117f8767a74516e338bc5784bdd55529ee9a70c081a16dd0b631e98c81b0"
+    "version": "1.1.0",
+    "file": "morpheus-skills-1.1.0-3fdb0af2eb142f3d.tgz",
+    "sha256": "3fdb0af2eb142f3d8c15d5fbb79af73d3ed15da20489696011c9878df786f410"
   },
   {
     "name": "@morpheus/runtime",
     "version": "1.0.0",
-    "file": "morpheus-runtime-1.0.0-d1985c1eb67cf0f5.tgz",
-    "sha256": "d1985c1eb67cf0f536485a8d0dc56fe12cca050cfa9d6caa5cd73ce8d9a8e653"
+    "file": "morpheus-runtime-1.0.0-ca0d0a53ab4068e7.tgz",
+    "sha256": "ca0d0a53ab4068e79532af5881fc2d8b4f2d0f6fcead80afb565afb04cb6afcc"
   },
   {
     "name": "@morpheus/media",
     "version": "2.0.0",
-    "file": "morpheus-media-2.0.0-fb3ef76b4f57bfcd.tgz",
-    "sha256": "fb3ef76b4f57bfcd2d07200d14d95760e41c2e5ce71a4eb5d71354408bd7505a"
+    "file": "morpheus-media-2.0.0-7af451cba2da6551.tgz",
+    "sha256": "7af451cba2da6551ce8628341ce0d785ae34be8d60e85f9cff3864d5eeb0a81d"
   },
   {
     "name": "@storyatom/story-atom",
     "version": "0.1.0",
-    "file": "storyatom-story-atom-0.1.0-1d1f2a547d7b8e35.tgz",
-    "sha256": "1d1f2a547d7b8e3570d32f26fa6a6843a4efa5172704d0d030ada2070a01ce88"
+    "file": "storyatom-story-atom-0.1.0-3b58777ef5fd95d2.tgz",
+    "sha256": "3b58777ef5fd95d23c4984ded9a151ee70db6c0104d07e09084f77655a286dfa"
   },
   {
     "name": "@spatiallang/engine",
     "version": "0.2.2",
-    "file": "spatiallang-engine-0.2.2-c6827d2521cbfdb6.tgz",
-    "sha256": "c6827d2521cbfdb6a5b71998953f5afc856f317f2206a652f932e217836c5c3c"
+    "file": "spatiallang-engine-0.2.2-49737da57b894bf9.tgz",
+    "sha256": "49737da57b894bf90ff7641e9d8f0eb9e99a432fbf54af15ca7f987f4b246459"
   }
 ]
