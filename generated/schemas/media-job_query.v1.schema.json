@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-job_query.v1.schema.json",
+  "title": "media.job_query/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.job_query/1"
+    },
+    "jobId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "submissionRequestId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contract"
+  ],
+  "if": {
+    "required": [
+      "jobId"
+    ]
+  },
+  "then": {
+    "not": {
+      "required": [
+        "submissionRequestId"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "submissionRequestId"
+    ]
+  }
+}

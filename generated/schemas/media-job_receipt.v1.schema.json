@@ -9,6 +9,39 @@
       "type": "string",
       "const": "media.job_receipt/1"
     },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "packetId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "requestDigestSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "reviewStatus": {
+      "type": "string",
+      "enum": [
+        "not_run",
+        "flagged"
+      ]
+    },
+    "diagnosticCode": {
+      "type": "string",
+      "minLength": 1
+    },
+    "audioAnchorStatus": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "out_of_date",
+        "collected_unlinked"
+      ]
+    },
     "jobId": {
       "type": "string",
       "minLength": 1
@@ -34,8 +67,14 @@
     "status": {
       "type": "string",
       "enum": [
+        "queued",
+        "running",
         "submitted",
         "dispatch_uncertain",
+        "needs_check",
+        "blocked",
+        "retry_queued",
+        "collected_unlinked",
         "completed",
         "failed",
         "gave_up"

@@ -1,5 +1,5 @@
 /**
- * Single Source of Truth for all 64 Morpheus Wire v2 versioned contract namespaces.
+ * Single source of truth for Morpheus Wire v2 versioned contract namespaces.
  * Every schema uses JSON Schema 2020-12 with `additionalProperties: false` (closed schemas).
  */
 
@@ -96,6 +96,7 @@ const TIME_POINT_SCHEMA_BODY = {
     audio_anchor_asset_id: { type: ['string', 'null'], minLength: 1 },
     duration_range: {
       type: 'array',
+      minItems: 2,
       prefixItems: [POSITIVE_FLOAT, POSITIVE_FLOAT],
       items: false,
     },
@@ -107,6 +108,22 @@ const TIME_POINT_SCHEMA_BODY = {
     present_entity_ids: { type: 'array', items: ENTITY_ULID_TYPE },
     mentioned_entity_ids: { type: 'array', items: ENTITY_ULID_TYPE },
     action_summary: { type: 'string' },
+    relationships: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          subject_entity_id: { type: ['string', 'null'], pattern: ENTITY_ULID_TYPE.pattern },
+          predicate: NON_EMPTY_STRING,
+          object_entity_id: { type: ['string', 'null'], pattern: ENTITY_ULID_TYPE.pattern },
+          temporal_scope: NON_EMPTY_STRING,
+          uncertainty: { type: ['string', 'null'] },
+          evidence_tps: { type: 'array', minItems: 1, items: TP_ID_TYPE },
+        },
+        required: ['subject_entity_id', 'predicate', 'object_entity_id', 'temporal_scope', 'uncertainty', 'evidence_tps'],
+      },
+    },
     dialogue: {
       type: 'array',
       items: {
@@ -354,6 +371,9 @@ export const CONTRACT_DEFINITIONS = [
   makeContract('runtime.tool_descriptor/1', 'morpheus-runtime', 'static', {
     properties: {
       toolName: NON_EMPTY_STRING,
+      description: NON_EMPTY_STRING,
+      aliasOf: NON_EMPTY_STRING,
+      deprecated: { type: 'boolean' },
       version: NON_EMPTY_STRING,
       effectClass: { type: 'string', enum: ['read', 'write_domain', 'external_effect'] },
       inputSchemaRef: NON_EMPTY_STRING,
@@ -902,6 +922,8 @@ export const CONTRACT_DEFINITIONS = [
 
   makeContract('media.shot_packet/1', 'morpheus-media', 'derived', {
     properties: {
+      packetId: NON_EMPTY_STRING,
+      packetDigest: SHA256_TYPE,
       projectId: NON_EMPTY_STRING,
       outputWorkspaceId: NON_EMPTY_STRING,
       shotId: NON_EMPTY_STRING,
@@ -1001,6 +1023,61 @@ export const CONTRACT_DEFINITIONS = [
     required: ['projectId', 'outputWorkspaceId', 'medium', 'presentationPlanRevision', 'fpsNumerator', 'fpsDenominator', 'tracks'],
   }, { supportsDualSchema: true }),
 
+  makeContract('media.submit_prepared/1', 'morpheus-media', 'command', {
+    properties: {
+      packetId: NON_EMPTY_STRING,
+      packetDigest: SHA256_TYPE,
+      kind: { type: 'string', enum: ['image', 'video', 'storyboard', 'comic_page'] },
+      connectionProvider: { type: 'string', enum: ['higgsfield_api_key', 'higgsfield_connector'] },
+      approvalToken: NON_EMPTY_STRING,
+      retry: { type: 'boolean' },
+      submissionRequestId: NON_EMPTY_STRING,
+    },
+    required: ['packetId', 'packetDigest', 'kind'],
+    if: { properties: { retry: { const: true } }, required: ['retry'] },
+    then: { required: ['submissionRequestId'] },
+    else: { not: { required: ['submissionRequestId'] } },
+  }),
+
+  makeContract('media.job_query/1', 'morpheus-media', 'command', {
+    properties: { jobId: NON_EMPTY_STRING, submissionRequestId: NON_EMPTY_STRING },
+    if: { required: ['jobId'] },
+    then: { not: { required: ['submissionRequestId'] } },
+    else: { required: ['submissionRequestId'] },
+  }),
+
+  makeContract('media.audio_first/1', 'morpheus-media', 'command', {
+    properties: {
+      sourceId: NON_EMPTY_STRING, tpId: TP_ID_TYPE, expectedRevision: {type:'integer',minimum:1},
+      voiceId: NON_EMPTY_STRING, voiceType: {type:'string',enum:['preset','element']},
+      retry: {type:'boolean'}, submissionRequestId: NON_EMPTY_STRING,
+    },
+    required:['sourceId','tpId','expectedRevision','voiceId','voiceType'],
+    if:{properties:{retry:{const:true}},required:['retry']},
+    then:{required:['submissionRequestId']},else:{not:{required:['submissionRequestId']}},
+  }),
+
+  makeContract('media.supplied_audio/1', 'morpheus-media', 'command', {
+    properties: {
+      sourceId:NON_EMPTY_STRING,tpId:TP_ID_TYPE,expectedRevision:{type:'integer',minimum:1},
+      source:{oneOf:[
+        {type:'object',additionalProperties:false,properties:{kind:{const:'upload'},scope:{type:'string',enum:['per_time_point','whole_track']},fileName:NON_EMPTY_STRING,sha256:SHA256_TYPE,contentBase64:{type:'string',minLength:4,maxLength:29360128,pattern:'^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'}},required:['kind','scope','fileName','sha256','contentBase64']},
+        {type:'object',additionalProperties:false,properties:{kind:{const:'stored_asset'},scope:{type:'string',enum:['per_time_point','whole_track']},assetId:NON_EMPTY_STRING,sha256:SHA256_TYPE},required:['kind','scope','assetId','sha256']},
+      ]},
+      span:{type:'object',additionalProperties:false,properties:{startSeconds:{type:'number',minimum:0},endSeconds:POSITIVE_FLOAT},required:['startSeconds','endSeconds']},
+    },required:['sourceId','tpId','expectedRevision','source'],
+  }),
+
+  makeContract('media.audio_anchor_receipt/1', 'morpheus-media', 'operational', {
+    properties:{
+      requestId:NON_EMPTY_STRING,sourceId:NON_EMPTY_STRING,tpId:TP_ID_TYPE,timePointRevision:{type:'integer',minimum:1},
+      status:{const:'applied'},anchorMode:{const:'supplied_audio'},scope:{const:'per_time_point'},
+      inputKind:{type:'string',enum:['upload','stored_asset']},assetId:NON_EMPTY_STRING,sha256:SHA256_TYPE,
+      measurementRevision:SHA256_TYPE,startSeconds:{const:0},endSeconds:POSITIVE_FLOAT,durationSeconds:POSITIVE_FLOAT,
+      measurementKind:{const:'container_probe'},evidenceScope:{const:'local_file'},reviewStatus:{const:'not_run'},
+    },required:['requestId','sourceId','tpId','timePointRevision','status','anchorMode','scope','inputKind','assetId','sha256','measurementRevision','startSeconds','endSeconds','durationSeconds','measurementKind','evidenceScope','reviewStatus'],
+  }),
+
   makeContract('media.prepared_job/1', 'morpheus-media', 'operational', {
     properties: {
       jobId: NON_EMPTY_STRING,
@@ -1017,11 +1094,17 @@ export const CONTRACT_DEFINITIONS = [
 
   makeContract('media.job_receipt/1', 'morpheus-media', 'operational', {
     properties: {
+      requestId: NON_EMPTY_STRING,
+      packetId: { type: ['string', 'null'] },
+      requestDigestSha256: SHA256_TYPE,
+      reviewStatus: { type: 'string', enum: ['not_run', 'flagged'] },
+      diagnosticCode: NON_EMPTY_STRING,
+      audioAnchorStatus:{type:'string',enum:['applied','out_of_date','collected_unlinked']},
       jobId: NON_EMPTY_STRING,
       provider: { type: 'string', const: 'higgsfield' },
       modelId: { type: 'string', enum: HIGGSFIELD_MODEL_ENUM },
       providerJobId: { type: ['string', 'null'] },
-      status: { type: 'string', enum: ['submitted', 'dispatch_uncertain', 'completed', 'failed', 'gave_up'] },
+      status: { type: 'string', enum: ['queued', 'running', 'submitted', 'dispatch_uncertain', 'needs_check', 'blocked', 'retry_queued', 'collected_unlinked', 'completed', 'failed', 'gave_up'] },
       outputAssetId: { type: ['string', 'null'] },
     },
     required: ['jobId', 'provider', 'modelId', 'status'],

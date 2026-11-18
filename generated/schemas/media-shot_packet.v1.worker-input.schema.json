@@ -9,6 +9,14 @@
       "type": "string",
       "const": "media.shot_packet/1"
     },
+    "packetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "packetDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "projectId": {
       "type": "string",
       "minLength": 1

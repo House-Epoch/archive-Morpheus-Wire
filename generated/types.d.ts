@@ -45,6 +45,11 @@ export type ContractId =
   | "media.reference_manifest/1"
   | "media.shot_packet/1"
   | "media.assembly_recipe/1"
+  | "media.submit_prepared/1"
+  | "media.job_query/1"
+  | "media.audio_first/1"
+  | "media.supplied_audio/1"
+  | "media.audio_anchor_receipt/1"
   | "media.prepared_job/1"
   | "media.job_receipt/1"
   | "media.retry_episode/1"
@@ -205,6 +210,9 @@ export type RuntimeFailureReportV1 = {
 export type RuntimeToolDescriptorV1 = {
   contract: "runtime.tool_descriptor/1";
   toolName: string;
+  description?: string;
+  aliasOf?: string;
+  deprecated?: boolean;
   version: string;
   effectClass: "read" | "write_domain" | "external_effect";
   inputSchemaRef: string;
@@ -644,6 +652,14 @@ export type StoryTimePointV1 = {
   present_entity_ids: string[];
   mentioned_entity_ids: string[];
   action_summary: string;
+  relationships?: Array<{
+    subject_entity_id: string | null;
+    predicate: string;
+    object_entity_id: string | null;
+    temporal_scope: string;
+    uncertainty: string | null;
+    evidence_tps: string[];
+  }>;
   dialogue: Array<{
     utterance_ref: string;
     utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -675,6 +691,14 @@ export type StoryTimePointV1WorkerInput = {
   present_entity_ids: string[];
   mentioned_entity_ids: string[];
   action_summary: string;
+  relationships?: Array<{
+    subject_entity_id: string | null;
+    predicate: string;
+    object_entity_id: string | null;
+    temporal_scope: string;
+    uncertainty: string | null;
+    evidence_tps: string[];
+  }>;
   dialogue: Array<{
     utterance_ref: string;
     utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -705,6 +729,14 @@ export type StoryTimePointV1Stored = {
   present_entity_ids: string[];
   mentioned_entity_ids: string[];
   action_summary: string;
+  relationships?: Array<{
+    subject_entity_id: string | null;
+    predicate: string;
+    object_entity_id: string | null;
+    temporal_scope: string;
+    uncertainty: string | null;
+    evidence_tps: string[];
+  }>;
   dialogue: Array<{
     utterance_ref: string;
     utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -746,6 +778,14 @@ export type StoryTimeGraphBatchV1 = {
     present_entity_ids: string[];
     mentioned_entity_ids: string[];
     action_summary: string;
+    relationships?: Array<{
+      subject_entity_id: string | null;
+      predicate: string;
+      object_entity_id: string | null;
+      temporal_scope: string;
+      uncertainty: string | null;
+      evidence_tps: string[];
+    }>;
     dialogue: Array<{
       utterance_ref: string;
       utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -790,6 +830,14 @@ export type StoryTimeGraphBatchV1WorkerInput = {
     present_entity_ids: string[];
     mentioned_entity_ids: string[];
     action_summary: string;
+    relationships?: Array<{
+      subject_entity_id: string | null;
+      predicate: string;
+      object_entity_id: string | null;
+      temporal_scope: string;
+      uncertainty: string | null;
+      evidence_tps: string[];
+    }>;
     dialogue: Array<{
       utterance_ref: string;
       utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -833,6 +881,14 @@ export type StoryTimeGraphBatchV1Stored = {
     present_entity_ids: string[];
     mentioned_entity_ids: string[];
     action_summary: string;
+    relationships?: Array<{
+      subject_entity_id: string | null;
+      predicate: string;
+      object_entity_id: string | null;
+      temporal_scope: string;
+      uncertainty: string | null;
+      evidence_tps: string[];
+    }>;
     dialogue: Array<{
       utterance_ref: string;
       utterance_boundary: "starts" | "continues" | "ends" | "complete" | "unknown";
@@ -1015,6 +1071,8 @@ export type MediaReferenceManifestV1Stored = {
 
 export type MediaShotPacketV1 = {
   contract: "media.shot_packet/1";
+  packetId?: string;
+  packetDigest?: string;
   projectId: string;
   outputWorkspaceId: string;
   shotId: string;
@@ -1042,6 +1100,8 @@ export type MediaShotPacketV1 = {
 
 export type MediaShotPacketV1WorkerInput = {
   contract: "media.shot_packet/1";
+  packetId?: string;
+  packetDigest?: string;
   projectId: string;
   outputWorkspaceId: string;
   shotId: string;
@@ -1068,6 +1128,8 @@ export type MediaShotPacketV1WorkerInput = {
 };
 export type MediaShotPacketV1Stored = {
   contract: "media.shot_packet/1";
+  packetId?: string;
+  packetDigest?: string;
   projectId: string;
   outputWorkspaceId: string;
   shotId: string;
@@ -1158,6 +1220,67 @@ export type MediaAssemblyRecipeV1Stored = {
   out_of_date: boolean;
 };
 
+export type MediaSubmitPreparedV1 = {
+  contract: "media.submit_prepared/1";
+  packetId: string;
+  packetDigest: string;
+  kind: "image" | "video" | "storyboard" | "comic_page";
+  connectionProvider?: "higgsfield_api_key" | "higgsfield_connector";
+  approvalToken?: string;
+  retry?: boolean;
+  submissionRequestId?: string;
+};
+
+export type MediaJobQueryV1 = {
+  contract: "media.job_query/1";
+  jobId?: string;
+  submissionRequestId?: string;
+};
+
+export type MediaAudioFirstV1 = {
+  contract: "media.audio_first/1";
+  sourceId: string;
+  tpId: string;
+  expectedRevision: number;
+  voiceId: string;
+  voiceType: "preset" | "element";
+  retry?: boolean;
+  submissionRequestId?: string;
+};
+
+export type MediaSuppliedAudioV1 = {
+  contract: "media.supplied_audio/1";
+  sourceId: string;
+  tpId: string;
+  expectedRevision: number;
+  source: unknown;
+  span?: {
+    startSeconds: number;
+    endSeconds: number;
+  };
+};
+
+export type MediaAudioAnchorReceiptV1 = {
+  contract: "media.audio_anchor_receipt/1";
+  requestId: string;
+  sourceId: string;
+  tpId: string;
+  timePointRevision: number;
+  status: "applied";
+  anchorMode: "supplied_audio";
+  scope: "per_time_point";
+  inputKind: "upload" | "stored_asset";
+  assetId: string;
+  sha256: string;
+  measurementRevision: string;
+  startSeconds: 0;
+  endSeconds: number;
+  durationSeconds: number;
+  measurementKind: "container_probe";
+  evidenceScope: "local_file";
+  reviewStatus: "not_run";
+};
+
 export type MediaPreparedJobV1 = {
   contract: "media.prepared_job/1";
   jobId: string;
@@ -1172,11 +1295,17 @@ export type MediaPreparedJobV1 = {
 
 export type MediaJobReceiptV1 = {
   contract: "media.job_receipt/1";
+  requestId?: string;
+  packetId?: string | null;
+  requestDigestSha256?: string;
+  reviewStatus?: "not_run" | "flagged";
+  diagnosticCode?: string;
+  audioAnchorStatus?: "applied" | "out_of_date" | "collected_unlinked";
   jobId: string;
   provider: "higgsfield";
   modelId: "nano_banana_2_1" | "seedance_2_5" | "text2speech_v2";
   providerJobId?: string | null;
-  status: "submitted" | "dispatch_uncertain" | "completed" | "failed" | "gave_up";
+  status: "queued" | "running" | "submitted" | "dispatch_uncertain" | "needs_check" | "blocked" | "retry_queued" | "collected_unlinked" | "completed" | "failed" | "gave_up";
   outputAssetId?: string | null;
 };
 
@@ -1607,6 +1736,11 @@ export type AnyMorpheusContract =
   | MediaReferenceManifestV1
   | MediaShotPacketV1
   | MediaAssemblyRecipeV1
+  | MediaSubmitPreparedV1
+  | MediaJobQueryV1
+  | MediaAudioFirstV1
+  | MediaSuppliedAudioV1
+  | MediaAudioAnchorReceiptV1
   | MediaPreparedJobV1
   | MediaJobReceiptV1
   | MediaRetryEpisodeV1

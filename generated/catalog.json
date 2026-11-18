@@ -2,7 +2,7 @@
   "package": "@morpheus/contracts",
   "version": "1.0.0",
   "goalVersion": 9,
-  "namespaceCount": 65,
+  "namespaceCount": 70,
   "modelRegistry": {
     "provider": "higgsfield",
     "retiredProviders": [
@@ -449,6 +449,46 @@
       "schemaFile": "generated/schemas/media-assembly_recipe.v1.schema.json",
       "workerInputSchemaFile": "generated/schemas/media-assembly_recipe.v1.worker-input.schema.json",
       "storedSchemaFile": "generated/schemas/media-assembly_recipe.v1.stored.schema.json"
+    },
+    {
+      "contractId": "media.submit_prepared/1",
+      "slug": "media-submit_prepared.v1",
+      "owner": "morpheus-media",
+      "mutability": "command",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-submit_prepared.v1.schema.json"
+    },
+    {
+      "contractId": "media.job_query/1",
+      "slug": "media-job_query.v1",
+      "owner": "morpheus-media",
+      "mutability": "command",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-job_query.v1.schema.json"
+    },
+    {
+      "contractId": "media.audio_first/1",
+      "slug": "media-audio_first.v1",
+      "owner": "morpheus-media",
+      "mutability": "command",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-audio_first.v1.schema.json"
+    },
+    {
+      "contractId": "media.supplied_audio/1",
+      "slug": "media-supplied_audio.v1",
+      "owner": "morpheus-media",
+      "mutability": "command",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-supplied_audio.v1.schema.json"
+    },
+    {
+      "contractId": "media.audio_anchor_receipt/1",
+      "slug": "media-audio_anchor_receipt.v1",
+      "owner": "morpheus-media",
+      "mutability": "operational",
+      "supportsDualSchema": false,
+      "schemaFile": "generated/schemas/media-audio_anchor_receipt.v1.schema.json"
     },
     {
       "contractId": "media.prepared_job/1",

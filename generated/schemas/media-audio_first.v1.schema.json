@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-audio_first.v1.schema.json",
+  "title": "media.audio_first/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.audio_first/1"
+    },
+    "sourceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tpId": {
+      "type": "string",
+      "pattern": "^tp_[0-9]{4,}$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "voiceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "voiceType": {
+      "type": "string",
+      "enum": [
+        "preset",
+        "element"
+      ]
+    },
+    "retry": {
+      "type": "boolean"
+    },
+    "submissionRequestId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contract",
+    "sourceId",
+    "tpId",
+    "expectedRevision",
+    "voiceId",
+    "voiceType"
+  ],
+  "if": {
+    "properties": {
+      "retry": {
+        "const": true
+      }
+    },
+    "required": [
+      "retry"
+    ]
+  },
+  "then": {
+    "required": [
+      "submissionRequestId"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "submissionRequestId"
+      ]
+    }
+  }
+}
