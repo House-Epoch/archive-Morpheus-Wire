@@ -9,6 +9,8 @@
     "./v2": "./src/v2/index.mjs",
     "./v2/media-store": "./src/v2/media-store.mjs",
     "./v2/asset-store": "./src/v2/asset-store.mjs",
+    "./v2/asset-registration": "./src/v2/asset-registration.mjs",
+    "./v2/execution": "./src/v2/execution.mjs",
     "./v2/higgsfield-port": "./src/v2/higgsfield-port.mjs",
     "./v2/queue-runner": "./src/v2/queue-runner.mjs",
     "./v2/references": "./src/v2/references/exif-and-stapling.mjs",
@@ -27,13 +29,12 @@
     "pretest": "npm run build",
     "test": "node --test --test-concurrency=4 tests/*.test.js",
     "test:v2": "node --test tests/v2-core.test.mjs",
-    "test:v2-all": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs"
+    "test:v2-all": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs tests/v2-higgsfield-wire.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.3",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@morpheus/contracts": "file:../morpheus-contracts",
-    "@morpheus/runtime": "file:../morpheus-runtime",
     "@supabase/supabase-js": "2.117.3",
     "express": "5.3.0",
     "postgres": "^4.1.1",
@@ -41,7 +42,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.10"
+    "@electric-sql/pglite": "0.5.10",
+    "@morpheus/runtime": "file:../morpheus-runtime"
   },
   "engines": {
     "node": ">=24 <27"

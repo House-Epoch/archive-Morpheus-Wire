@@ -19,15 +19,15 @@ export {
   createAssetStore,
 } from './asset-store.mjs';
 
+export { createAssetRegistrationPort } from './asset-registration.mjs';
+
 export {
   HIGGSFIELD_ENDPOINTS,
-  createVaultCredentialResolver,
   createHiggsfieldProviderPort,
 } from './higgsfield-port.mjs';
 
 export {
   DEFAULT_NEEDS_CHECK_THRESHOLD_MS,
-  createRuntimeTestCreditGuard,
   createQueueRunner,
 } from './queue-runner.mjs';
 
@@ -67,9 +67,14 @@ export {
   buildSevenPartShotPrompt,
   compileShotPacket,
   computeStyleDigest,
+  materializeShotRequest,
   normalizeShotMethod,
   organizeStyleEntitySets,
   resolveShotTimeAnchors,
   validateSevenPartShotPrompt,
   validateSpatialPrevisGrounding,
 } from './shot-packet/compiler.mjs';
+
+export { createMediaExecutionPort } from './execution.mjs';
+
+export {prepareLocalStoryFence, readStoryDispatchFence} from './local-story-fence.mjs';

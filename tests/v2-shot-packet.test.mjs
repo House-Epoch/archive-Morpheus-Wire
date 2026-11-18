@@ -42,6 +42,7 @@ import {
   buildSevenPartShotPrompt,
   compileShotPacket,
   computeStyleDigest,
+  materializeShotRequest,
   normalizeShotMethod,
   organizeStyleEntitySets,
   resolveShotTimeAnchors,
@@ -133,7 +134,7 @@ function makePassingSpatialCheckReport({ subjectInFramePct = 88, deadFrames = 0 
     passed: true,
     static: { passed: true },
     sampled_state: { passed: true },
-    rendered: { passed: true, subjectInFramePct, deadFrames },
+    rendered: { passed: true, hasEvidence: true, frameCount: 48, subjectInFramePct, deadFrames },
     subjectInFramePct,
     deadFrames,
   };
@@ -389,7 +390,10 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
       ],
     );
     assert.equal(compiledA.providerRequest.modelId, 'seedance_2_5');
-    assert.equal(compiledA.providerRequest.payload.duration, 6.2);
+    assert.equal(compiledA.providerRequest.payload.duration, 7);
+    assert.deepEqual(compiledA.dispatchManifest.timing, {
+      narrativeDurationSeconds: 6.2, providerDurationSeconds: 7, tailHoldSeconds: 0.8,
+    });
     assert.equal(compiledA.structuralValidation.passed, true);
     assert.equal(validateContract('media.shot_packet/1', compiledA.shotPacket).valid, true);
 
@@ -443,6 +447,7 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
           modelId,
           audio_anchor_asset_id: `tts_audio_${tp.tp_id}`,
           duration_seconds: 3.42,
+          sha256: sha256Hex('spoken cue fixture'),
           url: 'https://assets.local/tts_audio_tp_0010.mp3',
         };
       },
@@ -464,6 +469,23 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
     assert.deepEqual(compiledTts.providerRequest.payload.audio_references, [
       'https://assets.local/tts_audio_tp_0010.mp3',
     ]);
+    const request = compiledTts.dispatchManifest.video;
+    assert.equal(request.payload.duration, 4);
+    assert.match(request.payload.prompt, /@video1 is the spatial previs motion guide/);
+    assert.match(request.payload.prompt, /@image2 is the STYLE REFERENCE ONLY/);
+    assert.match(request.payload.prompt, /@audio1 is the timing anchor for 0s–3.42s/);
+    assert.match(request.payload.prompt, /After 3.42s, hold the final beat for 0.58s/);
+    const staged = await materializeShotRequest(request, (ref) => ({
+      value: `staged_${ref.assetId}`,
+      sha256: ref.derivativeSha256,
+    }));
+    assert.deepEqual(staged.payload.image_references, ['staged_loc_pier', 'staged_style_01']);
+    assert.deepEqual(staged.payload.video_references, ['staged_previs_01']);
+    assert.deepEqual(staged.payload.audio_references, ['staged_tts_audio_tp_0010']);
+    assert.equal(staged.payload.prompt, request.payload.prompt);
+    await assert.rejects(materializeShotRequest(request, () => ({
+      value: 'staged_wrong_revision', sha256: sha256Hex('different bytes'),
+    })), { code: 'shot_reference_digest_mismatch' });
 
     // supplied_audio lock without ttsSynthesize
     const compiledSupplied = await compileShotPacket({
@@ -602,7 +624,7 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
       ],
     });
     assert.equal(baselineOk.providerRequest.modelId, 'nano_banana_2_1');
-    assert.equal(baselineOk.providerRequest.payload.resolution, '4K');
+    assert.equal(baselineOk.providerRequest.payload.resolution, '4k');
 
     // Altered state MUST carry state_reference — zero fallback to character_sheet!
     await assert.rejects(
@@ -713,7 +735,7 @@ describe('v2 ShotPacket Compiler (T29, T46 Structural)', () => {
 
     assert.equal(comicRes.providerRequest.modelId, 'nano_banana_2_1');
     assert.equal(comicRes.providerRequest.payload.aspect_ratio, '2:3');
-    assert.equal(comicRes.providerRequest.payload.resolution, '4K');
+    assert.equal(comicRes.providerRequest.payload.resolution, '4k');
     assert.equal(comicRes.comicPageSpec.aspectRatio, '2:3');
     assert.equal(comicRes.comicPageSpec.panels.length, 2);
     assert.equal(comicRes.comicPageSpec.balloons.length, 2);
@@ -924,6 +946,16 @@ describe('v2 Phase 2 Verbatim Banners, MP4 Stamper, Presets, 7-Part Shot & Hard 
 
   it('enforces HARD pre-video & storyboard 3D gate (missing_spatial_previs_grounding) with remediation hints', async () => {
     const baseTps = [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 3.0, action_summary: 'Maya enters.' }];
+
+    assert.throws(() => validateSpatialPrevisGrounding({
+      medium: 'film_cut', method: 'previs_video_guided',
+      spatialCheckReport: {
+        static: { passed: true },
+        sampled_state: { passed: true },
+        rendered: { passed: true, subjectInFramePct: 100, deadFrames: 0 },
+      },
+      references: [{ role: 'location_reference', actorFree: true }, { role: 'previs_video' }],
+    }), (error) => error.detail.missing.includes('spatial_check_rendered_evidence_missing'));
 
     // Video missing spatialCheckReport, actor-free location_reference, and previs_video -> REJECT
     await assert.rejects(

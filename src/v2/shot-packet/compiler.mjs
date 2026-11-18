@@ -16,7 +16,7 @@ import {
   validateStructural,
 } from '@morpheus/contracts';
 
-export const PROMPT_COMPILER_VERSION = 'shot-packet-compiler/2.1.0';
+export const PROMPT_COMPILER_VERSION = 'shot-packet-compiler/2.2.0';
 export const ALLOWED_MEDIUMS = Object.freeze([
   'film_cut',
   'trailer',
@@ -311,6 +311,7 @@ export async function resolveShotTimeAnchors({
         audio_anchor_asset_id: assetId,
         asset_id: assetId,
         url: supplied?.url ?? null,
+        sha256: supplied?.sha256 ?? tp.audio_anchor_sha256 ?? null,
         duration_seconds: duration,
         source_mode: 'supplied_audio',
       });
@@ -379,6 +380,7 @@ export async function resolveShotTimeAnchors({
       audio_anchor_asset_id: assetId,
       asset_id: assetId,
       url: anchor?.url ?? null,
+      sha256: anchor?.sha256 ?? tp.audio_anchor_sha256 ?? null,
       duration_seconds: duration,
       source_mode: 'audio_first_tts',
       tts_model_id: ttsSpec.modelId,
@@ -818,34 +820,27 @@ function normalizeCheckReport(report) {
 
   const staticPassed = Boolean(
     staticStage?.passed === true ||
-      staticStage?.result === 'passed' ||
-      (report.summary?.allRequiredPassed === true && !staticStage),
+      staticStage?.result === 'passed',
   );
   const sampledPassed = Boolean(
     sampledStage?.passed === true ||
-      sampledStage?.result === 'passed' ||
-      (report.summary?.allRequiredPassed === true && !sampledStage),
+      sampledStage?.result === 'passed',
   );
   const renderedStageOk = Boolean(
     renderedStage?.passed === true ||
-      renderedStage?.result === 'passed' ||
-      (report.summary?.allRequiredPassed === true && !renderedStage),
+      renderedStage?.result === 'passed',
   );
 
-  const subjectInFramePct = Number(
-    renderedStage?.subjectInFramePct ??
-      renderedStage?.measuredValue ??
-      report.subjectInFramePct ??
-      (renderedStageOk ? 100 : 0),
-  );
-  const deadFrames = Number(
-    renderedStage?.deadFrames ??
-      report.deadFrames ??
-      (renderedStageOk ? 0 : 1),
-  );
+  const hasRenderedEvidence =
+    renderedStage?.hasEvidence === true &&
+    Number.isInteger(renderedStage.frameCount) &&
+    renderedStage.frameCount > 0;
+  const subjectInFramePct = renderedStage?.subjectInFramePct ?? null;
+  const deadFrames = renderedStage?.deadFrames ?? null;
 
   const renderedPassed =
     renderedStageOk &&
+    hasRenderedEvidence &&
     Number.isFinite(subjectInFramePct) &&
     subjectInFramePct >= 60 &&
     Number.isFinite(deadFrames) &&
@@ -859,6 +854,7 @@ function normalizeCheckReport(report) {
     renderedPassed,
     subjectInFramePct,
     deadFrames,
+    hasRenderedEvidence,
     passed: explicitPass && staticPassed && sampledPassed && renderedPassed,
   };
 }
@@ -904,9 +900,14 @@ export function validateSpatialPrevisGrounding({
     if (!check.staticPassed) missing.push('spatial_check_static_failed');
     if (!check.sampledPassed) missing.push('spatial_check_sampled_state_failed');
     if (!check.renderedPassed) {
-      if (check.deadFrames !== 0) missing.push('spatial_check_dead_frames_nonzero');
+      if (!check.hasRenderedEvidence || check.deadFrames === null || check.subjectInFramePct === null) {
+        missing.push('spatial_check_rendered_evidence_missing');
+      } else if (check.deadFrames !== 0) missing.push('spatial_check_dead_frames_nonzero');
       else if (check.subjectInFramePct < 60) missing.push('spatial_check_subject_visibility_below_60pct');
       else missing.push('spatial_check_rendered_failed');
+    }
+    if (!check.passed && check.staticPassed && check.sampledPassed && check.renderedPassed) {
+      missing.push('spatial_check_report_failed');
     }
   }
 
@@ -916,7 +917,7 @@ export function validateSpatialPrevisGrounding({
   } else {
     const dirtyLoc = locSlots.find(
       (r) =>
-        r.actorFree === false ||
+        r.actorFree !== true ||
         r.actorsPresent === true ||
         r.standInsPresent === true ||
         Number(r.actorCount ?? 0) > 0 ||
@@ -1210,27 +1211,28 @@ function compilePromptText({
 
   const slotDescriptions = orderedSlots.map((slot) => {
     const meta = slotMetaByOrdinal.get(slot.slotOrdinal);
+    const ordinal = meta.providerOrdinal;
     const label = meta?.displayLabel ? ` (${meta.displayLabel})` : '';
     switch (slot.role) {
       case 'location_reference':
-        return `${slot.slotOrdinal} shows the location${label}: preserve its architectural layout, materials, and lighting.`;
+        return `${ordinal} shows the location${label}: preserve its architectural layout, materials, and lighting.`;
       case 'character_sheet':
       case 'identity':
-        return `${slot.slotOrdinal} shows the baseline identity${label}: keep the exact face, proportions, hair, and outfit.`;
+        return `${ordinal} shows the baseline identity${label}: keep the exact face, proportions, hair, and outfit.`;
       case 'prop_identity':
-        return `${slot.slotOrdinal} shows the baseline prop${label}: keep its exact silhouette, materials, and markings.`;
+        return `${ordinal} shows the baseline prop${label}: keep its exact silhouette, materials, and markings.`;
       case 'state_reference':
-        return `${slot.slotOrdinal} shows the altered state${label}: follow this exact state, wear, and wardrobe.`;
+        return `${ordinal} shows the altered state${label}: follow this exact state, wear, and wardrobe.`;
       case 'previous_output':
-        return `${slot.slotOrdinal} is the preceding accepted output (PREVIOUS OUTPUT - CONTINUE FROM): pick up from its last frame.`;
+        return `${ordinal} is the preceding accepted output (PREVIOUS OUTPUT - CONTINUE FROM): pick up from its last frame.`;
       case 'blocking_still':
-        return `${slot.slotOrdinal} is the spatial blocking guide (REPRESENTATIVE BLOCKING ONLY): follow camera, framing, and placement.`;
+        return `${ordinal} is the spatial blocking guide (REPRESENTATIVE BLOCKING ONLY): follow camera, framing, and placement.`;
       case 'previs_video':
-        return `${slot.slotOrdinal} is the spatial previs motion guide (REPRESENTATIVE MOTION BLOCKING ONLY): follow motion and camera path.`;
+        return `${ordinal} is the spatial previs motion guide (REPRESENTATIVE MOTION BLOCKING ONLY): follow motion and camera path.`;
       case 'style_sheet':
-        return `${slot.slotOrdinal} is the STYLE REFERENCE ONLY: take color palette, brushwork, and surface finish exclusively from ${slot.slotOrdinal}, never faces, layouts, or text.`;
+        return `${ordinal} is the STYLE REFERENCE ONLY: take color palette, brushwork, and surface finish exclusively from ${ordinal}, never faces, layouts, or text.`;
       default:
-        return `${slot.slotOrdinal} is a reference input.`;
+        return `${ordinal} is a reference input.`;
     }
   });
 
@@ -1365,6 +1367,7 @@ export async function compileShotPacket(input = {}) {
     workspaceTpOverrides = [],
     ttsSynthesize = null,
     aspectRatio: requestedAspectRatio = null,
+    resolution = '720p',
     references = [],
     strictSlotOrder = false,
     entityBindings = [],
@@ -1488,6 +1491,25 @@ export async function compileShotPacket(input = {}) {
 
   // 3. Deterministic 5-group slot order (1:location, 2:entity/state/prop, 3:previous_output, 4:blocking/previs, 5:style_sheet LAST)
   const { orderedSlots, slotMetaByOrdinal } = buildOrderedReferenceSlots(references, { strictSlotOrder });
+  const modalityCounts = { image: 0, video: 0 };
+  const visualReferences = orderedSlots.map((slot) => {
+    const meta = slotMetaByOrdinal.get(slot.slotOrdinal);
+    const modality = slot.role === 'previs_video' ? 'video' : 'image';
+    const ordinal = `@${modality}${++modalityCounts[modality]}`;
+    meta.providerOrdinal = ordinal;
+    return { role: slot.role, modality, ordinal, assetId: slot.assetId, derivativeSha256: slot.derivativeSha256, url: meta.url };
+  });
+  const timedAudioReferences = timing.audioReferences.map((anchor, idx) => ({
+    role: 'audio_anchor',
+    modality: 'audio',
+    ordinal: `@audio${idx + 1}`,
+    assetId: anchor.audio_anchor_asset_id,
+    derivativeSha256: anchor.sha256,
+    url: anchor.url,
+    startSeconds: timing.intervals[idx].start,
+    endSeconds: timing.intervals[idx].end,
+    sourceMode: anchor.source_mode,
+  }));
 
   // 4. Image-Over-Text delineation (block descriptor dumps; allow physical moment prose)
   const hasVisualRefs = orderedSlots.some((s) =>
@@ -1595,6 +1617,51 @@ export async function compileShotPacket(input = {}) {
     throw makeCompilerError(first.code, first.detail, 422, promptSafety.violations);
   }
 
+  const isImagePrimary = medium === 'comic_book' || medium === 'storyboard' || method === 'storyboard_guided';
+  const providerDurationSeconds = Math.max(4, Math.ceil(timing.totalDurationSeconds));
+  const tailHoldSeconds = roundMs(providerDurationSeconds - timing.totalDurationSeconds);
+  const videoResolution = String(resolution).toLowerCase();
+  let videoUnavailable = null;
+  if (providerDurationSeconds > 30) videoUnavailable = 'video_duration_requires_split';
+  else if (!['480p', '720p', '1080p', '4k'].includes(videoResolution)) videoUnavailable = 'invalid_video_resolution';
+  else if (!['auto', '16:9', '9:16', '21:9', '4:3', '3:4', '1:1'].includes(aspectRatio)) {
+    videoUnavailable = 'invalid_video_aspect_ratio';
+  }
+  if (!isImagePrimary && videoUnavailable) {
+    throw makeCompilerError(videoUnavailable, 'Choose a supported video resolution and aspect and a shot no longer than 30 seconds', 422);
+  }
+
+  const audioInstructions = timedAudioReferences.map((ref) =>
+    `${ref.ordinal} is the timing anchor for ${ref.startSeconds}s–${ref.endSeconds}s. Follow its timing without moving this cue.`
+  ).join('\n');
+  const videoPrompt = [
+    compiledPromptText,
+    audioInstructions,
+    tailHoldSeconds > 0
+      ? `After ${timing.totalDurationSeconds}s, hold the final beat for ${tailHoldSeconds}s to fill the required clip length. Do not add dialogue.`
+      : '',
+  ].filter(Boolean).join('\n');
+  const imageRequestData = {
+    provider: 'higgsfield',
+    modelId: imageSelection.spec.modelId,
+    kind: 'image',
+    payload: { prompt: compiledPromptText, aspect_ratio: aspectRatio, resolution: '4k', thinking_level: 'high' },
+    references: visualReferences,
+  };
+  const videoRequestData = videoUnavailable ? null : {
+    provider: 'higgsfield',
+    modelId: videoSelection.spec.modelId,
+    kind: 'video',
+    payload: {
+      prompt: videoPrompt,
+      duration: providerDurationSeconds,
+      aspect_ratio: aspectRatio,
+      resolution: videoResolution,
+      mutedClip: medium === 'music_video',
+      generate_audio: medium !== 'music_video',
+    },
+    references: [...visualReferences, ...timedAudioReferences],
+  };
   const dependencyDigest = sha256Hex({
     compilerVersion: PROMPT_COMPILER_VERSION,
     projectId,
@@ -1622,7 +1689,10 @@ export async function compileShotPacket(input = {}) {
     })),
     styleDigest,
     groundingPolicy,
-    compiledPromptSha256: sha256Hex(compiledPromptText),
+    imagePayload: imageRequestData.payload,
+    videoPayload: videoRequestData?.payload ?? null,
+    modelIds: [imageRequestData.modelId, videoRequestData?.modelId ?? null],
+    audioReferences: timedAudioReferences.map(({ url: _url, ...ref }) => ref),
     exclusions,
     inclusions,
   });
@@ -1656,7 +1726,6 @@ export async function compileShotPacket(input = {}) {
     );
   }
 
-  const isImagePrimary = medium === 'comic_book' || medium === 'storyboard' || method === 'storyboard_guided';
   const targetModelKind = isImagePrimary ? 'image' : 'video';
   const targetModelSpec = resolveModelForKind(targetModelKind);
 
@@ -1686,51 +1755,26 @@ export async function compileShotPacket(input = {}) {
     );
   }
 
-  // Build Higgsfield MediaProviderPort request payloads
-  const imageRefs = orderedSlots
-    .filter((s) => s.role !== 'previs_video')
-    .map((s) => slotMetaByOrdinal.get(s.slotOrdinal)?.url || `asset://${s.assetId}`);
-  const videoRefs = orderedSlots
-    .filter((s) => s.role === 'previs_video')
-    .map((s) => slotMetaByOrdinal.get(s.slotOrdinal)?.url || `asset://${s.assetId}`);
-  const audioRefs = timing.audioLockedBeforeVisuals
-    ? timing.audioReferences.map((a) => a.url || `asset://${a.audio_anchor_asset_id}`)
-    : [];
-
-  const imageRequest = {
-    provider: 'higgsfield',
-    modelId: imageSelection.spec.modelId, // 'nano_banana_2_1'
-    kind: 'image',
-    payload: {
-      prompt: compiledPromptText,
-      aspect_ratio: aspectRatio,
-      resolution: imageSelection.spec.defaultResolution, // '4K'
-      thinking_level: 'high',
-      image_references: imageRefs,
+  const dispatchManifest = {
+    dependencyDigest,
+    timing: {
+      narrativeDurationSeconds: timing.totalDurationSeconds,
+      providerDurationSeconds: videoRequestData ? providerDurationSeconds : null,
+      tailHoldSeconds: videoRequestData ? tailHoldSeconds : null,
     },
+    image: imageRequestData,
+    video: videoRequestData,
   };
 
-  const videoRequest = {
-    provider: 'higgsfield',
-    modelId: videoSelection.spec.modelId, // 'seedance_2_5'
-    kind: 'video',
-    payload: {
-      prompt: compiledPromptText.slice(0, 2000),
-      duration: timing.totalDurationSeconds,
-      aspect_ratio: aspectRatio === '2:3' ? '9:16' : aspectRatio,
-      resolution: '720p',
-      mutedClip: medium === 'music_video',
-      generate_audio: medium !== 'music_video',
-      image_references: imageRefs,
-      ...(videoRefs.length > 0 ? { video_references: videoRefs } : {}),
-      ...(audioRefs.length > 0 ? { audio_references: audioRefs } : {}),
-    },
-  };
-
+  // Draft payloads can contain unresolved asset handles. Submit only a
+  // materialized manifest; the adapter also rejects unresolved handles.
+  const imageRequest = draftRequest(imageRequestData);
+  const videoRequest = draftRequest(videoRequestData);
   const providerRequest = isImagePrimary ? imageRequest : videoRequest;
 
   return {
     shotPacket,
+    dispatchManifest,
     providerRequest,
     imageRequest,
     videoRequest,
@@ -1745,5 +1789,57 @@ export async function compileShotPacket(input = {}) {
     audioReferences: timing.audioReferences,
     conflictAlerts,
     structuralValidation,
+  };
+}
+
+const REFERENCE_FIELDS = Object.freeze({
+  image: 'image_references',
+  video: 'video_references',
+  audio: 'audio_references',
+});
+
+function withReferenceValues(referenceList, valueOf) {
+  const fields = {};
+  referenceList.forEach((ref, index) => {
+    const key = REFERENCE_FIELDS[ref.modality];
+    (fields[key] ??= []).push(valueOf(ref, index));
+  });
+  return fields;
+}
+
+function draftRequest(request) {
+  if (!request) return null;
+  const { references, ...envelope } = request;
+  return {
+    ...envelope,
+    payload: { ...request.payload, ...withReferenceValues(references, (ref) => ref.url || `asset://${ref.assetId}`) },
+  };
+}
+
+/**
+ * Resolve every reference in the exact order compiled for this request.
+ * Hosts authorize and stage the bytes and return a provider value and the
+ * verified byte digest. A missing, substituted or stale asset blocks submit.
+ */
+export async function materializeShotRequest(request, resolveReference) {
+  if (!request || !Array.isArray(request.references) || typeof resolveReference !== 'function') {
+    throw makeCompilerError('shot_dispatch_manifest_required', 'A compiled request and a reference resolver are required', 400);
+  }
+  const values = [];
+  for (const ref of request.references) {
+    const { value, sha256 } = (await resolveReference(ref)) ?? {};
+    if (typeof value !== 'string' || !value.trim() || value.startsWith('asset://')) {
+      throw makeCompilerError('shot_reference_unavailable', `Could not stage ${ref.ordinal}`, 422);
+    }
+    if (!/^[a-f0-9]{64}$/i.test(ref.derivativeSha256 ?? '') || sha256 !== ref.derivativeSha256) {
+      throw makeCompilerError('shot_reference_digest_mismatch', `Verified bytes do not match ${ref.ordinal}`, 422);
+    }
+    values.push(value);
+  }
+  return {
+    provider: request.provider,
+    modelId: request.modelId,
+    kind: request.kind,
+    payload: { ...request.payload, ...withReferenceValues(request.references, (_ref, index) => values[index]) },
   };
 }

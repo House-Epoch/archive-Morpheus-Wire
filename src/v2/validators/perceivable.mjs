@@ -555,7 +555,7 @@ export function evaluateDialogueAlignmentS14({
   transcript,
   timePoints = [],
   retriesUsed = 0,
-  alignmentOrigin = 'measured_asr',
+  alignmentOrigin = 'unmeasured',
   waveformOverlap = null,
 } = {}) {
   if (alignmentOrigin !== 'measured_asr') {
@@ -566,6 +566,31 @@ export function evaluateDialogueAlignmentS14({
       action: 'require_measured_asr',
       deliveryStatus: 'delivered_with_gaps',
       issueType: 'alignment_unmeasured',
+      tailSeconds: null,
+      comparison: null,
+    };
+  }
+
+  if (!timePoints.some((tp) => tokenizeSpeech((tp.lines ?? []).join(' ')).length > 0)) {
+    return {
+      shotId: shotId ?? null,
+      alignmentOrigin,
+      status: 'inconclusive',
+      action: 'require_expected_dialogue',
+      deliveryStatus: 'delivered_with_gaps',
+      issueType: 'expected_dialogue_missing',
+      tailSeconds: null,
+      comparison: null,
+    };
+  }
+  if (!tokenizeSpeech(transcript).length) {
+    return {
+      shotId: shotId ?? null,
+      alignmentOrigin,
+      status: 'failed',
+      action: 'emit_dialogue_gap',
+      deliveryStatus: 'delivered_with_gaps',
+      issueType: 'dialogue_transcript_empty',
       tailSeconds: null,
       comparison: null,
     };
@@ -772,7 +797,7 @@ export function buildNineDimReviewReceipt({
 
   for (const dim of REVIEW_DIMENSIONS) {
     const raw = dimensions[dim] ?? (dim === 'identity_state' ? dimensions['identity/state'] : undefined);
-    if (!raw || typeof raw !== 'object' || !raw.result || raw.result === 'not_run') {
+    if (!raw || typeof raw !== 'object' || !['passed', 'failed', 'flag', 'inconclusive'].includes(raw.result)) {
       normalizedDimensions[dim] = {
         result: 'not_run',
         notes: raw?.notes ?? 'Dimension not inspected',

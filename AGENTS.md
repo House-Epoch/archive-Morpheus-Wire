@@ -6,6 +6,10 @@ type: note
 
 # Morpheus Wire: the media layer of Story House
 
+For the Goal 9 `@morpheus/media/v2` package, use the locked Story House Process and Generation plan and the published contracts. The v2 package uses each owner's Higgsfield connection, Nano Banana 2.1 at 4K for images, Seedance 2.5 for video, and Higgsfield Text to Speech V2 for voice. The host supplies access to credentials and approved media requests. Verify the compiled request against the request the adapter sends.
+
+The workflow below documents the legacy service entry points that remain in this repository.
+
 RECOMMENDED FLOW (a default, not a rule; the agent decides)
 Steps may run in any order; out-of-order steps return warnings[] and readiness, not refusals. Hard stops: safety, idempotency, output and file-type checks, unknown ids. Nothing waits on a price; a known cost is information. Prompt routes take prompt_override and prompt_append; the final prompt returns first.
 0. STORY AND ARRANGE: the person confirms the story; then workspace and boards of 1 to 6 frames.

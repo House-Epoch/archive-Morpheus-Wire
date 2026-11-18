@@ -319,6 +319,38 @@ export function createMediaStore({
      * Registers a verified asset in `media_private.assets`.
      * Enforces CleanOriginal immutability: existing CleanOriginal rows cannot be mutated.
      */
+    async getWriteContext(ctx) {
+      assertValidCtx(ctx);
+      return withMediaRoleTx(sql, ctx, async (tx) => {
+        const [fence] = await tx`
+          SELECT epoch, store_generation, active_implementation, lifecycle_state
+          FROM media_private.domain_write_fences
+          WHERE project_id = ${ctx.projectId} AND boundary_id = ${ctx.boundaryId ?? boundaryId}
+        `;
+        if (!fence) throw makeError('fence_missing', 'Media project must be provisioned before writing', 409);
+        if (fence.active_implementation !== callerImpl || fence.lifecycle_state !== 'active') {
+          throw makeError('stale_authority_epoch', 'Media writer is not active for this project', 409);
+        }
+        return { ...ctx, boundaryId: ctx.boundaryId ?? boundaryId, callerImpl, expectedEpoch: Number(fence.epoch), storeGeneration: Number(fence.store_generation) };
+      });
+    },
+
+    async assertWriteContext(ctx) {
+      assertValidCtx(ctx);
+      if (!Number.isSafeInteger(ctx.expectedEpoch) || ctx.expectedEpoch < 1) {
+        throw makeError('expected_authority_epoch_required', 'A pinned media owner epoch is required', 409);
+      }
+      return withMediaRoleTx(sql, ctx, async (tx) => {
+        await tx`
+          SELECT media_private.assert_domain_writer_epoch(
+            ${ctx.projectId}, ${ctx.boundaryId ?? boundaryId},
+            ${ctx.callerImpl ?? callerImpl}, ${ctx.expectedEpoch}
+          )
+        `;
+        return { allowed: true };
+      });
+    },
+
     async registerAsset(ctx, params) {
       const {
         requestId,
@@ -333,6 +365,7 @@ export function createMediaStore({
         width = null,
         height = null,
         durationSeconds = null,
+        metadata = {},
       } = params;
       if (!ALLOWED_ASSET_ROLES.includes(assetRole)) {
         throw makeError('invalid_asset_role', `Unsupported asset_role "${assetRole}"`, 400);
@@ -340,7 +373,7 @@ export function createMediaStore({
       return runFencedCommand(ctx, {
         requestId,
         operation: 'media.register_asset/1',
-        payload: { assetId, assetRole, bucketId, objectPath, sha256, mimeType, byteSize },
+        payload: { assetId, assetRole, bucketId, objectPath, sha256, mimeType, byteSize, exifNormalized, width, height, durationSeconds, metadata },
         aggregateId: assetId,
       }, async (tx) => {
         const [existing] = await tx`
@@ -363,7 +396,7 @@ export function createMediaStore({
           INSERT INTO media_private.assets (
             asset_id, project_id, owner_auth_id, asset_role, bucket_id,
             object_path, sha256, mime_type, byte_size, exif_normalized,
-            width, height, duration_seconds
+            width, height, duration_seconds, metadata
           ) VALUES (
             ${assetId},
             ${ctx.projectId},
@@ -377,7 +410,8 @@ export function createMediaStore({
             ${Boolean(exifNormalized)},
             ${width},
             ${height},
-            ${durationSeconds}
+            ${durationSeconds},
+            ${tx.json(metadata)}
           )
           RETURNING *
         `;
@@ -468,6 +502,7 @@ export function createMediaStore({
         inputFingerprint,
         provider = 'higgsfield',
         skipAccountCheck = false,
+        preparedCommand = null,
       } = params;
 
       const modelCheck = validateModelSelection({ provider, modelId, kind });
@@ -497,13 +532,13 @@ export function createMediaStore({
       return runFencedCommand(ctx, {
         requestId,
         operation: 'media.create_job/1',
-        payload: { jobId, provider: 'higgsfield', modelId, medium, shotPacketId, inputFingerprint },
+        payload: { jobId, provider: 'higgsfield', modelId, medium, shotPacketId, inputFingerprint, preparedCommand },
         aggregateId: jobId,
       }, async (tx) => {
         const [job] = await tx`
           INSERT INTO media_private.jobs (
             job_id, project_id, owner_auth_id, provider, model_id,
-            medium, shot_packet_id, input_fingerprint, status
+            medium, shot_packet_id, input_fingerprint, status, prepared_command
           ) VALUES (
             ${jobId},
             ${ctx.projectId},
@@ -513,7 +548,8 @@ export function createMediaStore({
             ${medium},
             ${shotPacketId},
             ${inputFingerprint},
-            'queued'
+            'queued',
+            ${preparedCommand === null ? null : tx.json(preparedCommand)}
           )
           RETURNING *
         `;
@@ -849,11 +885,12 @@ export function createMediaStore({
       attemptId,
       reason,
       retryable = true,
+      providerJobId = null,
     }) {
       return runFencedCommand(ctx, {
         requestId,
         operation: 'media.record_attempt_failure/1',
-        payload: { jobId, attemptId, reason, retryable },
+        payload: { jobId, attemptId, reason, retryable, ...(providerJobId ? { providerJobId } : {}) },
         aggregateId: jobId,
       }, async (tx) => {
         const [job] = await tx`
@@ -868,6 +905,7 @@ export function createMediaStore({
         const [attempt] = await tx`
           UPDATE media_private.job_attempts
           SET status = 'failed',
+              provider_job_id = COALESCE(${providerJobId}, provider_job_id),
               uncertainty_reason = ${reason},
               updated_at = now()
           WHERE project_id = ${ctx.projectId}
@@ -1078,6 +1116,7 @@ export function createMediaStore({
           JOIN media_private.job_attempts a
             ON a.job_id = j.job_id AND a.project_id = j.project_id
           WHERE j.project_id = ${ctx.projectId}
+            AND j.prepared_command IS NULL
             AND a.status IN ('claimed', 'dispatching', 'submitted', 'dispatch_uncertain')
           ORDER BY a.created_at ASC
           LIMIT ${Number(limit)}
@@ -1087,6 +1126,7 @@ export function createMediaStore({
           SELECT j.*
           FROM media_private.jobs j
           WHERE j.project_id = ${ctx.projectId}
+            AND j.prepared_command IS NULL
             AND j.status IN ('queued', 'retry_queued')
           ORDER BY j.created_at ASC
           LIMIT ${Number(limit)}
@@ -1103,6 +1143,87 @@ export function createMediaStore({
         `;
 
         return { activeAttempts, queuedJobs, pendingUnlinkedOutbox };
+      });
+    },
+
+    async freezeExecutionPacket(ctx, { requestId, packetId, packet, manifest, styleDigest, metadata = {} }) {
+      const checked = validateContract('media.shot_packet/1', packet);
+      if (!checked.valid || packet.projectId !== ctx.projectId) throw makeError('invalid_shot_packet', 'A valid owner-bound packet is required', 422);
+      return runFencedCommand(ctx, { requestId, operation: 'media.freeze_execution_packet/1', payload: { packetId, packet, manifest, styleDigest, metadata }, aggregateId: packetId }, async tx => {
+        const [row] = await tx`
+          INSERT INTO media_private.shot_packets (shot_packet_id,project_id,owner_auth_id,output_workspace_id,shot_id,presentation_plan_revision,method,tp_span,derived_duration_seconds,timing_mode,style_digest,ordered_slots,compiled_prompt_text,dependency_digest,dispatch_manifest,packet_metadata)
+          VALUES (${packetId},${ctx.projectId},${ctx.ownerAuthId}::uuid,${packet.outputWorkspaceId},${packet.shotId},${packet.presentationPlanRevision},${packet.method},${packet.tpSpan},${packet.duration_seconds},${packet.timeAnchorMode === 'opus_context' ? 'native_audio' : 'audio_driven'},${styleDigest},${tx.json(packet.orderedSlots)},${packet.compiledPromptText},${packet.dependencyDigest},${tx.json(manifest)},${tx.json(metadata)})
+          RETURNING *`;
+        return { result: row, aggregateId: packetId };
+      });
+    },
+
+    async getExecutionPacket(ctx, packetId) {
+      assertValidCtx(ctx);
+      return withMediaRoleTx(sql, ctx, async tx => {
+        const [row] = await tx`SELECT * FROM media_private.shot_packets WHERE project_id=${ctx.projectId} AND shot_packet_id=${packetId}`;
+        return row ?? null;
+      });
+    },
+
+    async putExecutionCommand(ctx, { requestId, jobId, command }) {
+      return runFencedCommand(ctx, { requestId, operation: 'media.put_execution_command/1', payload: { jobId, command }, aggregateId: jobId }, async tx => {
+        const [row] = await tx`UPDATE media_private.jobs SET prepared_command=${tx.json(command)}, updated_at=now()
+          WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND prepared_command IS NULL RETURNING *`;
+        if (!row) throw makeError('execution_command_immutable', 'Execution command already exists or job is unavailable', 409);
+        return { result: row, aggregateId: jobId };
+      });
+    },
+
+    async recordExecutionIntent(ctx, { requestId, jobId, attemptId, leaseToken, preparedRequest, materialized, providerRequestId, connectionProvider }) {
+      return runFencedCommand(ctx, { requestId, operation: 'media.record_execution_intent/1', payload: { jobId, attemptId, preparedRequest, materialized, providerRequestId, connectionProvider }, aggregateId: jobId }, async tx => {
+        await tx`SELECT job_id FROM media_private.jobs WHERE project_id=${ctx.projectId} AND job_id=${jobId} FOR UPDATE`;
+        const [row] = await tx`UPDATE media_private.job_attempts SET prepared_request=${tx.json({preparedRequest,materialized})},provider_request_id=${providerRequestId},connection_provider=${connectionProvider},status='dispatch_uncertain',needs_check_at=now(),uncertainty_reason='intent_persisted_before_send',updated_at=now()
+          WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND attempt_id=${attemptId}::uuid AND lease_token=${leaseToken}::uuid AND status='claimed' AND lease_expires_at>now() RETURNING *`;
+        if (!row) throw makeError('attempt_lease_invalid', 'Prepared attempt no longer owns an unexpired lease', 409);
+        await tx`UPDATE media_private.jobs SET status='needs_check',updated_at=now() WHERE project_id=${ctx.projectId} AND job_id=${jobId}`;
+        return { result: row, aggregateId: jobId };
+      });
+    },
+
+    async recordExecutionBlocked(ctx, { requestId, jobId, attemptId, reason }) {
+      return runFencedCommand(ctx, { requestId, operation: 'media.record_execution_blocked/1', payload: { jobId, attemptId, reason }, aggregateId: jobId }, async tx => {
+        await tx`SELECT job_id FROM media_private.jobs WHERE project_id=${ctx.projectId} AND job_id=${jobId} FOR UPDATE`;
+        const [latest]=await tx`SELECT attempt_id FROM media_private.job_attempts WHERE project_id=${ctx.projectId} AND job_id=${jobId} ORDER BY created_at DESC LIMIT 1`;
+        if(latest?.attempt_id!==attemptId)throw makeError('stale_execution_attempt', 'An older preparation cannot block a newer lease', 409);
+        const [row] = await tx`UPDATE media_private.job_attempts SET status='blocked',uncertainty_reason=${reason},needs_check_at=NULL,updated_at=now() WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND attempt_id=${attemptId}::uuid RETURNING *`;
+        if (!row) throw makeError('attempt_not_found', 'Attempt unavailable', 404);
+        await tx`UPDATE media_private.jobs SET status='blocked',updated_at=now() WHERE project_id=${ctx.projectId} AND job_id=${jobId}`;
+        return { result: row, aggregateId: jobId };
+      });
+    },
+
+    async requeueUnsentExecution(ctx, { requestId, jobId, attemptId }) {
+      return runFencedCommand(ctx, { requestId, operation: 'media.requeue_unsent_execution/1', payload: { jobId, attemptId }, aggregateId: jobId }, async tx => {
+        const [job] = await tx`SELECT * FROM media_private.jobs WHERE project_id=${ctx.projectId} AND job_id=${jobId} FOR UPDATE`;
+        const [attempt] = await tx`SELECT * FROM media_private.job_attempts WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND attempt_id=${attemptId}::uuid`;
+        // A blocked preparation/rejection without provider identity or output is
+        // a known no-send result. Uncertain or accepted attempts never enter it.
+        if(job?.status!=='blocked'||attempt?.status!=='blocked'||attempt.provider_job_id||attempt.output_asset_id)throw makeError('retry_requires_known_unsent', 'Only a known unsent blocked attempt can be requeued', 409);
+        const [updated]=await tx`UPDATE media_private.jobs SET status='queued',updated_at=now() WHERE project_id=${ctx.projectId} AND job_id=${jobId} RETURNING *`;
+        return {result:updated,aggregateId:jobId};
+      });
+    },
+
+    async recordExecutionOutput(ctx, { requestId, jobId, attemptId, assetId, permitId = null }) {
+      return runFencedCommand(ctx, { requestId, operation: 'media.record_execution_output/1', payload: { jobId, attemptId, assetId, permitId }, aggregateId: jobId }, async tx => {
+        const [row] = await tx`UPDATE media_private.job_attempts SET output_asset_id=${assetId},prepared_request=coalesce(prepared_request,'{}'::jsonb)||${tx.json({permitId})} WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND attempt_id=${attemptId}::uuid RETURNING *`;
+        if (!row) throw makeError('attempt_not_found', 'Attempt unavailable', 404);
+        return { result: row, aggregateId: jobId };
+      });
+    },
+
+    async saveExecutionReceipt(ctx, { requestId, jobId, attemptId, receipt }) {
+      const safe = { status: receipt.status, providerJobId: receipt.providerJobId ?? null, permitId: receipt.permitId ?? null, code: receipt.code ?? receipt.uncertaintyReason ?? null };
+      return runFencedCommand(ctx, { requestId, operation: 'media.save_execution_receipt/1', payload: { jobId, attemptId, receipt: safe }, aggregateId: jobId }, async tx => {
+        const [row] = await tx`UPDATE media_private.job_attempts SET prepared_request=coalesce(prepared_request,'{}'::jsonb)||${tx.json({submissionReceipt:safe})} WHERE project_id=${ctx.projectId} AND job_id=${jobId} AND attempt_id=${attemptId}::uuid RETURNING *`;
+        if (!row) throw makeError('attempt_not_found', 'Attempt unavailable', 404);
+        return { result: row, aggregateId: jobId };
       });
     },
 

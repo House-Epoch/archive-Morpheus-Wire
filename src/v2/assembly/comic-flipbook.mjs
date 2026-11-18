@@ -357,7 +357,7 @@ export async function probeMediaFile(filePath, ffprobeBin = process.env.FFPROBE_
       '-v',
       'error',
       '-show_entries',
-      'stream=codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,nb_frames,duration,sample_rate',
+      'stream=codec_type,codec_name,width,height,pix_fmt,avg_frame_rate,nb_frames,duration,sample_rate,channels',
       '-show_entries',
       'format=format_name,duration,size',
       '-of',

@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { resolveModelForKind, validateModelSelection } from '@morpheus/contracts';
-import { reserveQualificationCredits } from '@morpheus/runtime/policy';
 import { SHADOW_BUCKET, sha256Hex } from './asset-store.mjs';
 
 export const DEFAULT_NEEDS_CHECK_THRESHOLD_MS = 15 * 60 * 1000;
@@ -23,26 +22,6 @@ function inferKindForModel(modelId) {
 }
 
 /**
- * Wraps `@morpheus/runtime/policy`'s `reserveQualificationCredits` for `runtime_private.test_credit_guard`
- * so `morpheus-media` delegates cross-domain qualification credit enforcement cleanly.
- */
-export function createRuntimeTestCreditGuard(sql) {
-  if (!sql) {
-    throw makeError('sql_required', 'Postgres sql client is required for runtime test credit guard', 500);
-  }
-  return {
-    async reserveCredits({ guardId, projectId, ownerAuthId, credits }) {
-      return reserveQualificationCredits(sql, {
-        guardId,
-        projectId,
-        ownerAuthId,
-        requestedCredits: credits,
-      });
-    },
-  };
-}
-
-/**
  * Split dispatch/collect queue runner for `morpheus-media` v2.
  * Separates `allowNewDispatch` from `allowReconcileAndCollect` (`S-07`, `N05`).
  *
@@ -50,6 +29,7 @@ export function createRuntimeTestCreditGuard(sql) {
  *   store: ReturnType<import('./media-store.mjs').createMediaStore>,
  *   assetStore: ReturnType<import('./asset-store.mjs').createAssetStore>,
  *   provider: ReturnType<import('./higgsfield-port.mjs').createHiggsfieldProviderPort>,
+ *   resolveJobPayload?: (job: Record<string, unknown>) => Promise<Record<string, unknown>>,
  *   storyLinkPort?: { linkMediaAsset: (args: Record<string, unknown>) => Promise<unknown>, isAvailable?: () => Promise<boolean> | boolean },
  *   testCreditGuard?: { reserveCredits: (args: { guardId: string, projectId: string, ownerAuthId: string, credits: number }) => Promise<{ allowed: boolean, code?: string | null, reason?: string }> } | null,
  *   needsCheckThresholdMs?: number,
@@ -62,6 +42,7 @@ export function createQueueRunner({
   store,
   assetStore,
   provider,
+  resolveJobPayload,
   storyLinkPort = null,
   testCreditGuard = null,
   needsCheckThresholdMs = DEFAULT_NEEDS_CHECK_THRESHOLD_MS,
@@ -190,20 +171,8 @@ export function createQueueRunner({
     });
 
     if (attempt.attempt_status === 'dispatch_uncertain') {
-      if (poll.status === 'not_found') {
-        const failRes = await store.recordAttemptFailure(ctx, {
-          requestId: `reconcile_not_found_${attempt.attempt_id}_${reqSuffix}`,
-          jobId: attempt.job_id,
-          attemptId: attempt.attempt_id,
-          reason: 'uncertain_dispatch_not_found',
-          retryable: true,
-        });
-        summary.reconciledUncertain++;
-        if (failRes.result.job.status === 'gave_up') {
-          summary.gaveUpJobs.push(failRes.result.shotMaterials);
-        }
-        return;
-      }
+      // A missing lookup cannot establish that an uncertain send never ran.
+      if (poll.status === 'not_found') return;
 
       if (poll.status === 'queued' || poll.status === 'in_progress' || poll.status === 'submitted') {
         if (poll.providerJobId) {
@@ -327,8 +296,12 @@ export function createQueueRunner({
     const {
       qualificationGuardId = null,
       creditCostPerJob = 1,
-      resolveJobPayload = null,
+      resolveJobPayload: resolvePayload = resolveJobPayload,
     } = opts;
+    if (typeof resolvePayload !== 'function') {
+      summary.blockedMissingPayload++;
+      return { stopDispatching: false };
+    }
 
     if (qualificationGuardId) {
       if (!testCreditGuard || typeof testCreditGuard.reserveCredits !== 'function') {
@@ -374,19 +347,31 @@ export function createQueueRunner({
     });
 
     const kind = inferKindForModel(job.model_id);
-    const payload = typeof resolveJobPayload === 'function'
-      ? await resolveJobPayload(job)
-      : { prompt: `Execute ${job.medium} job ${job.job_id}` };
-
     const submitRequestId = `submit_${attempt.attempt_id}`;
-    const submitRes = await provider.submitJob({
-      ownerAuthId: ctx.ownerAuthId,
-      connection,
-      requestId: submitRequestId,
-      modelId: job.model_id,
-      kind,
-      payload,
-    });
+    let submitRes;
+    let payload;
+    try {
+      payload = await resolvePayload(job);
+      if (!payload) throw makeError('job_payload_unavailable', 'The approved media job input is unavailable', 422);
+    } catch (error) {
+      submitRes = { status: 'rejected', code: error?.code ?? 'job_preparation_failed' };
+    }
+    if (!submitRes) {
+      try {
+        submitRes = await provider.submitJob({
+          ownerAuthId: ctx.ownerAuthId,
+          connection,
+          requestId: submitRequestId,
+          modelId: job.model_id,
+          kind,
+          payload,
+        });
+      } catch (error) {
+        submitRes = error?.status >= 400 && error.status < 500
+          ? { status: 'rejected', code: error.code ?? 'job_preparation_failed' }
+          : { status: 'dispatch_uncertain', uncertaintyReason: 'submit_response_unknown' };
+      }
+    }
 
     if (submitRes.status === 'submitted') {
       await store.transitionEffectPermit(ctx, {
@@ -423,11 +408,13 @@ export function createQueueRunner({
       return { stopDispatching: false };
     }
 
-    // auth_failed or rejected before execution
+    // A provider may accept a job but report changed settings in its receipt.
+    // Keep its job ID and record the send without admitting the result.
+    const sendObserved = Boolean(submitRes.providerJobId);
     await store.transitionEffectPermit(ctx, {
-      requestId: `permit_revoked_${attempt.attempt_id}`,
+      requestId: `permit_rejected_${attempt.attempt_id}`,
       permitId,
-      nextStatus: 'revoked_unsent',
+      nextStatus: sendObserved ? 'submitted' : 'revoked_unsent',
     });
     const failRes = await store.recordAttemptFailure(ctx, {
       requestId: `submit_rejected_${attempt.attempt_id}_${reqSuffix}`,
@@ -435,6 +422,7 @@ export function createQueueRunner({
       attemptId: attempt.attempt_id,
       reason: submitRes.code || 'provider_rejected',
       retryable: false,
+      providerJobId: submitRes.providerJobId ?? null,
     });
     summary.rejected++;
     if (failRes.result.job.status === 'gave_up') {
@@ -473,6 +461,7 @@ export function createQueueRunner({
         failed: 0,
         blockedNewDispatches: 0,
         creditGuardBlocked: 0,
+        blockedMissingPayload: 0,
         creditGuardReason: null,
         gaveUpJobs: [],
       };

@@ -14,15 +14,14 @@ import {
 } from '@morpheus/contracts';
 import { upsertUserConnection } from '@morpheus/runtime/security/byo-vault';
 import { upsertQualificationCreditGuard } from '@morpheus/runtime/policy';
+import { createRuntimeTestCreditGuard, createVaultCredentialResolver } from '@morpheus/runtime/adapters/media';
 
 import {
   createMediaStore,
   withMediaRoleTx,
   createAssetStore,
   sha256Hex,
-  createVaultCredentialResolver,
   createHiggsfieldProviderPort,
-  createRuntimeTestCreditGuard,
   createQueueRunner,
 } from '@morpheus/media/v2';
 
@@ -217,6 +216,11 @@ function startFakeHiggsfieldServer() {
     }
 
     // Connector MCP endpoint
+    if (req.method === 'GET' && url.pathname === '/mcp') {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/mcp') {
       state.mcpHeadersSeen.push({
         accept: req.headers.accept,
@@ -233,6 +237,42 @@ function startFakeHiggsfieldServer() {
           res.end(JSON.stringify(rpcPayload));
         }
       };
+      if (body.method === 'initialize') {
+        sendMcp({
+          jsonrpc: '2.0', id: body.id,
+          result: {
+            protocolVersion: '2025-06-18', capabilities: { tools: {} },
+            serverInfo: { name: 'recording-higgsfield', version: '1.0.0' },
+          },
+        });
+        return;
+      }
+      if (body.method === 'notifications/initialized') {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      if (toolName === 'media_upload') {
+        assert.equal(args.filename, 'reference.wav');
+        assert.equal(args.method, 'upload_url');
+        sendMcp({ jsonrpc: '2.0', id: body.id, result: { content: [], structuredContent: {
+          uploads: [{
+            media_id: 'hf_audio_fixture',
+            method: 'PUT',
+            content_type: args.content_type,
+            upload_url: `${state.baseUrl}/presigned-upload/hf_audio_fixture`,
+          }],
+        } } });
+        return;
+      }
+      if (toolName === 'media_confirm') {
+        assert.deepEqual(args, { media_id: 'hf_audio_fixture', type: 'audio' });
+        assert.equal(state.uploads.at(-1)?.path, '/presigned-upload/hf_audio_fixture');
+        sendMcp({ jsonrpc: '2.0', id: body.id, result: { content: [], structuredContent: {
+          results: [{ media_id: args.media_id, status: 'confirmed', type: args.type }],
+        } } });
+        return;
+      }
 
       if (toolName === 'media_import_url') {
         state.submits.push({ path: `/mcp/${toolName}`, body: args, authType: auth.split(' ')[0] });
@@ -248,13 +288,16 @@ function startFakeHiggsfieldServer() {
         const rid = args.request_id || crypto.randomUUID();
         const providerJobId = `mcpjob_${crypto.randomUUID().slice(0, 10)}`;
         state.submits.push({ path: `/mcp/${toolName}`, idempotencyKey: rid, body: args.params, authType: auth.split(' ')[0] });
-        const rec = { request_id: providerJobId, idempotency_key: rid, status: 'in_progress', error: null };
+        const type = toolName === 'generate_audio' ? 'audio' : toolName.split('_')[1];
+        const rec = { request_id: providerJobId, idempotency_key: rid, status: 'in_progress', error: null, type };
         state.jobsByProviderId.set(providerJobId, rec);
         state.jobsByRequestId.set(rid, rec);
         sendMcp({
           jsonrpc: '2.0',
           id: body.id,
-          result: { content: [{ type: 'text', text: JSON.stringify({ job_id: providerJobId, status: 'queued' }) }] },
+          result: { content: [], structuredContent: {
+            results: [{ id: providerJobId, model: args.params.model, status: 'queued', params: args.params }],
+          } },
         });
         return;
       }
@@ -268,7 +311,7 @@ function startFakeHiggsfieldServer() {
                 job_id: rec.request_id,
                 status: rec.status,
                 ...(rec.status === 'completed'
-                  ? { results: [{ url: `${state.baseUrl}/outputs/result.bin`, mime_type: state.outputMime, sha256: sha256Hex(state.outputBytes) }] }
+                  ? { type: rec.type, result_url: `${state.baseUrl}/outputs/result.bin` }
                   : {}),
               }],
             }
@@ -361,7 +404,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(pkg.scripts['sync-sdk-core'], undefined);
     assert.ok(pkg.exports['./v2']);
     assert.equal(pkg.dependencies['@morpheus/contracts'], 'file:../morpheus-contracts');
-    assert.equal(pkg.dependencies['@morpheus/runtime'], 'file:../morpheus-runtime');
+    assert.equal(pkg.dependencies['@morpheus/runtime'], undefined);
 
     const storeSrc = await fs.readFile(new URL('../src/v2/media-store.mjs', import.meta.url), 'utf8');
     assert.doesNotMatch(storeSrc, /sa_users|studio_prefs|story_private\.|studio_private\.|runtime_private\.|STAGE2_SA_ROOT|replicate/i);
@@ -674,6 +717,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     const logs = [];
     const resolveCredential = createVaultCredentialResolver({ sql, masterKey: MASTER_KEY_HEX });
     const provider = createHiggsfieldProviderPort({
+      // This queue-only admitted fake transport never leaves the loopback fixture.
+      runProviderEffect: async ({ send }) => ({ allowed: true, response: await send(), permitId: 'fixture-permit' }),
       resolveCredential,
       apiBaseUrl: fakeHf.baseUrl,
       connectorMcpUrl: fakeHf.mcpUrl,
@@ -689,17 +734,18 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(badModelCheck.valid, false);
     assert.equal(badModelCheck.code, 'unsupported_model');
 
-    // Submit with API key (nano_banana_2_1)
+    // Submit Nano Banana 2.1 on the owner's connector.
     const imgSub = await provider.submitJob({
       ownerAuthId: USER_A,
-      connection: { provider: 'higgsfield_api_key' },
+      connection: { provider: 'higgsfield_connector' },
       requestId: `req_img_${TEST_PREFIX}`,
       modelId: 'nano_banana_2_1',
       kind: 'image',
       payload: { prompt: 'Wide shot of sunlit studio desk', aspect_ratio: '2:3' },
     });
     assert.equal(imgSub.status, 'submitted');
-    assert.equal(imgSub.keyHintLast4, '9988');
+    assert.equal(imgSub.keyHintLast4, '7766');
+    assert.equal(fakeHf.state.submits.at(-1).body.resolution, '4k');
 
     // Submit with OAuth connector + Seedance 2.5 + audio_references
     const vidSub = await provider.submitJob({
@@ -711,20 +757,29 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       payload: {
         prompt: 'Actor turns toward window as rain falls',
         duration: 6,
-        audio_references: ['https://signed.local/audio_anchor_01.mp3'],
+        image_references: ['hf_image_1', 'hf_image_2'],
+        video_references: ['hf_video_1'],
+        audio_references: ['hf_audio_1'],
       },
     });
     assert.equal(vidSub.status, 'submitted');
     assert.equal(vidSub.keyHintLast4, '7766');
+    assert.equal(fakeHf.state.submits.at(-1).body.mode, 'omni_reference');
+    assert.deepEqual(fakeHf.state.submits.at(-1).body.medias, [
+      { role: 'image_references', value: 'hf_image_1' },
+      { role: 'image_references', value: 'hf_image_2' },
+      { role: 'video_references', value: 'hf_video_1' },
+      { role: 'audio_references', value: 'hf_audio_1' },
+    ]);
 
     // Submit TTS voice-first (text2speech_v2)
     const ttsSub = await provider.submitJob({
       ownerAuthId: USER_A,
-      connection: { provider: 'higgsfield_api_key' },
+      connection: { provider: 'higgsfield_connector' },
       requestId: `req_tts_${TEST_PREFIX}`,
       modelId: 'text2speech_v2',
       kind: 'tts',
-      payload: { text: 'We leave before dawn.', voice_id: 'narrator_warm' },
+      payload: { text: 'We leave before dawn.', voice_type: 'preset', voice_id: 'narrator_warm' },
     });
     assert.equal(ttsSub.status, 'submitted');
 
@@ -737,6 +792,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
   it('enforces Higgsfield two-surface wire contracts: SSE MCP generate_audio/media_import_url, additionalProperties-clean Seedance REST, uploadMedia, 404->connector, estimateEndpoint & submitRestDiagnosticImage', async () => {
     const resolveCredential = createVaultCredentialResolver({ sql, masterKey: MASTER_KEY_HEX });
     const provider = createHiggsfieldProviderPort({
+      // This queue-only admitted fake transport never leaves the loopback fixture.
+      runProviderEffect: async ({ send }) => ({ allowed: true, response: await send(), permitId: 'fixture-permit' }),
       resolveCredential,
       apiBaseUrl: fakeHf.baseUrl,
       connectorMcpUrl: fakeHf.mcpUrl,
@@ -751,7 +808,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       requestId: `req_mcp_tts_${TEST_PREFIX}`,
       modelId: 'text2speech_v2',
       kind: 'tts',
-      payload: { text: 'Hold the gate until dawn.', voice_id: 'narrator_warm' },
+      payload: { text: 'Hold the gate until dawn.', voice_type: 'preset', voice_id: 'narrator_warm' },
     });
     assert.equal(mcpTts.status, 'submitted');
     const lastMcpSubmit = fakeHf.state.submits.at(-1);
@@ -759,7 +816,9 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(lastMcpSubmit.body.model, 'text2speech_v2');
     assert.equal(lastMcpSubmit.body.variant, 'elevenlabs');
     assert.equal(lastMcpSubmit.body.voice_type, 'preset');
-    assert.equal(fakeHf.state.mcpHeadersSeen.length, prevMcpHeadersLen + 1);
+    assert.equal(lastMcpSubmit.body.prompt, 'Hold the gate until dawn.');
+    assert.equal(lastMcpSubmit.body.text, undefined);
+    assert.ok(fakeHf.state.mcpHeadersSeen.length >= prevMcpHeadersLen + 3);
     assert.equal(fakeHf.state.mcpHeadersSeen.at(-1).accept, 'application/json, text/event-stream');
     assert.equal(fakeHf.state.mcpHeadersSeen.at(-1).protocolVersion, '2025-06-18');
 
@@ -772,6 +831,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     });
     assert.equal(mcpPoll.status, 'completed');
     assert.equal(mcpPoll.terminal, true);
+    assert.equal(mcpPoll.outputs[0].mimeType, 'audio/mpeg');
 
     // Connector media_import_url
     const impRes = await provider.importMediaUrl({
@@ -782,6 +842,16 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     });
     assert.equal(impRes.status, 'imported');
     assert.match(impRes.mediaId, /^hfp_/);
+    const connectorBytes = Buffer.from('fixture audio');
+    const connectorUpload = await provider.uploadMedia({
+      ownerAuthId: USER_A,
+      connection: { provider: 'higgsfield_connector' },
+      bytes: connectorBytes,
+      contentType: 'audio/wav',
+    });
+    assert.equal(connectorUpload.mediaId, 'hf_audio_fixture');
+    assert.deepEqual(fakeHf.state.uploads.at(-1).bytes, connectorBytes);
+    assert.equal(fakeHf.state.uploadPutHeadersSeen.at(-1).authorization, undefined);
     fakeHf.state.sseMode = false;
 
     // 2. REST uploadMedia strips Authorization on presigned PUT
@@ -798,6 +868,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(fakeHf.state.uploadPutHeadersSeen.at(-1)['x-custom-upload'], 'ok');
 
     // 3. Seedance 2.5 REST reference-to-video enforces additionalProperties: false (no model, no audio_references)
+    const fullPrompt = `${'Camera pushes in through rain. '.repeat(80)} Exact final line: stay here.`;
     const restSeedanceRef = await provider.submitJob({
       ownerAuthId: USER_A,
       connection: { provider: 'higgsfield_api_key' },
@@ -805,7 +876,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       modelId: 'seedance_2_5',
       kind: 'video',
       payload: {
-        prompt: 'Camera pushes in through rain',
+        prompt: fullPrompt,
         duration: 4,
         resolution: '480p',
         aspect_ratio: '16:9',
@@ -820,6 +891,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(refSubmit.path, '/bytedance/seedance-2.5/reference-to-video');
     assert.equal(refSubmit.body.model, undefined);
     assert.equal(refSubmit.body.audio_references, undefined);
+    assert.equal(refSubmit.body.prompt, fullPrompt);
     assert.deepEqual(refSubmit.body.image_urls, [upRes.public_url]);
     assert.deepEqual(refSubmit.body.audio_urls, ['https://signed.local/voice.wav']);
     assert.deepEqual(
@@ -845,8 +917,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(t2vSubmit.path, '/bytedance/seedance-2.5/text-to-video');
     assert.equal(t2vSubmit.body.model, undefined);
 
-    // 4. 404 model_not_found on REST nano_banana_2_1 & text2speech_v2 -> model_requires_higgsfield_connector (no silent substitution!)
-    fakeHf.state.simulateRestModelNotFound = true;
+    // 4. Unsupported routes fail before a transport call.
+    const submitsBeforeUnavailable = fakeHf.state.submits.length;
     const rejNano = await provider.submitJob({
       ownerAuthId: USER_A,
       connection: { provider: 'higgsfield_api_key' },
@@ -870,7 +942,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(rejTts.status, 'rejected');
     assert.equal(rejTts.code, 'model_requires_higgsfield_connector');
     assert.equal(rejTts.retryable, false);
-    fakeHf.state.simulateRestModelNotFound = false;
+    assert.equal(fakeHf.state.submits.length, submitsBeforeUnavailable);
 
     // 5. estimateEndpoint + submitRestDiagnosticImage (no model field, enhance_prompt: false)
     const est = await provider.estimateEndpoint({
@@ -919,6 +991,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     const store = createMediaStore({ sql, accountSelectionPort: accountPort });
     const assetStore = createAssetStore({ backend: 'local-parity-fs', rootDir: path.join(tempRoot, 'split-buckets') });
     const provider = createHiggsfieldProviderPort({
+      // This queue-only admitted fake transport never leaves the loopback fixture.
+      runProviderEffect: async ({ send }) => ({ allowed: true, response: await send(), permitId: 'fixture-permit' }),
       resolveCredential: createVaultCredentialResolver({ sql, masterKey: MASTER_KEY_HEX }),
       apiBaseUrl: fakeHf.baseUrl,
       connectorMcpUrl: fakeHf.mcpUrl,
@@ -928,6 +1002,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       store,
       assetStore,
       provider,
+      resolveJobPayload: async () => ({ prompt: 'Queue recording fixture', duration: 4 }),
       storyLinkPort: { linkMediaAsset: async (args) => linked.push(args) },
     });
 
@@ -939,11 +1014,17 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     await store.createJob(ctx, {
       requestId: `create_${j1}`,
       jobId: j1,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
-      medium: 'storyboard',
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      medium: 'film_cut',
       inputFingerprint: sha256Hex(j1),
     });
+    const submitsWithoutPacket = fakeHf.state.submits.length;
+    const blocked = await runner.tick(ctx, { allowNewDispatch: true, resolveJobPayload: null });
+    assert.equal(blocked.blockedMissingPayload, 1);
+    assert.equal(fakeHf.state.submits.length, submitsWithoutPacket);
+    assert.equal((await store.getJobState(ctx, j1)).attempts.length, 0);
+
     const t1 = await runner.tick(ctx, { allowNewDispatch: true, allowReconcileAndCollect: true });
     assert.equal(t1.dispatched, 1);
 
@@ -956,9 +1037,9 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     await store.createJob(ctx, {
       requestId: `create_${j2}`,
       jobId: j2,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
-      medium: 'storyboard',
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      medium: 'film_cut',
       inputFingerprint: sha256Hex(j2),
     });
 
@@ -987,6 +1068,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     const store = createMediaStore({ sql, accountSelectionPort: accountPort });
     const assetStore = createAssetStore({ backend: 'local-parity-fs', rootDir: path.join(tempRoot, 'machinery-buckets') });
     const provider = createHiggsfieldProviderPort({
+      // This queue-only admitted fake transport never leaves the loopback fixture.
+      runProviderEffect: async ({ send }) => ({ allowed: true, response: await send(), permitId: 'fixture-permit' }),
       resolveCredential: createVaultCredentialResolver({ sql, masterKey: MASTER_KEY_HEX }),
       apiBaseUrl: fakeHf.baseUrl,
       connectorMcpUrl: fakeHf.mcpUrl,
@@ -1001,6 +1084,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       store,
       assetStore,
       provider,
+      resolveJobPayload: async () => ({ prompt: 'Queue recording fixture', duration: 4 }),
       testCreditGuard,
       needsCheckThresholdMs: 15 * 60 * 1000,
       now: () => clock.now,
@@ -1032,8 +1116,8 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     await store.createJob(ctx, {
       requestId: `create_${jUnc}`,
       jobId: jUnc,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
+      modelId: 'seedance_2_5',
+      kind: 'video',
       medium: 'comic_book',
       inputFingerprint: sha256Hex(jUnc),
     });
@@ -1102,9 +1186,9 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     await store.createJob(ctx, {
       requestId: `create_${jRetry}`,
       jobId: jRetry,
-      modelId: 'nano_banana_2_1',
-      kind: 'image',
-      medium: 'storyboard',
+      modelId: 'seedance_2_5',
+      kind: 'video',
+      medium: 'film_cut',
       shotPacketId: spId,
       inputFingerprint: sha256Hex(jRetry),
     });
@@ -1133,7 +1217,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     await runner.tick(ctx, { qualificationGuardId: null });
     const tGaveUp = await runner.tick(ctx, { allowNewDispatch: false });
     assert.equal(tGaveUp.gaveUpJobs.length, 1);
-    assert.equal(tGaveUp.gaveUpJobs[0].modelId, 'nano_banana_2_1');
+    assert.equal(tGaveUp.gaveUpJobs[0].modelId, 'seedance_2_5');
     assert.equal(tGaveUp.gaveUpJobs[0].attempts.length, 3);
     assert.equal(tGaveUp.gaveUpJobs[0].compiledPromptText, 'Close-up in moody workshop light');
 
