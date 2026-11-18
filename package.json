@@ -29,7 +29,8 @@
     "pretest": "npm run build",
     "test": "node --test --test-concurrency=4 tests/*.test.js",
     "test:v2": "node --test tests/v2-core.test.mjs",
-    "test:v2-all": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs tests/v2-higgsfield-wire.test.mjs"
+    "test:v2-all": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs tests/v2-higgsfield-wire.test.mjs",
+    "test:v2-disposable": "node scripts/test-v2-disposable.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.3",

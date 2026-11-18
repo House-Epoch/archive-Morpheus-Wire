@@ -14,9 +14,14 @@ import { compileShotPacket } from '../src/v2/shot-packet/compiler.mjs';
 
 const requestedPort=process.env.MEDIA_EXECUTION_TEST_PORT;
 if(requestedPort && requestedPort!=='57422')throw new Error('Media execution proof accepts only the authorized disposable port57422');
+// scripts/test-v2-disposable.mjs creates a uniquely named throwaway database and sets MEDIA_DISPOSABLE_DB.
+const disposableDb=process.env.MEDIA_DISPOSABLE_DB;
+const dbTarget=disposableDb
+ ?{host:process.env.MORPHEUS_PG_HOST||'127.0.0.1',port:Number(process.env.MORPHEUS_PG_PORT),database:disposableDb}
+ :{host:'127.0.0.1',port:57422,database:'postgres'};
 
-test('owned execution freezes input and reconciles/retries without repeating unknown provider sends',{skip:requestedPort!=='57422'},async()=>{
- const sql=postgres({host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',max:1,connect_timeout:3,onnotice:()=>{}});
+test('owned execution freezes input and reconciles/retries without repeating unknown provider sends',{skip:requestedPort!=='57422'&&!disposableDb},async()=>{
+ const sql=postgres({...dbTarget,username:'postgres',password:process.env.PGPASSWORD||'postgres',max:1,connect_timeout:3,onnotice:()=>{}});
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'media-execution-proof-'));
  try{
   await sql.unsafe(await fs.readFile(new URL('../../morpheus-runtime/migrations/0007_media_execution_owner.sql',import.meta.url),'utf8'));

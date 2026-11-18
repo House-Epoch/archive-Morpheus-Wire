@@ -765,11 +765,13 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(vidSub.status, 'submitted');
     assert.equal(vidSub.keyHintLast4, '7766');
     assert.equal(fakeHf.state.submits.at(-1).body.mode, 'omni_reference');
+    // The public MCP connector uses canonical media roles (9f72dc2); the
+    // REST field names (image_references/...) stay internal to the port.
     assert.deepEqual(fakeHf.state.submits.at(-1).body.medias, [
-      { role: 'image_references', value: 'hf_image_1' },
-      { role: 'image_references', value: 'hf_image_2' },
-      { role: 'video_references', value: 'hf_video_1' },
-      { role: 'audio_references', value: 'hf_audio_1' },
+      { role: 'image', value: 'hf_image_1' },
+      { role: 'image', value: 'hf_image_2' },
+      { role: 'video', value: 'hf_video_1' },
+      { role: 'audio', value: 'hf_audio_1' },
     ]);
 
     // Submit TTS voice-first (text2speech_v2)
@@ -840,8 +842,10 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
       url: 'https://assets.example.com/char_ref.png',
       type: 'image',
     });
-    assert.equal(impRes.status, 'imported');
-    assert.match(impRes.mediaId, /^hfp_/);
+    // URL import through the connector is a closed diagnostic surface (9f72dc2):
+    // owned bytes are staged with uploadMedia instead, so import never sends.
+    assert.equal(impRes.status, 'rejected');
+    assert.equal(impRes.code, 'unsupported_connector_import_surface');
     const connectorBytes = Buffer.from('fixture audio');
     const connectorUpload = await provider.uploadMedia({
       ownerAuthId: USER_A,
@@ -954,6 +958,7 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
     assert.equal(est.ok, true);
     assert.equal(est.data.credits, 12);
 
+    const submitsBeforeDiag = fakeHf.state.submits.length;
     const diagImg = await provider.submitRestDiagnosticImage({
       ownerAuthId: USER_A,
       connection: { provider: 'higgsfield_api_key' },
@@ -966,12 +971,11 @@ describe('Morpheus Media v2 Core Isolation, AssetStore, Higgsfield BYO & Split Q
         image_urls: [upRes.public_url],
       },
     });
-    assert.equal(diagImg.status, 'submitted');
-    const diagSubmit = fakeHf.state.submits.at(-1);
-    assert.equal(diagSubmit.path, '/marketing-studio/image/flare');
-    assert.equal(diagSubmit.body.model, undefined);
-    assert.equal(diagSubmit.body.enhance_prompt, false);
-    assert.deepEqual(diagSubmit.body.image_urls, [upRes.public_url]);
+    // The diagnostic Flare route is outside the locked model registry
+    // (9f72dc2): it must refuse before any transport call.
+    assert.equal(diagImg.status, 'rejected');
+    assert.equal(diagImg.code, 'diagnostic_model_not_in_registry');
+    assert.equal(fakeHf.state.submits.length, submitsBeforeDiag);
   });
 
   it('T22: split queue collects in-flight jobs while allowNewDispatch=false pauses new submits', async () => {
