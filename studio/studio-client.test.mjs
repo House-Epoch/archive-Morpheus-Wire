@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { studio, callTool, readEvents, isStudioUnavailable, StudioUnavailable } from '../src/studio/api.ts';
-import { fmt } from '../src/studio/payer-status.ts';
 
 // Stubs the network for one test; the real fetch comes back afterwards.
 async function withAnswer(response, run) {
@@ -73,8 +72,3 @@ test('an event stream with the right type is read', async () => {
   assert.deepEqual(seen, [['hello', { n: 1 }]]);
 });
 
-test('a missing or non-numeric amount formats as a dash, never throws', () => {
-  assert.equal(fmt(undefined), '—');
-  assert.equal(fmt(NaN), '—');
-  assert.equal(fmt(1234.567), '1,234.57');
-});

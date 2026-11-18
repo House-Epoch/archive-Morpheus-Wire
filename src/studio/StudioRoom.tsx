@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule, type NavigatorMode } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
@@ -14,6 +14,12 @@ import {
   createLocationRequestGuard,
   projectLocationReducer,
 } from './v2/projectLocationState.mjs';
+import { InvolvementControl, StudioTabBar, tabOf } from './v2/StudioTabBar';
+import { toGraphThemeAdapter } from '../design/foundations/adapters.mjs';
+import { ContextBar, LensBar } from './v2/ContextBar';
+import { Disclosures } from './v2/CleanViews';
+import { AssetRefreshContext } from './v2/FreshMedia';
+import { OutputStrip } from './v2/OutputStrip';
 import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
 import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
 import type { ComicBalloonPatchItem } from './v2/ComicFlipbookPlayer';
@@ -40,6 +46,8 @@ import {
   uploadStoryIntake,
   uploadSuppliedAudioForTp,
   validateOrthogonalCardsApi,
+  savePresentationPlan,
+  refreshAssetUrl,
   type V2DeliveryScorecard,
   type V2ProjectOverview,
 } from './v2/v2Api';
@@ -108,6 +116,11 @@ type GraphPanelProps = {
   onMerge?: (node: string, into: string) => Promise<void>;
   onUnmerge?: (node: string) => Promise<void>;
   onAddSource?: () => void;
+  /** A time point's length, set from the beat card the graph shows when a time point is selected. */
+  onPatchDuration?: (tpId: string, seconds: number) => Promise<void>;
+  onPrevisBeat?: (tpId: string) => void;
+  /** Beat lengths from the Studio's story, for a graph whose time points do not carry them yet. */
+  durations?: Record<string, number>;
 };
 // The Story Atom navigator module (src/studio/navigator.ts); null until it has loaded. A failed load is retried quietly.
 function useNavigator() {
@@ -125,7 +138,17 @@ function useNavigator() {
   return mod?.GraphNavigator ?? null;
 }
 
-function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
+function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource, onPatchDuration, onPrevisBeat, durations }: GraphPanelProps) {
+  const durationsRef = useRef(durations); durationsRef.current = durations;
+  const secondsOf = (tp: { id: string; props?: Record<string, unknown> }) => {
+    const d = Number(tp.props?.duration_seconds ?? durationsRef.current?.[tp.id]);
+    return Number.isFinite(d) && d > 0 ? d : null;
+  };
+  // The selected time point: a small card over the graph with its length (editable) and a way into Previs.
+  const [beat, setBeat] = useState<{ id: string; label: string; seconds: number | null } | null>(null);
+  useEffect(() => {
+    setBeat(b => { if (!b) return b; const d = Number(durations?.[b.id]); return Number.isFinite(d) && d > 0 && d !== b.seconds ? { ...b, seconds: d } : b; });
+  }, [durations]);
   const Navigator = useNavigator();
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
@@ -170,11 +193,16 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
       const [lo, hi] = built.windowRange();
       setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
     };
+    // The Studio look through the explicit theme bridge (PLAN-022 T-17): DOM variables and Pixi colors and fonts. Reduced motion
+    // follows the OS preference, which the navigator watches itself.
     const nav = built = new Navigator(box.current, {
+      theme: toGraphThemeAdapter('studio'),
       onWindow: readWindow,
       onViewChange: () => {
         readWindow();
-        if (built && graphLoaded.current && modeRef.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
+        // The navigator's own Focus / Detailed / Narrative toggle is the one lens control: whatever it shows is the location's lens,
+        // including when the location held a lens the navigator has no button for (list, timeline), so the highlight never disagrees.
+        if (built && graphLoaded.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
       },
       // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
       onRename: async (n, name) => {
@@ -192,7 +220,13 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
         try { await unmergeRef.current(member.id); } catch (error) { throw Error(unmergeFailure(member.label, error)); }
       },
       onSelect: sel => {
-        if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
+        const tp = sel ? rawRef.current?.timepoints.find(t => t.id === sel.id) : undefined;
+        if (tp) {
+          setBeat({ id: tp.id, label: tp.label, seconds: secondsOf(tp) });
+          return;
+        }
+        setBeat(null);
+        if (!sel || sel.type === 'TIME_POINT') return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
       // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
@@ -233,12 +267,20 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
     const show = (g: Graph, first: boolean) => {
       const shaped = shapeIdentities(g);
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
+      setBeat(b => {
+        if (!b) return b;
+        const tp = g.timepoints.find(t => t.id === b.id);
+        if (!tp) return null;
+        const seconds = secondsOf(tp);
+        return seconds === b.seconds && tp.label === b.label ? b : { id: tp.id, label: tp.label, seconds };
+      });
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
       void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(() => {
         if (stop.signal.aborted) return;
         graphLoaded.current = true;
         if (modeRef.current) nav.setMode(modeRef.current);
+        else lensChangeRef.current?.(nav.mode === 'focus' ? 'focused' : nav.mode);
         readWindow();
       });
     };
@@ -338,6 +380,7 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
             : drop.phase === 'saved' ? <>Saved on {drop.target.name}</> : drop.text}
         </p>
       ) : null}
+      {beat ? <BeatCard key={beat.id + ':' + beat.seconds} beat={beat} onSave={onPatchDuration} onPrevis={onPrevisBeat} onClose={() => setBeat(null)} /> : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Loading graph…</p>{slow ? <p className="st-wait-slow">Still loading…</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
@@ -349,6 +392,37 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** The selected time point over the graph: its name, its length (Enter or leaving the box saves it) and Previs. */
+function BeatCard({ beat, onSave, onPrevis, onClose }: { beat: { id: string; label: string; seconds: number | null }; onSave?: (tpId: string, seconds: number) => Promise<void>; onPrevis?: (tpId: string) => void; onClose: () => void }) {
+  const [value, setValue] = useState(beat.seconds === null ? '' : String(beat.seconds));
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const save = async (raw: string) => {
+    const n = Number(raw);
+    if (!onSave || !Number.isFinite(n) || n <= 0 || n > 600 || n === beat.seconds) { if (!(Number.isFinite(n) && n > 0)) setValue(beat.seconds === null ? '' : String(beat.seconds)); return; }
+    setState('saving');
+    try { await onSave(beat.id, n); setState('saved'); } catch { setState('failed'); setValue(beat.seconds === null ? '' : String(beat.seconds)); }
+  };
+  return (
+    <div className="mw-graph-beat" role="group" aria-label={'Time point ' + beat.label} data-testid="graph-beat-card">
+      <div className="mw-row mw-row-between">
+        <strong title={beat.label}>{beat.label}</strong>
+        <button type="button" className="mw-link" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className="mw-row">
+        <label className={'mw-dur' + (state === 'failed' ? ' is-bad' : '')}>
+          <span>Length</span>
+          <input type="number" min={0.5} max={600} step={0.5} value={value} disabled={!onSave || state === 'saving'} aria-label={'Length of ' + beat.label + ' in seconds'}
+            data-testid="graph-beat-duration" onChange={e => { setValue(e.target.value); setState('idle'); }} onBlur={e => void save(e.currentTarget.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } }} />
+          <span>s</span>
+        </label>
+        {state === 'saved' ? <span className="mw-ok">Saved</span> : state === 'failed' ? <span className="splash-error">Not saved</span> : null}
+        {onPrevis ? <button type="button" className="mw-link" onClick={() => onPrevis(beat.id)}>Previs this beat</button> : null}
+      </div>
     </div>
   );
 }
@@ -567,8 +641,7 @@ function Tabs<T extends string>({ items, value, onChange, prefix, label, classNa
     </div>
   );
 }
-const PANEL_TABS: TabItem<'graph' | 'video' | 'comic'>[] = [{ id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
-const MOBILE_TABS: TabItem<'chat' | 'graph' | 'video' | 'comic'>[] = [{ id: 'chat', label: 'Chat' }, { id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
+const MOBILE_TABS: TabItem<'chat' | 'panel'>[] = [{ id: 'chat', label: 'Chat' }, { id: 'panel', label: 'Project', title: 'The project’s views' }];
 function useMobile() {
   const q = '(max-width: 760px)';
   const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
@@ -586,19 +659,13 @@ const knownNames = new Map<string, string>();
 
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project, onOpen }: { token: string; project: string; onOpen: (id: string) => void }) {
-  const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
-  const [mview, setMview] = useState<'chat' | 'graph' | 'video' | 'comic'>('chat');
+  const [mview, setMview] = useState<'chat' | 'panel'>('chat');
   const mobile = useMobile();
   const [seen, setSeen] = useState({ video: false, comic: false });
-  const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
-  const graphShown = showing('graph');
-  useEffect(() => { if (showing('video') && !seen.video) setSeen(x => ({ ...x, video: true })); if (showing('comic') && !seen.comic) setSeen(x => ({ ...x, comic: true })); });
-  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
-  useEffect(() => {
-    if (!graphShown) return;
-    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    return () => cancelAnimationFrame(f);
-  }, [graphShown]);
+  // Inside the Output tab: the cut (the video editor or the comic) or the shot console. Delivery is its own destination.
+  const [outputView, setOutputView] = useState<'cut' | 'shots'>('cut');
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const refreshAsset = useCallback((assetId: string) => refreshAssetUrl(token, project, assetId).then((r) => r.url), [token, project]);
   const [locationState, dispatchLocation] = useReducer(
     projectLocationReducer,
     project,
@@ -700,15 +767,31 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => ticket.abort();
   }, [token, project]);
 
+  // What the panel body draws: the graph, the cut (video editor or comic), or a view's content (WorkspaceOverview).
+  const destination = locationState.location.destination;
+  const cutIsComic = roomWorkspaces.find((w) => w.id === activeWorkspaceId)?.output === 'comic'
+    || /comic/i.test(v2Overview?.outputs.find((o) => o.id === activeWorkspaceId)?.output ?? '');
+  // Story shows the graph under its graph lenses (Focused, Detailed, Narrative); List and Timeline are page views.
+  const lens = locationState.location.lens;
+  const graphLens = !lens || lens === 'focused' || lens === 'detailed' || lens === 'narrative';
+  const tab: 'graph' | 'video' | 'comic' | null = destination === 'story' && graphLens ? 'graph'
+    : destination === 'production' && outputView === 'cut' ? (cutIsComic ? 'comic' : 'video') : null;
+  const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
+  // Opening Output with no output chosen picks the first one, so the tab never opens on an empty picker.
+  const firstOutputId = v2Overview?.outputs?.[0]?.id ?? roomWorkspaces[0]?.id ?? null;
   useEffect(() => {
-    if (locationState.location.destination === 'production') {
-      const selected = roomWorkspaces.find((w) => w.id === activeWorkspaceId);
-      if (selected?.output === 'comic') setTab('comic');
-      else if (selected) setTab('video');
-    } else if (locationState.location.destination === 'story') {
-      setTab('graph');
+    if ((destination === 'production' || destination === 'delivery') && !activeWorkspaceId && firstOutputId) {
+      dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: firstOutputId });
     }
-  }, [locationState.location.destination, activeWorkspaceId, roomWorkspaces]);
+  }, [destination, activeWorkspaceId, firstOutputId]);
+  const graphShown = showing('graph');
+  useEffect(() => { if (showing('video') && !seen.video) setSeen(x => ({ ...x, video: true })); if (showing('comic') && !seen.comic) setSeen(x => ({ ...x, comic: true })); });
+  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
+  useEffect(() => {
+    if (!graphShown) return;
+    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => cancelAnimationFrame(f);
+  }, [graphShown]);
   const conversationIdRef = useRef('');
   const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
   const conversationMetadataRequest = useRef(0);
@@ -1207,7 +1290,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   return (
     <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" data-workspace-id={activeWorkspaceId ?? undefined}>
       <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
-        controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
+        controls={id => id === 'chat' ? 'st-chat' : 'mw-view'} onChange={setMview} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
         {/* EJ 2026-10-25: the chat's header is its workspace. The project (story, graph) stays the same across conversations; each
@@ -1370,11 +1453,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           );
         })() : null}
+        <div className="mw-chat-tools">
+        <InvolvementControl value={locationState.involvement} dispatch={dispatchLocation} />
         <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
-          title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
+          title="Make missing cast and place pictures"
           style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
           {fillRunning ? 'Making pictures…' : 'Generate the rest'}
         </button>
+        </div>
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
@@ -1395,8 +1481,85 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             disabled={sendAction(gate, !!(draft.trim() || attached || files.length)) === 'none'} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
-      <section className="st-panel" aria-label="Project views">
-        <div style={{ maxHeight: '58%', overflowY: 'auto', flexShrink: 0 }}>
+      <section className="st-panel mw-panel" aria-label="Project views">
+        <StudioTabBar
+          destination={destination}
+          activityOpen={locationState.activityOpen}
+          detailsOpen={locationState.detailsOpen}
+          vaultOpen={vaultOpen}
+          onToggleVault={() => setVaultOpen((v) => !v)}
+          dispatch={dispatchLocation}
+        />
+        <ContextBar
+          projectName={name || v2Overview?.name || 'Untitled project'}
+          location={locationState.location}
+          overview={v2Overview}
+          outputs={(v2Overview?.outputs?.length ? v2Overview.outputs : roomWorkspaces).map((o) => ({ id: o.id, name: o.name, output: o.output }))}
+          dispatch={dispatchLocation}
+        />
+        {destination === 'story' ? <LensBar value={lens ?? 'focused'} onChange={(l) => dispatchLocation({ type: 'SELECT_LENS', lens: l })} /> : null}
+        <Disclosures
+          activityOpen={locationState.activityOpen}
+          detailsOpen={locationState.detailsOpen}
+          activity={v2Overview?.activity_log ?? []}
+          rows={[
+            ['Project', project],
+            ['Destination', destination],
+            ['Lens', lens ?? null],
+            ['Output', activeWorkspaceId],
+            ['Scene', locationState.location.storySceneId],
+            ['Shot', locationState.location.shotId],
+            ['Entity', locationState.location.entityId],
+            ['Asset', locationState.location.assetId],
+            ['Run', locationState.location.runId],
+            ['Conversation', locationState.location.conversationId],
+            ['Story revision', (v2Overview?.story as { revision?: number } | undefined)?.revision ?? null],
+            ['Staged scene revision', v2Overview?.spatial?.revision ?? null],
+            ['Order revision', activeWorkspaceId ? v2Overview?.presentation_plans?.[activeWorkspaceId]?.planRevision ?? null : null],
+          ]}
+        />
+        {destination === 'production' || destination === 'delivery' ? (
+          <OutputStrip
+            outputs={(v2Overview?.outputs?.length ? v2Overview.outputs : roomWorkspaces).map((o) => ({ id: o.id, name: o.name, output: o.output }))}
+            activeId={activeWorkspaceId}
+            view={destination === 'delivery' ? null : outputView}
+            onSelectOutput={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+            onView={setOutputView}
+          />
+        ) : null}
+        <div className="st-panel-body mw-body" role="tabpanel" id="mw-view" aria-labelledby={'dest-tab-' + tabOf(destination)}>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()}
+            onPatchDuration={async (tpId, seconds) => {
+              await withV2Busy('patch-tp', () => studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify({
+                operation: 'story.patchTimePoint', projectId: project, outputWorkspaceId: activeWorkspaceId, tpId,
+                patch: { duration_seconds: seconds, duration_source: 'user_edit' } }) }));
+            }}
+            durations={Object.fromEntries((v2Overview?.story?.timePoints ?? []).map((t) => [t.tp_id, t.duration_seconds]))}
+            onPrevisBeat={(tpId) => dispatchLocation({ type: 'SELECT_SHOT', shotId: tpId, destination: 'scenes' })} /></div>
+          {seen.video ? (
+            <div className="st-pane" hidden={!showing('video')}>
+              <EditorPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
+          {seen.comic ? (
+            <div className="st-pane" hidden={!showing('comic')}>
+              <ComicPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
+          <div className="mw-scroll" hidden={tab !== null || (mobile && mview === 'chat')}>
+          <AssetRefreshContext.Provider value={refreshAsset}>
           <WorkspaceOverview
             token={token}
             projectName={name || v2Overview?.name || 'Untitled project'}
@@ -1487,33 +1650,17 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
               await refreshV2();
             }}
             onAsk={ask}
+            onAddSource={() => picker.current?.click()}
+            onSavePresentationPlan={async (payload) => {
+              await withV2Busy('presentation-plan', () => savePresentationPlan(token, project, payload));
+            }}
+            vaultOpen={vaultOpen}
+            onOpenVault={() => setVaultOpen(true)}
+            onCloseVault={() => setVaultOpen(false)}
+            outputView={outputView}
           />
-        </div>
-        <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
-        <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
-          {seen.video ? (
-            <div className="st-pane" hidden={!showing('video')}>
-              <EditorPanel
-                token={token}
-                project={project}
-                workspaceId={activeWorkspaceId}
-                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
-                onAsk={ask}
-              />
-            </div>
-          ) : null}
-          {seen.comic ? (
-            <div className="st-pane" hidden={!showing('comic')}>
-              <ComicPanel
-                token={token}
-                project={project}
-                workspaceId={activeWorkspaceId}
-                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
-                onAsk={ask}
-              />
-            </div>
-          ) : null}
+          </AssetRefreshContext.Provider>
+          </div>
         </div>
       </section>
     </div>

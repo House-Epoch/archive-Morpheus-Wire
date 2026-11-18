@@ -508,8 +508,8 @@ export function EditorPanel({
 
   const libraryBody = (
     <>
-      <div className="ed-card-head"><span className="ed-count">{hasClips ? media.length + (media.length === 1 ? ' item' : ' items') : 'No items yet'}</span><div className="ed-actions">{uploadButton}</div></div>
-      {!localMedia ? <p className="ed-note">Uploads are only available in the dev Studio.</p> : null}
+      <div className="ed-card-head"><span className="ed-count">{hasClips ? media.length + (media.length === 1 ? ' item' : ' items') : 'No items'}</span><div className="ed-actions">{uploadButton}</div></div>
+      {!localMedia ? <p className="ed-note">Uploads unavailable here</p> : null}
       {importRow}
       {hasClips ? (
         <div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
@@ -529,16 +529,16 @@ export function EditorPanel({
             </li>
           ))}
         </ul></div>
-      ) : <div className="ed-empty"><strong>Add clips to start editing</strong><p>Upload video, audio or images{workspaces.length ? ', or import from a workspace' : ''}.</p></div>}
+      ) : <div className="ed-empty"><strong>No clips</strong></div>}
     </>
   );
 
   const aiCard = (
           <section className="ed-card ed-ai" aria-label="Edit with AI">
             <div className="ed-card-head"><h3>Edit with AI</h3>{undo ? <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-ai-undo" onClick={undoPlan}>Undo</button> : null}</div>
-            <label className="ed-sr" htmlFor="ed-ai-input">Describe the edit</label>
+            <label className="ed-sr" htmlFor="ed-ai-input">Edit</label>
             <div className="ed-ai-row">
-              <textarea id="ed-ai-input" data-testid="editor-ai-input" rows={2} value={prompt} placeholder="For example: trim the first clip to five seconds." onChange={e => setPrompt(e.target.value)} />
+              <textarea id="ed-ai-input" data-testid="editor-ai-input" rows={2} value={prompt} onChange={e => setPrompt(e.target.value)} />
               <button type="button" className="cc-btn-quiet" data-testid="editor-ai-submit" disabled={!prompt.trim() || !!busy} title={prompt.trim() ? undefined : 'Type an edit first'} onClick={suggest}>{busy === 'plan' ? 'Working...' : 'Suggest edit'}</button>
             </div>
             {plan ? (
@@ -562,7 +562,7 @@ export function EditorPanel({
               <video ref={video} className="ed-video" data-testid="editor-player" playsInline preload="metadata" onLoadedMetadata={onMeta} onDurationChange={onMeta} onTimeUpdate={sync}
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} aria-label="Preview player" />
               {mode === 'timeline' && under?.item.kind === 'image' ? <img className="ed-still" src={under.item.url} alt={displayName(under.item.name)} /> : null}
-              {!playUrl && mode === 'timeline' && !(under?.item.kind === 'image') ? <p className="ed-stage-note">{noClips ? 'Add a clip from your library to start.' : 'Nothing at this point. Move the playhead onto a clip.'}</p> : null}
+              {!playUrl && mode === 'timeline' && !(under?.item.kind === 'image') ? <p className="ed-stage-note">{noClips ? 'No clips' : 'No clip at the playhead'}</p> : null}
               {mode === 'render' && rendering ? (
                 <div className="ed-stage-empty" data-testid="editor-stage-progress">
                   <strong>{progressText}</strong>
@@ -639,7 +639,6 @@ export function EditorPanel({
           <button type="button" className="cc-btn-quiet" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>{busyLabel('preview', 'Make quick preview')}</button>
           {onAsk ? <button type="button" className="cc-btn-quiet ed-ask" onClick={() => onAsk('What can you make for the video so far?')}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 13 11.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>Ask Morpheus</button> : null}
         </div>
-        <p className="ed-hint ed-render-note">Makes a video file from this timeline. No credits used.</p>
         {rendering && !fail ? (
           <div className="ed-progress" data-testid="editor-render-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barPct} aria-valuetext={progressText} aria-label="Render progress">
             <div className="ed-bar"><span style={{ width: barPct + '%' }} /></div>

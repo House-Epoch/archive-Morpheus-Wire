@@ -193,7 +193,7 @@ export function DestinationProduction({
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ color: '#f4f6fa' }}>One Human Gate · Video Quality Table</strong>
+          <strong style={{ color: '#f4f6fa' }}>Video quality</strong>
           <span
             data-testid="video-gate-status"
             style={{ fontSize: 12, fontWeight: 700, color: videoGate?.approved ? '#b5f1d1' : '#ffd58a' }}
@@ -445,7 +445,7 @@ export function DestinationProduction({
       />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <strong style={{ color: '#f4f6fa' }}>Comic Page Correction &amp; Voiced Flipbook MP4</strong>
+        <strong style={{ color: '#f4f6fa' }}>Comic pages and voiced flipbook</strong>
         <button
           type="button"
           className="splash-button"

@@ -26,11 +26,17 @@ export type NavigatorOptions = {
   onUnmerge?: (member: { id: string; label: string }) => Promise<void>;
   identityOf?: (id: string) => PanelIdentity | null;
   sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
+  /** The explicit DOM + Pixi theme bridge (src/design/foundations/adapters.mjs toGraphThemeAdapter). */
+  theme?: object;
+  /** Overrides the OS reduced-motion preference when the host manages it. */
+  reducedMotion?: boolean;
 };
 export type NavigatorMode = 'focus' | 'detailed' | 'narrative';
 export interface GraphNavigator {
   mode: NavigatorMode;
   setMode(mode: NavigatorMode): void;
+  /** Applies a theme bridge (and reducedMotion) to the DOM and the Pixi canvas; older navigator builds may lack it. */
+  setTheme?(theme: object): void;
   load(g: Graph): Promise<void>;
   sync(g: Graph): Promise<void>;
   windowRange(): [number, number];

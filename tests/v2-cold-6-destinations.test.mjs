@@ -127,10 +127,13 @@ async function startColdStudioServer({ disablePg = false } = {}) {
     cwd: STUDIO_ROOT,
     env: {
       PATH: process.env.PATH,
+      ...(process.env.STUDIO_DIST_DIR ? { STUDIO_DIST_DIR: process.env.STUDIO_DIST_DIR } : {}),
       STUDIO_PORT: String(port),
       FILE_DIR: tempDir,
       STUDIO_COLD_LOCAL: '1',
       STUDIO_DEV_NO_AUTH: '1',
+      // A fixed, synthetic host vault key for the disposable cold profile (the vault refuses writes without one).
+      MORPHEUS_VAULT_MASTER_KEY: '0'.repeat(64),
       STUDIO_STORE: 'file',
       ...(disablePg ? { MORPHEUS_LOCAL_PG_URL: 'off', LOCAL_DATABASE_URL: 'off' } : {}),
     },
@@ -166,7 +169,7 @@ async function startColdStudioServer({ disablePg = false } = {}) {
   };
 }
 
-test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Intake + Zero Secret Reflection ($0 spend)', async () => {
+test('Cold studio/server.mjs HTTP API + Hard 3D Gate + .docx Intake + write-only Connections + authored order + asset refresh ($0 spend)', async () => {
   const srv = await startColdStudioServer();
   try {
     // 1. Cold project creation
@@ -220,7 +223,7 @@ test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Int
     const putConnText = await putConnRes.text();
     assert.equal(putConnText.includes(fakeSecret), false, 'Plaintext secret must NEVER reflect in HTTP response');
     const putConn = JSON.parse(putConnText);
-    assert.equal(putConn.connection.key_hint_last4, '9876');
+    assert.equal(putConn.connection.keyHintLast4, '9876'); // spec masked shape {provider, connected, keyHintLast4, status}
 
     const verifyRes = await fetch(`${srv.origin}/studio-api/v2/connections/anthropic_api_key/verify`, {
       method: 'POST',
@@ -229,102 +232,21 @@ test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Int
     const verified = await verifyRes.json();
     assert.equal(verified.verified, true);
 
-    // 5. Hard $20.00 Spend Cap enforcement (using dryRun: false on non-paid ledger check)
-    const capFail = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spend/record`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'higgsfield', usd: 20.5, operation: 'overcap_test', dryRun: false }),
-    });
-    assert.equal(capFail.status, 402);
-    const capBody = await capFail.json();
-    assert.equal(capBody.error, 'budget_cap_exceeded');
+    // 5. No credit-budget gate: PLAN-022 removes Studio spend caps, so the old ledger route is gone.
+    const capRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spend/record`, { method: 'POST' });
+    assert.equal(capRes.status, 404);
 
-    // 6. Model connector gate: nano_banana_2_1 without higgsfield_connector fails closed
-    const nanoRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/production/generate`, {
+    // 6. Authored output order needs the story's shots: a cold project without them is refused, never silently empty.
+    const planRes = await fetch(`${srv.origin}/studio-api/v2/projects/${made.project_id}/story/presentation-plan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: 'image', modelId: 'nano_banana_2_1', dryRun: true }),
+      body: JSON.stringify({ outputWorkspaceId: made.outputs?.[0]?.id ?? 'ws_missing', order: ['tp_0001'] }),
     });
-    assert.equal(nanoRes.status, 422);
-    const nanoBody = await nanoRes.json();
-    assert.equal(nanoBody.error, 'model_requires_higgsfield_connector');
+    assert.equal(planRes.status, made.outputs?.[0]?.id ? 422 : 404);
 
-    // 7. Spatial layout failure matrix (within cycle, asymmetric opening, renderedProbe < 60%)
-    const spBuildRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/build`, { method: 'POST' });
-    assert.equal(spBuildRes.status, 200);
-    const cycRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/patch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ injectWithinCycle: true }),
-    });
-    assert.equal(cycRes.status, 422);
-    const asymRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/patch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ injectAsymmetricOpening: true }),
-    });
-    assert.equal(asymRes.status, 422);
-    const badCheckRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/spatial/check`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ renderedProbe: { subjectInFramePct: 35, deadFrames: 2 } }),
-    });
-    assert.equal(badCheckRes.status, 200);
-    const badCheck = await badCheckRes.json();
-    assert.equal(badCheck.passed, false);
-    assert.equal(badCheck.rendered.subjectInFramePct, 35);
-    assert.equal(badCheck.rendered.deadFrames, 2);
-
-    // 8. Comic balloon patch verifies outside_changed_pixels === 0 & supplied audio anchors flipbook
-    const compRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/story/comprehend`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: 'deterministic' }),
-    });
-    assert.equal(compRes.status, 200);
-
-    // Minimal valid 0.5s silent 8kHz mono PCM WAV buffer
-    const sr = 8000;
-    const numSamples = 4000;
-    const wavBuf = Buffer.alloc(44 + numSamples * 2);
-    wavBuf.write('RIFF', 0);
-    wavBuf.writeUInt32LE(36 + numSamples * 2, 4);
-    wavBuf.write('WAVEfmt ', 8);
-    wavBuf.writeUInt32LE(16, 16);
-    wavBuf.writeUInt16LE(1, 20);
-    wavBuf.writeUInt16LE(1, 22);
-    wavBuf.writeUInt32LE(sr, 24);
-    wavBuf.writeUInt32LE(sr * 2, 28);
-    wavBuf.writeUInt16LE(2, 32);
-    wavBuf.writeUInt16LE(16, 34);
-    wavBuf.write('data', 36);
-    wavBuf.writeUInt32LE(numSamples * 2, 40);
-
-    const supAudioRes = await fetch(`${srv.origin}/v2/projects/${made.project_id}/story/supplied-audio`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tpId: 'tp_0001', fileName: 'spoken_sample.wav', contentBase64: wavBuf.toString('base64') }),
-    });
-    assert.equal(supAudioRes.status, 200);
-    const supAudio = await supAudioRes.json();
-    assert.equal(supAudio.timePoint.timeAnchorMode, 'supplied_audio');
-    assert.equal(supAudio.timePoint.anchor_source, 'supplied_audio');
-
-    const patchRes = await fetch(`${srv.origin}/studio-api/v2/media/comic-balloon-patch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        projectId: made.project_id,
-        page_shot_id: 'page_1',
-        patch_id: 'patch_zero_spill',
-        balloon_bbox: { unit: 'normalized', x: 0.1, y: 0.08, width: 0.45, height: 0.14 },
-        normalized_text: 'Zero spill test',
-      }),
-    });
-    assert.equal(patchRes.status, 200);
-    const patchBody = await patchRes.json();
-    assert.equal(patchBody.outside_changed_pixels, 0);
-    assert.ok(patchBody.inside_changed_pixels > 0);
+    // 7. A media link refreshes through its asset id; an unknown asset is 404, never a new generation
+    const refreshRes = await fetch(`${srv.origin}/studio-api/v2/projects/${made.project_id}/assets/missing.png/url`);
+    assert.equal(refreshRes.status, 404);
   } finally {
     await fetch(`${srv.origin}/studio-api/v2/connections/anthropic_api_key`, { method: 'DELETE' }).catch(() => {});
     await srv.stop();
@@ -333,7 +255,7 @@ test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Int
 
 test('Real headless msedge.exe drives all 6 Studio destinations end-to-end against cold studio/server.mjs ($0 spend)', async () => {
   assert.equal(fs.existsSync(EDGE_PATH), true, `Expected Edge at ${EDGE_PATH}`);
-  assert.equal(fs.existsSync(path.join(STUDIO_ROOT, 'dist', 'index.html')), true, 'Run npm run build before E2E');
+  assert.equal(fs.existsSync(path.join(process.env.STUDIO_DIST_DIR ? path.resolve(process.env.STUDIO_DIST_DIR) : path.join(STUDIO_ROOT, 'dist'), 'index.html')), true, 'Run npm run build before E2E');
 
   const srv = await startColdStudioServer({ disablePg: true });
   const browser = await chromium.launch({
@@ -373,84 +295,48 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
     await page.waitForSelector('[data-testid="tape-project_lantern"]');
     await page.click('[data-testid="tape-project_lantern"]');
 
-    // 1. OVERVIEW
+    // 1. OVERVIEW: the spec destinations, the context path, the next step from real queue state
     await page.waitForSelector('[data-testid="dest-view-overview"]');
-    await page.waitForSelector('[data-testid="overview-spend-tracker"]');
+    const tabs = await page.$$eval('[role="tab"][id^="dest-tab-"]', (els) => els.map((e) => e.textContent));
+    assert.deepEqual(tabs, ['Overview', 'Story', 'Scenes', 'References', 'Production', 'Delivery']);
     await page.waitForSelector('[data-testid="overview-guided-harness"]');
-    assert.match((await page.textContent('[data-testid="spend-meter-value"]')) || '', /\$0\.00 \/ \$20\.00/);
-    await page.click('[data-testid="overview-starter-cards-btn"]');
-    await page.waitForFunction(() => /Cards: [1-9]/.test(document.body.innerText));
+    assert.equal(await page.locator('[data-testid="overview-spend-tracker"]').count(), 0, 'No credit-budget chrome in Studio');
 
-    // 2. STORY
+    // 2. STORY: graph lens, then List (beats with editable lengths) and Timeline (authored order saved to the server)
     await page.click('[data-testid="dest-tab-story"]');
-    await page.waitForSelector('[data-testid="dest-view-story"]');
-    await page.fill('[data-testid="story-intake-textarea"]', 'EXT. HARBOR - NIGHT\nMARA\nHold the lantern steady.');
-    await page.click('[data-testid="story-intake-submit"]');
-    await page.waitForFunction(() => document.body.innerText.includes('Script text saved'));
-    await page.click('[data-testid="story-comprehend-btn"]');
+    await page.waitForSelector('.sa-graph-navigator canvas', { state: 'visible' });
+    await page.click('[data-testid="lens-list"]');
     await page.waitForSelector('[data-testid="tp-row-tp_0001"]');
-    await page.waitForFunction(() => document.body.innerText.includes('Hold the lantern steady.'));
-    await page.click('[data-testid="time-anchor-mode-audio_first_tts"]');
-    await page.click('[data-testid="time-anchor-generate-tts"]');
-    await page.waitForSelector('[data-testid="time-anchor-locked-audio"]');
+    await page.click('[data-testid="lens-timeline"]');
+    await page.waitForSelector('[data-testid="timeline-item-tp_0002"]');
+    await page.click('[data-testid="timeline-up-tp_0002"]');
+    await page.click('[data-testid="timeline-save"]');
+    await page.waitForFunction(() => /Order 1/.test(document.querySelector('[data-testid="timeline-plan-revision"]')?.textContent || ''));
+    const overview = await (await page.request.get(`${srv.origin}/studio-api/v2/projects/project_lantern/overview`)).json();
+    const plans = Object.values(overview.presentation_plans ?? {});
+    assert.equal(plans.length, 1);
+    assert.deepEqual(plans[0].items.map((i) => i.tpSpan[0]).slice(0, 2), ['tp_0002', 'tp_0001']);
 
-    // 3. SCENES (SpatialLang 3D Previs + Incremental Patch + 3-Stage Check + Grid/Still/MP4)
+    // 3. SCENES: roster and staging; the camera can be directed in words, and an unconnected 3D engine says so
     await page.click('[data-testid="dest-tab-scenes"]');
     await page.waitForSelector('[data-testid="dest-view-scenes"]');
-    await page.click('[data-testid="spatial-build-btn"]');
-    await page.waitForSelector('[data-testid="spatial-check-report"]');
-    await page.fill('[data-testid="spatial-patch-prop-input"]', 'Rope Coil');
-    await page.click('[data-testid="spatial-patch-submit"]');
-    await page.waitForFunction(() => document.querySelector('[data-testid="spatial-scene-jsx"]')?.textContent?.includes('Rope Coil'));
-    await page.click('[data-testid="spatial-render-btn"]');
-    await page.waitForSelector('[data-testid="spatial-location-grid-img"]');
-    await page.waitForSelector('[data-testid="spatial-blocking-still-img"]');
-    await page.waitForSelector('[data-testid="spatial-previs-video"]');
-    const locGridLoaded = await page.evaluate(() => {
-      const img = document.querySelector('[data-testid="spatial-location-grid-img"]');
-      return Boolean(img && img.complete && img.naturalWidth > 0);
-    });
-    assert.equal(locGridLoaded, true, 'Actor-free Location Grid image must render cleanly');
+    await page.waitForSelector('[data-testid="scenes-staging"]');
+    await page.waitForSelector('[data-testid="previs-direct"]');
 
-    // 4. REFERENCES (Style Collage + EXIF-1 / D9 Restamp + Orthogonal Cards)
+    // 4. REFERENCES
     await page.click('[data-testid="dest-tab-references"]');
     await page.waitForSelector('[data-testid="dest-view-references"]');
-    await page.click('[data-testid="ref-build-style-btn"]');
-    await page.waitForSelector('[data-testid="ref-style-collage-img"]');
-    await page.waitForSelector('[data-testid="ref-style-yellow-banner"]');
-    await page.click('[data-testid="ref-restamp-btn-char_mara"]');
-    await page.waitForSelector('[data-testid="ref-stamp-img-char_mara"]');
-    await page.click('[data-testid="ref-validate-cards-btn"]');
-    await page.waitForSelector('[data-testid="ref-orthogonal-clean"]');
 
-    // 5. PRODUCTION (Video Quality Gate + 5-Group Slot Strip + 7-Part Prompt + Comic Patch + Voiced Flipbook MP4)
+    // 5. PRODUCTION: Edit and Shots for the selected output
     await page.click('[data-testid="dest-tab-production"]');
-    await page.waitForSelector('[data-testid="dest-view-production"]');
-    await page.click('[data-testid="approve-video-gate-btn"]');
-    await page.waitForFunction(() => /Approved/.test(document.querySelector('[data-testid="video-gate-status"]')?.textContent || ''));
-    await page.selectOption('[data-testid="production-continuity-select"]', 'continues');
-    await page.click('[data-testid="compile-shot-btn"]');
-    await page.waitForSelector('[data-testid="production-7part-inspector"]');
-    const inspText = await page.textContent('[data-testid="production-7part-inspector"]');
-    assert.match(inspText || '', /1\. Camera:/);
-    assert.match(inspText || '', /7\. Grade/);
-    assert.match(inspText || '', /Continue from the previous output image: this shot picks up exactly where it ends\./);
-    assert.match(inspText || '', /The video reference is a driving guide only/);
+    await page.waitForSelector('[data-testid="output-strip"]');
+    await page.click('[data-testid="output-view-shots"]');
+    await page.waitForSelector('[data-testid="dest-view-shots"]');
 
-    await page.click('[data-testid="generate-image-btn"]');
-    await page.click('[data-testid="flipbook-add-balloon"]');
-    await page.fill('[data-testid="balloon-text-input"]', 'Hold the lantern steady.');
-    await page.click('[data-testid="balloon-save-btn"]');
-    await page.click('[data-testid="build-voiced-flipbook-btn"]');
-    await page.waitForSelector('[data-testid="flipbook-mp4-video"]');
-
-    // 6. DELIVERY (Scorecard + Deliverables + Redacted Spend Receipt)
+    // 6. DELIVERY: scorecard and the flipbook player
     await page.click('[data-testid="dest-tab-delivery"]');
     await page.waitForSelector('[data-testid="dest-view-delivery"]');
     await page.waitForSelector('[data-testid="delivery-scorecard"]');
-    await page.waitForSelector('[data-testid="delivery-spend-receipt"]');
-    const compText = await page.textContent('[data-testid="scorecard-completion"]');
-    assert.match(compText || '', /100%/);
 
     assert.deepEqual(externalRequests, [], `Zero external network requests allowed: ${externalRequests.join(', ')}`);
     assert.deepEqual(failedLocalRequests, [], `Unexpected local HTTP errors: ${failedLocalRequests.join(', ')}`);

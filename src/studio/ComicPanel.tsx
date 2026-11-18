@@ -300,8 +300,7 @@ export function ComicPanel({
         {title ? <div className="st-ce-head">{title}</div> : null}
         <div className="st-empty">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 12h18M12 3v9M9 12v9" /></svg>
-          <strong>{none ? 'No comic yet' : 'No pages yet'}</strong>
-          <p>Ask Morpheus to turn your story into comic pages.</p>
+          <strong>{none ? 'No comic' : 'No pages'}</strong>
           <button type="button" className="splash-button" onClick={() => onAsk?.('Make comic pages from my story.')}>Plan comic pages</button>
         </div>
       </div>

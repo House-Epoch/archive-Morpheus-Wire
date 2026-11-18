@@ -76,9 +76,11 @@ export const OBSERVED_EDITOR_LANE_TOKENS = Object.freeze({
 });
 
 export const OFFLINE_FONT_STACKS = Object.freeze({
-  studioSans: "'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif",
-  graphSans: "'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif",
-  mono: "'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace",
+  // The observed declared stacks (PLAN-022 design spec section 1), with Manrope and JetBrains Mono bundled locally
+  // (@fontsource, OFL-1.1, imported in src/main.tsx), so the named fonts resolve offline with no remote font request.
+  studioSans: "'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, -apple-system, sans-serif",
+  graphSans: "'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, -apple-system, sans-serif",
+  mono: "'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace",
   scriptMono: "'Courier Prime', 'Courier New', Consolas, ui-monospace, monospace",
 });
 

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { validateContract } from '@morpheus/contracts';
 import { currentSpatialProbe, projectSpatialCheck, projectSpatialSceneGraph } from './spatial-evidence.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -1053,6 +1054,63 @@ export function createV2CompositionStore({
     });
   }
 
+  /**
+   * Authored output order (`story.presentation_plan/1`): one output's shots, in the order the person set. Each item is one time
+   * point with its current length and audio anchor. A stale expectedRevision is refused so two editors cannot silently overwrite.
+   * With an installed Story owner the plan is written there; the Studio keeps its projection for the Timeline lens.
+   */
+  async function savePresentationPlan(projectId, cmd, userId) {
+    return withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId);
+      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const outputWorkspaceId = cmd?.outputWorkspaceId;
+      const output = (proj.outputs ?? []).find((o) => o.id === outputWorkspaceId);
+      if (!output) throw Object.assign(new Error('output_workspace_not_found'), { status: 404 });
+      const order = Array.isArray(cmd?.order) ? cmd.order : null;
+      const byId = new Map(proj.story.timePoints.map((t) => [t.tp_id, t]));
+      if (!order || !order.length || new Set(order).size !== order.length || order.some((id) => !byId.has(id))) {
+        throw Object.assign(new Error('presentation_order_invalid'), { status: 422 });
+      }
+      proj.presentation_plans ??= {};
+      const current = proj.presentation_plans[outputWorkspaceId] ?? null;
+      const currentRevision = current?.planRevision ?? 0;
+      if (cmd.expectedRevision !== undefined && cmd.expectedRevision !== null && cmd.expectedRevision !== currentRevision) {
+        throw Object.assign(new Error('presentation_plan_revision_conflict'), { status: 409, currentRevision });
+      }
+      const modes = new Set(order.map((id) => byId.get(id).timeAnchorMode || 'opus_context'));
+      const plan = {
+        contract: 'story.presentation_plan/1',
+        projectId,
+        outputWorkspaceId,
+        medium: output.output,
+        planRevision: currentRevision + 1,
+        timeAnchorMode: modes.size === 1 ? [...modes][0] : 'opus_context',
+        items: order.map((id, orderIndex) => {
+          const tp = byId.get(id);
+          return {
+            shotOrPageId: `${outputWorkspaceId}_shot_${orderIndex + 1}`,
+            orderIndex,
+            tpSpan: [id, id],
+            duration_seconds: Number(tp.duration_seconds) > 0 ? Number(tp.duration_seconds) : 1,
+            ...(tp.audio_anchor_asset_id ? { audio_anchor_asset_id: tp.audio_anchor_asset_id } : {}),
+          };
+        }),
+      };
+      const check = validateContract('story.presentation_plan/1', plan);
+      if (!check.valid) throw Object.assign(new Error('presentation_plan_invalid'), { status: 422, errors: check.errors });
+      if (storyOwner?.upsertPresentationPlan) {
+        await storyOwner.upsertPresentationPlan({
+          projectId, ownerAuthId: toDeterministicUuid(userId), requestId: cmd.requestId ?? `plan_${crypto.randomUUID()}`,
+          outputWorkspaceId, medium: plan.medium, planRevision: plan.planRevision, timeAnchorMode: plan.timeAnchorMode, items: plan.items,
+        });
+      }
+      proj.presentation_plans[outputWorkspaceId] = plan;
+      pushActivity(proj, 'story', `Set the order of ${output.name}: ${order.length} shots (plan ${plan.planRevision}).`);
+      await saveProject(proj);
+      return { plan };
+    });
+  }
+
   async function patchTimePoint(projectId, cmd, userId) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
@@ -2075,11 +2133,26 @@ export function createV2CompositionStore({
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const medium = opts.medium ?? 'film_cut';
+      // Hard 3D Gate (PLAN-022 T32): a previs-guided shot needs a passed scene check and its captures before anything else.
+      if (medium !== 'comic_book') {
+        const requiresPrevisVideo = ['film_cut', 'trailer', 'music_video'].includes(medium);
+        const missing = [];
+        if (!proj.spatial.checkReport?.passed) missing.push('spatial_check_report');
+        if (!proj.spatial.assets?.locationGrid) missing.push('actor_free_location_grid');
+        if (requiresPrevisVideo && !proj.spatial.assets?.previsVideo) missing.push('previs_video');
+        if (!requiresPrevisVideo && !proj.spatial.assets?.blockingStill) missing.push('blocking_still');
+        if (missing.length) {
+          throw Object.assign(new Error(`Hard 3D Gate blocked compilation: missing ${missing.join(', ')}.`), {
+            status: 422, code: 'missing_spatial_previs_grounding', missing,
+            remediation: 'Open Scenes, stage the shot, pass the scene check and render its captures first.',
+          });
+        }
+      }
       const tp = opts.tpId
         ? proj.story.timePoints.find((candidate) => candidate.tp_id === opts.tpId)
         : proj.story.timePoints[0];
       if (!tp) throw Object.assign(new Error('time_point_required'), { status: 422 });
-      const medium = opts.medium ?? 'film_cut';
       const method = opts.method ?? (medium === 'comic_book' ? 'reference_guided' : medium === 'storyboard' ? 'storyboard_guided' : 'previs_video_guided');
       if (medium !== 'comic_book' && (proj.spatial.tp_id !== tp.tp_id
         || proj.spatial.story_revision !== (proj.story.revision ?? null)
@@ -2775,6 +2848,7 @@ export function createV2CompositionStore({
         balloon_patches: proj.production.balloon_patches,
         flipbook,
       },
+      presentation_plans: proj.presentation_plans ?? {},
       activity_log: proj.activity_log,
     };
   }
@@ -2839,6 +2913,7 @@ export function createV2CompositionStore({
 
 
   return {
+    savePresentationPlan,
     listProjects,
     createProject,
     loadProject,

@@ -205,8 +205,7 @@ export function EditorTimeline(props: {
     </div>
     {empty ? (
       <div className="ed-tl-empty" data-testid="editor-timeline-empty">
-        <strong>Your timeline is empty</strong>
-        <span><span className="ed-wide-text">Use Add on a clip in the Library to place it here.</span><span className="ed-stack-text">Use Add on a clip in the Library above to place it here.</span></span>
+        <strong>Timeline empty</strong>
       </div>
     ) : null}
     </div>

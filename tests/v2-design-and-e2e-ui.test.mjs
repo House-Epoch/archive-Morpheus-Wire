@@ -24,7 +24,7 @@ const { chromium } = require('playwright');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = path.resolve(__dirname, '..');
-const DIST_DIR = path.join(STUDIO_ROOT, 'dist');
+const DIST_DIR = process.env.STUDIO_DIST_DIR ? path.resolve(process.env.STUDIO_DIST_DIR) : path.join(STUDIO_ROOT, 'dist');
 const STORY_ATOM_ROOT = fs.existsSync(path.resolve(STUDIO_ROOT, '..', 'story-atom'))
   ? path.resolve(STUDIO_ROOT, '..', 'story-atom')
   : path.resolve(STUDIO_ROOT, '..', 'morpheus-v2-story-atom');
@@ -308,6 +308,12 @@ function startLocalStudioServer() {
       return;
     }
 
+    if (pathname === '/studio-api/comic/project_lantern/ws_comic_1/pages') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ workspace: { id: 'ws_comic_1', name: 'Issue 1', output: 'comic' }, pages: [], expires_at: Math.floor(Date.now() / 1000) + 300 }));
+      return;
+    }
+
     if (pathname === '/studio-api/v2/projects/project_lantern/delivery') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
@@ -444,7 +450,10 @@ test('5-layer design system preserves observed Studio/Graph/Source/Editor tokens
   assert.ok(SEMANTIC_ROLES.graph['focus.ring']);
   assert.ok(SEMANTIC_ROLES.source['text.primary']);
   assert.ok(SEMANTIC_ROLES.editor['lane.video']);
-  assert.equal(/fonts\.googleapis|Manrope|JetBrains Mono/.test(OFFLINE_FONT_STACKS.studioSans), false);
+  // The observed stacks name Manrope and JetBrains Mono, now bundled locally: no remote font host anywhere in the stacks.
+  assert.equal(/fonts\.googleapis/.test(Object.values(OFFLINE_FONT_STACKS).join()), false);
+  assert.match(OFFLINE_FONT_STACKS.studioSans, /'Manrope'/);
+  assert.match(OFFLINE_FONT_STACKS.mono, /^'JetBrains Mono'/);
 
   const graphTheme = toGraphThemeAdapter('studio', { reducedMotion: true });
   assert.equal(graphTheme.bgCss, '#0b1020');
@@ -455,6 +464,9 @@ test('5-layer design system preserves observed Studio/Graph/Source/Editor tokens
   // Built index.html has zero external Google Fonts links
   const builtHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
   assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(builtHtml), false);
+  const builtAssets = fs.readdirSync(path.join(DIST_DIR, 'assets'));
+  assert.ok(builtAssets.some((f) => /^manrope-latin-400-normal.*\.woff2$/.test(f)), 'Manrope is bundled into the build');
+  assert.ok(builtAssets.some((f) => /^jetbrains-mono-latin-400-normal.*\.woff2$/.test(f)), 'JetBrains Mono is bundled into the build');
 
   // Copy validator catches ghost copy and wallet chrome while leaving user story content untouched
   const bad = validateChromeCopy([
@@ -652,24 +664,67 @@ test('real headless msedge.exe verifies desktop >=1280px & mobile <=760px, contr
     assert.equal(await page.locator('[data-testid="wallet-panel"]').count(), 0);
     await auditVisiblePage('desktop-shelf');
 
-    // 2. Desktop 1280x800: Open Project Room + Overview + Connections & Keys + Production + Delivery
+    // 2. Desktop 1280x800: the room, walked through the PLAN-022 destinations, lenses and disclosures
     await page.click('[data-testid="tape-project_lantern"]');
     await page.waitForSelector('[data-testid="studio-room"]');
-    await page.waitForSelector('[data-testid="v2-workspace-ia"]');
-    await page.waitForSelector('.sa-graph-navigator canvas');
+    await page.waitForSelector('[data-testid="dest-view-overview"]');
+    const destinations = await page.$$eval('[role="tab"][id^="dest-tab-"]', (els) => els.map((e) => e.textContent));
+    assert.deepEqual(destinations, ['Overview', 'Story', 'Scenes', 'References', 'Production', 'Delivery']);
+    assert.match(await page.textContent('[data-testid="v2-breadcrumb"]'), /Lantern Harbor.*Project-wide/);
     await auditVisiblePage('desktop-room-overview');
 
-    // Toggle Connections & Keys vault panel and verify masked readback + zero wallet chrome
+    // Activity and Details are disclosures on every destination
+    await page.click('[data-testid="v2-activity-toggle"]');
+    await page.waitForSelector('[data-testid="v2-activity-drawer"]');
+    await page.click('[data-testid="v2-details-toggle"]');
+    await page.waitForSelector('[data-testid="v2-details-drawer"]');
+    assert.match(await page.textContent('[data-testid="v2-details-drawer"]'), /project_lantern/);
+    await page.click('[data-testid="v2-activity-toggle"]');
+    await page.click('[data-testid="v2-details-toggle"]');
+
+    // Connections & Keys under Settings: masked readback, zero wallet chrome
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
     await page.waitForSelector('[data-testid="connections-vault-panel"]');
     await page.waitForFunction(() => /Connected/.test(document.querySelector('[data-testid="vault-status-higgsfield_api_key"]')?.textContent || ''));
-    const statusText = await page.textContent('[data-testid="vault-status-higgsfield_api_key"]');
-    assert.match(statusText || '', /Connected.*••••4321/);
+    assert.match((await page.textContent('[data-testid="vault-status-higgsfield_api_key"]')) || '', /Connected.*••••4321/);
     await auditVisiblePage('desktop-vault');
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
 
-    // Switch to Production (TimeAnchorControls) and Delivery (ComicFlipbookPlayer)
+    // Story: the graph lens, then List and Timeline; the lens is in the URL and the navigator follows it
+    await page.click('[data-testid="dest-tab-story"]');
+    await page.waitForSelector('.sa-graph-navigator canvas', { state: 'visible' });
+    await page.click('[data-testid="lens-detailed"]');
+    await page.waitForFunction(() => location.hash.includes('lens=detailed'));
+    await page.click('[data-testid="lens-list"]');
+    await page.waitForSelector('[data-testid="dest-view-story"]');
+    await page.waitForSelector('[data-testid="tp-row-tp_0001"]');
+    await auditVisiblePage('desktop-story-list');
+    await page.click('[data-testid="lens-timeline"]');
+    await page.waitForSelector('[data-testid="story-timeline"]');
+    await page.waitForSelector('[data-testid="timeline-item-tp_0001"]');
+
+    // Search moves the one selected context
+    await page.fill('[data-testid="project-search"]', 'Mara');
+    await page.waitForSelector('[data-testid="project-search-results"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash.includes('/references') && location.hash.includes('entity=ent_mara'));
+    await page.waitForSelector('[data-testid="ref-entity-ent_mara"]');
+    await auditVisiblePage('desktop-references');
+
+    // Scenes: roster and staging
+    await page.click('[data-testid="dest-tab-scenes"]');
+    await page.waitForSelector('[data-testid="scene-card-sc_01"]');
+    await page.waitForSelector('[data-testid="scenes-staging"]');
+    await page.waitForSelector('[data-testid="previs-direct"]');
+    await auditVisiblePage('desktop-scenes');
+
+    // Production: Shots with the audio anchor (Hands-on opens the manual controls), then Delivery's flipbook player
+    await page.click('[data-testid="involvement-hands_on"]');
     await page.click('[data-testid="dest-tab-production"]');
+    await page.click('[data-testid="output-view-shots"]');
+    await page.waitForSelector('[data-testid="dest-view-shots"]');
     await page.waitForSelector('[data-testid="time-anchor-controls"]');
     await auditVisiblePage('desktop-production');
 
@@ -688,8 +743,12 @@ test('real headless msedge.exe verifies desktop >=1280px & mobile <=760px, contr
     await page.waitForSelector('[data-testid="studio-room"]');
     const mobileAudit = await auditVisiblePage('mobile-room');
     assert.equal(mobileAudit.overflowX, false, 'Mobile room must not overflow horizontally at 390px');
-    await page.click('#st-mtab-graph');
-    await page.waitForSelector('[data-testid="v2-vault-toggle"]', { state: 'visible' });
+    await page.click('#st-mtab-panel');
+    await page.waitForSelector('[data-testid="dest-tab-story"]', { state: 'visible' });
+    const mobilePanelAudit = await auditVisiblePage('mobile-panel');
+    assert.equal(mobilePanelAudit.overflowX, false, 'Mobile project panel must not overflow horizontally at 390px');
+    await page.waitForSelector('[data-testid="v2-settings-toggle"]', { state: 'visible' });
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
     await page.waitForSelector('[data-testid="connections-vault-panel"]');
     const mobileVaultAudit = await auditVisiblePage('mobile-vault');

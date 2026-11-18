@@ -103,7 +103,7 @@ export function DestinationReferences({
               style={{ width: '100%', height: 'auto', borderRadius: 6, display: 'block' }}
             />
           ) : (
-            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>Build Style Collage to generate the 2x4 reference sheet.</p>
+            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>No style collage</p>
           )}
         </div>
 
@@ -128,7 +128,7 @@ export function DestinationReferences({
               ) : null}
             </>
           ) : (
-            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>Capture the location in Scenes first.</p>
+            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>Needs a location capture from Scenes</p>
           )}
         </div>
       </div>
@@ -199,7 +199,7 @@ export function DestinationReferences({
             })}
           </ul>
         ) : (
-          <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>No cast or props indexed yet.</p>
+          <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>No cast or props</p>
         )}
       </div>
 
@@ -224,7 +224,7 @@ export function DestinationReferences({
           </div>
         ) : (
           <p data-testid="ref-orthogonal-clean" style={{ margin: 0, fontSize: 13, color: '#b5f1d1' }}>
-            {cards.length > 0 ? 'All orthogonal axes clean (0 conflicts).' : 'Synthesize starter cards on Overview to inspect orthogonal axes.'}
+            {cards.length > 0 ? 'No conflicts' : 'No cards'}
           </p>
         )}
       </div>

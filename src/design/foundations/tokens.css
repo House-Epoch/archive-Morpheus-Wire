@@ -29,8 +29,8 @@
   --mw-status-warn: #ffd58a;
   --mw-status-failed: #ff9f9f;
 
-  --mw-font-sans: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --mw-font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+  --mw-font-sans: 'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, -apple-system, sans-serif;
+  --mw-font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
 
   /* Graph Ink + Source View adapter defaults */
   --gn-bg: #0b1020;

@@ -14,6 +14,8 @@ type Props<T extends string> = {
   label: string;
   className?: string;
   controls: (id: T) => string;
+  /** data-testid for each tab: this prefix plus the tab's id. */
+  testIdPrefix?: string;
 };
 
 /** Layer 3 Primitive: Accessible roving-tabindex tab list. */
@@ -25,6 +27,7 @@ export function TabList<T extends string>({
   label,
   className = 'st-tabs',
   controls,
+  testIdPrefix,
 }: Props<T>) {
   const row = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -56,6 +59,7 @@ export function TabList<T extends string>({
           aria-controls={controls(t.id)}
           tabIndex={value === t.id ? 0 : -1}
           title={t.title}
+          data-testid={testIdPrefix ? testIdPrefix + t.id : undefined}
           onClick={() => onChange(t.id)}
         >
           {t.label}
