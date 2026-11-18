@@ -597,8 +597,11 @@ export function TimelineView({ story, outputs, outputWorkspaceId, plans, selecte
   const [order, setOrder] = useState<string[]>(saved);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'conflict' | 'failed'>('idle');
   useEffect(() => { setOrder(savedKey ? savedKey.split(',') : []); }, [savedKey, outputWorkspaceId]);
+  // The Timeline is output-scoped: with no output selected it opens on the first one.
+  const firstOutput = outputs[0]?.id ?? null;
+  useEffect(() => { if (!outputWorkspaceId && firstOutput) onSelectOutput(firstOutput); }, [outputWorkspaceId, firstOutput]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = order.join(',') !== savedKey;
-  const move = (i: number, d: -1 | 1) => { setState('idle'); setOrder(o => { const j = i + d; if (j < 0 || j >= o.length) return o; const n = [...o]; [n[i], n[j]] = [n[j], n[i]]; return n; }); };
+  const move =(i: number, d: -1 | 1) => { setState('idle'); setOrder(o => { const j = i + d; if (j < 0 || j >= o.length) return o; const n = [...o]; [n[i], n[j]] = [n[j], n[i]]; return n; }); };
   let cursor = 0;
   const save = async () => {
     if (!onSavePlan || !outputWorkspaceId) return;

@@ -2133,11 +2133,26 @@ export function createV2CompositionStore({
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const medium = opts.medium ?? 'film_cut';
+      // Hard 3D Gate (PLAN-022 T32): a previs-guided shot needs a passed scene check and its captures before anything else.
+      if (medium !== 'comic_book') {
+        const requiresPrevisVideo = ['film_cut', 'trailer', 'music_video'].includes(medium);
+        const missing = [];
+        if (!proj.spatial.checkReport?.passed) missing.push('spatial_check_report');
+        if (!proj.spatial.assets?.locationGrid) missing.push('actor_free_location_grid');
+        if (requiresPrevisVideo && !proj.spatial.assets?.previsVideo) missing.push('previs_video');
+        if (!requiresPrevisVideo && !proj.spatial.assets?.blockingStill) missing.push('blocking_still');
+        if (missing.length) {
+          throw Object.assign(new Error(`Hard 3D Gate blocked compilation: missing ${missing.join(', ')}.`), {
+            status: 422, code: 'missing_spatial_previs_grounding', missing,
+            remediation: 'Open Scenes, stage the shot, pass the scene check and render its captures first.',
+          });
+        }
+      }
       const tp = opts.tpId
         ? proj.story.timePoints.find((candidate) => candidate.tp_id === opts.tpId)
         : proj.story.timePoints[0];
       if (!tp) throw Object.assign(new Error('time_point_required'), { status: 422 });
-      const medium = opts.medium ?? 'film_cut';
       const method = opts.method ?? (medium === 'comic_book' ? 'reference_guided' : medium === 'storyboard' ? 'storyboard_guided' : 'previs_video_guided');
       if (medium !== 'comic_book' && (proj.spatial.tp_id !== tp.tp_id
         || proj.spatial.story_revision !== (proj.story.revision ?? null)

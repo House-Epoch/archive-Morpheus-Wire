@@ -1861,7 +1861,18 @@ app.get('/studio-api/projects/:id/style-reference', route(async (req, res) => {
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env, store, db: studioDb });
 // Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
-registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
+// In the cold local profile there is no Story Atom service: the editor lists the project's output workspaces from the Studio
+// projection, as /studio-api/outputs/:project/workspaces does, instead of failing the request.
+registerEditor(app, {
+  personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS),
+  deps: COLD_LOCAL ? {
+    listWorkspaces: async (_tools, project) => {
+      const proj = await v2Store.loadProject(project);
+      if (!proj) throw fail(404, 'not_found');
+      return (proj.outputs || []).map(({ id, name, output }) => ({ id, name, output, time_points: [] }));
+    },
+  } : {},
+});
 
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
