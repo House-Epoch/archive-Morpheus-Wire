@@ -147,8 +147,8 @@ function DurationField({ beat, onSave }: { beat: Beat; onSave: (seconds: number)
   const [value, setValue] = useState(String(beat.duration_seconds));
   const [state, setState] = useState<'idle' | 'saving' | 'failed'>('idle');
   useEffect(() => setValue(String(beat.duration_seconds)), [beat.duration_seconds]);
-  const save = async () => {
-    const n = Number(value);
+  const save = async (raw: string) => {
+    const n = Number(raw);
     if (!Number.isFinite(n) || n <= 0 || n > 600) { setValue(String(beat.duration_seconds)); return; }
     if (n === beat.duration_seconds) return;
     setState('saving');
@@ -158,7 +158,7 @@ function DurationField({ beat, onSave }: { beat: Beat; onSave: (seconds: number)
     <label className={'mw-dur' + (state === 'failed' ? ' is-bad' : '')} title={state === 'failed' ? 'That length could not be saved' : 'Length of this beat in seconds'}>
       <input type="number" min={0.5} max={600} step={0.5} value={value} aria-label={`Length of ${beat.label || 'beat'} in seconds`}
         data-testid={'tp-duration-' + beat.tp_id} disabled={state === 'saving'}
-        onChange={e => setValue(e.target.value)} onBlur={() => void save()}
+        onChange={e => setValue(e.target.value)} onBlur={e => void save(e.currentTarget.value)}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } }} />
       <span>s</span>
     </label>

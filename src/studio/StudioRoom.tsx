@@ -110,6 +110,11 @@ type GraphPanelProps = {
   onMerge?: (node: string, into: string) => Promise<void>;
   onUnmerge?: (node: string) => Promise<void>;
   onAddSource?: () => void;
+  /** A time point's length, set from the beat card the graph shows when a time point is selected. */
+  onPatchDuration?: (tpId: string, seconds: number) => Promise<void>;
+  onPrevisBeat?: (tpId: string) => void;
+  /** Beat lengths from the Studio's story, for a graph whose time points do not carry them yet. */
+  durations?: Record<string, number>;
 };
 // The Story Atom navigator module (src/studio/navigator.ts); null until it has loaded. A failed load is retried quietly.
 function useNavigator() {
@@ -127,7 +132,17 @@ function useNavigator() {
   return mod?.GraphNavigator ?? null;
 }
 
-function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
+function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource, onPatchDuration, onPrevisBeat, durations }: GraphPanelProps) {
+  const durationsRef = useRef(durations); durationsRef.current = durations;
+  const secondsOf = (tp: { id: string; props?: Record<string, unknown> }) => {
+    const d = Number(tp.props?.duration_seconds ?? durationsRef.current?.[tp.id]);
+    return Number.isFinite(d) && d > 0 ? d : null;
+  };
+  // The selected time point: a small card over the graph with its length (editable) and a way into Previs.
+  const [beat, setBeat] = useState<{ id: string; label: string; seconds: number | null } | null>(null);
+  useEffect(() => {
+    setBeat(b => { if (!b) return b; const d = Number(durations?.[b.id]); return Number.isFinite(d) && d > 0 && d !== b.seconds ? { ...b, seconds: d } : b; });
+  }, [durations]);
   const Navigator = useNavigator();
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
@@ -196,7 +211,13 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
         try { await unmergeRef.current(member.id); } catch (error) { throw Error(unmergeFailure(member.label, error)); }
       },
       onSelect: sel => {
-        if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
+        const tp = sel ? rawRef.current?.timepoints.find(t => t.id === sel.id) : undefined;
+        if (tp) {
+          setBeat({ id: tp.id, label: tp.label, seconds: secondsOf(tp) });
+          return;
+        }
+        setBeat(null);
+        if (!sel || sel.type === 'TIME_POINT') return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
       // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
@@ -237,6 +258,13 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
     const show = (g: Graph, first: boolean) => {
       const shaped = shapeIdentities(g);
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
+      setBeat(b => {
+        if (!b) return b;
+        const tp = g.timepoints.find(t => t.id === b.id);
+        if (!tp) return null;
+        const seconds = secondsOf(tp);
+        return seconds === b.seconds && tp.label === b.label ? b : { id: tp.id, label: tp.label, seconds };
+      });
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
       void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(() => {
@@ -343,6 +371,7 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
             : drop.phase === 'saved' ? <>Saved on {drop.target.name}</> : drop.text}
         </p>
       ) : null}
+      {beat ? <BeatCard key={beat.id + ':' + beat.seconds} beat={beat} onSave={onPatchDuration} onPrevis={onPrevisBeat} onClose={() => setBeat(null)} /> : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Loading graph…</p>{slow ? <p className="st-wait-slow">Still loading…</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
@@ -354,6 +383,37 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** The selected time point over the graph: its name, its length (Enter or leaving the box saves it) and Previs. */
+function BeatCard({ beat, onSave, onPrevis, onClose }: { beat: { id: string; label: string; seconds: number | null }; onSave?: (tpId: string, seconds: number) => Promise<void>; onPrevis?: (tpId: string) => void; onClose: () => void }) {
+  const [value, setValue] = useState(beat.seconds === null ? '' : String(beat.seconds));
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const save = async (raw: string) => {
+    const n = Number(raw);
+    if (!onSave || !Number.isFinite(n) || n <= 0 || n > 600 || n === beat.seconds) { if (!(Number.isFinite(n) && n > 0)) setValue(beat.seconds === null ? '' : String(beat.seconds)); return; }
+    setState('saving');
+    try { await onSave(beat.id, n); setState('saved'); } catch { setState('failed'); setValue(beat.seconds === null ? '' : String(beat.seconds)); }
+  };
+  return (
+    <div className="mw-graph-beat" role="group" aria-label={'Time point ' + beat.label} data-testid="graph-beat-card">
+      <div className="mw-row mw-row-between">
+        <strong title={beat.label}>{beat.label}</strong>
+        <button type="button" className="mw-link" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className="mw-row">
+        <label className={'mw-dur' + (state === 'failed' ? ' is-bad' : '')}>
+          <span>Length</span>
+          <input type="number" min={0.5} max={600} step={0.5} value={value} disabled={!onSave || state === 'saving'} aria-label={'Length of ' + beat.label + ' in seconds'}
+            data-testid="graph-beat-duration" onChange={e => { setValue(e.target.value); setState('idle'); }} onBlur={e => void save(e.currentTarget.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } }} />
+          <span>s</span>
+        </label>
+        {state === 'saved' ? <span className="mw-ok">Saved</span> : state === 'failed' ? <span className="splash-error">Not saved</span> : null}
+        {onPrevis ? <button type="button" className="mw-link" onClick={() => onPrevis(beat.id)}>Previs this beat</button> : null}
+      </div>
     </div>
   );
 }
@@ -1429,7 +1489,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           />
         ) : null}
         <div className="st-panel-body mw-body" role="tabpanel" id="mw-view" aria-labelledby={'dest-tab-' + tabOf(destination)}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()}
+            onPatchDuration={async (tpId, seconds) => {
+              await withV2Busy('patch-tp', () => studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify({
+                operation: 'story.patchTimePoint', projectId: project, outputWorkspaceId: activeWorkspaceId, tpId,
+                patch: { duration_seconds: seconds, duration_source: 'user_edit' } }) }));
+            }}
+            durations={Object.fromEntries((v2Overview?.story?.timePoints ?? []).map((t) => [t.tp_id, t.duration_seconds]))}
+            onPrevisBeat={(tpId) => dispatchLocation({ type: 'SELECT_SHOT', shotId: tpId, destination: 'scenes' })} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel

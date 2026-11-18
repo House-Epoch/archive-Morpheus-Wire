@@ -139,3 +139,7 @@
   .mw-content { padding: 14px 12px 24px; }
   .mw-tabs button { padding: 0 10px; }
 }
+
+/* The selected time point over the graph */
+.mw-graph-beat { position: absolute; left: 56px; top: 64px; z-index: 5; display: grid; gap: 8px; min-width: 240px; max-width: 360px; padding: 12px 14px; border-radius: 12px; background: rgba(15, 21, 41, 0.96); border: 1px solid var(--mw-border-strong); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
+.mw-graph-beat strong { font-size: 14px; color: var(--mw-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
