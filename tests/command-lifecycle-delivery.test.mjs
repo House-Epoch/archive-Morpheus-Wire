@@ -7,8 +7,12 @@ import {createHookRegistry} from '../src/hooks/registry.mjs';
 import {createHookDispatcher} from '../src/hooks/dispatcher.mjs';
 import {withRuntimeTx,insertOutboxEventInTx,listPendingOutboxEvents,deliverPendingOutbox} from '../src/application/runs/index.mjs';
 
+// Disposable loopback ports authorized for destructive lifecycle proofs: 57422 plus
+// any listed in RUNTIME_LIFECYCLE_AUTHORIZED_PORTS by the operator who created them.
+const AUTHORIZED_PORTS=new Set(['57422',...(process.env.RUNTIME_LIFECYCLE_AUTHORIZED_PORTS??'').split(',').map(s=>s.trim()).filter(Boolean)]);
 const port=process.env.RUNTIME_LIFECYCLE_TEST_PORT;
-if(port&&port!=='57422')throw new Error('Lifecycle proof only accepts the authorized isolated port57422');
+if(port&&!AUTHORIZED_PORTS.has(port))throw new Error('Lifecycle proof only accepts an authorized isolated port');
+const authorized=!!port&&AUTHORIZED_PORTS.has(port);
 const command=(projectId,requestId)=>({contract:'runtime.command/1',contractVersion:'1.0.0',projectId,requestId,operation:'story.patchCard',payload:{fixture:'local-only write'}});
 
 test('ordinary public writes deliver post-commit hooks once; reads never fabricate turn-ended',async()=>{
@@ -32,8 +36,8 @@ test('a telemetry observer fault cannot override required guard or committed rec
  assert.ok(dispatcher.lifecycleDiagnostics.size>0);assert.equal([...dispatcher.lifecycleDiagnostics.values()][0].wireReport.code,'telemetry_observer_error');
 });
 
-test('durable public command recovery never repeats an owner write after required post-commit failure',{skip:port!=='57422'},async()=>{
- const sql=postgres({host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:4});
+test('durable public command recovery never repeats an owner write after required post-commit failure',{skip:!authorized},async()=>{
+ const sql=postgres({host:'127.0.0.1',port:Number(port),database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:4});
  const ownerAuthId=crypto.randomUUID(),projectId='lifecycle_'+crypto.randomUUID().replaceAll('-','');let fault=true,currentRevision=1,commitCalls=0,deliveredCalls=0;
  const registry=createHookRegistry({compositionHandlers:{
   'morpheus.builtin.receipt_committed.record':async()=>{commitCalls++;if(fault)throw new Error('fixture required record unavailable');return {outcome:'continue'};},
@@ -58,8 +62,8 @@ test('durable public command recovery never repeats an owner write after require
  }finally{await http.close();await sql`DELETE FROM runtime_private.hook_receipts WHERE project_id=${projectId}`;await sql`DELETE FROM studio_private.user_connections WHERE owner_auth_id=${ownerAuthId}::uuid`;await sql.end();}
 });
 
-test('required delivery retry after consumer acknowledgement never calls the consumer twice',{skip:port!=='57422'},async()=>{
- const sql=postgres({host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
+test('required delivery retry after consumer acknowledgement never calls the consumer twice',{skip:!authorized},async()=>{
+ const sql=postgres({host:'127.0.0.1',port:Number(port),database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
  const ownerAuthId=crypto.randomUUID(),projectId='lifecycle_ack_'+crypto.randomUUID().replaceAll('-','');let consumerEffects=0,hookEffects=0,fault=true;
  const hookDispatcher=createHookDispatcher({sql,registry:createHookRegistry({compositionHandlers:{'morpheus.builtin.receipt_delivered.delivery':async()=>{hookEffects++;if(fault)throw new Error('fixture post-ack hook unavailable');return {outcome:'continue'};}}})});
  try{
@@ -72,8 +76,8 @@ test('required delivery retry after consumer acknowledgement never calls the con
  }finally{await sql`DELETE FROM runtime_private.hook_receipts WHERE project_id=${projectId}`;await sql`DELETE FROM runtime_private.outbox_delivery_cursors WHERE owner_auth_id=${ownerAuthId}::uuid`;await sql.end();}
 });
 
-test('only persisted observations of an owned actual session emit turn-ended; advisory failure preserves the run',{skip:port!=='57422'},async()=>{
- const sql=postgres({host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
+test('only persisted observations of an owned actual session emit turn-ended; advisory failure preserves the run',{skip:!authorized},async()=>{
+ const sql=postgres({host:'127.0.0.1',port:Number(port),database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
  const ownerAuthId=crypto.randomUUID(),projectId='lifecycle_turn_'+crypto.randomUUID().replaceAll('-','');let ended=0;
  const dispatcher=createRuntimeDispatcher({sql,masterKey:crypto.randomBytes(32),hookRegistry:createHookRegistry({compositionHandlers:{'morpheus.builtin.turn_ended.advisory':async()=>{ended++;throw new Error('fixture advisory unavailable');}}})});
  const client=createRuntimeClient({dispatcher,authContext:{ownerAuthId,principalId:ownerAuthId,projectId}});
@@ -91,8 +95,8 @@ test('only persisted observations of an owned actual session emit turn-ended; ad
  }finally{await sql`DELETE FROM runtime_private.hook_receipts WHERE project_id=${projectId}`;await sql`DELETE FROM runtime_private.agent_sessions WHERE project_id=${projectId}`;await sql`DELETE FROM runtime_private.runs WHERE project_id=${projectId}`;await sql`DELETE FROM runtime_private.policy_snapshots WHERE project_id=${projectId}`;await sql`DELETE FROM runtime_private.outbox_delivery_cursors WHERE owner_auth_id=${ownerAuthId}::uuid`;await sql.end();}
 });
 
-test('cancel required admission blocks effects while committed cleanup-hook faults never repeat host stops',{skip:port!=='57422'},async()=>{
- const sql=postgres({host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
+test('cancel required admission blocks effects while committed cleanup-hook faults never repeat host stops',{skip:!authorized},async()=>{
+ const sql=postgres({host:'127.0.0.1',port:Number(port),database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2});
  const ownerAuthId=crypto.randomUUID(),projectId='lifecycle_cancel_'+crypto.randomUUID().replaceAll('-','');let preFault=true,postFault=true,stops=0,cleanups=0;
  const dispatcher=createRuntimeDispatcher({sql,masterKey:crypto.randomBytes(32),adapters:{hostStopFn:async()=>{stops++;return {state:'stopped'};},cleanupFn:async()=>{cleanups++;}},
   hookRegistry:createHookRegistry({compositionHandlers:{

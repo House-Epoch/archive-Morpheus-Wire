@@ -89,7 +89,11 @@ async function cleanupTestRows(sqlConn) {
   await sqlConn`DELETE FROM runtime_private.policy_snapshots WHERE project_id LIKE ${TEST_PREFIX + '%'}`;
 }
 
-describe('R3 Hosted Staging Cutover & Parity Qualification (T36 + T38)', () => {
+// Hosted reads and writes run only when the operator opts in explicitly; a plain
+// `node --test tests/*.test.mjs` must never touch the hosted project.
+const RUN_HOSTED_QUALIFICATION = process.env.MORPHEUS_RUN_HOSTED_QUALIFICATION === '1';
+
+describe('R3 Hosted Staging Cutover & Parity Qualification (T36 + T38)', { skip: RUN_HOSTED_QUALIFICATION ? false : 'hosted qualification requires MORPHEUS_RUN_HOSTED_QUALIFICATION=1' }, () => {
   before(async () => {
     const creds = loadCredentialsInMemory();
     hostedSupabaseUrl = creds.mwSupabaseUrl;

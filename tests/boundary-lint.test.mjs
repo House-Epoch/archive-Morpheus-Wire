@@ -15,7 +15,8 @@ import {
 } from '../src/ci/boundary-lint.mjs';
 
 const RUNTIME_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const REPOS_ROOT = path.resolve(RUNTIME_ROOT, '..');
+import { siblingRepo, PORTAL_ROOT } from './support/portal.mjs';
+const REPOS_ROOT = path.join(PORTAL_ROOT, 'Repos');
 const WORKTREES_ROOT = path.resolve(REPOS_ROOT, '..', 'Worktrees');
 
 const T_STAGE2 = ['STAGE2', 'SA_ROOT'].join('_');
@@ -64,7 +65,7 @@ describe('release lock verification (releases/lock.json)', () => {
 
     const res = verifyReleaseLock({
       contractsModule,
-      contractsDir: path.join(REPOS_ROOT, 'morpheus-contracts'),
+      contractsDir: siblingRepo('morpheus-contracts', 'package.json'),
       runtimeDir: RUNTIME_ROOT,
       callmeshSha: lock.engines.callmesh.pinnedSha,
     });
@@ -286,7 +287,7 @@ describe('synthetic AST/import, SQL, and legacy boundary violation detection', (
 describe('real Morpheus polyrepo & worktree scans', () => {
   it('passes cleanly on Repos/morpheus-contracts, Repos/morpheus-skills, and Repos/morpheus-runtime', () => {
     for (const repoName of ['morpheus-contracts', 'morpheus-skills', 'morpheus-runtime']) {
-      const repoDir = path.join(REPOS_ROOT, repoName);
+      const repoDir = siblingRepo(repoName, 'package.json');
       const report = lintRepository(repoDir, { strictExports: true });
       assert.equal(
         report.ok,
@@ -297,7 +298,7 @@ describe('real Morpheus polyrepo & worktree scans', () => {
   });
 
   it('accurately reports remaining Wave-2/3/4 legacy lines on sibling Repos (and isolated SpatialLang worktree)', () => {
-    const storyAtomDir = path.join(REPOS_ROOT, 'story-atom');
+    const storyAtomDir = siblingRepo('story-atom', 'package.json');
     const storyReport = lintRepository(storyAtomDir, { repoId: 'story-atom' });
     assert.equal(storyReport.ok, false);
     assert.ok(
@@ -309,7 +310,7 @@ describe('real Morpheus polyrepo & worktree scans', () => {
       'Expected legacy wallet site in story-atom'
     );
 
-    const mediaDir = path.join(REPOS_ROOT, 'morpheus-media');
+    const mediaDir = siblingRepo('morpheus-media', 'package.json');
     const mediaReport = lintRepository(mediaDir, { repoId: 'morpheus-media' });
     assert.equal(mediaReport.ok, false);
     assert.ok(
@@ -321,7 +322,7 @@ describe('real Morpheus polyrepo & worktree scans', () => {
       'Expected legacy wallet/replicate lines in morpheus-media/src/core/execution/jobs.js'
     );
 
-    const studioDir = path.join(REPOS_ROOT, 'cloud-studio');
+    const studioDir = siblingRepo('cloud-studio', 'package.json');
     const studioReport = lintRepository(studioDir, { repoId: 'cloud-studio' });
     assert.equal(studioReport.ok, false);
     assert.ok(
@@ -334,7 +335,7 @@ describe('real Morpheus polyrepo & worktree scans', () => {
     );
 
     const spatialDir = fs.existsSync(path.join(REPOS_ROOT, 'SpatialLang', 'src', 'engine'))
-      ? path.join(REPOS_ROOT, 'SpatialLang')
+      ? siblingRepo('SpatialLang', 'package.json')
       : path.join(WORKTREES_ROOT, 'morpheus-v2-spatiallang');
     const spatialReport = lintRepository(spatialDir, { repoId: 'SpatialLang' });
     assert.equal(

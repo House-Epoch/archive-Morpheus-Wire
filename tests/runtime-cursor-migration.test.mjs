@@ -6,11 +6,15 @@ import postgres from 'postgres';
 import {withRuntimeTx,insertOutboxEventInTx,listPendingOutboxEvents,applyInboxEvent,deliverPendingOutbox} from '../src/application/runs/index.mjs';
 import {createHookDispatcher,createHookRegistry} from '../src/hooks/index.mjs';
 import {upsertOutboxDeliveryCursor} from '../src/observability/trace-and-report.mjs';
+// Disposable loopback ports authorized for destructive lifecycle proofs: 57422 plus
+// any listed in RUNTIME_LIFECYCLE_AUTHORIZED_PORTS by the operator who created them.
+const AUTHORIZED_PORTS=new Set(['57422',...(process.env.RUNTIME_LIFECYCLE_AUTHORIZED_PORTS??'').split(',').map(s=>s.trim()).filter(Boolean)]);
 const requested=process.env.RUNTIME_LIFECYCLE_TEST_PORT;
-if(requested&&requested!=='57422')throw new Error('Cursor migration proof only accepts disposable port57422');
-const configuration={host:'127.0.0.1',port:57422,database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2};
+if(requested&&!AUTHORIZED_PORTS.has(requested))throw new Error('Cursor migration proof only accepts an authorized disposable port');
+const authorized=!!requested&&AUTHORIZED_PORTS.has(requested);
+const configuration={host:'127.0.0.1',port:Number(requested||57422),database:'postgres',username:'postgres',password:'postgres',connect_timeout:3,max:2};
 
-test('0008 preserves unknown legacy progress without seeding it into any owner/project cursor',{skip:requested!=='57422'},async()=>{
+test('0008 preserves unknown legacy progress without seeding it into any owner/project cursor',{skip:!authorized},async()=>{
  const admin=postgres(configuration);let isolated;
  const name='runtime_cursor_proof_'+crypto.randomUUID().replaceAll('-','');
  assert.match(name,/^runtime_cursor_proof_[a-f0-9]{32}$/);
@@ -30,12 +34,12 @@ test('0008 preserves unknown legacy progress without seeding it into any owner/p
   const [merged]=await isolated`SELECT count(*)::integer AS count FROM runtime_private.outbox_delivery_cursors WHERE consumer_name='continuation' AND producer_domain='runtime'`;assert.equal(merged.count,4,'legacy key rollback would merge distinct progress and is not safe');
  }finally{
   if(isolated)await isolated.end();
-  if(!/^runtime_cursor_proof_[a-f0-9]{32}$/.test(name)||configuration.host!=='127.0.0.1'||configuration.port!==57422)throw new Error('unsafe migration proof cleanup');
+  if(!/^runtime_cursor_proof_[a-f0-9]{32}$/.test(name)||configuration.host!=='127.0.0.1'||!AUTHORIZED_PORTS.has(String(configuration.port)))throw new Error('unsafe migration proof cleanup');
   await admin.unsafe('DROP DATABASE IF EXISTS "'+name+'"');await admin.end();
  }
 });
 
-test('same-owner two-project and different-owner delivery remain isolated; cursors never filter pending events',{skip:requested!=='57422'},async()=>{
+test('same-owner two-project and different-owner delivery remain isolated; cursors never filter pending events',{skip:!authorized},async()=>{
  const sql=postgres(configuration),ownerA=crypto.randomUUID(),ownerB=crypto.randomUUID(),prefix='cursor_scope_'+crypto.randomUUID().replaceAll('-','');
  const project1=prefix+'_one',project2=prefix+'_two',consumerName='shared_continuation';
  const contexts=[{ownerAuthId:ownerA,projectId:project1},{ownerAuthId:ownerA,projectId:project2},{ownerAuthId:ownerB,projectId:project1}];
