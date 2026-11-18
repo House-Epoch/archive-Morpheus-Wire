@@ -450,7 +450,10 @@ test('5-layer design system preserves observed Studio/Graph/Source/Editor tokens
   assert.ok(SEMANTIC_ROLES.graph['focus.ring']);
   assert.ok(SEMANTIC_ROLES.source['text.primary']);
   assert.ok(SEMANTIC_ROLES.editor['lane.video']);
-  assert.equal(/fonts\.googleapis|Manrope|JetBrains Mono/.test(OFFLINE_FONT_STACKS.studioSans), false);
+  // The observed stacks name Manrope and JetBrains Mono, now bundled locally: no remote font host anywhere in the stacks.
+  assert.equal(/fonts\.googleapis/.test(Object.values(OFFLINE_FONT_STACKS).join()), false);
+  assert.match(OFFLINE_FONT_STACKS.studioSans, /'Manrope'/);
+  assert.match(OFFLINE_FONT_STACKS.mono, /^'JetBrains Mono'/);
 
   const graphTheme = toGraphThemeAdapter('studio', { reducedMotion: true });
   assert.equal(graphTheme.bgCss, '#0b1020');
@@ -461,6 +464,9 @@ test('5-layer design system preserves observed Studio/Graph/Source/Editor tokens
   // Built index.html has zero external Google Fonts links
   const builtHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
   assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(builtHtml), false);
+  const builtAssets = fs.readdirSync(path.join(DIST_DIR, 'assets'));
+  assert.ok(builtAssets.some((f) => /^manrope-latin-400-normal.*\.woff2$/.test(f)), 'Manrope is bundled into the build');
+  assert.ok(builtAssets.some((f) => /^jetbrains-mono-latin-400-normal.*\.woff2$/.test(f)), 'JetBrains Mono is bundled into the build');
 
   // Copy validator catches ghost copy and wallet chrome while leaving user story content untouched
   const bad = validateChromeCopy([
