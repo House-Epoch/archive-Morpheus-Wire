@@ -1,7 +1,6 @@
 export type ProjectDestination =
   | 'overview'
   | 'story'
-  | 'graph'
   | 'scenes'
   | 'references'
   | 'production'

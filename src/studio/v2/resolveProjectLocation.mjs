@@ -1,7 +1,6 @@
 export const PROJECT_DESTINATIONS = Object.freeze([
   'overview',
   'story',
-  'graph',
   'scenes',
   'references',
   'production',
@@ -92,9 +91,8 @@ export function parseDestination(rawDestination) {
   const normalized = String(rawDestination).trim().toLowerCase();
   if (ALL_ROUTE_DESTINATIONS.includes(normalized)) return normalized;
   // Backwards-compatible mapping for older panel names in deep links
-  if (normalized === 'previs') return 'scenes';
-  if (normalized === 'look') return 'references';
-  if (normalized === 'output' || normalized === 'video' || normalized === 'comic') return 'production';
+  if (normalized === 'graph') return 'story';
+  if (normalized === 'video' || normalized === 'comic') return 'production';
   return null;
 }
 

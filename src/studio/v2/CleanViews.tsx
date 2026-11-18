@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { EmptyRecovery } from '../../design';
 import type { ProjectDestination } from './resolveProjectLocation.mjs';
 import type { PatchTimePointPayload } from './TimeAnchorControls';
 import type { SpatialStateV2, V2ProjectOverview } from './v2Api';
@@ -130,7 +131,7 @@ export function OverviewView({ projectName, data, outputs, onGo, onSelectOutput,
             </li>
           ))}
         </ul>
-      ) : <p className="mw-muted">No outputs yet.</p>}
+      ) : <p className="mw-muted">No outputs</p>}
 
       <AskRow onAsk={onAsk} prompts={[
         { label: 'Where does it stand?', text: 'Where does my story stand, and what should we do next?' },
@@ -165,7 +166,8 @@ function DurationField({ beat, onSave }: { beat: Beat; onSave: (seconds: number)
   );
 }
 
-export function StoryView({ story, projectId, outputWorkspaceId, selectedTpId, onSelectTp, onSelectEntity, onPatchTimePoint, onAsk, onGo }: {
+export function StoryView({ story, projectId, outputWorkspaceId, selectedTpId, onSelectTp, onSelectEntity, onPatchTimePoint, onAsk, onGo, onAddSource }: {
+  onAddSource?: () => void;
   story: Story | null;
   projectId: string;
   outputWorkspaceId: string | null;
@@ -179,11 +181,7 @@ export function StoryView({ story, projectId, outputWorkspaceId, selectedTpId, o
   if (!story || (!story.scenes.length && !story.timePoints.length)) {
     return (
       <section className="mw-view" data-testid="dest-view-story">
-        <div className="mw-empty">
-          <strong>No story yet</strong>
-          <p className="mw-muted">Attach a script in the chat, or paste it there.</p>
-          <AskRow onAsk={onAsk} prompts={[{ label: 'Help me start a story', text: 'Help me start a story for this project.' }]} />
-        </div>
+        <EmptyRecovery status="No story" actionLabel={onAddSource ? 'Add source' : undefined} onAction={onAddSource} testId="story-empty" />
       </section>
     );
   }
@@ -222,7 +220,7 @@ export function StoryView({ story, projectId, outputWorkspaceId, selectedTpId, o
         </ul>
       ) : null}
       <div className="mw-beat-tools">
-        <button type="button" className="mw-link" onClick={() => { onSelectTp(tp.tp_id); onGo('scenes'); }}>Previs this beat</button>
+        <button type="button" className="mw-link" onClick={() => { onSelectTp(tp.tp_id); onGo('scenes'); }}>Stage in Scenes</button>
       </div>
     </li>
   );
@@ -280,7 +278,7 @@ function XYZFields({ label, value, onChange, testId }: { label: string; value: X
       <legend>{label}</legend>
       {names.map((n, i) => (
         <label key={n}>
-          <span>{n}</span>
+          <span>{n} (m)</span>
           <input type="number" step={0.1} inputMode="decimal" value={value[i]} placeholder="m" aria-label={`${label} ${n.toLowerCase()} in metres`}
             onChange={e => { const next = [...value] as XYZ; next[i] = e.target.value; onChange(next); }} />
         </label>
@@ -289,7 +287,9 @@ function XYZFields({ label, value, onChange, testId }: { label: string; value: X
   );
 }
 
-export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyAction, onPatchScene, onRenderCaptures, onAsk, handsOn }: {
+export function PrevisView({ sceneId, story, spatial, selectedTpId, onSelectTp, busyAction, onPatchScene, onRenderCaptures, onAsk, handsOn }: {
+  /** The selected story scene: its shots are the ones offered for staging. */
+  sceneId?: string | null;
   story: Story | null;
   spatial: (SpatialStateV2 & { scene_id?: string; ownerUnavailable?: boolean; tp_id?: string }) | null;
   selectedTpId: string | null;
@@ -300,7 +300,9 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
   onAsk?: (text: string) => void;
   handsOn: boolean;
 }) {
-  const beats = (story?.timePoints ?? []) as Beat[];
+  const all = (story?.timePoints ?? []) as Beat[];
+  const inScene = sceneId ? all.filter(b => b.sceneId === sceneId) : all;
+  const beats = inScene.length ? inScene : all;
   const beat = beats.find(b => b.tp_id === selectedTpId) ?? beats[0] ?? null;
   const scene = beat?.sceneId ? story?.scenes.find(s => s.sceneId === beat.sceneId) : null;
   const [direction, setDirection] = useState('');
@@ -323,20 +325,16 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
   };
   if (!beat) {
     return (
-      <section className="mw-view" data-testid="dest-view-scenes">
-        <div className="mw-empty"><strong>No beats to stage yet</strong><p className="mw-muted">Previs works beat by beat once the story is read.</p></div>
+      <section className="mw-view" data-testid="scenes-staging">
+        <EmptyRecovery status="No shots to stage" />
       </section>
     );
   }
   const cam = toPoint(camera), who = toPoint(standIn);
   return (
-    <section className="mw-view" data-testid="dest-view-scenes">
-      <header className="mw-view-head">
-        <h2>Previs</h2>
-        <p className="mw-sub">Describe the shot in words. Morpheus places the camera and stand-ins, then renders the previs.</p>
-      </header>
-
-      <div className="mw-beatpick" role="listbox" aria-label="Beat to stage">
+    <section className="mw-view" data-testid="scenes-staging" aria-label="Staged scene">
+      <h3 className="mw-h3">Staging</h3>
+      <div className="mw-beatpick" role="listbox" aria-label="Shot to stage">
         {beats.map(b => (
           <button key={b.tp_id} type="button" role="option" aria-selected={b.tp_id === beat.tp_id} className={'mw-chip' + (b.tp_id === beat.tp_id ? ' is-on' : '')}
             onClick={() => onSelectTp(b.tp_id)} data-testid={'previs-beat-' + b.tp_id}>
@@ -352,8 +350,8 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
       </div>
 
       <form className="mw-direct" data-testid="previs-direct" onSubmit={e => { e.preventDefault(); sendDirection(direction); }}>
-        <label htmlFor="mw-direct-text">Direct the camera</label>
-        <textarea id="mw-direct-text" rows={3} value={direction} placeholder="e.g. Start low behind Mara as she walks the pier, then slowly rise and push in on the lantern."
+        <label htmlFor="mw-direct-text">Camera</label>
+        <textarea id="mw-direct-text" rows={3} value={direction} 
           onChange={e => setDirection(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDirection(direction); } }} />
         <div className="mw-row mw-row-between">
@@ -365,9 +363,9 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
       </form>
 
       {spatial?.ownerUnavailable && !hasScene ? (
-        <p className="mw-notice" role="status">The 3D previs engine isn’t connected here, so Morpheus can describe the shot but can’t build or render it yet.</p>
+        <p className="mw-notice" role="status" data-testid="previs-unavailable">3D staging unavailable</p>
       ) : !sceneForBeat ? (
-        <p className="mw-notice" role="status">No 3D scene for this beat yet. Describe the shot above and Morpheus will build it.</p>
+        <p className="mw-notice" role="status" data-testid="previs-no-scene">No staged scene for this shot</p>
       ) : null}
 
       {note ? <p className={note.kind === 'ok' ? 'mw-ok' : 'splash-error'} role={note.kind === 'ok' ? 'status' : 'alert'}>{note.text}</p> : null}
@@ -383,22 +381,21 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
       <details className="mw-fold" open={handsOn || undefined}>
         <summary>Exact positions</summary>
         <div className="mw-fold-body">
-          <p className="mw-muted">Metres from the set’s origin. Leave a box empty to keep it.</p>
           <div className="mw-xyz-row">
             <XYZFields label="Camera" value={camera} onChange={setCamera} testId="previs-camera-xyz" />
             <XYZFields label="Stand-in" value={standIn} onChange={setStandIn} testId="previs-standin-xyz" />
           </div>
           <div className="mw-row">
             <button type="button" className="cc-btn-quiet" disabled={!hasScene || (!cam && !who) || busyAction === 'spatial-patch'} data-testid="previs-apply-positions"
-              onClick={() => void run(() => onPatchScene({ ...(cam ? { cameraPosition: cam } : {}), ...(who ? { standInPosition: who } : {}) }), 'Positions applied. Render again to see them.')}>
+              onClick={() => void run(() => onPatchScene({ ...(cam ? { cameraPosition: cam } : {}), ...(who ? { standInPosition: who } : {}) }), 'Positions applied')}>
               Apply positions
             </button>
             <button type="button" className="cc-btn-quiet" disabled={!hasScene || busyAction === 'spatial-render'}
-              onClick={() => void run(onRenderCaptures, 'Previs rendered.')}>
+              onClick={() => void run(onRenderCaptures, 'Previs rendered')}>
               {busyAction === 'spatial-render' ? 'Rendering…' : 'Render previs'}
             </button>
           </div>
-          {!hasScene ? <p className="mw-muted">Positions can be set once the beat has a 3D scene.</p> : null}
+          {!hasScene ? <p className="mw-muted">Needs a staged scene</p> : null}
         </div>
       </details>
 
@@ -411,13 +408,13 @@ export function PrevisView({ story, spatial, selectedTpId, onSelectTp, busyActio
                 onChange={e => setSceneText(e.target.value)} />
               <div className="mw-row">
                 <button type="button" className="cc-btn-quiet" disabled={sceneText === spatial?.scene_jsx || busyAction === 'spatial-patch'}
-                  onClick={() => void run(() => onPatchScene({ ops: [{ op: 'patch_scene_jsx', sceneId: spatial?.scene_id || 'shot_1', jsx: sceneText }] }), 'Scene updated.')}>
+                  onClick={() => void run(() => onPatchScene({ ops: [{ op: 'patch_scene_jsx', sceneId: spatial?.scene_id || 'shot_1', jsx: sceneText }] }), 'Scene updated')}>
                   Save scene text
                 </button>
                 <button type="button" className="mw-link" disabled={sceneText === spatial?.scene_jsx} onClick={() => setSceneText(spatial?.scene_jsx ?? '')}>Undo edits</button>
               </div>
             </>
-          ) : <p className="mw-muted">The scene’s text appears here once it is built.</p>}
+          ) : <p className="mw-muted">No staged scene</p>}
         </div>
       </details>
     </section>
@@ -495,8 +492,7 @@ export function LookView({ data, selectedEntityId, onAsk }: { data: V2ProjectOve
   return (
     <section className="mw-view" data-testid="dest-view-references">
       <header className="mw-view-head">
-        <h2>Look</h2>
-        <p className="mw-sub">Who and what appears, and the pictures every shot is matched to.</p>
+        <h2>References</h2>
       </header>
       <AskRow onAsk={onAsk} prompts={[
         { label: 'Picture the cast', text: 'Make a reference picture for every cast member, place and prop that is still missing one.' },
@@ -531,5 +527,169 @@ export function LookView({ data, selectedEntityId, onAsk }: { data: V2ProjectOve
         </div>
       ))}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------- scenes
+
+/** The scene roster: each story scene with its place, shots and length; selecting one scopes the staging below. */
+export function ScenesView({ story, selectedSceneId, onSelectScene, onOpenInStory }: {
+  story: Story | null;
+  selectedSceneId: string | null;
+  onSelectScene: (sceneId: string) => void;
+  onOpenInStory: (sceneId: string) => void;
+}) {
+  const scenes = story?.scenes ?? [];
+  const beats = (story?.timePoints ?? []) as Beat[];
+  const places = new Map((story?.locations ?? []).map(l => [l.entityId, l.name]));
+  const first = scenes[0]?.sceneId ?? null;
+  useEffect(() => {
+    if (!selectedSceneId && first) onSelectScene(first);
+  }, [selectedSceneId, first]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!scenes.length) return <section className="mw-view" data-testid="dest-view-scenes"><EmptyRecovery status="No scenes" /></section>;
+  return (
+    <section className="mw-view" data-testid="dest-view-scenes">
+      <h2 className="cc-sr">Scenes</h2>
+      <ul className="mw-cards mw-scenes" role="listbox" aria-label="Scenes">
+        {scenes.map((sc, i) => {
+          const own = beats.filter(b => b.sceneId === sc.sceneId);
+          const total = own.reduce((t, b) => t + (Number(b.duration_seconds) || 0), 0);
+          const on = selectedSceneId === sc.sceneId;
+          return (
+            <li key={sc.sceneId} role="option" aria-selected={on} data-testid={'scene-card-' + sc.sceneId}>
+              <button type="button" className={'mw-card mw-card-btn' + (on ? ' is-on' : '')} onClick={() => onSelectScene(sc.sceneId)}>
+                <span className="mw-eyebrow">Scene {i + 1}{sc.locationId && places.get(sc.locationId) ? ' · ' + places.get(sc.locationId) : ''}</span>
+                <strong>{sc.title}</strong>
+                <span className="mw-muted">{[plural(own.length, 'shot'), total ? secs(total) : null].filter(Boolean).join(' · ')}</span>
+              </button>
+              {on ? <button type="button" className="mw-link" onClick={() => onOpenInStory(sc.sceneId)}>Open in Story</button> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// -------------------------------------------------------------------------------------------------------------- timeline
+
+export type PlanDoc = { planRevision: number; items: Array<{ tpSpan: [string, string]; orderIndex: number }> };
+
+/** The Timeline lens: one output's shots in their authored order, reordered and saved as `story.presentation_plan/1`. */
+export function TimelineView({ story, outputs, outputWorkspaceId, plans, selectedTpId, onSelectTp, onSelectOutput, onSavePlan }: {
+  story: Story | null;
+  projectId: string;
+  outputs: ReadonlyArray<{ id: string; name: string; output: string }>;
+  outputWorkspaceId: string | null;
+  plans?: Record<string, PlanDoc>;
+  selectedTpId: string | null;
+  onSelectTp: (tpId: string) => void;
+  onSelectOutput: (id: string) => void;
+  onSavePlan?: (payload: { outputWorkspaceId: string; order: string[]; expectedRevision: number | null }) => Promise<void>;
+  onAsk?: (text: string) => void;
+}) {
+  const beats = (story?.timePoints ?? []) as Beat[];
+  const byId = new Map(beats.map(b => [b.tp_id, b]));
+  const plan = outputWorkspaceId ? plans?.[outputWorkspaceId] ?? null : null;
+  const saved = plan ? [...plan.items].sort((a, b) => a.orderIndex - b.orderIndex).map(i => i.tpSpan[0]).filter(id => byId.has(id)) : beats.map(b => b.tp_id);
+  const savedKey = saved.join(',');
+  const [order, setOrder] = useState<string[]>(saved);
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'conflict' | 'failed'>('idle');
+  useEffect(() => { setOrder(savedKey ? savedKey.split(',') : []); }, [savedKey, outputWorkspaceId]);
+  const dirty = order.join(',') !== savedKey;
+  const move = (i: number, d: -1 | 1) => { setState('idle'); setOrder(o => { const j = i + d; if (j < 0 || j >= o.length) return o; const n = [...o]; [n[i], n[j]] = [n[j], n[i]]; return n; }); };
+  let cursor = 0;
+  const save = async () => {
+    if (!onSavePlan || !outputWorkspaceId) return;
+    setState('saving');
+    try { await onSavePlan({ outputWorkspaceId, order, expectedRevision: plan?.planRevision ?? 0 }); setState('saved'); }
+    catch (e) { setState(e instanceof Error && /conflict|409/.test(e.message) ? 'conflict' : 'failed'); }
+  };
+  return (
+    <section className="mw-view" data-testid="story-timeline">
+      <div className="mw-row mw-row-between">
+        <label className="mw-outpick">
+          <span className="cc-sr">Output</span>
+          <select value={outputWorkspaceId ?? ''} aria-label="Output" data-testid="timeline-output" onChange={e => onSelectOutput(e.target.value)}>
+            {!outputWorkspaceId ? <option value="">Output</option> : null}
+            {outputs.map(o => <option key={o.id} value={o.id}>{o.name} · {outputKind(o.output)}</option>)}
+          </select>
+        </label>
+        <span className="mw-muted" data-testid="timeline-plan-revision">{plan ? `Order ${plan.planRevision}` : 'Story order'}</span>
+      </div>
+      {!outputWorkspaceId ? <EmptyRecovery status="Choose an output" /> : (
+        <>
+          <ol className="mw-timeline" aria-label="Shot order">
+            {order.map((id, i) => {
+              const b = byId.get(id);
+              if (!b) return null;
+              const start = cursor; cursor += Number(b.duration_seconds) || 0;
+              return (
+                <li key={id} className={'mw-tl-item' + (selectedTpId === id ? ' is-on' : '')} data-testid={'timeline-item-' + id}>
+                  <span className="mw-tl-time">{secs(Number(start.toFixed(1)))}</span>
+                  <button type="button" className="mw-beat-name" onClick={() => onSelectTp(id)}>
+                    <span className="mw-beat-n">{i + 1}</span>{b.label || `Shot ${i + 1}`}
+                  </button>
+                  <span className="mw-muted">{secs(b.duration_seconds)}</span>
+                  <span className="mw-tl-move">
+                    <button type="button" className="mw-icon-btn" aria-label={`Move ${b.label || 'shot'} earlier`} disabled={i === 0} onClick={() => move(i, -1)} data-testid={'timeline-up-' + id}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+                    </button>
+                    <button type="button" className="mw-icon-btn" aria-label={`Move ${b.label || 'shot'} later`} disabled={i === order.length - 1} onClick={() => move(i, 1)} data-testid={'timeline-down-' + id}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="mw-row">
+            <button type="button" className="splash-button" disabled={!dirty || !onSavePlan || state === 'saving'} onClick={() => void save()} data-testid="timeline-save">
+              {state === 'saving' ? 'Saving…' : 'Save order'}
+            </button>
+            <button type="button" className="mw-link" disabled={!dirty} onClick={() => { setState('idle'); setOrder(saved); }}>Reset</button>
+            {state === 'saved' ? <span className="mw-ok" role="status">Order saved</span>
+              : state === 'conflict' ? <span className="splash-error" role="alert">Changed elsewhere. Reset and try again.</span>
+              : state === 'failed' ? <span className="splash-error" role="alert">Not saved</span> : null}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- activity and details
+
+/** Activity and Details: progressive disclosures from every destination. Details holds exact ids and revisions. */
+export function Disclosures({ activityOpen, detailsOpen, activity, rows }: {
+  activityOpen: boolean;
+  detailsOpen: boolean;
+  activity: ReadonlyArray<{ id: string; at: string; stage: string; summary: string }>;
+  rows: ReadonlyArray<readonly [string, string | number | null | undefined]>;
+}) {
+  if (!activityOpen && !detailsOpen) return null;
+  return (
+    <div className="mw-disclosures">
+      {activityOpen ? (
+        <section className="mw-drawer" id="mw-activity" aria-label="Activity" data-testid="v2-activity-drawer">
+          <h3>Activity</h3>
+          {activity.length ? (
+            <ol className="mw-activity">
+              {activity.slice(0, 30).map(a => (
+                <li key={a.id}><span className="mw-hit-type">{a.stage}</span> {a.summary} <time className="mw-muted" dateTime={a.at}>{new Date(a.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></li>
+              ))}
+            </ol>
+          ) : <p className="mw-muted">No activity</p>}
+        </section>
+      ) : null}
+      {detailsOpen ? (
+        <section className="mw-drawer" id="mw-details" aria-label="Details" data-testid="v2-details-drawer">
+          <h3>Details</h3>
+          <dl>
+            {rows.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{String(v)}</dd></div>)}
+          </dl>
+        </section>
+      ) : null}
+    </div>
   );
 }

@@ -16,7 +16,7 @@ import { DestinationScenes } from './DestinationScenes';
 import { DestinationReferences } from './DestinationReferences';
 import { DestinationProduction } from './DestinationProduction';
 import { DestinationDelivery } from './DestinationDelivery';
-import { LookView, ManualControls, OverviewView, PrevisView, ShotsView, StoryView } from './CleanViews';
+import { LookView, ManualControls, OverviewView, PrevisView, ScenesView, ShotsView, StoryView, TimelineView } from './CleanViews';
 import type { V2DeliveryScorecard, V2ProjectOverview } from './v2Api';
 
 export type OutputStageLabel =
@@ -112,6 +112,9 @@ type Props = {
   onBuildFlipbook?: () => Promise<void>;
   onRefreshScorecard?: () => Promise<void>;
   onAsk?: (text: string) => void;
+  /** Authored output order (`story.presentation_plan/1`): the time points of one output, in its order. */
+  onAddSource?: () => void;
+  onSavePresentationPlan?: (payload: { outputWorkspaceId: string; order: string[]; expectedRevision: number | null }) => Promise<void>;
   vaultOpen?: boolean;
   onOpenVault?: () => void;
   onCloseVault?: () => void;
@@ -127,8 +130,6 @@ export function WorkspaceOverview({
   projectName,
   location,
   involvement,
-  activityOpen,
-  detailsOpen,
   pendingSwitchPrompt,
   dispatch,
   outputs,
@@ -139,7 +140,6 @@ export function WorkspaceOverview({
   flipbook = null,
   balloonPatches = [],
   deliveries = [],
-  activityLog = [],
   overviewData = null,
   scorecardData = null,
   busyAction = null,
@@ -167,6 +167,8 @@ export function WorkspaceOverview({
   onBuildFlipbook,
   onRefreshScorecard,
   onAsk,
+  onSavePresentationPlan,
+  onAddSource,
   vaultOpen = false,
   onOpenVault,
   onCloseVault,
@@ -189,7 +191,6 @@ export function WorkspaceOverview({
   const mergedBalloonPatches = overviewData?.production?.balloon_patches?.length
     ? overviewData.production.balloon_patches
     : balloonPatches;
-  const mergedActivity = overviewData?.activity_log?.length ? overviewData.activity_log : activityLog;
 
   const visibleAlerts = mergedAlerts.filter((a) => !dismissedAlerts.has(a.alertId ?? a.noticeId ?? a.code));
 
@@ -299,7 +300,22 @@ export function WorkspaceOverview({
         </>
       ) : null}
 
-      {location.destination === 'story' ? (
+      {location.destination === 'story' && location.lens === 'timeline' ? (
+        <TimelineView
+          story={overviewData?.story ?? null}
+          projectId={location.projectId}
+          outputWorkspaceId={location.outputWorkspaceId}
+          outputs={mergedOutputs}
+          selectedTpId={location.shotId}
+          onSelectTp={(tpId) => dispatch({ type: 'SELECT_SHOT', shotId: tpId })}
+          onSelectOutput={(id) => dispatch({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+          plans={overviewData?.presentation_plans}
+          onSavePlan={onSavePresentationPlan}
+          onAsk={onAsk}
+        />
+      ) : null}
+
+      {location.destination === 'story' && location.lens === 'list' ? (
         <>
         <StoryView
           story={overviewData?.story ?? null}
@@ -311,6 +327,7 @@ export function WorkspaceOverview({
           onPatchTimePoint={onPatchTimePoint ? async (cmd) => { await onPatchTimePoint(cmd); } : undefined}
           onAsk={onAsk}
           onGo={go}
+          onAddSource={onAddSource}
         />
         <ManualControls open={handsOn} testId="manual-story">
         <DestinationStory
@@ -338,7 +355,14 @@ export function WorkspaceOverview({
 
       {location.destination === 'scenes' ? (
         <>
+        <ScenesView
+          story={overviewData?.story ?? null}
+          selectedSceneId={location.storySceneId}
+          onSelectScene={(sceneId) => dispatch({ type: 'SELECT_SCENE', storySceneId: sceneId })}
+          onOpenInStory={(sceneId) => dispatch({ type: 'SELECT_SCENE', storySceneId: sceneId, destination: 'story' })}
+        />
         <PrevisView
+          sceneId={location.storySceneId}
           story={overviewData?.story ?? null}
           spatial={overviewData?.spatial ?? null}
           selectedTpId={location.shotId}
@@ -444,33 +468,6 @@ export function WorkspaceOverview({
         />
       ) : null}
 
-      {activityOpen ? (
-        <aside data-testid="v2-activity-drawer" style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <h4 style={{ margin: '0 0 6px' }}>Activity</h4>
-          {mergedActivity.length ? (
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {mergedActivity.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.stage}</strong>: {item.summary} <small style={{ color: '#b9c6ff' }}>({item.at})</small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="splash-hint" style={{ margin: 0 }}>No recent activity</p>
-          )}
-        </aside>
-      ) : null}
-
-      {detailsOpen ? (
-        <aside data-testid="v2-details-drawer" style={{ padding: 12, borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: 12 }}>
-          <h4 style={{ margin: '0 0 6px' }}>Technical details</h4>
-          <div>Project: {location.projectId}</div>
-          <div>Destination: {location.destination}</div>
-          <div>Output workspace: {location.outputWorkspaceId ?? 'none'}</div>
-          <div>Conversation: {location.conversationId ?? 'none'}</div>
-          <div>Lens: {location.lens ?? 'focused'}</div>
-        </aside>
-      ) : null}
     </div>
   );
 }

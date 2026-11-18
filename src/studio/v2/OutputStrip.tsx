@@ -1,18 +1,18 @@
 import { outputKind } from './CleanViews';
 
-export type OutputView = 'cut' | 'shots' | 'deliver';
+export type OutputView = 'cut' | 'shots';
 
 const VIEWS: ReadonlyArray<{ id: OutputView; label: string; title: string }> = [
-  { id: 'cut', label: 'Cut', title: 'Watch and edit this output' },
-  { id: 'shots', label: 'Shots', title: 'Prepare and generate shots' },
-  { id: 'deliver', label: 'Deliver', title: 'Checks and the finished package' },
+  { id: 'cut', label: 'Edit', title: 'Timeline, pages and balloons' },
+  { id: 'shots', label: 'Shots', title: 'Shots, audio timing and run state' },
 ];
 
-/** The Output tab's own bar: which output, then Cut / Shots / Deliver for it. */
+/** The selected output for Production and Delivery; in Production, Edit or Shots for it. */
 export function OutputStrip({ outputs, activeId, view, onSelectOutput, onView }: {
   outputs: ReadonlyArray<{ id: string; name: string; output: string }>;
   activeId: string | null;
-  view: OutputView;
+  /** null in Delivery, which has no sub-views. */
+  view: OutputView | null;
   onSelectOutput: (id: string) => void;
   onView: (view: OutputView) => void;
 }) {
@@ -21,18 +21,20 @@ export function OutputStrip({ outputs, activeId, view, onSelectOutput, onView }:
       <label className="mw-outpick">
         <span className="cc-sr">Output</span>
         <select value={activeId ?? ''} aria-label="Output" data-testid="v2-output-select" onChange={e => onSelectOutput(e.target.value)}>
-          {!activeId ? <option value="">Choose an output</option> : null}
+          {!activeId ? <option value="">Output</option> : null}
           {outputs.map(o => <option key={o.id} value={o.id}>{o.name} · {outputKind(o.output)}</option>)}
         </select>
       </label>
-      <div className="mw-seg" role="group" aria-label="Output view">
-        {VIEWS.map(v => (
-          <button key={v.id} type="button" aria-pressed={view === v.id} title={v.title} data-testid={'output-view-' + v.id}
-            className={view === v.id ? 'is-on' : ''} onClick={() => onView(v.id)}>
-            {v.label}
-          </button>
-        ))}
-      </div>
+      {view ? (
+        <div className="mw-seg" role="group" aria-label="Production view">
+          {VIEWS.map(v => (
+            <button key={v.id} type="button" aria-pressed={view === v.id} title={v.title} data-testid={'output-view-' + v.id}
+              className={view === v.id ? 'is-on' : ''} onClick={() => onView(v.id)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

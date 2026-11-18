@@ -29,8 +29,8 @@ export function DestinationOverview({
 }: Props) {
   const [filterStatus, setFilterStatus] = useState<'all' | 'ready' | 'pending' | 'completed'>('all');
   const queue = overviewData?.queue;
-  const stepNames: Record<ProjectDestination, string> = { overview: 'Cards', story: 'Story', graph: 'Graph', scenes: 'Scenes', references: 'References', production: 'Shots', delivery: 'Delivery' };
-  const nextSteps: Record<ProjectDestination, string> = { overview: 'Prepare the story first.', story: 'Add a source first.', graph: 'Add a source first.', scenes: 'Prepare the story and cards first.', references: 'Capture the location in Scenes first.', production: 'Review scene grounding and references first.', delivery: 'Prepare a shot or assemble an output first.' };
+  const stepNames: Record<ProjectDestination, string> = { overview: 'Cards', story: 'Story', scenes: 'Scenes', references: 'References', production: 'Shots', delivery: 'Delivery' };
+  const nextSteps: Record<ProjectDestination, string> = { overview: 'Prepare the story first.', story: 'Add a source first.', scenes: 'Prepare the story and cards first.', references: 'Capture the location in Scenes first.', production: 'Review scene grounding and references first.', delivery: 'Prepare a shot or assemble an output first.' };
   const visibleSteps = (queue?.steps ?? []).filter((s) =>
     filterStatus === 'all' ? true : s.status === filterStatus,
   );

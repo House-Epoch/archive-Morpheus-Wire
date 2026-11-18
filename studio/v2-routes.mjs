@@ -204,6 +204,12 @@ export function createV2Router({
     res.json(sanitizeResponsePayload(await v2Store.patchTimePoint(projectId, req.body || {}, person.id)));
   }));
 
+  router.post('/projects/:id/story/presentation-plan', wrap(async (req, res) => {
+    const person = await personFor(req);
+    const projectId = await resolveProject(req, person, req.params.id);
+    res.json(sanitizeResponsePayload(await v2Store.savePresentationPlan(projectId, req.body || {}, person.id)));
+  }));
+
   router.post('/projects/:id/story/adopt', wrap(async (req, res) => {
     const person = await personFor(req);
     const projectId = await resolveProject(req, person, req.params.id);

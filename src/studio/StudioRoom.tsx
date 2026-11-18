@@ -14,7 +14,9 @@ import {
   createLocationRequestGuard,
   projectLocationReducer,
 } from './v2/projectLocationState.mjs';
-import { StudioTabBar, tabOf } from './v2/StudioTabBar';
+import { InvolvementControl, StudioTabBar, tabOf } from './v2/StudioTabBar';
+import { ContextBar, LensBar } from './v2/ContextBar';
+import { Disclosures } from './v2/CleanViews';
 import { OutputStrip } from './v2/OutputStrip';
 import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
 import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
@@ -42,6 +44,7 @@ import {
   uploadStoryIntake,
   uploadSuppliedAudioForTp,
   validateOrthogonalCardsApi,
+  savePresentationPlan,
   type V2DeliveryScorecard,
   type V2ProjectOverview,
 } from './v2/v2Api';
@@ -761,7 +764,10 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const destination = locationState.location.destination;
   const cutIsComic = roomWorkspaces.find((w) => w.id === activeWorkspaceId)?.output === 'comic'
     || /comic/i.test(v2Overview?.outputs.find((o) => o.id === activeWorkspaceId)?.output ?? '');
-  const tab: 'graph' | 'video' | 'comic' | null = destination === 'graph' ? 'graph'
+  // Story shows the graph under its graph lenses (Focused, Detailed, Narrative); List and Timeline are page views.
+  const lens = locationState.location.lens;
+  const graphLens = !lens || lens === 'focused' || lens === 'detailed' || lens === 'narrative';
+  const tab: 'graph' | 'video' | 'comic' | null = destination === 'story' && graphLens ? 'graph'
     : destination === 'production' && outputView === 'cut' ? (cutIsComic ? 'comic' : 'video') : null;
   const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
   // Opening Output with no output chosen picks the first one, so the tab never opens on an empty picker.
@@ -1440,11 +1446,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           );
         })() : null}
+        <div className="mw-chat-tools">
+        <InvolvementControl value={locationState.involvement} dispatch={dispatchLocation} />
         <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
           title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
           style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
           {fillRunning ? 'Making pictures…' : 'Generate the rest'}
         </button>
+        </div>
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
@@ -1468,24 +1477,47 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       <section className="st-panel mw-panel" aria-label="Project views">
         <StudioTabBar
           destination={destination}
-          involvement={locationState.involvement}
           activityOpen={locationState.activityOpen}
           detailsOpen={locationState.detailsOpen}
           vaultOpen={vaultOpen}
           onToggleVault={() => setVaultOpen((v) => !v)}
           dispatch={dispatchLocation}
         />
+        <ContextBar
+          projectName={name || v2Overview?.name || 'Untitled project'}
+          location={locationState.location}
+          overview={v2Overview}
+          outputs={(v2Overview?.outputs?.length ? v2Overview.outputs : roomWorkspaces).map((o) => ({ id: o.id, name: o.name, output: o.output }))}
+          dispatch={dispatchLocation}
+        />
+        {destination === 'story' ? <LensBar value={lens ?? 'focused'} onChange={(l) => dispatchLocation({ type: 'SELECT_LENS', lens: l })} /> : null}
+        <Disclosures
+          activityOpen={locationState.activityOpen}
+          detailsOpen={locationState.detailsOpen}
+          activity={v2Overview?.activity_log ?? []}
+          rows={[
+            ['Project', project],
+            ['Destination', destination],
+            ['Lens', lens ?? null],
+            ['Output', activeWorkspaceId],
+            ['Scene', locationState.location.storySceneId],
+            ['Shot', locationState.location.shotId],
+            ['Entity', locationState.location.entityId],
+            ['Asset', locationState.location.assetId],
+            ['Run', locationState.location.runId],
+            ['Conversation', locationState.location.conversationId],
+            ['Story revision', (v2Overview?.story as { revision?: number } | undefined)?.revision ?? null],
+            ['Staged scene revision', v2Overview?.spatial?.revision ?? null],
+            ['Order revision', activeWorkspaceId ? v2Overview?.presentation_plans?.[activeWorkspaceId]?.planRevision ?? null : null],
+          ]}
+        />
         {destination === 'production' || destination === 'delivery' ? (
           <OutputStrip
             outputs={(v2Overview?.outputs?.length ? v2Overview.outputs : roomWorkspaces).map((o) => ({ id: o.id, name: o.name, output: o.output }))}
             activeId={activeWorkspaceId}
-            view={destination === 'delivery' ? 'deliver' : outputView}
+            view={destination === 'delivery' ? null : outputView}
             onSelectOutput={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
-            onView={(v) => {
-              if (v === 'deliver') { dispatchLocation({ type: 'SELECT_DESTINATION', destination: 'delivery' }); return; }
-              setOutputView(v);
-              if (destination !== 'production') dispatchLocation({ type: 'SELECT_DESTINATION', destination: 'production' });
-            }}
+            onView={setOutputView}
           />
         ) : null}
         <div className="st-panel-body mw-body" role="tabpanel" id="mw-view" aria-labelledby={'dest-tab-' + tabOf(destination)}>
@@ -1610,6 +1642,10 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
               await refreshV2();
             }}
             onAsk={ask}
+            onAddSource={() => picker.current?.click()}
+            onSavePresentationPlan={async (payload) => {
+              await withV2Busy('presentation-plan', () => savePresentationPlan(token, project, payload));
+            }}
             vaultOpen={vaultOpen}
             onOpenVault={() => setVaultOpen(true)}
             onCloseVault={() => setVaultOpen(false)}

@@ -2247,7 +2247,8 @@ if ((COLD_LOCAL || runtimePgSql) && v2Adapters.runtimeDispatcher?.createRuntimeD
 }
 
 if (COLD_LOCAL) {
-  const distDir = path.join(STUDIO_ROOT, 'dist');
+  // STUDIO_DIST_DIR lets a branch build be served and tested without replacing the dist/ a running Studio serves.
+  const distDir = env.STUDIO_DIST_DIR ? path.resolve(env.STUDIO_DIST_DIR) : path.join(STUDIO_ROOT, 'dist');
   const coldCsp = [
     "default-src 'self'",
     "script-src 'self'",

@@ -127,6 +127,7 @@ async function startColdStudioServer({ disablePg = false } = {}) {
     cwd: STUDIO_ROOT,
     env: {
       PATH: process.env.PATH,
+      ...(process.env.STUDIO_DIST_DIR ? { STUDIO_DIST_DIR: process.env.STUDIO_DIST_DIR } : {}),
       STUDIO_PORT: String(port),
       FILE_DIR: tempDir,
       STUDIO_COLD_LOCAL: '1',
@@ -333,7 +334,7 @@ test('Cold studio/server.mjs HTTP API + Hard 3D Gate + $20 Spend Cap + .docx Int
 
 test('Real headless msedge.exe drives all 6 Studio destinations end-to-end against cold studio/server.mjs ($0 spend)', async () => {
   assert.equal(fs.existsSync(EDGE_PATH), true, `Expected Edge at ${EDGE_PATH}`);
-  assert.equal(fs.existsSync(path.join(STUDIO_ROOT, 'dist', 'index.html')), true, 'Run npm run build before E2E');
+  assert.equal(fs.existsSync(path.join(process.env.STUDIO_DIST_DIR ? path.resolve(process.env.STUDIO_DIST_DIR) : path.join(STUDIO_ROOT, 'dist'), 'index.html')), true, 'Run npm run build before E2E');
 
   const srv = await startColdStudioServer({ disablePg: true });
   const browser = await chromium.launch({

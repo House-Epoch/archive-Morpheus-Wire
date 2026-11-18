@@ -192,7 +192,14 @@ export type V2ProjectOverview = {
     flipbook: ComicFlipbookData | null;
   };
   activity_log: Array<{ id: string; at: string; stage: string; summary: string }>;
+  presentation_plans?: Record<string, { planRevision: number; medium: string; items: Array<{ shotOrPageId: string; orderIndex: number; tpSpan: [string, string]; duration_seconds: number }> }>;
 };
+
+export const savePresentationPlan = (token: string, projectId: string, payload: { outputWorkspaceId: string; order: string[]; expectedRevision: number | null }) =>
+  studio<{ plan: unknown }>(token, `/v2/projects/${encodeURIComponent(projectId)}/story/presentation-plan`, {
+    method: 'POST',
+    body: JSON.stringify({ ...payload, requestId: crypto.randomUUID() }),
+  });
 
 export type V2DeliveryScorecard = {
   project_id: string;
