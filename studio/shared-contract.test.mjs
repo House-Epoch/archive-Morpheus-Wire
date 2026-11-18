@@ -8,7 +8,8 @@ import { SHARED_CONTRACT, STUDIO_STEP_TOOLS, SYSTEM } from './chat-instructions.
 // the Studio chat word for word from studio/shared-contract.md. The same hash is pinned in Story Atom's test/sa/shared_contract.test.mjs: a
 // change to either copy fails here until both copies and both pins change together. The surfaces differ only in the tool names per step.
 const SHARED_CONTRACT_SHA256 = '08fac64907b2970712635413fc82ac4b81bff90e45f3d6514b86e529bafe5a9a';
-const norm = t => t.replace(/\r\n/g, '\n').trim();
+// Per-repository vault metadata is outside the exact pinned instruction body.
+const norm = t => t.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '').trim();
 
 test('shared contract: this copy is the pinned text, and the Studio chat carries it word for word', () => {
   assert.equal(createHash('sha256').update(SHARED_CONTRACT).digest('hex'), SHARED_CONTRACT_SHA256, 'copy story-atom/skill/shared-contract.md here and update the pin on both sides');

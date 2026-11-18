@@ -14,15 +14,22 @@
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
+import {verifyInstalledRelease, checkOwnerSchema} from './installed-release.mjs';
 import { deleteStudioProject } from './project-deletion.mjs';
 import fs from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SPA_ROUTE } from '../studio-guard.mjs';
 import { connectLocalPostgres, loadSiblingAdapters, resolveVaultMasterKeyHex, STUDIO_ROOT, toDeterministicUuid } from './v2-adapters.mjs';
+import { createWorkspaceViews, rememberVerifiedPrincipal, studioRequestScope, currentVerifiedPrincipal } from './workspace-views.mjs';
+import { createInstalledStoryPort } from './installed-story-port.mjs';
 import { createV2CompositionStore } from './v2-store.mjs';
+import { createMediaHost } from './v2-media-host.mjs';
+import { createMediaRuntimePort } from './v2-media-runtime-port.mjs';
+import { createSpatialHostPort } from './v2-spatial-host.mjs';
+import { createSpatialOwnerHost } from './v2-spatial-owner.mjs';
 import { createV2Router } from './v2-routes.mjs';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
@@ -113,7 +120,8 @@ if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: COLD_LOCAL ? 'cold-c
 // Local dev only (temporary, EJ 2026-10-25): STUDIO_DEV_NO_AUTH=1 answers requests from this machine with no sign-in, as one
 // dev person, and only beside a local token-less Story Atom. A local Morpheus Wire (its scripts/dev-local.mjs) is token-less too;
 // a cloud one still needs a real sign-in and fails here.
-const DEV_NO_AUTH = env.STUDIO_DEV_NO_AUTH === '1' || (COLD_LOCAL && env.STUDIO_DEV_NO_AUTH !== '0');
+const DEV_NO_AUTH = !PRODUCTION && (env.STUDIO_DEV_NO_AUTH === '1' || (COLD_LOCAL && env.STUDIO_DEV_NO_AUTH !== '0'));
+if (COLD_LOCAL && !DEV_NO_AUTH) throw new Error('Authenticated Studio requires configured Story Atom and Supabase services');
 if (DEV_NO_AUTH && !SA_TOKENLESS) throw new Error('STUDIO_DEV_NO_AUTH needs STUDIO_SA_DEV_TOKENLESS=1 and a local STORY_ATOM_ORIGIN');
 const MW_TOKENLESS = DEV_NO_AUTH && isLocalOrigin(SERVICES.mw);
 if (DEV_NO_AUTH) console.log(JSON.stringify({ studio_auth: 'dev-no-auth', mw: MW_TOKENLESS ? 'local' : 'cloud', cold_local: COLD_LOCAL }));
@@ -159,6 +167,11 @@ const freshJwt = (id, fallback) => latestJwt.get(id)?.jwt || fallback;
 
 // The person: a confirmed homepage session.
 async function personFor(req) {
+  const person = await resolveStudioPerson(req);
+  rememberVerifiedPrincipal(toDeterministicUuid(person.id));
+  return person;
+}
+async function resolveStudioPerson(req) {
   if (req[EXTERNAL_PERSON]) return req[EXTERNAL_PERSON];
   if (DEV_NO_AUTH) {
     if (!LOCAL_HOSTS.includes(req.hostname) || !LOCAL_ADDRESSES.includes(req.socket?.remoteAddress)) throw fail(401, 'unauthorized');
@@ -244,6 +257,7 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
+app.use(studioRequestScope);
 // Service-authenticated generic instructions only; the fixed load action cannot execute a skill or obtain account context.
 const instructionReadOnly = () => { throw fail(403, 'instruction_read_only'); };
 mountStudioInstructionRoutes(app, { tools: modelTools(), skillNames: Object.keys(SKILLS), studioSkillNames: STUDIO_SKILL_NAMES,
@@ -291,14 +305,80 @@ app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOME
   cold_local: COLD_LOCAL,
   pregraph: { provider: CONFIG.provider, stage1_model: CONFIG.stage1Model, repair_model: CONFIG.repairModel, stage1_effort: CONFIG.stage1Effort, repair_effort: CONFIG.repairEffort, ready: providerReady().ok }, chat: { tools: TOOLS.length, store: STORE } }));
 
+const ownerNames = ['story', 'studio', 'runtime', 'media', 'spatial'];
+const declaredOwnerUrls = ownerNames.map(owner => [owner, env['MORPHEUS_' + owner.toUpperCase() + '_DB_URL']])
+  .filter(([, url]) => Boolean(url));
+if (declaredOwnerUrls.length) await verifyInstalledRelease();
 const v2Adapters = await loadSiblingAdapters();
-const localPgSql = !PRODUCTION ? await connectLocalPostgres(v2Adapters, env) : null;
-const v2Store = createV2CompositionStore({ dataDir: path.dirname(COSTS), pgSql: localPgSql, env });
+function configuredDb(url) {
+  if (!url) return null;
+  if (!v2Adapters.pg) throw new Error('The installed PostgreSQL adapter is required');
+  return v2Adapters.pg(url, { max: 3, connect_timeout: 5, idle_timeout: 15 });
+}
+for (const [owner, url] of declaredOwnerUrls) {
+  const connection = configuredDb(url);
+  try { await checkOwnerSchema(owner, connection); }
+  finally { await connection.end(); }
+}
+const localPgSql = COLD_LOCAL ? await connectLocalPostgres(v2Adapters, env) : null;
+const studioPgSql = configuredDb(env.MORPHEUS_STUDIO_DB_URL) ?? localPgSql;
+const storyPgSql = configuredDb(env.MORPHEUS_STORY_DB_URL);
+const spatialPgSql = configuredDb(env.MORPHEUS_SPATIAL_DB_URL);
+const runtimePgSql = configuredDb(env.MORPHEUS_RUNTIME_DB_URL) ?? localPgSql;
+const storyOwner = storyPgSql && v2Adapters.storyStore?.createStoryV2Store
+  ? v2Adapters.storyStore.createStoryV2Store({ sql: storyPgSql,
+    readAudioObservation: query => mediaHost.mediaAssets?.readAudioObservation(
+      { projectId: query.projectId, ownerAuthId: query.ownerAuthId }, query) ?? null,
+  })
+  : null;
+if (storyPgSql && !storyOwner) throw new Error('The installed Story Atom v2 owner is required');
+const storyReadPort = storyOwner?.createStoryReadPort();
+const sourceStorage = storyOwner && env.MORPHEUS_SOURCE_STORAGE_KEY
+  ? v2Adapters.mediaV2?.createSupabaseStorageAssetStore({
+    supabaseUrl: env.SUPABASE_URL, serviceKey: env.MORPHEUS_SOURCE_STORAGE_KEY,
+  })
+  : storyOwner && COLD_LOCAL ? v2Adapters.mediaV2.createAssetStore({
+    backend:'local-parity-fs',rootDir:env.MORPHEUS_SOURCE_ASSET_DIR ?? path.join(path.dirname(COSTS),'source-assets'),
+  }) : null;
+const mediaPgSql = configuredDb(env.MORPHEUS_MEDIA_DB_URL);
+const publicStoryPort = createInstalledStoryPort({
+  mediaSql: mediaPgSql ?? (COLD_LOCAL ? localPgSql : null),
+  adapters: v2Adapters, store: storyOwner, storage: sourceStorage, sql: runtimePgSql,
+  withCredential: (...args) => v2Store.withResolvedSecret(...args),
+});
+const mediaHost = createMediaHost({ mediaApi: v2Adapters.mediaV2, runtimeApi: v2Adapters.runtime, runtimeSql: runtimePgSql, sql: mediaPgSql, env,
+  dataDir: path.dirname(COSTS), resolveProjectAccess: storyReadPort?.resolveProjectAccess,
+  withCredential: (...args) => v2Store.withResolvedSecret(...args),
+});
+const spatialHost = createSpatialOwnerHost({
+  spatialNode: v2Adapters.spatialNode, sql: spatialPgSql,
+  resolveProjectAccess: storyReadPort?.resolveProjectAccess,
+  verifiedPrincipal: (userId) => userId ? toDeterministicUuid(userId) : currentVerifiedPrincipal(),
+  callerImpl: env.MORPHEUS_SPATIAL_IMPLEMENTATION ?? 'candidate',
+});
+const workspaceViews = studioPgSql && storyOwner ? createWorkspaceViews(studioPgSql) : null;
+const v2Store = createV2CompositionStore({
+  workspaceViews,
+  spatialOwner: spatialHost.spatialOwner, spatialContext: spatialHost.spatialContext,
+  publicStoryPort,
+  dataDir: path.dirname(COSTS), pgSql: studioPgSql, env, localVault: COLD_LOCAL, storyOwner, sourceStorage,
+  mediaAssets: mediaHost.mediaAssets, mediaContext: mediaHost.mediaContext, mediaEffectGateway: mediaHost.runProviderEffect, mediaExecution: mediaHost.mediaExecution,
+});
 const v2CanonicalProjectId = async (person, id) => {
-  if (COLD_LOCAL) return String(id || '').trim();
-  return canonicalProjectId(person, id);
+  if (storyReadPort) {
+    const access = await storyReadPort.resolveProjectAccess({ projectId: id, verifiedAuthId: toDeterministicUuid(person.id) });
+    if (access?.accessRole !== 'owner') throw fail(404, 'not_found');
+    return access.projectId;
+  }
+  const project = await findProject(person, id, { fresh: true });
+  return project.project_id;
 };
-const v2Router = createV2Router({ v2Store, personFor, canonicalProjectId: v2CanonicalProjectId });
+const v2Router = createV2Router({
+  v2Store,
+  personFor,
+  canonicalProjectId: v2CanonicalProjectId,
+  assetSigningKey: env.DOWNLOAD_LINK_SECRET || undefined,
+});
 app.use('/studio-api/v2', v2Router);
 app.use('/v2', v2Router);
 
@@ -359,17 +439,28 @@ app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
   const project = await v2CanonicalProjectId(person, String(req.query.project || ''));
   if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
-  if (COLD_LOCAL) {
-    const proj = await v2Store.loadProject(project);
-    if (!proj) throw fail(404, 'not_found');
-    const snapshot = v2Store.buildGraphSnapshot(proj);
-    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-    res.flushHeaders();
-    res.write(`event: snapshot\ndata: ${JSON.stringify({ revision: 'rev_1', graph: snapshot })}\n\n`);
-    const keepAlive = setInterval(() => {
-      if (!res.writableEnded) res.write(': ping\n\n');
-    }, 15000);
-    req.on('close', () => clearInterval(keepAlive));
+  if (COLD_LOCAL || workspaceViews) {
+    let revision = null;
+    let reading = false;
+    const send = async () => {
+      if (reading || res.destroyed) return;
+      reading = true;
+      try {
+        const proj = await v2Store.loadProject(project);
+        if (!proj) throw fail(404, 'not_found');
+        const graph = v2Store.buildGraphSnapshot(proj);
+        const digest = createHash('sha256').update(JSON.stringify(graph)).digest('hex');
+        if (revision !== digest) {
+          if (!res.headersSent) res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+          revision = digest;
+          res.write('event: snapshot\ndata: '+JSON.stringify({revision:digest,graph})+'\n\n');
+        }
+      } finally { reading = false; }
+    };
+    await send();
+    const poll = setInterval(() => { void send().catch(() => res.end()); }, 2500);
+    const keepAlive = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
+    res.on('close', () => { clearInterval(poll); clearInterval(keepAlive); });
     return;
   }
   let opened;
@@ -401,7 +492,7 @@ const NAVIGATOR_FILES = new Set(['graph-navigator.js', 'graph-navigator.css']);
 app.get('/studio-api/navigator/:file', route(async (req, res) => {
   const file = req.params.file;
   if (!NAVIGATOR_FILES.has(file)) throw fail(404, 'not_found');
-  if (COLD_LOCAL && v2Adapters.navDistDir) {
+  if (v2Adapters.navDistDir) {
     const localFile = path.join(v2Adapters.navDistDir, file);
     if (fs.existsSync(localFile)) {
       res.set({ 'Cache-Control': 'no-cache' });
@@ -1596,7 +1687,7 @@ const invalidateProjectList = personId => {
   projectListInflight.delete(personId);
 };
 const listProjects = async (person, { fresh = false } = {}) => {
-  if (COLD_LOCAL) return v2Store.listProjects();
+  if (COLD_LOCAL || workspaceViews) return v2Store.listProjects();
   const key = person.id;
   if (!fresh) {
     const cached = projectListCache.get(key);
@@ -1619,7 +1710,7 @@ const listProjects = async (person, { fresh = false } = {}) => {
 };
 const findProject = async (person, id, opts) => {
   const wanted = projectParam(id);
-  if (COLD_LOCAL) {
+  if (COLD_LOCAL || workspaceViews) {
     const proj = await v2Store.loadProject(wanted);
     if (!proj) throw fail(404, 'not_found');
     return {
@@ -1683,8 +1774,8 @@ app.post('/studio-api/projects', route(async (req, res) => {
   const person = await personFor(req);
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
-  if (COLD_LOCAL) {
-    const made = await v2Store.createProject(name);
+  if (COLD_LOCAL || workspaceViews) {
+    const made = await v2Store.createProject(name, toDeterministicUuid(person.id));
     return void res.json({ project_id: made.project_id, name: made.name });
   }
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
@@ -1712,7 +1803,7 @@ app.patch('/studio-api/projects/:id', route(async (req, res) => {
   const patch = {};
   if (req.body && 'name' in req.body) patch.name = req.body.name;
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
-  if (COLD_LOCAL) {
+  if (COLD_LOCAL || workspaceViews) {
     await v2Store.updateProjectMeta(project.project_id, patch);
     return void res.json(await findProject(person, project.project_id));
   }
@@ -1724,7 +1815,7 @@ app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
   const person = await personFor(req);
   const project = await findProject(person, req.params.id);
   const opened_at = new Date().toISOString();
-  if (COLD_LOCAL) {
+  if (COLD_LOCAL || workspaceViews) {
     await v2Store.updateProjectMeta(project.project_id, { opened_at });
     return void res.json({ opened_at });
   }
@@ -2099,27 +2190,51 @@ for (const [path, run, kind] of [['/studio-api/nodes/merge', mergeNodes, 'node_m
   }));
 }
 
-if (v2Adapters.runtimeDispatcher?.createRuntimeDispatcher && v2Adapters.runtimeHttp?.createHttpHandler) {
+if ((COLD_LOCAL || runtimePgSql) && v2Adapters.runtimeDispatcher?.createRuntimeDispatcher && v2Adapters.runtimeHttp?.createHttpHandler) {
   const vaultMasterKey = resolveVaultMasterKeyHex(env);
-  const runtimeV2Ports = {};
-  if (v2Adapters.mediaHiggsfield?.createHiggsfieldProviderPort) {
-    runtimeV2Ports.higgsfield = v2Adapters.mediaHiggsfield.createHiggsfieldProviderPort({
-      resolveCredential: ({ ownerAuthId, provider }, fn) => v2Store.withResolvedSecret(ownerAuthId || 'local_dev_user', provider, fn),
-    });
-    runtimeV2Ports.media = runtimeV2Ports.higgsfield;
-  }
+  const runtimeV2Ports = { story: publicStoryPort,
+    skills: v2Adapters.skills?.createFoundryRegistry && v2Adapters.runtimeDispatcher?.createSkillsFoundryPort
+      ? v2Adapters.runtimeDispatcher.createSkillsFoundryPort({foundry:v2Adapters.skills.createFoundryRegistry(),
+          ...(v2Adapters.runtimeDispatcher.createSkillsProjectResolver?.({storyReadPort,sql:runtimePgSql}) ?? {})}) : null,
+    spatial: createSpatialHostPort({ store: v2Store, mediaContext: mediaHost.mediaContext }) };
+  const {CallMeshAgentHostAdapter} = await import('@morpheus/runtime/agent-host/callmesh');
+  runtimeV2Ports.callmesh = new CallMeshAgentHostAdapter({
+    stateDir: path.join(path.dirname(COSTS), 'callmesh-sessions'),
+    probeDaemon: async () => {
+      const port = Number(env.MORPHEUS_CALLMESH_LOOPBACK_PORT);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+      const result = await fetch('http://127.0.0.1:' + port + '/health',
+        {redirect: 'error', signal: AbortSignal.timeout(1200)});
+      if (!result.ok) return false;
+      const health = await result.json();
+      return health.status === 'ok' && Number.isInteger(health.registeredActions) && Number.isInteger(health.activeSessions);
+    },
+  });
+  runtimeV2Ports.media = createMediaRuntimePort({ store: v2Store, enabled: Boolean(mediaHost.mediaExecution) });
   const runtimeDispatcher = v2Adapters.runtimeDispatcher.createRuntimeDispatcher({
-    sql: localPgSql,
+    sql: runtimePgSql,
     masterKey: vaultMasterKey,
     v2Ports: runtimeV2Ports,
   });
   const runtimeHttpHandler = v2Adapters.runtimeHttp.createHttpHandler({
     dispatcher: runtimeDispatcher,
+    v2Ports: runtimeV2Ports,
     authenticateRequest: async (req) => {
       const person = await personFor(req).catch(() => null);
       if (!person) return null;
       const uuid = toDeterministicUuid(person.id);
-      return { ownerAuthId: uuid, principalId: uuid };
+      return {
+        ownerAuthId: uuid,
+        principalId: uuid,
+        authorizeProject: async (id) => {
+          try {
+            return await v2CanonicalProjectId(person, id) === id;
+          } catch (error) {
+            if (error?.status === 403 || error?.status === 404) return false;
+            throw error;
+          }
+        },
+      };
     },
   });
   app.use('/v1', (req, res) => {

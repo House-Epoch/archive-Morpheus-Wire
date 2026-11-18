@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { durationSourceLabel } from './timingLabels';
+
+export type VoiceSelection = { voice_id: string; voice_type: 'preset' | 'element'; name: string };
 
 export type TimeAnchorMode = 'opus_context' | 'supplied_audio' | 'audio_first_tts';
 
@@ -21,16 +24,14 @@ export type PatchTimePointPayload = {
   tpId: string;
   patch: {
     duration_seconds: number;
-    duration_source: TimePointAnchorItem['duration_source'];
-    timeAnchorMode: TimeAnchorMode;
-    audio_anchor_asset_id?: string | null;
+    duration_source: 'user_edit';
   };
 };
 
 const MODE_OPTIONS: Array<{ id: TimeAnchorMode; label: string; hint: string }> = [
   {
     id: 'opus_context',
-    label: 'Opus Context Duration',
+    label: 'Story estimate',
     hint: 'Estimated duration',
   },
   {
@@ -53,7 +54,8 @@ type Props = {
   audioAssets?: Array<{ assetId: string; label: string; durationSeconds?: number }>;
   onSelectTp?: (tpId: string) => void;
   onPatchTimePoint: (cmd: PatchTimePointPayload) => void | Promise<void>;
-  onGenerateAudioFirst?: (tpId: string) => void | Promise<void>;
+  onGenerateAudioFirst?: (tpId: string, voice: VoiceSelection) => void | Promise<void>;
+  onLoadVoices?: (cursor?: string) => Promise<{ voices: VoiceSelection[]; next_cursor?: string | null }>;
 };
 
 /**
@@ -66,21 +68,26 @@ export function TimeAnchorControls({
   outputWorkspaceId,
   timePoints,
   selectedTpId,
-  audioAssets = [],
   onSelectTp,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onLoadVoices,
 }: Props) {
   const activeTp = timePoints.find((tp) => tp.tp_id === selectedTpId) ?? timePoints[0] ?? null;
   const [draftDuration, setDraftDuration] = useState<string>(() =>
     activeTp ? String(activeTp.duration_seconds) : '4',
   );
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<TimeAnchorMode>('opus_context');
+  const [voices, setVoices] = useState<VoiceSelection[]>([]);
+  const [voiceIndex, selectVoice] = useState('');
+  const [voiceCursor, setVoiceCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeTp) {
       setDraftDuration(String(activeTp.duration_seconds));
+      setMode(activeTp.timeAnchorMode);
       setError(null);
     }
   }, [activeTp?.tp_id, activeTp?.duration_seconds]);
@@ -94,17 +101,7 @@ export function TimeAnchorControls({
     );
   }
 
-  const commitPatch = async (next: {
-    duration_seconds?: number;
-    duration_source?: TimePointAnchorItem['duration_source'];
-    timeAnchorMode?: TimeAnchorMode;
-    audio_anchor_asset_id?: string | null;
-  }) => {
-    const duration = next.duration_seconds ?? activeTp.duration_seconds;
-    if (!Number.isFinite(duration) || duration <= 0) {
-      setError('Duration must be greater than 0 seconds.');
-      return;
-    }
+  const commitPatch = async (duration: number) => {
     setBusy(true);
     setError(null);
     try {
@@ -113,31 +110,28 @@ export function TimeAnchorControls({
         projectId,
         outputWorkspaceId: outputWorkspaceId ?? null,
         tpId: activeTp.tp_id,
-        patch: {
-          duration_seconds: Number(duration.toFixed(3)),
-          duration_source: next.duration_source ?? activeTp.duration_source,
-          timeAnchorMode: next.timeAnchorMode ?? activeTp.timeAnchorMode,
-          audio_anchor_asset_id:
-            next.audio_anchor_asset_id !== undefined
-              ? next.audio_anchor_asset_id
-              : activeTp.audio_anchor_asset_id ?? null,
-        },
+        patch: { duration_seconds: Number(duration.toFixed(3)), duration_source: 'user_edit' },
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update time point duration.');
+      setError(err instanceof Error ? err.message : 'Duration update failed.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleModeSwitch = (mode: TimeAnchorMode) => {
-    const source: TimePointAnchorItem['duration_source'] =
-      mode === 'opus_context'
-        ? 'model_estimate'
-        : activeTp.audio_anchor_asset_id
-          ? 'measured_audio'
-          : activeTp.duration_source;
-    void commitPatch({ timeAnchorMode: mode, duration_source: source });
+  const loadVoices = async (cursor?: string) => {
+    if (!onLoadVoices) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const page = await onLoadVoices(cursor);
+      setVoices((previous) => cursor ? [...previous, ...page.voices] : page.voices);
+      setVoiceCursor(page.next_cursor ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voice catalog unavailable.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleNumericBlur = () => {
@@ -147,7 +141,7 @@ export function TimeAnchorControls({
       return;
     }
     if (Math.abs(parsed - activeTp.duration_seconds) > 0.001) {
-      void commitPatch({ duration_seconds: parsed, duration_source: 'user_edit' });
+      void commitPatch(parsed);
     }
   };
 
@@ -170,21 +164,21 @@ export function TimeAnchorControls({
             >
               {timePoints.map((tp) => (
                 <option key={tp.tp_id} value={tp.tp_id}>
-                  #{tp.ordinal + 1} {tp.label || tp.tp_id} ({tp.duration_seconds}s)
+                  #{tp.ordinal} {tp.label || tp.tp_id} ({tp.duration_seconds}s)
                 </option>
               ))}
             </select>
           </label>
         ) : (
           <span style={{ fontSize: 12, opacity: 0.8 }}>
-            #{activeTp.ordinal + 1} {activeTp.label || activeTp.tp_id}
+            #{activeTp.ordinal} {activeTp.label || activeTp.tp_id}
           </span>
         )}
       </div>
 
       <div role="radiogroup" aria-label="Time anchor mode" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {MODE_OPTIONS.map((opt) => {
-          const active = activeTp.timeAnchorMode === opt.id;
+          const active = mode === opt.id;
           return (
             <button
               key={opt.id}
@@ -195,7 +189,10 @@ export function TimeAnchorControls({
               disabled={busy}
               data-testid={`time-anchor-mode-${opt.id}`}
               title={opt.hint}
-              onClick={() => handleModeSwitch(opt.id)}
+              onClick={() => {
+                setMode(opt.id);
+                if (opt.id === 'audio_first_tts' && voices.length === 0) void loadVoices();
+              }}
             >
               {opt.label}
             </button>
@@ -215,12 +212,12 @@ export function TimeAnchorControls({
             max={60}
             step={0.25}
             value={Math.min(60, Math.max(0.5, Number(draftDuration) || activeTp.duration_seconds))}
-            disabled={busy}
+            disabled={busy || activeTp.duration_source === 'measured_audio'}
             data-testid="time-anchor-duration-slider"
             onChange={(e) => {
               const val = Number(e.target.value);
               setDraftDuration(String(val));
-              void commitPatch({ duration_seconds: val, duration_source: 'user_edit' });
+              void commitPatch(val);
             }}
           />
           <input
@@ -228,7 +225,7 @@ export function TimeAnchorControls({
             min={0.1}
             step={0.1}
             value={draftDuration}
-            disabled={busy}
+            disabled={busy || activeTp.duration_source === 'measured_audio'}
             aria-label="Duration in seconds"
             data-testid="time-anchor-duration-input"
             style={{ width: 76 }}
@@ -239,52 +236,40 @@ export function TimeAnchorControls({
             }}
           />
           <span style={{ fontSize: 12, opacity: 0.8 }} data-testid="time-anchor-source">
-            Source: {activeTp.duration_source}
+            {durationSourceLabel(activeTp.duration_source)}
           </span>
         </div>
 
-        {activeTp.timeAnchorMode === 'supplied_audio' ? (
+        {mode === 'supplied_audio' && activeTp.audio_anchor_asset_id ? (
+          <span title="Measured from the uploaded track">Audio timing locked</span>
+        ) : null}
+
+        {mode === 'audio_first_tts' ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <label style={{ fontSize: 13 }}>
-              <span>Supplied audio: </span>
-              <select
-                value={activeTp.audio_anchor_asset_id ?? ''}
-                disabled={busy}
-                data-testid="time-anchor-supplied-select"
-                onChange={(e) => {
-                  const assetId = e.target.value || null;
-                  const found = audioAssets.find((a) => a.assetId === assetId);
-                  void commitPatch({
-                    timeAnchorMode: 'supplied_audio',
-                    audio_anchor_asset_id: assetId,
-                    ...(found?.durationSeconds
-                      ? { duration_seconds: found.durationSeconds, duration_source: 'measured_audio' as const }
-                      : {}),
-                  });
-                }}
-              >
-                <option value="">Select supplied audio…</option>
-                {audioAssets.map((a) => (
-                  <option key={a.assetId} value={a.assetId}>
-                    {a.label}{a.durationSeconds ? ` (${a.durationSeconds}s)` : ''}
-                  </option>
+            <label>
+              Voice{' '}
+              <select value={voiceIndex} onChange={(event) => selectVoice(event.target.value)} disabled={busy}>
+                <option value="">Choose voice</option>
+                {voices.map((voice, index) => (
+                  <option key={voice.voice_type + voice.voice_id} value={index}>{voice.name}</option>
                 ))}
               </select>
             </label>
-          </div>
-        ) : null}
-
-        {activeTp.timeAnchorMode === 'audio_first_tts' ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {voiceCursor ? (
+              <button type="button" className="cc-btn-quiet" disabled={busy} onClick={() => void loadVoices(voiceCursor)}>
+                More voices
+              </button>
+            ) : null}
             <button
               type="button"
               className="splash-button"
-              disabled={busy || !onGenerateAudioFirst}
+              disabled={busy || !onGenerateAudioFirst || voiceIndex === ''}
               data-testid="time-anchor-generate-tts"
               onClick={() => {
-                if (!onGenerateAudioFirst) return;
+                const voice = voiceIndex === '' ? null : voices[Number(voiceIndex)];
+                if (!onGenerateAudioFirst || !voice) return;
                 setBusy(true);
-                Promise.resolve(onGenerateAudioFirst(activeTp.tp_id))
+                Promise.resolve(onGenerateAudioFirst(activeTp.tp_id, voice))
                   .catch((err) => setError(err instanceof Error ? err.message : 'TTS generation failed.'))
                   .finally(() => setBusy(false));
               }}

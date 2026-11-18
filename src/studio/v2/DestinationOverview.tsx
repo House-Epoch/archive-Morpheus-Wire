@@ -18,8 +18,6 @@ type Props = {
 
 export function DestinationOverview({
   projectName,
-  involvementLabel,
-  lensLabel,
   outputs,
   overviewData,
   busyAction,
@@ -31,11 +29,8 @@ export function DestinationOverview({
 }: Props) {
   const [filterStatus, setFilterStatus] = useState<'all' | 'ready' | 'pending' | 'completed'>('all');
   const queue = overviewData?.queue;
-  const spend = overviewData?.spend;
-  const spentUsd = spend?.spent_usd ?? 0;
-  const capUsd = spend?.usd_cap ?? 20;
-  const pct = Math.min(100, Math.round((spentUsd / Math.max(0.01, capUsd)) * 100));
-
+  const stepNames: Record<ProjectDestination, string> = { overview: 'Cards', story: 'Story', scenes: 'Scenes', references: 'References', production: 'Shots', delivery: 'Delivery' };
+  const nextSteps: Record<ProjectDestination, string> = { overview: 'Prepare the story first.', story: 'Add a source first.', scenes: 'Prepare the story and cards first.', references: 'Capture the location in Scenes first.', production: 'Review scene grounding and references first.', delivery: 'Prepare a shot or assemble an output first.' };
   const visibleSteps = (queue?.steps ?? []).filter((s) =>
     filterStatus === 'all' ? true : s.status === filterStatus,
   );
@@ -51,9 +46,6 @@ export function DestinationOverview({
       >
         <div>
           <h2 style={{ margin: 0, color: '#f4f6fa' }}>{projectName || 'Untitled project'}</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#b9c6ff' }}>
-            Involvement: {involvementLabel} · Lens: {lensLabel}
-          </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
@@ -63,7 +55,7 @@ export function DestinationOverview({
             disabled={busyAction === 'starter-cards'}
             onClick={() => void onSynthesizeStarterCards()}
           >
-            {busyAction === 'starter-cards' ? 'Building cards…' : 'Engine-Made Starter Cards'}
+            {busyAction === 'starter-cards' ? 'Building cards…' : 'Create cards'}
           </button>
           <button
             type="button"
@@ -71,61 +63,13 @@ export function DestinationOverview({
             data-testid="overview-open-vault-btn"
             onClick={onOpenVault}
           >
-            BYO Connections &amp; Keys
+            Connections &amp; Keys
           </button>
           {onAsk ? (
             <button type="button" className="cc-btn-quiet" onClick={() => onAsk('Where does my story stand?')}>
-              Continue current work
+              Continue
             </button>
           ) : null}
-        </div>
-      </div>
-
-      {/* Live $20.00 Spend Tracker Meter */}
-      <div
-        data-testid="overview-spend-tracker"
-        style={{
-          padding: 12,
-          borderRadius: 10,
-          background: '#0f1529',
-          border: '1px solid rgba(155, 170, 255, 0.24)',
-          display: 'grid',
-          gap: 8,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ color: '#f4f6fa' }}>API Spend Tracker</strong>
-          <span data-testid="spend-meter-value" style={{ color: '#8df0ff', fontWeight: 600 }}>
-            ${spentUsd.toFixed(2)} / ${capUsd.toFixed(2)}
-          </span>
-        </div>
-        <div
-          role="progressbar"
-          aria-label="API spend meter"
-          aria-valuenow={spentUsd}
-          aria-valuemin={0}
-          aria-valuemax={capUsd}
-          style={{
-            height: 8,
-            borderRadius: 999,
-            background: '#05070b',
-            overflow: 'hidden',
-            border: '1px solid rgba(155, 170, 255, 0.2)',
-          }}
-        >
-          <div
-            style={{
-              width: `${pct}%`,
-              height: '100%',
-              background: pct >= 90 ? '#ff9f9f' : '#8df0ff',
-            }}
-          />
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: '#b9c6ff' }}>
-          <span>Anthropic: ${(spend?.by_provider?.anthropic ?? 0).toFixed(2)}</span>
-          <span>OpenAI: ${(spend?.by_provider?.openai ?? 0).toFixed(2)}</span>
-          <span>Higgsfield: ${(spend?.by_provider?.higgsfield ?? 0).toFixed(2)}</span>
-          <span>Cards: {overviewData?.cards?.items?.length ?? 0}</span>
         </div>
       </div>
 
@@ -144,7 +88,7 @@ export function DestinationOverview({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ color: '#f4f6fa' }}>
-              Guided Harness ({queue.ready.length} ready · {queue.pending.length} pending · {queue.completed.length} done)
+              Work ({queue.ready.length} ready · {queue.pending.length} pending · {queue.completed.length} done)
             </strong>
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
               {(['all', 'ready', 'pending', 'completed'] as const).map((k) => (
@@ -198,7 +142,7 @@ export function DestinationOverview({
                       >
                         {step.status}
                       </span>
-                      <strong style={{ color: '#f4f6fa' }}>{step.label}</strong>
+                      <strong style={{ color: '#f4f6fa' }}>{stepNames[step.destination]}</strong>
                     </div>
                     <button
                       type="button"
@@ -208,12 +152,12 @@ export function DestinationOverview({
                       Open {step.destination}
                     </button>
                   </div>
-                  {step.prerequisite_notice ? (
+                  {step.status === 'pending' ? (
                     <div
                       data-testid={`prerequisite-notice-${step.step_id}`}
                       style={{ fontSize: 12, color: '#ffd58a' }}
                     >
-                      Prerequisite: {step.prerequisite_notice}
+                      {nextSteps[step.destination]}
                     </div>
                   ) : null}
                 </li>

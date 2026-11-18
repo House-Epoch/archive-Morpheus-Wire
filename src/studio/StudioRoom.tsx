@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule } from './navigator';
+import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule, type NavigatorMode } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
@@ -30,10 +30,12 @@ import {
   fetchDeliveryScorecard,
   fetchV2Overview,
   generateAudioFirstForTp,
+  listHiggsfieldVoices,
   patchSpatialScene,
   pollGenerationApi,
   renderSpatialCaptures,
   runStoryComprehend,
+  adoptStoryProposal,
   synthesizeStarterCards,
   uploadStoryIntake,
   uploadSuppliedAudioForTp,
@@ -99,6 +101,8 @@ type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'savi
  */
 type GraphPanelProps = {
   token: string; project: string;
+  lens?: string | null;
+  onLensChange?: (lens: 'focused' | 'detailed' | 'narrative') => void;
   onDropPicture?: (file: File, target: DropTarget) => Promise<void>;
   onRename?: (node: string, name: string) => Promise<void>;
   onMerge?: (node: string, into: string) => Promise<void>;
@@ -121,7 +125,7 @@ function useNavigator() {
   return mod?.GraphNavigator ?? null;
 }
 
-function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
+function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
   const Navigator = useNavigator();
   // The navigator is built once per project; the pencil's save reads the current callback.
   const renameRef = useRef(onRename);
@@ -135,6 +139,11 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
   const [nodes, setNodes] = useState(-1);
   const navRef = useRef<GraphNavigator | null>(null);
+  const graphLoaded = useRef(false);
+  const modeRef = useRef<NavigatorMode | null>('focus');
+  const lensChangeRef = useRef(onLensChange); lensChangeRef.current = onLensChange;
+  modeRef.current = lens === 'detailed' ? 'detailed' : lens === 'narrative' ? 'narrative' : !lens || lens === 'focused' ? 'focus' : null;
+  useEffect(() => { if (graphLoaded.current && modeRef.current) navRef.current?.setMode(modeRef.current); }, [lens]);
   const rawRef = useRef<Graph | null>(null);
   const shapedRef = useRef<Shaped | null>(null);
   const [, setDetail] = useState<string | null>(null);
@@ -163,7 +172,10 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
     };
     const nav = built = new Navigator(box.current, {
       onWindow: readWindow,
-      onViewChange: readWindow,
+      onViewChange: () => {
+        readWindow();
+        if (built && graphLoaded.current && modeRef.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
+      },
       // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
       onRename: async (n, name) => {
         if (!renameRef.current) throw Error('Renaming isn’t available here.');
@@ -210,7 +222,7 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
         return out;
       },
     });
-    navRef.current = nav;
+    navRef.current = nav; graphLoaded.current = false;
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
     if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
@@ -223,7 +235,12 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
-      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(readWindow);
+      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(() => {
+        if (stop.signal.aborted) return;
+        graphLoaded.current = true;
+        if (modeRef.current) nav.setMode(modeRef.current);
+        readWindow();
+      });
     };
     // Data is applied the moment it arrives; the graph is reshaped and drawn at most once per frame.
     const paint = () => {
@@ -265,7 +282,7 @@ function GraphPanel({ token, project, onDropPicture, onRename, onMerge, onUnmerg
       }
     };
     void run();
-    return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); cancelAnimationFrame(frame); graphLoaded.current = false; navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project, Navigator]);
 
   // Drag a picture onto a node: the node under the pointer is ringed (the navigator's hover) and named; anywhere else drops nothing.
@@ -647,9 +664,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     if (typeof window === 'undefined') return;
     const nextHash = serializeProjectLocation(locationState.location);
     if (window.location.hash !== nextHash && window.location.hash.startsWith('#/studio/')) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+      const previous = resolveProjectLocation(window.location.hash);
+      const url = window.location.pathname + window.location.search + nextHash;
+      if (previous.ok && previous.kind === 'project' && previous.location.projectId === project &&
+          previous.location.destination !== locationState.location.destination) {
+        window.history.pushState(null, '', url);
+      } else {
+        window.history.replaceState(null, '', url);
+      }
     }
-  }, [locationState.location]);
+  }, [locationState.location, project]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1396,8 +1420,9 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
                 studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify(cmd) }),
               );
             }}
-            onGenerateAudioFirst={async (tpId: string) => {
-              await withV2Busy('audio-first', () => generateAudioFirstForTp(token, project, tpId));
+            onLoadVoices={(cursor) => listHiggsfieldVoices(token, cursor)}
+            onGenerateAudioFirst={async (tpId, voice) => {
+              await withV2Busy('audio-first', () => generateAudioFirstForTp(token, project, tpId, voice));
             }}
             onUploadSuppliedAudio={async (payload) => {
               await withV2Busy('supplied-audio', () => uploadSuppliedAudioForTp(token, project, payload));
@@ -1416,11 +1441,14 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             onIntakeStory={async (payload) => {
               await withV2Busy('intake', () => uploadStoryIntake(token, project, payload));
             }}
-            onRunComprehend={async () => {
-              await withV2Busy('comprehend', () => runStoryComprehend(token, project));
+            onAdoptProposal={async (proposalId) => {
+              await withV2Busy('adopt-story', () => adoptStoryProposal(token, project, proposalId));
             }}
-            onBuildPrevis={async () => {
-              await withV2Busy('spatial-build', () => buildSpatialPrevis(token, project));
+            onRunComprehend={async () => {
+              await withV2Busy('comprehend', () => runStoryComprehend(token, project, { proposalId: 'proposal_' + crypto.randomUUID().replaceAll('-', '') }));
+            }}
+            onBuildPrevis={async (plan) => {
+              await withV2Busy('spatial-build', () => buildSpatialPrevis(token, project, plan));
             }}
             onPatchScene={async (patch) => {
               await withV2Busy('spatial-patch', () => patchSpatialScene(token, project, patch));
@@ -1463,7 +1491,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         </div>
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
               <EditorPanel

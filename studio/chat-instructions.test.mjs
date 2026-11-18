@@ -41,6 +41,13 @@ test('authenticated export serves the full actual prompts and registered skills;
   assert.equal(doc.prompts.opening, OPEN_SYSTEM);
   assert.equal(doc.prompts.final_reply, FINAL_REPLY);
   assert.equal(doc.version, PROMPT_VERSION);
+  assert.equal(doc.entry_guide.uri, '/studio-api/agent-instructions/entry');
+  assert.equal((await fetch(origin + '/entry')).status, 401);
+  const guide = await (await fetch(origin + '/entry', { headers })).json();
+  assert.equal(guide.sha256, createHash('sha256').update(guide.content).digest('hex'));
+  assert.match(guide.content, /story\.readComprehension/);
+  assert.match(guide.content, /retained compatibility guidance/);
+
   assert.equal(doc.source_commit, 'build-commit');
   assert.equal(doc.sha256, createHash('sha256').update(doc.content).digest('hex'));
   assert.deepEqual(doc.skill_catalog.map(skill => skill.name), ['story-first', 'review-storyboard']);

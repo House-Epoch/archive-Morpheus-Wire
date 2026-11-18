@@ -1,0 +1,4 @@
+# Keep release evidence byte-identical on Windows and Unix checkouts.
+/package-lock.json text eol=lf
+/vendor/morpheus/release.json text eol=lf
+/vendor/morpheus/*.tgz binary

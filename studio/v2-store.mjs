@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
+import { currentSpatialProbe, projectSpatialCheck, projectSpatialSceneGraph } from './spatial-evidence.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
+import { currentStudioPrincipal } from './workspace-views.mjs';
+import { applyStoryView, buildStoryGraph } from './story-workspace-view.mjs';
 import { toPlainText } from './convert.mjs';
 import {
   countChangedPixelsOutsideBoxes,
@@ -16,7 +19,6 @@ import {
   xmlSafe,
 } from './v2-adapters.mjs';
 
-export const USD_CAP = 20.0;
 export const VERBATIM_SUPPLY_VOCAL_NOTE = 'Let the supplied vocal audio drive the timing of this clip.';
 
 export const VERBATIM_PREVIS_VIDEO_BANNER =
@@ -61,6 +63,9 @@ const MIME_BY_EXT = {
   '.jpeg': 'image/jpeg',
   '.mp4': 'video/mp4',
   '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
   '.json': 'application/json; charset=utf-8',
 };
 
@@ -73,22 +78,13 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function defaultSpendLedger() {
-  return {
-    usd_cap: USD_CAP,
-    spent_usd: 0,
-    remaining_usd: USD_CAP,
-    by_provider: {
-      anthropic: 0,
-      openai: 0,
-      higgsfield: 0,
-    },
-    credits_by_provider: {
-      higgsfield: 0,
-    },
-    entries: [],
-  };
+function providerRequestKey(ownerAuthId, projectId, requestId) {
+  const digest = crypto.createHash('sha256')
+    .update(JSON.stringify(['higgsfield', ownerAuthId, projectId, requestId]))
+    .digest('hex');
+  return 'mw_' + digest;
 }
+
 
 function createEmptyProjectState(projectId, name = 'Untitled project') {
   return {
@@ -170,7 +166,6 @@ function createEmptyProjectState(projectId, name = 'Untitled project') {
       comic_pages: [],
       flipbook: null,
     },
-    spend: defaultSpendLedger(),
     activity_log: [],
   };
 }
@@ -329,7 +324,11 @@ export function buildVideoQualityTable(durationSeconds = 5, selectedResolution =
   });
 }
 
-export function createV2CompositionStore({ dataDir, pgSql = null, env = process.env, higgsfieldPortFactory = null }) {
+export function createV2CompositionStore({
+  dataDir, pgSql = null, env = process.env, higgsfieldPortFactory = null, localVault = false,
+  storyOwner = null, sourceStorage = null, publicStoryPort = null, workspaceViews = null,
+  spatialAssetResolver = null, spatialOwner = null, spatialContext = null, diagnosticSpatialStore = false, mediaAssets = null, mediaContext = null, mediaEffectGateway = null, mediaExecution = null,
+}) {
   const rootDir = path.join(dataDir, 'v2-store');
   const projectsDir = path.join(rootDir, 'projects');
   const assetsDir = path.join(rootDir, 'assets');
@@ -358,13 +357,14 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     const prev = projectLocks.get(projectId) || Promise.resolve();
     let release;
     const cur = new Promise((r) => { release = r; });
-    projectLocks.set(projectId, prev.then(() => cur));
+    const pending = prev.then(() => cur);
+    projectLocks.set(projectId, pending);
     await prev;
     try {
       return await fn();
     } finally {
       release();
-      if (projectLocks.get(projectId) === cur) projectLocks.delete(projectId);
+      if (projectLocks.get(projectId) === pending) projectLocks.delete(projectId);
     }
   }
 
@@ -373,6 +373,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   async function saveProject(proj) {
+    if (workspaceViews) return workspaceViews.save(proj);
     const p = projectPath(proj.project_id);
     const tmp = `${p}.${process.pid}.${crypto.randomUUID()}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(proj, null, 2), 'utf8');
@@ -400,7 +401,17 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     return seedPromise;
   }
 
-  async function loadProject(projectId, { createIfDemo = true } = {}) {
+  async function loadWorkspaceProjection(projectId, { createIfDemo = true } = {}) {
+    if (workspaceViews) {
+      const cached=await workspaceViews.read(projectId);
+      const view=await storyOwner.createStoryReadPort().readWorkspaceStory({
+        projectId,ownerAuthId:currentStudioPrincipal(),sourceId:cached?.story?.source_id ?? null,
+      });
+      if (!view) return null;
+      const workspace=cached ?? createEmptyProjectState(projectId,view.title);
+      if (!cached) workspace.created_at=view.createdAt;
+      return applyStoryView(workspace,view);
+    }
     const id = sanitizeId(projectId);
     const p = projectPath(id);
     if (fs.existsSync(p)) {
@@ -421,7 +432,64 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     return null;
   }
 
+  function emptySpatialProjection() {
+    return { revision: 0, ownerRevision: 0, ownerUnavailable: !spatialOwner,
+      scene_graph: null, scene_jsx: null, engine_state: null, checkReport: null,
+      stages: [], patch_history: [], worldBundle: null,
+      assets: { locationGrid: null, blockingStill: null, previsVideo: null } };
+  }
+
+  async function loadProject(projectId, options = {}) {
+    const proj = await loadWorkspaceProjection(projectId, options);
+    if (!proj) return null;
+    if (spatialOwner) {
+      const ctx = await spatialContext(projectId, options.userId, { access: 'read' });
+      proj.spatial = await spatialOwner.read(ctx) ?? emptySpatialProjection();
+      const changedStory = proj.spatial.story_revision !== undefined && proj.spatial.story_revision !== (proj.story.revision ?? null);
+      const changedCompiledScene = proj.spatial.checkReport?.passed && proj.spatial.checkReport.provenance?.contentDigest !== proj.spatial.compiledDigest;
+      if ((changedStory || changedCompiledScene) && proj.spatial.checkReport) {
+        proj.spatial.checkReport = { ...proj.spatial.checkReport, passed: false, out_of_date: true,
+          qualification: { ...(proj.spatial.checkReport.qualification ?? {}), passed: false, reason: changedStory ? 'story_revision_changed' : 'compiled_scene_changed' } };
+      }
+    } else if (!diagnosticSpatialStore) {
+      proj.spatial = emptySpatialProjection();
+    }
+    return proj;
+  }
+
+  async function spatialWriteContext(projectId, userId) {
+    if (!spatialOwner || typeof spatialContext !== 'function') {
+      if (diagnosticSpatialStore) return null;
+      throw Object.assign(new Error('spatial_owner_unavailable'), { status: 503 });
+    }
+    return spatialContext(projectId, userId, { access: 'write' });
+  }
+
+  async function persistSpatialState(proj, ctx, requestId) {
+    if (spatialOwner) {
+      await spatialOwner.save(ctx, { requestId: requestId ?? `spatial_${crypto.randomUUID()}`,
+        expectedOwnerRevision: proj.spatial.ownerRevision ?? 0, spatial: proj.spatial, title: proj.name });
+      proj.spatial = await spatialOwner.read(ctx);
+    }
+    try { await saveProject(proj); }
+    catch (error) {
+      // This is a disposable Studio projection: an owner commit is never undone
+      // or replaced by a concurrent workspace edit. Next read overlays the owner.
+      if (!spatialOwner || error?.code !== 'workspace_revision_conflict') throw error;
+    }
+  }
+
   async function listProjects() {
+    if (workspaceViews) {
+      const projects=await storyOwner.createStoryReadPort().listOwnedProjects({ownerAuthId:currentStudioPrincipal()});
+      const metadata=new Map((await workspaceViews.list()).map(proj=>[proj.project_id,proj]));
+      return projects.map(item=>{
+        const proj=metadata.get(item.projectId);
+        return {project_id:item.projectId,name:proj?.name ?? item.title,source_name:proj?.story?.source_name ?? '',
+          cover_media_id:proj?.cover_media_id ?? null,archived:Boolean(proj?.archived),
+          created_at:item.createdAt,opened_at:proj?.opened_at ?? null};
+      });
+    }
     await ensureSeeded();
     const files = await fsp.readdir(projectsDir).catch(() => []);
     const out = [];
@@ -445,10 +513,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     return out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   }
 
-  async function createProject(name) {
+  async function createProject(name, ownerAuthId) {
     const cleanName = String(name ?? '').trim() || 'Untitled project';
     const id = 'project_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
     const proj = createEmptyProjectState(id, cleanName);
+    if (workspaceViews) await storyOwner.createProject({projectId:id,ownerAuthId,title:cleanName});
     await saveProject(proj);
     return proj;
   }
@@ -472,6 +541,37 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     ];
   }
 
+  async function registerOwnedAsset(projectId, userId, { ownerContext = null, ...params }) {
+    if (!mediaAssets || typeof mediaContext !== 'function') throw Object.assign(new Error('media_owner_unavailable'), { status: 503 });
+    const ctx = await mediaContext(projectId, userId);
+    if (ownerContext && ['projectId', 'ownerAuthId', 'expectedEpoch', 'callerImpl'].some((key) => ownerContext[key] !== ctx[key])) {
+      throw Object.assign(new Error('media_owner_context_mismatch'), { status: 409 });
+    }
+    const asset = await mediaAssets.register(ctx, params);
+    return { ...asset, ownerRegistered: true, bytes: asset.byteSize,
+      url: '/studio-api/v2/projects/' + encodeURIComponent(projectId) + '/assets/' + encodeURIComponent(asset.assetId) };
+  }
+
+  async function applyOwnedAudioAnchor(proj, tp, saved, mode, userId, requestId, expectedRevision = tp.revision, observation = null) {
+    if (!storyOwner || !mediaAssets || !proj.story.source_id) throw Object.assign(new Error('owned_audio_observation_unavailable'), { status: 503 });
+    if (!Number.isSafeInteger(expectedRevision)) throw Object.assign(new Error('time_point_revision_required'), { status: 409 });
+    const ctx = await mediaContext(proj.project_id, userId, { access: 'read' });
+    const measured = observation ?? await mediaAssets.readAudioMeasurement(ctx, { assetId: saved.assetId, expectedSha256: saved.sha256 });
+    if(measured.assetId!==saved.assetId||measured.sha256!==saved.sha256||measured.revision!==saved.sha256||measured.measurementKind!=='container_probe'||measured.evidenceScope!=='local_file'||!Number.isFinite(measured.durationSeconds)||measured.durationSeconds<=0)throw Object.assign(new Error('audio_measurement_evidence_required'),{code:'audio_measurement_evidence_required',status:422});
+    const receipt = await storyOwner.patchTimePoint({ projectId: proj.project_id, ownerAuthId: ctx.ownerAuthId,
+      sourceId: proj.story.source_id, tpId: tp.tp_id, requestId, expectedRevision,
+      patch: { timeAnchorMode: mode, duration_source: 'measured_audio', duration_seconds: measured.durationSeconds,
+        audio_anchor_asset_id: saved.assetId } });
+    const result = receipt?.result?.timePoint ?? receipt?.timePoint;
+    if (!result) throw Object.assign(new Error('audio_anchor_receipt_incomplete'), { status: 503 });
+    const updated = { ...tp, ...result, audio_anchor_sha256: saved.sha256, audio_url: saved.url };
+    if (result.revision >= tp.revision) {
+      proj.story.timePoints[proj.story.timePoints.findIndex(item => item.tp_id === tp.tp_id)] = updated;
+      proj.story.revision = (proj.story.revision ?? 0) + 1;
+    }
+    return updated;
+  }
+
   async function saveAsset(projectId, filename, bytes) {
     const safeProj = sanitizeId(projectId);
     const safeName = sanitizeId(filename);
@@ -489,11 +589,18 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     };
   }
 
-  async function readAsset(projectId, assetId) {
-    const safeProj = sanitizeId(projectId);
-    const safeName = path.basename(String(assetId || ''));
-    if (!safeName || safeName.includes('..')) return null;
-    const full = path.join(assetsDir, safeProj, safeName);
+  async function readAsset(projectId, assetId, userId) {
+    if (mediaAssets) {
+      const ctx = await mediaContext(projectId, userId, { access: 'read' });
+      try {
+        const asset = await mediaAssets.read(ctx, assetId);
+        return { ...asset, contentType: asset.mimeType };
+      } catch (error) { if (error.code === 'media_asset_not_found') return null; throw error; }
+    }
+    const segment = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/;
+    if (!segment.test(projectId) || !segment.test(assetId) || assetId.includes('..')) return null;
+    const safeName = assetId;
+    const full = path.join(assetsDir, projectId, safeName);
     if (!fs.existsSync(full)) return null;
     const ext = path.extname(safeName).toLowerCase();
     return {
@@ -519,34 +626,32 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   async function readLocalVaultMap() {
+    if (!localVault) throw Object.assign(new Error('persistent_vault_unavailable'), { status: 503 });
     if (!fs.existsSync(vaultFile)) return {};
     try {
       return JSON.parse(await fsp.readFile(vaultFile, 'utf8'));
-    } catch {
-      return {};
+    } catch (error) {
+      throw Object.assign(new Error('local_vault_unreadable', { cause: error }), { status: 503 });
     }
   }
 
+  function requireVaultKey() {
+    if (!masterKeyHex) throw Object.assign(new Error('vault_key_unavailable'), { status: 503 });
+  }
+
   async function writeLocalVaultMap(map) {
-    return withVaultLock(async () => {
-      const tmp = `${vaultFile}.${process.pid}.${crypto.randomUUID()}.tmp`;
-      await fsp.writeFile(tmp, JSON.stringify(map, null, 2), 'utf8');
-      await fsp.rename(tmp, vaultFile);
-    });
+    const tmp = `${vaultFile}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    await fsp.writeFile(tmp, JSON.stringify(map, null, 2), { encoding: 'utf8', mode: 0o600 });
+    await fsp.rename(tmp, vaultFile);
   }
 
   async function listConnections(userId) {
     const adapters = await loadSiblingAdapters();
     const ownerUuid = toDeterministicUuid(userId);
-    let rows = [];
+    let rows;
     if (pgSql && adapters.runtimeConnections?.listByoConnections) {
-      try {
-        rows = await adapters.runtimeConnections.listByoConnections({ sql: pgSql, ownerAuthId: ownerUuid });
-      } catch {
-        rows = [];
-      }
-    }
-    if (rows.length === 0) {
+      rows = await adapters.runtimeConnections.listByoConnections({ sql: pgSql, ownerAuthId: ownerUuid });
+    } else {
       const map = await readLocalVaultMap();
       const userMap = map[ownerUuid] || {};
       rows = Object.values(userMap).map((r) => ({
@@ -578,7 +683,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     }));
     return {
       connections: normalized,
-      envDetected: detectEnvProviders(),
+      envDetected: localVault ? detectEnvProviders() : [],
     };
   }
 
@@ -609,28 +714,25 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
 
     const adapters = await loadSiblingAdapters();
     const ownerUuid = toDeterministicUuid(userId);
-    let masked = null;
-
+    requireVaultKey();
     if (pgSql && adapters.runtimeConnections?.setByoConnection) {
-      try {
-        masked = await adapters.runtimeConnections.setByoConnection({
-          sql: pgSql,
-          ownerAuthId: ownerUuid,
-          provider,
-          authMode,
-          plaintextSecret: plaintextSecret ? String(plaintextSecret).trim() : null,
-          cliCommandRef: cliCommandRef ? String(cliCommandRef).trim() : null,
-          masterKey: masterKeyHex,
-        });
-      } catch {
-        masked = null;
-      }
+      const connection = await adapters.runtimeConnections.setByoConnection({
+        sql: pgSql,
+        ownerAuthId: ownerUuid,
+        provider,
+        authMode,
+        plaintextSecret: plaintextSecret ? String(plaintextSecret).trim() : null,
+        cliCommandRef: cliCommandRef ? String(cliCommandRef).trim() : null,
+        masterKey: masterKeyHex,
+      });
+      return { connection, connections: (await listConnections(userId)).connections };
     }
 
-    const map = await readLocalVaultMap();
-    if (!map[ownerUuid]) map[ownerUuid] = {};
     let envelope = null;
-    if (plaintextSecret && adapters.runtime?.encryptByoSecret) {
+    if (plaintextSecret) {
+      if (!adapters.runtime?.encryptByoSecret) {
+        throw Object.assign(new Error('vault_encryption_unavailable'), { status: 503 });
+      }
       envelope = adapters.runtime.encryptByoSecret({
         plaintextSecret: String(plaintextSecret).trim(),
         masterKey: masterKeyHex,
@@ -645,20 +747,24 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         : null;
 
     const record = {
-      connection_id: masked?.connectionId ?? masked?.connection_id ?? `conn_${provider}_${ownerUuid.slice(0, 8)}`,
+      connection_id: `conn_${provider}_${ownerUuid.slice(0, 8)}`,
       owner_auth_id: ownerUuid,
       provider,
       auth_mode: authMode,
       connected: true,
-      key_hint_last4: masked?.keyHintLast4 ?? masked?.key_hint_last4 ?? hintLast4,
+      key_hint_last4: hintLast4,
       cli_command_ref: cliCommandRef ? String(cliCommandRef).trim() : null,
       status: 'connected',
       ...(label ? { label } : {}),
       last_verified_at: nowIso(),
       ...(envelope ? { envelope } : {}),
     };
-    map[ownerUuid][provider] = record;
-    await writeLocalVaultMap(map);
+    await withVaultLock(async () => {
+      const map = await readLocalVaultMap();
+      map[ownerUuid] ??= {};
+      map[ownerUuid][provider] = record;
+      await writeLocalVaultMap(map);
+    });
 
     const { envelope: _drop, ...safeRecord } = record;
     const all = await listConnections(userId);
@@ -679,13 +785,15 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         sql: pgSql,
         ownerAuthId: ownerUuid,
         provider,
-      }).catch(() => null);
+      });
+      return { removed: true, provider, connections: (await listConnections(userId)).connections };
     }
-    const map = await readLocalVaultMap();
-    if (map[ownerUuid]?.[provider]) {
+    await withVaultLock(async () => {
+      const map = await readLocalVaultMap();
+      if (!map[ownerUuid]?.[provider]) return;
       delete map[ownerUuid][provider];
       await writeLocalVaultMap(map);
-    }
+    });
     const all = await listConnections(userId);
     return { removed: true, provider, connections: all.connections };
   }
@@ -696,18 +804,14 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     }
     const adapters = await loadSiblingAdapters();
     const ownerUuid = toDeterministicUuid(userId);
+    requireVaultKey();
     if (pgSql && adapters.runtimeConnections?.verifyByoConnection) {
-      try {
-        const res = await adapters.runtimeConnections.verifyByoConnection({
-          sql: pgSql,
-          ownerAuthId: ownerUuid,
-          provider,
-          masterKey: masterKeyHex,
-        });
-        return res;
-      } catch {
-        // fallback to local vault check below
-      }
+      return adapters.runtimeConnections.verifyByoConnection({
+        sql: pgSql,
+        ownerAuthId: ownerUuid,
+        provider,
+        masterKey: masterKeyHex,
+      });
     }
     const map = await readLocalVaultMap();
     const entry = map[ownerUuid]?.[provider];
@@ -746,25 +850,18 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   async function withResolvedSecret(userId, provider, callback) {
     const adapters = await loadSiblingAdapters();
     const ownerUuid = toDeterministicUuid(userId);
+    requireVaultKey();
     if (pgSql && adapters.runtimeByoVault?.withDecryptedConnectionSecret) {
-      try {
-        return await pgSql.begin(async (tx) => {
-          await tx.unsafe('SET LOCAL ROLE role_studio_app');
-          const claims = JSON.stringify({ sub: String(ownerUuid), role: 'authenticated' });
-          await tx`SELECT set_config('request.jwt.claims', ${claims}, true)`;
-          return adapters.runtimeByoVault.withDecryptedConnectionSecret(
-            tx,
-            { ownerAuthId: ownerUuid, provider, masterKey: masterKeyHex },
-            callback,
-          );
-        });
-      } catch (pgErr) {
-        if (pgErr?.code === 'byo_provider_not_connected' || pgErr?.status === 403) {
-          // check local vault fallback before failing
-        } else {
-          // fallback cleanly if pg vault row is absent
-        }
-      }
+      return pgSql.begin(async (tx) => {
+        await tx.unsafe('SET LOCAL ROLE role_studio_app');
+        const claims = JSON.stringify({ sub: String(ownerUuid), role: 'authenticated' });
+        await tx`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+        return adapters.runtimeByoVault.withDecryptedConnectionSecret(
+          tx,
+          { ownerAuthId: ownerUuid, provider, masterKey: masterKeyHex },
+          callback,
+        );
+      });
     }
     const map = await readLocalVaultMap();
     const entry = map[ownerUuid]?.[provider];
@@ -800,69 +897,20 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     }
   }
 
-  function appendSpendEntry(proj, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = false, model = null, usage = null, providerJobId = null }) {
-    if (providerJobId && proj.spend.entries.some((e) => e.provider_job_id === providerJobId && !e.dry_run)) {
-      return;
+  async function probeMediaDurationSeconds(filePath) {
+    const metadata = await runFfprobe(filePath);
+    const audioStream = metadata.streams?.find((stream) => stream.codec_type === 'audio');
+    const duration = Number(audioStream?.duration ?? metadata.format?.duration);
+    if (!audioStream || !Number.isFinite(duration) || duration <= 0) {
+      throw Object.assign(new Error('measurable_audio_required'), { status: 422 });
     }
-    const cost = Math.max(0, Number(usd) || 0);
-    if (!dryRun && proj.spend.spent_usd + cost > USD_CAP + 1e-9) {
-      throw Object.assign(
-        new Error(`Spend cap $${USD_CAP.toFixed(2)} exceeded (current $${proj.spend.spent_usd.toFixed(2)} + $${cost.toFixed(2)}).`),
-        { status: 402, code: 'budget_cap_exceeded' },
-      );
-    }
-    const actualCost = dryRun ? 0 : cost;
-    const provKey = ['anthropic', 'openai', 'higgsfield'].includes(provider) ? provider : 'higgsfield';
-    if (!proj.spend.credits_by_provider) proj.spend.credits_by_provider = { higgsfield: 0 };
-    proj.spend.spent_usd = Math.round((proj.spend.spent_usd + actualCost) * 10000) / 10000;
-    proj.spend.remaining_usd = Math.max(0, Math.round((USD_CAP - proj.spend.spent_usd) * 10000) / 10000);
-    proj.spend.by_provider[provKey] = Math.round(((proj.spend.by_provider[provKey] || 0) + actualCost) * 10000) / 10000;
-    if (!dryRun && provKey === 'higgsfield' && credits > 0) {
-      proj.spend.credits_by_provider.higgsfield = Math.round(((proj.spend.credits_by_provider.higgsfield || 0) + credits) * 100) / 100;
-    }
-    proj.spend.entries.unshift({
-      id: 'sp_' + crypto.randomUUID().slice(0, 8),
-      at: nowIso(),
-      provider: provKey,
-      ...(model ? { model } : {}),
-      ...(providerJobId ? { provider_job_id: providerJobId } : {}),
-      operation,
-      usd: actualCost,
-      ...(credits > 0 && !dryRun ? { credits } : {}),
-      ...(usage ? { usage } : {}),
-      dry_run: Boolean(dryRun),
-    });
-    proj.spend.entries = proj.spend.entries.slice(0, 100);
+    return Math.round(duration * 1000) / 1000;
   }
 
-  async function probeMediaDurationSeconds(filePath, fallback = 4) {
-    try {
-      const out = await runFfprobe([
-        '-v', 'error',
-        '-show_entries', 'format=duration',
-        '-of', 'default=noprint_wrappers=1:nokey=1',
-        filePath,
-      ]);
-      const parsed = Number.parseFloat(String(out || '').trim());
-      return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : fallback;
-    } catch {
-      return fallback;
-    }
-  }
 
-  // ---------------- Spend Ledger ($20.00 hard cap) ----------------
-  async function recordSpend(projectId, { provider = 'higgsfield', usd = 0, credits = 0, operation = 'op', dryRun = true }) {
-    return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
-      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      appendSpendEntry(proj, { provider, usd, credits, operation, dryRun });
-      await saveProject(proj);
-      return proj.spend;
-    });
-  }
 
   // ---------------- Story Intake & Two-Step Comprehension ----------------
-  async function intakeStory(projectId, { fileName = 'script.txt', mimeType = 'text/plain', contentBase64 = null, text = null }) {
+  async function intakeStory(projectId, { fileName = 'script.txt', mimeType = 'text/plain', contentBase64 = null, text = null }, userId) {
     let extractedText = '';
     let format = 'text';
     if (typeof text === 'string' && text.trim()) {
@@ -892,9 +940,34 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const words = extractedText.split(/\s+/).filter(Boolean).length;
+      if (storyOwner) {
+        const { storyComp } = await loadSiblingAdapters();
+        if (!sourceStorage || !storyComp?.sliceSourceToTimePoints) {
+          throw Object.assign(new Error('story_source_storage_unavailable'), { status: 503 });
+        }
+        const ownerAuthId = toDeterministicUuid(userId);
+        const { source_sha256: sourceSha256 } = storyComp.sliceSourceToTimePoints(extractedText);
+        const sourceId = 'source_' + crypto.createHash('sha256').update(projectId + ':' + sourceSha256).digest('hex').slice(0, 32);
+        const assetId = ownerAuthId + '/' + projectId + '/' + sourceId + '.txt';
+        const previous = await sourceStorage.getObject({ bucket: 'morpheus-sources', objectPath: assetId });
+        const utf8 = Buffer.from(extractedText, 'utf8');
+        if (previous && !previous.bytes.equals(utf8)) {
+          throw Object.assign(new Error('story_source_encoding_conflict'), { status: 409 });
+        }
+        if (!previous) {
+          await sourceStorage.putObject({
+            bucket: 'morpheus-sources', objectPath: assetId, bytes: utf8,
+            mimeType: 'text/plain', assetRole: 'CleanOriginal',
+          });
+        }
+        await storyOwner.upsertSource({ projectId, ownerAuthId, sourceId, sourceSha256, assetId });
+        proj.story.source_id = sourceId;
+      }
+      proj.story.revision = (proj.story.revision ?? 0) + 1;
+      proj.story.comprehension_proposal = null;
       proj.story.source_name = fileName;
       proj.story.source_format = format;
-      proj.story.source_text = extractedText;
+      proj.story.source_text = storyOwner ? null : extractedText;
       proj.story.word_count = words;
       proj.story.ingested_at = nowIso();
       pushActivity(proj, 'story', `Ingested ${fileName} (${format}, ${words} words).`);
@@ -904,473 +977,83 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         fileName,
         format,
         wordCount: words,
+        sourceId: proj.story.source_id ?? null,
         excerpt: extractedText.slice(0, 400),
       };
     });
   }
 
-  function extractJsonPayload(rawText) {
-    const cleaned = String(rawText ?? '')
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-    try {
-      return JSON.parse(cleaned);
-    } catch {
-      const start = cleaned.indexOf('{');
-      const end = cleaned.lastIndexOf('}');
-      if (start >= 0 && end > start) {
-        return JSON.parse(cleaned.slice(start, end + 1));
-      }
-      throw Object.assign(new Error('Anthropic comprehension did not return valid JSON.'), { status: 502 });
-    }
-  }
-
-  function computeAnthropicCostUsd(usage, modelName = '') {
-    const isOpus = /opus/i.test(modelName);
-    const rates = isOpus
-      ? { input: 5.0, cache_write: 6.25, cache_read: 0.5, output: 25.0 }
-      : { input: 3.0, cache_write: 3.75, cache_read: 0.3, output: 15.0 };
-    const inp = Number(usage?.input_tokens ?? 0);
-    const cw = Number(usage?.cache_creation_input_tokens ?? 0);
-    const cr = Number(usage?.cache_read_input_tokens ?? 0);
-    const out = Number(usage?.output_tokens ?? 0);
-    return Math.round(((inp * rates.input + cw * rates.cache_write + cr * rates.cache_read + out * rates.output) / 1_000_000) * 1_000_000) / 1_000_000;
-  }
-
-  async function pickAnthropicModel(apiKey, preferred = 'claude-sonnet-4-5') {
-    const res = await fetch('https://api.anthropic.com/v1/models?limit=20', {
-      method: 'GET',
-      signal: AbortSignal.timeout(15_000),
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-    });
-    if (!res.ok) return preferred;
-    const data = await res.json().catch(() => null);
-    const ids = (data?.data || []).map((m) => m?.id).filter(Boolean);
-    if (ids.includes(preferred)) return preferred;
-    return (
-      ids.find((id) => /claude-sonnet-4/i.test(id)) ||
-      ids.find((id) => /claude-3-7-sonnet|claude-3-5-sonnet/i.test(id)) ||
-      ids.find((id) => /claude-/i.test(id)) ||
-      preferred
-    );
-  }
-
-  async function callAnthropicJson(apiKey, { model, maxTokens = 2000, systemBlocks, userContent }) {
-    const attempt = async (modelId) => {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        signal: AbortSignal.timeout(45_000),
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: modelId,
-          max_tokens: maxTokens,
-          temperature: 0,
-          system: systemBlocks,
-          messages: [{ role: 'user', content: userContent }],
-        }),
-      });
-      const text = await res.text().catch(() => '');
-      let data = null;
-      try {
-        data = text ? JSON.parse(text) : null;
-      } catch {
-        data = null;
-      }
-      return { res, data, text };
-    };
-
-    let activeModel = model || 'claude-sonnet-4-5';
-    let first = await attempt(activeModel);
-    if (first.res.status === 404) {
-      activeModel = await pickAnthropicModel(apiKey, activeModel);
-      first = await attempt(activeModel);
-    }
-    if (!first.res.ok) {
-      throw Object.assign(
-        new Error(`Anthropic comprehension failed (${first.res.status}): ${first.data?.error?.message || first.text.slice(0, 200)}`),
-        { status: first.res.status === 401 || first.res.status === 403 ? 401 : 502, code: 'anthropic_api_error' },
-      );
-    }
-    const textOut = (first.data?.content || [])
-      .filter((b) => b?.type === 'text')
-      .map((b) => b.text)
-      .join('\n');
-    return {
-      model: first.data?.model || activeModel,
-      usage: first.data?.usage || {},
-      parsed: extractJsonPayload(textOut),
-      stop_reason: first.data?.stop_reason || 'end_turn',
-    };
-  }
-
   async function comprehendStory(projectId, opts = {}, userId = 'local_dev_user') {
-    const adapters = await loadSiblingAdapters();
-    const anthropicConnected = await hasConnectedProvider(userId, 'anthropic_api_key');
-    const wantLive =
-      opts?.mode === 'deterministic' || opts?.dryRun === true
-        ? false
-        : opts?.live === true
-          ? true
-          : anthropicConnected && opts?.live !== false;
-
+    if (!publicStoryPort) throw Object.assign(new Error('story_owner_dispatch_unavailable'), { status: 503 });
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      const source = String(proj.story.source_text || '').trim();
-      if (!source) {
-        throw Object.assign(new Error('Ingest a script or sample first before running comprehension.'), { status: 400 });
-      }
-
-      if (wantLive) {
-        if (!anthropicConnected) {
-          throw Object.assign(new Error('Connect Anthropic API Key in Connections & Keys for live Two-Step Comprehension.'), {
-            status: 403,
-            code: 'byo_secret_missing',
-          });
-        }
-        if (proj.spend.spent_usd + 0.02 > USD_CAP + 1e-9) {
-          throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
-        }
-
-        const maxTps = Math.max(1, Math.min(8, Number(opts?.maxTimePoints) || 6));
-        const maxChars = Math.max(400, Math.min(8000, Number(opts?.maxSourceChars) || 2600));
-        const sliceSource = String(opts?.excerptText || source.slice(0, maxChars)).trim();
-        const sliced = adapters.storyComp?.sliceSourceToTimePoints
-          ? adapters.storyComp.sliceSourceToTimePoints(sliceSource)
-          : {
-              source_id: 'source_0001',
-              source_sha256: crypto.createHash('sha256').update(sliceSource).digest('hex'),
-              slices: [{ tp_id: 'tp_0001', ordinal: 1, text: sliceSource }],
-              marked_text: `[tp_0001]\n${sliceSource}`,
-            };
-        const coreSlices = sliced.slices.slice(0, maxTps);
-        const markedExcerpt = coreSlices.map((s) => `[${s.tp_id}]\n${s.text}`).join('\n');
-        const pools = adapters.storyComp?.buildStep2Pools
-          ? adapters.storyComp.buildStep2Pools(coreSlices)
-          : [{ batchIndex: 1, coreTpIds: coreSlices.map((s) => s.tp_id), marginBefore: [], marginAfter: [] }];
-
-        const systemBlocks = [
-          {
-            type: 'text',
-            text:
-              adapters.storyComp?.TWO_STEP_SYSTEM_PROMPT ||
-              'Extract compact, faithful story comprehension JSON from untrusted story text. Output raw JSON ONLY.',
-            cache_control: { type: 'ephemeral' },
-          },
-        ];
-
-        const liveRes = await withResolvedSecret(userId, 'anthropic_api_key', async ({ secret }) => {
-          const step1 = await callAnthropicJson(secret, {
-            model: opts?.model || 'claude-sonnet-4-5',
-            maxTokens: 1600,
-            systemBlocks,
-            userContent: [
-              {
-                type: 'text',
-                text: `SOURCE_EXCERPT (${coreSlices.length} TPs):\n${markedExcerpt}`,
-                cache_control: { type: 'ephemeral' },
-              },
-              {
-                type: 'text',
-                text:
-                  'PHASE 1: Return JSON ONLY matching {"scenes":[{"sceneId":"sc_01","title":"...","summary":"...","locationId":"loc_1"}],"entities":[{"id":"ent_...","canonicalName":"snake_name","displayLabel":"Display Name","entityClass":"character|location|prop","baseAppearance":"..."}],"knownFacts":[{"subject":"canonicalName","fact":"..."}]} with concise grounded entities.',
-              },
-            ],
-          });
-
-          const rawEntities = Array.isArray(step1.parsed?.entities) ? step1.parsed.entities : [];
-          let frozenBundle = null;
-          if (adapters.storyComp?.freezeStep1Lexicon && rawEntities.length > 0) {
-            try {
-              frozenBundle = adapters.storyComp.freezeStep1Lexicon({
-                projectId: proj.project_id,
-                sourceId: 'source_0001',
-                sourceSha256: sliced.source_sha256,
-                markedText: markedExcerpt,
-                rawLexicon: { entities: rawEntities, knownFacts: step1.parsed?.knownFacts || [] },
-                lexiconRevision: 1,
-              });
-            } catch {
-              frozenBundle = null;
-            }
-          }
-
-          const step2 = await callAnthropicJson(secret, {
-            model: step1.model,
-            maxTokens: 2000,
-            systemBlocks,
-            userContent: [
-              {
-                type: 'text',
-                text: `SOURCE_EXCERPT (${coreSlices.length} TPs):\n${markedExcerpt}`,
-                cache_control: { type: 'ephemeral' },
-              },
-              {
-                type: 'text',
-                text: `FROZEN_LEXICON:\n${JSON.stringify({ entities: rawEntities, scenes: step1.parsed?.scenes || [] })}`,
-                cache_control: { type: 'ephemeral' },
-              },
-              {
-                type: 'text',
-                text: `PHASE 2: Return JSON ONLY matching {"tps":[{"tp_id":"tp_0001","sceneId":"sc_01","label":"short label","duration_seconds":4,"action_summary":"...","dialogue":[{"speaker":"Name","text":"spoken line"}]}]} for ONLY these tp_ids: ${coreSlices.map((s) => s.tp_id).join(', ')}. Keep durations realistic 3-6 seconds.`,
-              },
-            ],
-          });
-
-          return { step1, step2, frozenBundle };
-        });
-
-        const { step1, step2, frozenBundle } = liveRes;
-        const step1Usd = computeAnthropicCostUsd(step1.usage, step1.model);
-        const step2Usd = computeAnthropicCostUsd(step2.usage, step2.model);
-        const totalUsd = Math.round((step1Usd + step2Usd) * 1_000_000) / 1_000_000;
-        const combinedUsage = {
-          input_tokens: (step1.usage?.input_tokens || 0) + (step2.usage?.input_tokens || 0),
-          cache_creation_input_tokens: (step1.usage?.cache_creation_input_tokens || 0) + (step2.usage?.cache_creation_input_tokens || 0),
-          cache_read_input_tokens: (step1.usage?.cache_read_input_tokens || 0) + (step2.usage?.cache_read_input_tokens || 0),
-          output_tokens: (step1.usage?.output_tokens || 0) + (step2.usage?.output_tokens || 0),
-        };
-        appendSpendEntry(proj, {
-          provider: 'anthropic',
-          model: step2.model,
-          usd: totalUsd,
-          operation: 'story_two_step_comprehension',
-          usage: combinedUsage,
-          dryRun: false,
-        });
-
-        const lexEntities = frozenBundle?.lexicon?.entities || (step1.parsed?.entities || []).map((e, i) => ({
-          entityId: e.id || `ent_${i + 1}`,
-          canonicalName: e.canonicalName || `entity_${i + 1}`,
-          displayLabel: e.displayLabel || e.name || `Entity ${i + 1}`,
-          entityClass: e.entityClass || 'character',
-          baseAppearance: e.baseAppearance || '',
-        }));
-
-        const characters = lexEntities
-          .filter((e) => e.entityClass === 'character')
-          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'character', appearance: e.baseAppearance || e.displayLabel }));
-        const locations = lexEntities
-          .filter((e) => e.entityClass === 'location')
-          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'location', description: e.baseAppearance || e.displayLabel }));
-        const props = lexEntities
-          .filter((e) => e.entityClass === 'prop')
-          .map((e) => ({ entityId: e.entityId, name: e.displayLabel, role: 'prop', description: e.baseAppearance || e.displayLabel }));
-
-        const scenes = (Array.isArray(step1.parsed?.scenes) && step1.parsed.scenes.length > 0
-          ? step1.parsed.scenes
-          : [{ sceneId: 'sc_01', title: locations[0]?.name || 'Scene 1', summary: sliceSource.slice(0, 140), locationId: locations[0]?.entityId || 'loc_1' }]
-        ).map((sc, i) => ({
-          sceneId: sc.sceneId || `sc_${String(i + 1).padStart(2, '0')}`,
-          title: sc.title || `Scene ${i + 1}`,
-          summary: sc.summary || '',
-          locationId: sc.locationId || locations[0]?.entityId || 'loc_1',
-        }));
-
-        const rawTps = Array.isArray(step2.parsed?.tps) ? step2.parsed.tps : [];
-        const timePoints = (rawTps.length > 0 ? rawTps : coreSlices.map((s) => ({ tp_id: s.tp_id, action_summary: s.text }))).slice(0, maxTps).map((tp, idx) => ({
-          tp_id: tp.tp_id || coreSlices[idx]?.tp_id || `tp_${String(idx + 1).padStart(4, '0')}`,
-          ordinal: idx,
-          label: tp.label || `Beat ${idx + 1}`,
-          sceneId: tp.sceneId || scenes[0].sceneId,
-          duration_seconds: Math.max(2, Math.min(10, Number(tp.duration_seconds) || 4)),
-          duration_source: 'model_estimate',
-          timeAnchorMode: 'opus_context',
-          audio_anchor_asset_id: null,
-          action_summary: String(tp.action_summary || coreSlices[idx]?.text || '').slice(0, 260),
-          dialogue: Array.isArray(tp.dialogue) ? tp.dialogue : [],
-        }));
-
-        proj.story.scenes = scenes;
-        proj.story.characters = characters.length ? characters : [{ entityId: 'char_lead', name: 'Lead Character', role: 'character', appearance: 'Story protagonist.' }];
-        proj.story.locations = locations.length ? locations : [{ entityId: 'loc_main', name: scenes[0].title, role: 'location', description: scenes[0].summary }];
-        proj.story.props = props;
-        proj.story.timePoints = timePoints;
-        proj.story.comprehended_at = nowIso();
-        proj.story.two_step_pools = pools.length;
-        proj.story.two_step = {
-          mode: 'anthropic_live_two_step',
-          model: step2.model,
-          pools: pools.length,
-          tp_count: timePoints.length,
-          slice_chars: sliceSource.length,
-          combinedPrefixDigest: frozenBundle?.combinedPrefixDigest || null,
-          usage: combinedUsage,
-          cost_usd: totalUsd,
-        };
-        pushActivity(proj, 'story', `Live Anthropic two-step comprehension (${step2.model}) indexed ${timePoints.length} TPs ($${totalUsd.toFixed(4)}).`);
-        await saveProject(proj);
-
-        return {
-          project_id: proj.project_id,
-          two_step: proj.story.two_step,
-          spend: proj.spend,
-          scenes: proj.story.scenes,
-          characters: proj.story.characters,
-          locations: proj.story.locations,
-          props: proj.story.props,
-          timePoints: proj.story.timePoints,
-        };
-      }
-
-      const lines = source
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-
-      const scenes = [];
-      const charMap = new Map();
-      const locMap = new Map();
-      const propSet = new Set();
-      const beats = [];
-
-      let currentScene = null;
-      let pendingDialogueSpeaker = null;
-
-      for (const line of lines) {
-        if (/^(INT\.|EXT\.|INT\/EXT\.|SCENE\s+\d+)/i.test(line)) {
-          const cleanLoc = line.replace(/^(INT\.|EXT\.|INT\/EXT\.|SCENE\s+\d+:?)\s*/i, '').split(/\s+-\s+/)[0].trim() || 'Main Set';
-          const scIdx = scenes.length + 1;
-          const sceneId = `sc_${String(scIdx).padStart(2, '0')}`;
-          const locId = 'loc_' + cleanLoc.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-          if (!locMap.has(locId)) {
-            locMap.set(locId, {
-              entityId: locId,
-              name: cleanLoc,
-              role: 'location',
-              description: `Set location extracted from "${line}".`,
-            });
-          }
-          currentScene = { sceneId, title: cleanLoc, summary: line, locationId: locId };
-          scenes.push(currentScene);
-          pendingDialogueSpeaker = null;
-          continue;
-        }
-
-        if (/^[A-Z][A-Z0-9 .'-]{1,28}(?:\s*\([^)]*\))?$/.test(line) && !/^(CUT TO|FADE IN|FADE OUT)/.test(line)) {
-          const charName = line.replace(/\s*\([^)]*\)$/, '').trim();
-          const charId = 'char_' + charName.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-          if (!charMap.has(charId)) {
-            charMap.set(charId, {
-              entityId: charId,
-              name: charName.charAt(0) + charName.slice(1).toLowerCase(),
-              role: 'character',
-              appearance: `Lead figure from script (${charName}).`,
-            });
-          }
-          pendingDialogueSpeaker = charName.charAt(0) + charName.slice(1).toLowerCase();
-          continue;
-        }
-
-        if (pendingDialogueSpeaker) {
-          beats.push({
-            sceneId: currentScene?.sceneId ?? 'sc_01',
-            action: `${pendingDialogueSpeaker} speaks during the scene beat.`,
-            dialogue: [{ speaker: pendingDialogueSpeaker, text: line }],
-          });
-          pendingDialogueSpeaker = null;
-          continue;
-        }
-
-        // Action line: detect capitalized character tokens if any
-        const capMatches = line.match(/\b([A-Z]{3,16})\b/g) || [];
-        for (const token of capMatches) {
-          if (!['INT', 'EXT', 'DUSK', 'DAWN', 'NIGHT', 'DAY', 'CONTINUOUS', 'THE', 'AND'].includes(token)) {
-            const cId = 'char_' + token.toLowerCase();
-            if (!charMap.has(cId)) {
-              charMap.set(cId, {
-                entityId: cId,
-                name: token.charAt(0) + token.slice(1).toLowerCase(),
-                role: 'character',
-                appearance: `Character referenced in action (${token}).`,
-              });
-            }
-          }
-        }
-        if (/lantern|compass|letter|key|notebook|orchid|sword|book|lamp|cup/i.test(line)) {
-          const m = line.match(/(brass\s+lantern|lantern|compass|letter|key|notebook|orchid|sword|book|lamp|cup)/i);
-          if (m) propSet.add(m[1]);
-        }
-        beats.push({
-          sceneId: currentScene?.sceneId ?? 'sc_01',
-          action: line,
-          dialogue: [],
-        });
-      }
-
-      if (scenes.length === 0) {
-        scenes.push({ sceneId: 'sc_01', title: 'Opening Scene', summary: lines[0] || proj.name, locationId: 'loc_main_set' });
-        locMap.set('loc_main_set', { entityId: 'loc_main_set', name: 'Main Set', role: 'location', description: 'Primary story environment.' });
-      }
-      if (charMap.size === 0) {
-        charMap.set('char_lead', { entityId: 'char_lead', name: 'Lead Character', role: 'character', appearance: 'Primary story protagonist.' });
-      }
-      if (beats.length === 0) {
-        beats.push({ sceneId: 'sc_01', action: lines.join(' ').slice(0, 220), dialogue: [] });
-      }
-
-      const formatTp = adapters.storyComp?.formatTpId ?? ((n) => `tp_${String(n).padStart(4, '0')}`);
-      const timePoints = beats.slice(0, 24).map((b, idx) => {
-        const tpId = formatTp(idx + 1);
-        const estDur = Math.max(3, Math.min(8, Math.round((b.action.split(/\s+/).length + (b.dialogue[0]?.text?.split(/\s+/).length || 0)) / 4) + 2));
-        return {
-          tp_id: tpId,
-          ordinal: idx,
-          label: b.dialogue[0] ? `${b.dialogue[0].speaker}: "${b.dialogue[0].text.slice(0, 28)}"` : `Beat ${idx + 1}`,
-          sceneId: b.sceneId,
-          duration_seconds: estDur,
-          duration_source: 'model_estimate',
-          timeAnchorMode: 'opus_context',
-          audio_anchor_asset_id: null,
-          action_summary: b.action,
-          dialogue: b.dialogue,
-        };
+      const proposalId = opts.proposalId ?? 'proposal_' + crypto.randomUUID();
+      const ownerAuthId = toDeterministicUuid(userId);
+      const result = await publicStoryPort.comprehend({
+        projectId, ownerAuthId, principalId: ownerAuthId, requestId: opts.requestId ?? proposalId,
+        payload: { proposalId, sourceId: proj.story.source_id },
       });
-      const pools = adapters.storyComp?.buildStep2Pools
-        ? adapters.storyComp.buildStep2Pools(timePoints)
-        : [{ poolIndex: 0, coreStart: 0, coreEnd: timePoints.length }];
-
-      proj.story.scenes = scenes;
-      proj.story.characters = [...charMap.values()];
-      proj.story.locations = [...locMap.values()];
-      proj.story.props = [...propSet].map((p, i) => ({
-        entityId: `prop_${i + 1}`,
-        name: p.replace(/\b\w/g, (c) => c.toUpperCase()),
-        role: 'prop',
-        description: `Story prop (${p}).`,
-      }));
-      proj.story.timePoints = timePoints;
-      proj.story.comprehended_at = nowIso();
-      proj.story.two_step_pools = pools.length;
-      pushActivity(proj, 'story', `Two-step comprehension indexed ${timePoints.length} time points across ${scenes.length} scene(s).`);
-      await saveProject(proj);
-
-      return {
-        project_id: proj.project_id,
-        two_step: {
-          mode: 'local_deterministic_two_step',
-          pools: pools.length,
-          estimated_2000tp_usd: 5.88,
-        },
-        scenes: proj.story.scenes,
-        characters: proj.story.characters,
-        locations: proj.story.locations,
-        props: proj.story.props,
-        timePoints: proj.story.timePoints,
+      if (!result.data || result.outcome === 'blocked') {
+        throw Object.assign(new Error(result.error?.code ?? 'story_dispatch_unavailable'), { status: 409 });
+      }
+      proj.story.comprehension_proposal = {
+        proposalId, status: result.data.status, coverage: result.data.proposal?.coverage ?? null,
       };
+      await saveProject(proj);
+      return proj.story.comprehension_proposal;
     });
   }
 
-  async function patchTimePoint(projectId, cmd) {
+  async function adoptStoryProposal(projectId, { proposalId, requestId } = {}, userId) {
+    if (!proposalId) throw Object.assign(new Error('story_proposal_required'), { status: 422 });
+    return withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId);
+      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      const ownerAuthId = toDeterministicUuid(userId);
+      const existing = storyOwner
+        ? await storyOwner.getComprehensionProposal({ projectId, ownerAuthId, proposalId })
+        : proj.story.comprehension_proposal;
+      if (existing?.proposalId !== proposalId || !['completed', 'adopted'].includes(existing.status)) {
+        throw Object.assign(new Error('story_proposal_not_ready'), { status: 422 });
+      }
+      if (storyOwner && existing.sourceId !== proj.story.source_id) {
+        throw Object.assign(new Error('story_proposal_source_changed'), { status: 409 });
+      }
+      if (proj.story.adopted_proposal_id === proposalId) {
+        return { status: 'adopted', timePointCount: proj.story.timePoints.length };
+      }
+      if (storyOwner && existing.status !== 'adopted') {
+        await storyOwner.adoptComprehensionProposal({
+          projectId, ownerAuthId, proposalId,
+          requestId: requestId ?? 'adopt_' + proposalId,
+        });
+      }
+      const proposal = storyOwner ? existing.result : existing;
+      const entities = proposal.frozenBundle?.lexicon?.entities ?? [];
+      const labelByEntity = Object.fromEntries(entities.map((entity) => [entity.entityId, entity.displayLabel]));
+      const byClass = (kind) => entities.filter((entity) => entity.entityClass === kind).map((entity) => ({
+        entityId: entity.entityId, name: entity.displayLabel, description: entity.baseAppearance,
+      }));
+      proj.story.timePoints = proposal.timePoints.map((tp) => ({
+        ...tp, timeAnchorMode: 'opus_context',
+        dialogue: tp.dialogue?.map((line) => ({
+          ...line, speaker: labelByEntity[line.speaker_entity_id] ?? null,
+        })) ?? [],
+      }));
+      proj.story.characters = byClass('character');
+      proj.story.locations = byClass('location');
+      proj.story.props = byClass('prop');
+      proj.story.comprehended_at = nowIso();
+      proj.story.comprehension_proposal = { proposalId, status: 'adopted', coverage: proposal.coverage };
+      proj.story.adopted_proposal_id = proposalId;
+      proj.story.revision = (proj.story.revision ?? 0) + 1;
+      await saveProject(proj);
+      return { status: 'adopted', timePointCount: proj.story.timePoints.length };
+    });
+  }
+
+  async function patchTimePoint(projectId, cmd, userId) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
@@ -1379,6 +1062,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       if (idx < 0) throw Object.assign(new Error(`Unknown time point ${tpId}`), { status: 404 });
       const patch = cmd?.patch || cmd || {};
       const cur = proj.story.timePoints[idx];
+      if (patch.duration_source === 'measured_audio' || patch.audio_anchor_asset_id !== undefined
+        || patch.timeAnchorMode && patch.timeAnchorMode !== cur.timeAnchorMode
+        || cur.duration_source === 'measured_audio' && patch.duration_seconds !== undefined) {
+        throw Object.assign(new Error('audio_anchor_requires_measured_asset'), { status: 422 });
+      }
       const nextDur = patch.duration_seconds !== undefined ? Number(patch.duration_seconds) : cur.duration_seconds;
       if (!Number.isFinite(nextDur) || nextDur <= 0) {
         throw Object.assign(new Error('duration_seconds must be > 0'), { status: 400 });
@@ -1386,171 +1074,211 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const updated = {
         ...cur,
         duration_seconds: Number(nextDur.toFixed(3)),
-        duration_source: patch.duration_source ?? 'user_edit',
-        timeAnchorMode: patch.timeAnchorMode ?? cur.timeAnchorMode,
-        ...(patch.audio_anchor_asset_id !== undefined ? { audio_anchor_asset_id: patch.audio_anchor_asset_id } : {}),
+        duration_source: patch.duration_seconds !== undefined ? 'user_edit' : cur.duration_source,
         ...(typeof patch.label === 'string' ? { label: patch.label } : {}),
         ...(typeof patch.action_summary === 'string' ? { action_summary: patch.action_summary } : {}),
       };
+      if (storyOwner && (patch.duration_seconds !== undefined || typeof patch.action_summary === 'string')) {
+        if (!proj.story.source_id) throw Object.assign(new Error('story_source_required'), { status: 422 });
+        await storyOwner.patchTimePoint({
+          projectId, ownerAuthId: toDeterministicUuid(userId), sourceId: proj.story.source_id, tpId,
+          requestId: cmd.requestId,
+          patch: {
+            ...(patch.duration_seconds !== undefined ? {
+              duration_seconds: updated.duration_seconds, duration_source: 'user_edit',
+            } : {}),
+            ...(typeof patch.action_summary === 'string' ? { action_summary: patch.action_summary } : {}),
+          },
+        });
+      }
       proj.story.timePoints[idx] = updated;
+      proj.story.revision = (proj.story.revision ?? 0) + 1;
       pushActivity(proj, 'story', `Patched ${tpId}: ${updated.duration_seconds}s (${updated.timeAnchorMode}).`);
       await saveProject(proj);
       return { timePoint: updated, timePoints: proj.story.timePoints };
     });
   }
 
-  async function generateAudioFirst(projectId, { tpId, live, voice = 'alloy', text: overrideText } = {}, userId = 'local_dev_user') {
-    const openaiConnected = await hasConnectedProvider(userId, 'openai_api_key');
-    const wantLive = live === false ? false : live === true ? true : openaiConnected;
-
-    return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
-      if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      const idx = proj.story.timePoints.findIndex((t) => t.tp_id === tpId);
-      if (idx < 0) throw Object.assign(new Error(`Unknown time point ${tpId}`), { status: 404 });
-      const tp = proj.story.timePoints[idx];
-      const wavName = `audio_${sanitizeId(tp.tp_id)}.wav`;
-      const wavPath = path.join(assetsDir, sanitizeId(projectId), wavName);
-      await fsp.mkdir(path.dirname(wavPath), { recursive: true });
-
-      let dur = Math.max(1.5, Number(tp.duration_seconds) || 4);
-      let modeTag = 'local_sine_fallback';
-      let ttsCostUsd = 0;
-
-      if (wantLive) {
-        if (!openaiConnected) {
-          throw Object.assign(new Error('Connect OpenAI API Key in Connections & Keys for live TTS generation.'), {
-            status: 403,
-            code: 'byo_secret_missing',
-          });
-        }
-        const spokenText = String(
-          overrideText ||
-            tp.dialogue?.[0]?.text ||
-            tp.action_summary ||
-            `${proj.story.characters?.[0]?.name || 'Subject'} delivers the scene beat cleanly.`,
-        )
-          .trim()
-          .slice(0, 600);
-        ttsCostUsd = Math.max(0.001, Math.round(spokenText.length * 0.000015 * 10000) / 10000);
-        if (proj.spend.spent_usd + ttsCostUsd > USD_CAP + 1e-9) {
-          throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
-        }
-        const wavBytes = await withResolvedSecret(userId, 'openai_api_key', async ({ secret }) => {
-          const res = await fetch('https://api.openai.com/v1/audio/speech', {
-            method: 'POST',
-            signal: AbortSignal.timeout(30_000),
-            headers: {
-              Authorization: `Bearer ${secret}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              model: 'tts-1',
-              voice: String(voice || 'alloy'),
-              input: spokenText,
-              response_format: 'wav',
-            }),
-          });
-          if (!res.ok) {
-            const errTxt = await res.text().catch(() => '');
-            throw Object.assign(new Error(`OpenAI TTS failed (${res.status}): ${errTxt.slice(0, 160)}`), {
-              status: res.status === 401 || res.status === 403 ? 401 : 502,
-              code: 'openai_tts_error',
-            });
-          }
-          return Buffer.from(await res.arrayBuffer());
-        });
-        await fsp.writeFile(wavPath, wavBytes);
-        dur = await probeMediaDurationSeconds(wavPath, dur);
-        modeTag = 'openai_tts_1';
-        appendSpendEntry(proj, {
-          provider: 'openai',
-          model: 'tts-1',
-          usd: ttsCostUsd,
-          operation: `audio_first_tts:${tp.tp_id}`,
-          dryRun: false,
-        });
-      } else {
-        await runFfmpeg([
-          '-y',
-          '-f', 'lavfi',
-          '-i', `sine=frequency=330:duration=${dur.toFixed(2)}`,
-          '-af', 'volume=0.06',
-          '-ar', '22050',
-          '-ac', '1',
-          wavPath,
-        ]);
-      }
-
-      const audioAsset = {
-        assetId: wavName,
-        url: `/studio-api/v2/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(wavName)}`,
-        duration_seconds: dur,
-        tts_mode: modeTag,
-        cost_usd: ttsCostUsd,
-      };
-      proj.story.timePoints[idx] = {
-        ...tp,
-        timeAnchorMode: 'audio_first_tts',
-        anchor_source: 'audio_first_tts',
-        duration_source: 'measured_audio',
-        duration_seconds: dur,
-        audio_anchor_asset_id: wavName,
-        audio_url: audioAsset.url,
-      };
-      pushActivity(proj, 'audio', `Generated measured audio anchor ${wavName} (${dur}s, ${modeTag}) for ${tp.tp_id}.`);
-      await saveProject(proj);
-      return { audioAsset, timePoint: proj.story.timePoints[idx], timePoints: proj.story.timePoints, spend: proj.spend };
-    });
-  }
-
-  async function uploadSuppliedAudio(projectId, { tpId = 'tp_0001', fileName = 'supplied_audio.wav', contentBase64, durationSeconds = null } = {}) {
-    if (!contentBase64 || typeof contentBase64 !== 'string') {
-      throw Object.assign(new Error('contentBase64 is required for supplied audio upload.'), { status: 400 });
+  async function generateAudioFirst(projectId, opts = {}, userId = 'local_dev_user') {
+    if (!opts.dryRun && opts.live !== false && (!storyOwner || !mediaAssets)) throw Object.assign(new Error('owned_audio_observation_unavailable'), { status: 503 });
+    const adapters = await loadSiblingAdapters();
+    const voiceId = opts.voice_id ?? opts.voiceId ?? opts.voice;
+    const voiceType = opts.voice_type ?? opts.voiceType;
+    if (!voiceId || !['preset', 'element'].includes(voiceType)) {
+      throw Object.assign(new Error('higgsfield_voice_selection_required'), { status: 422 });
     }
+    if(opts.submissionRequestId&&opts.retry!==true)throw Object.assign(new Error('retry_identity_requires_explicit_retry'),{status:422});
+    const requestId = opts.submissionRequestId ?? opts.requestId ?? `req_${crypto.randomUUID()}`;
     return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
+      const proj = await loadProject(projectId,{userId});
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      const idx = proj.story.timePoints.findIndex((t) => t.tp_id === tpId);
-      const targetIdx = idx >= 0 ? idx : 0;
-      const tp = proj.story.timePoints[targetIdx];
-      if (!tp) throw Object.assign(new Error('No time points available to anchor audio.'), { status: 400 });
-
-      const buf = Buffer.from(contentBase64, 'base64');
-      if (buf.length === 0) throw Object.assign(new Error('Supplied audio file is empty.'), { status: 400 });
-      const ext = path.extname(fileName).toLowerCase() || '.wav';
-      const safeName = `supplied_${sanitizeId(tp.tp_id)}_${Date.now()}${ext}`;
-      const saved = await saveAsset(projectId, safeName, buf);
-      const measuredDur = await probeMediaDurationSeconds(saved.path, Number(durationSeconds) || tp.duration_seconds || 4);
-
-      proj.story.timePoints[targetIdx] = {
-        ...tp,
-        timeAnchorMode: 'supplied_audio',
-        anchor_source: 'supplied_audio',
-        duration_source: 'measured_audio',
-        duration_seconds: measuredDur,
-        audio_anchor_asset_id: saved.assetId,
-        audio_url: saved.url,
-      };
-      if (proj.production.comic_pages[0]) {
-        proj.production.comic_pages[0].duration_seconds = measuredDur;
-        if (proj.production.comic_pages[0].panels?.[0]) {
-          proj.production.comic_pages[0].panels[0].audio_asset_id = saved.assetId;
-          proj.production.comic_pages[0].panels[0].audio_url = saved.url;
-          proj.production.comic_pages[0].panels[0].end_seconds = measuredDur;
+      const tp = proj.story.timePoints.find((item) => item.tp_id === opts.tpId);
+      if (!tp) throw Object.assign(new Error('time_point_required'), { status: 422 });
+      if(opts.sourceId!==undefined&&opts.sourceId!==proj.story.source_id)throw Object.assign(new Error('audio_source_revision_conflict'),{code:'revision_conflict',status:409});
+      const prompt = tp.dialogue?.map((line) => line.text).filter(Boolean).join('\n') ?? '';
+      if (!prompt.trim()) throw Object.assign(new Error('spoken_line_required'), { status: 422 });
+      const inputFingerprint = crypto.createHash('sha256').update(adapters.contracts.canonicalizeJcs({
+        modelId: 'text2speech_v2', prompt, voiceId, voiceType,
+        tpId: tp.tp_id, storyRevision: proj.story.revision ?? null,
+      })).digest('hex');
+      const existing = proj.production.generations.find((job) => job.request_id === requestId);
+      if (existing && !mediaExecution) {
+        if (existing.kind !== 'tts' || existing.tp_id !== tp.tp_id || existing.input_fingerprint_sha256 !== inputFingerprint) {
+          throw Object.assign(new Error('request_payload_conflict'), { status: 409 });
         }
+        return { status: existing.status, generation: existing };
       }
-      pushActivity(proj, 'audio', `Anchored supplied vocal audio ${saved.assetId} (${measuredDur}s) onto ${tp.tp_id}.`);
-      await saveProject(proj);
-      return {
-        audioAsset: { ...saved, duration_seconds: measuredDur, anchor_source: 'supplied_audio' },
-        timePoint: proj.story.timePoints[targetIdx],
-        timePoints: proj.story.timePoints,
+      if (opts.dryRun || opts.live === false) return { status: 'prepared', model_id: 'text2speech_v2' };
+      if(mediaExecution){
+        if(!proj.story.source_id||!Number.isSafeInteger(tp.revision))throw Object.assign(new Error('current_time_point_required'),{status:409});
+        const ctx=await mediaContext(projectId,userId);
+        const existingOwned=await mediaExecution.findByRequest(ctx,requestId);
+        const promptDigest=crypto.createHash('sha256').update(prompt).digest('hex');
+        if(existingOwned){
+          const previous=existingOwned.metadata;
+          if(previous.voiceId!==voiceId||previous.voiceType!==voiceType||previous.promptDigest!==promptDigest||previous.tpId!==tp.tp_id||previous.sourceId!==proj.story.source_id||opts.expectedRevision!==undefined&&previous.tpRevision!==opts.expectedRevision)throw Object.assign(new Error('request_payload_conflict'),{status:409});
+          if(opts.retry===true){
+            if(tp.revision!==previous.tpRevision)throw Object.assign(new Error('audio_time_point_revision_conflict'),{code:'revision_conflict',status:409});
+            const retried=await mediaExecution.submit(ctx,{requestId,kind:'tts',connectionProvider:'higgsfield_connector',
+              request:{provider:'higgsfield',modelId:'text2speech_v2',kind:'tts',payload:{prompt,voice_id:voiceId,voice_type:voiceType,variant:'elevenlabs'}},metadata:previous,retry:true});
+            const generation=cacheExecutionView(proj,retried);await saveProject(proj);return {status:generation.status,generation};
+          }
+          const generation=cacheExecutionView(proj,existingOwned);await saveProject(proj);return {status:generation.status,generation};
+        }
+        if(opts.submissionRequestId)throw Object.assign(new Error('retry_original_submission_mismatch'),{status:409});
+        if(opts.expectedRevision!==undefined&&opts.expectedRevision!==tp.revision)throw Object.assign(new Error('audio_time_point_revision_conflict'),{code:'revision_conflict',status:409});
+        const view=await mediaExecution.submit(ctx,{requestId,kind:'tts',connectionProvider:'higgsfield_connector',
+          request:{provider:'higgsfield',modelId:'text2speech_v2',kind:'tts',payload:{prompt,voice_id:voiceId,voice_type:voiceType,variant:'elevenlabs'}},
+          metadata:{medium:'audio',sourceId:proj.story.source_id,tpId:tp.tp_id,tpRevision:tp.revision,voiceId,voiceType,promptDigest}});
+        const generation=cacheExecutionView(proj,view);await saveProject(proj);return {status:generation.status,generation};
+      }
+      const hfPort = makeHiggsfieldPortForUser(adapters, userId, projectId);
+      const ownerAuthId = toDeterministicUuid(userId);
+      if (typeof hfPort.prepareJob !== 'function') throw Object.assign(new Error('media_provider_preparation_unavailable'), { status: 503 });
+      const payload = { prompt, voice_id: voiceId, voice_type: voiceType, variant: 'elevenlabs' };
+      const preparedRequest = hfPort.prepareJob({ connection: { provider: 'higgsfield_connector' }, modelId: 'text2speech_v2', kind: 'tts', payload });
+      const job = {
+        generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
+        request_id: requestId,
+        provider_request_id: providerRequestKey(ownerAuthId, projectId, requestId),
+        kind: 'tts',
+        tp_id: tp.tp_id,
+        source_id: proj.story.source_id,
+        tp_revision: tp.revision,
+        input_fingerprint_sha256: inputFingerprint,
+        prepared_request: preparedRequest,
+        story_revision: proj.story.revision ?? null,
+        model_or_endpoint: 'text2speech_v2',
+        connection_provider: 'higgsfield_connector',
+        status: 'submit_pending',
+        created_at: nowIso(),
       };
+      proj.production.generations.unshift(job);
+      await saveProject(proj);
+      const submission = await hfPort.submitJob({
+        ownerAuthId,
+        connection: { provider: job.connection_provider },
+        requestId: job.provider_request_id,
+        kind: 'tts',
+        modelId: job.model_or_endpoint,
+        payload,
+        expectedRequestDigestSha256: job.prepared_request.requestDigestSha256,
+      });
+      job.status = submission.status === 'submitted' && submission.providerJobId ? 'in_progress'
+        : (submission.status === 'dispatch_uncertain' || submission.providerJobId) ? 'needs_check' : 'failed';
+      job.provider_job_id = submission.providerJobId ?? null;
+      job.effect_permit_id = submission.permitId ?? null;
+      job.error_code = submission.code ?? submission.uncertaintyReason ?? null;
+      await saveProject(proj);
+      return { status: job.status, generation: job };
     });
   }
 
-  // ---------------- Engine-Made Starter Cards & Orthogonal Validation ----------------
+  async function listHiggsfieldVoices(userId, cursor) {
+    const adapters = await loadSiblingAdapters();
+    const port = makeHiggsfieldPortForUser(adapters, userId);
+    if (typeof port.listVoices !== 'function') {
+      throw Object.assign(new Error('higgsfield_voice_catalog_unavailable'), { status: 503 });
+    }
+    return port.listVoices({
+      ownerAuthId: toDeterministicUuid(userId),
+      connection: { provider: 'higgsfield_connector' },
+      cursor,
+    });
+  }
+
+  async function uploadSuppliedAudio(projectId, opts = {}, userId) {
+    const { tpId, fileName = 'supplied_audio.wav', contentBase64, requestId = 'audio_' + crypto.randomUUID(),
+      existingAssetId = null, expectedSha256 = null, audioScope = 'per_time_point', span = null,
+      sourceId = null, expectedRevision = null } = opts;
+    if (!storyOwner || !mediaAssets) throw Object.assign(new Error('owned_audio_observation_unavailable'), { status: 503 });
+    if(audioScope!=='per_time_point')throw Object.assign(new Error('whole_track_audio_alignment_required'),{code:'whole_track_audio_alignment_required',status:422});
+    if(span && (!Number.isFinite(span.startSeconds)||!Number.isFinite(span.endSeconds)||span.startSeconds!==0||span.endSeconds<=span.startSeconds))throw Object.assign(new Error('partial_audio_span_unsupported'),{code:'partial_audio_span_unsupported',status:422});
+    if(Boolean(existingAssetId)===Boolean(contentBase64))throw Object.assign(new Error('exactly_one_audio_source_required'),{status:422});
+    return withProjectLock(projectId, async () => {
+      const proj = await loadProject(projectId,{userId});
+      const tp = proj?.story.timePoints.find(item => item.tp_id === tpId);
+      if (!tp || !Number.isSafeInteger(tp.revision)) throw Object.assign(new Error('current_time_point_required'), { status: 409 });
+      if(sourceId!==null && sourceId!==proj.story.source_id)throw Object.assign(new Error('audio_source_revision_conflict'),{code:'revision_conflict',status:409});
+      const ctx = await mediaContext(projectId, userId, { access: 'read' });
+      let bytes,mimeType;
+      if(existingAssetId){
+        const original=await mediaAssets.read(ctx,existingAssetId);
+        if(!original.mimeType?.startsWith('audio/'))throw Object.assign(new Error('audio_asset_required'),{status:422});
+        if(!expectedSha256||original.sha256!==expectedSha256)throw Object.assign(new Error('audio_asset_digest_mismatch'),{status:409});
+        bytes=original.bytes;mimeType=original.mimeType;
+      }else{
+        const ext = path.extname(fileName).toLowerCase();
+        if (!['.wav', '.mp3', '.m4a', '.ogg'].includes(ext)) throw Object.assign(new Error('unsupported_audio_format'), { status: 422 });
+        if(typeof contentBase64!=='string'||!contentBase64||contentBase64.length>28*1024*1024||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(contentBase64))throw Object.assign(new Error('supplied_audio_required'),{status:422});
+        bytes = Buffer.from(contentBase64, 'base64');mimeType=MIME_BY_EXT[ext];
+      }
+      if(!bytes?.length)throw Object.assign(new Error('supplied_audio_required'),{status:422});
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      if(expectedSha256&&sha256!==expectedSha256)throw Object.assign(new Error('audio_asset_digest_mismatch'),{status:409});
+      // Preserve the legacy upload fingerprint when no stored-reference/span
+      // extension is used, so existing request receipts remain replayable.
+      const identity=[proj.story.source_id,tpId,mimeType,sha256];
+      if(existingAssetId||span)identity.push(existingAssetId,span);
+      const fingerprint=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+      const previous = proj.production.audio_uploads?.[requestId];
+      if (previous) {
+        if (previous.fingerprint !== fingerprint || expectedRevision!==null&&previous.audioAsset.metadata?.audioBinding?.tpRevision!==expectedRevision) {
+          throw Object.assign(new Error('request_payload_conflict'), { status: 409 });
+        }
+        if(previous.audioObservation)return { audioAsset: previous.audioAsset, timePoint: previous.timePoint, audioObservation:previous.audioObservation, timePoints: proj.story.timePoints };
+        // Legacy receipt without measurement: reconstruct through owner bytes
+        // and the idempotent Story receipt below; never invent observation data.
+      }
+      const assetId='audio_'+crypto.createHash('sha256').update(JSON.stringify([ctx.ownerAuthId,projectId,requestId])).digest('hex');
+      let existing;
+      try {existing=await mediaAssets.read(ctx,assetId);}catch(error){if(error.code!=='media_asset_not_found')throw error;}
+      let saved,revision=tp.revision;
+      if(existing){
+        const binding=existing.metadata?.audioBinding;
+        if(existing.sha256!==sha256||existing.mimeType!==mimeType||!binding||binding.sourceId!==proj.story.source_id||binding.tpId!==tpId||binding.anchorMode!=='supplied_audio'||!Number.isSafeInteger(binding.tpRevision)||expectedRevision!==null&&binding.tpRevision!==expectedRevision||existingAssetId&&(binding.sourceAssetId!==existingAssetId||binding.sourceAssetSha256!==sha256))throw Object.assign(new Error('request_payload_conflict'),{status:409});
+        revision=binding.tpRevision;
+        const {bytes:ignored,...metadata}=existing;
+        saved={...metadata,ownerRegistered:true,bytes:existing.byteSize,url:'/studio-api/v2/projects/'+encodeURIComponent(projectId)+'/assets/'+encodeURIComponent(assetId)};
+      }else{
+        if(expectedRevision!==null&&expectedRevision!==tp.revision)throw Object.assign(new Error('audio_time_point_revision_conflict'),{code:'revision_conflict',status:409});
+        saved=await registerOwnedAsset(projectId,userId,{requestId,assetId,bytes,mimeType,assetRole:'AudioMaster',expectedSha256:sha256,
+          audioBinding:{sourceId:proj.story.source_id,tpId,tpRevision:tp.revision,anchorMode:'supplied_audio',...(existingAssetId?{sourceAssetId:existingAssetId,sourceAssetSha256:sha256}:{})}});
+      }
+      const measured=await mediaAssets.readAudioMeasurement(ctx,{assetId:saved.assetId,expectedSha256:saved.sha256});
+      if(!Number.isFinite(measured.durationSeconds)||measured.durationSeconds<=0)throw Object.assign(new Error('audio_measurement_unavailable'),{status:422});
+      if(span&&Math.abs(span.endSeconds-measured.durationSeconds)>0.000001)throw Object.assign(new Error('partial_audio_span_unsupported'),{code:'partial_audio_span_unsupported',status:422});
+      const updated=await applyOwnedAudioAnchor(proj,tp,saved,'supplied_audio',userId,requestId+':adopt',revision,measured);
+      const audioObservation={assetId:saved.assetId,sha256:saved.sha256,revision:measured.revision,
+        startSeconds:0,endSeconds:measured.durationSeconds,durationSeconds:measured.durationSeconds,
+        measurementKind:measured.measurementKind,evidenceScope:measured.evidenceScope};
+      proj.production.audio_uploads??={};
+      proj.production.audio_uploads[requestId]={fingerprint,audioAsset:saved,timePoint:updated,audioObservation};
+      await saveProject(proj);
+      return {audioAsset:saved,timePoint:updated,audioObservation,timePoints:proj.story.timePoints};
+    });
+  }
+
   async function synthesizeStarterCards(projectId) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
@@ -1758,11 +1486,27 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   // ---------------- SpatialLang 7-Stage 3D Previs + CheckReport + Renders ----------------
-  function buildSpatialLangScopes(proj) {
+  function buildSpatialLangScopes(proj, tp, blocking) {
     const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Main Set';
     const propName = proj.story.props[0]?.name || 'Key Prop';
     const charName = proj.story.characters[0]?.name || 'Lead';
-    const dur = Math.max(2, Math.min(8, Number(proj.story.timePoints[0]?.duration_seconds) || 4));
+    const dur = Number(tp.duration_seconds);
+    const point = (value, fallback) => {
+      if (value == null) return fallback;
+      if (!Array.isArray(value) || value.length !== 2 || value.some((axis) => !Number.isFinite(axis) || axis < 0 || axis > 14)) {
+        throw Object.assign(new Error('invalid_spatial_blocking_coordinates'), { status: 422 });
+      }
+      return value;
+    };
+    const start = point(blocking?.from, [4, 6]);
+    const end = point(blocking?.to, [8, 6]);
+    const facing = blocking?.facing ?? (start[0] > end[0] ? 'W' : 'E');
+    if (!['N', 'S', 'E', 'W'].includes(facing)) {
+      throw Object.assign(new Error('invalid_spatial_blocking_facing'), { status: 422 });
+    }
+    if (!Number.isFinite(dur) || dur <= 0 || dur > 8) {
+      throw Object.assign(new Error('spatial_shot_duration_unsupported'), { status: 422 });
+    }
     const scopes = {
       '/world': {
         id: '/world',
@@ -1846,10 +1590,10 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     };
     const safeActorId = charName.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'lead';
     const sceneJsx = `<Scene id="shot_1" at="/world/set" duration={${dur}} fps={24}>
-  <Cast><Actor id="${safeActorId}" name="${charName}" at={[4, 6]} facing="E" /></Cast>
-  <Beat t={0} duration={${dur}} tpId="${proj.story.timePoints[0]?.tp_id || 'tp_0001'}" label="Approach">
+  <Cast><Actor id="${safeActorId}" name="${xmlSafe(charName)}" at={${JSON.stringify(start)}} facing="${facing}" /></Cast>
+  <Beat t={0} duration={${dur}} tpId="${xmlSafe(tp.tp_id)}" label="Approach">
     <Shot camera="#cam_main" />
-    <Walk actor="${safeActorId}" to={[8, 6]} end={${dur}} />
+    <Walk actor="${safeActorId}" to={${JSON.stringify(end)}} end={${dur}} />
   </Beat>
 </Scene>`;
     return { scopes, sceneJsx, safeActorId, locName, propName, charName, dur };
@@ -1896,347 +1640,179 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     ].join('\n');
   }
 
-  function normalizeCheckReportShape(summary, fallbackRev = 1) {
-    return {
-      contract: 'spatial.check_report/2',
-      reportId: summary.reportId || `chk_${fallbackRev}`,
-      revision: summary.sceneRevision ?? fallbackRev,
-      passed: Boolean(summary.ok),
-      static: {
-        status: summary.static?.passed ? 'pass' : 'fail',
-        passed: Boolean(summary.static?.passed),
-        boundsOk: Boolean(summary.static?.boundsOk),
-        collisionsOk: Boolean(summary.static?.collisionsOk),
-        sightlinesOk: Boolean(summary.static?.sightlinesOk),
-      },
-      sampled_state: {
-        status: summary.sampled_state?.passed ? 'pass' : 'fail',
-        passed: Boolean(summary.sampled_state?.passed),
-        keyframesChecked: summary.sampled_state?.keyframes?.length ?? 3,
-        avgSubjectInFramePct: summary.sampled_state?.avgSubjectInFramePct ?? summary.subjectInFramePct ?? 0,
-      },
-      rendered: {
-        status: summary.rendered?.passed ? 'pass' : 'fail',
-        passed: Boolean(summary.rendered?.passed),
-        subjectInFramePct: summary.rendered?.subjectInFramePct ?? summary.subjectInFramePct ?? 0,
-        minSubjectInFramePct: 60,
-        deadFrames: summary.rendered?.deadFrames ?? summary.deadFrames ?? 0,
-        zeroDeadFrames: (summary.rendered?.deadFrames ?? summary.deadFrames ?? 0) === 0,
-      },
-    };
-  }
-
   async function evaluateThreeStageCheck(proj, renderedProbe = null) {
-    const adapters = await loadSiblingAdapters();
-    if (adapters.spatialNode?.runSpatialPipeline && adapters.spatialNode?.runThreeStageCheck && proj.spatial.engine_state) {
-      try {
-        const st = proj.spatial.engine_state;
-        const pipe = adapters.spatialNode.runSpatialPipeline({
-          bundleId: st.bundleId,
-          revision: st.revision,
-          activeScopeId: st.activeScopeId,
-          scopes: st.scopes,
-          scenes: st.scenes,
-          sceneId: 'shot_1',
-          cameraRigs: st.cameraRigs,
-          layoutCards: st.layoutCards,
-        });
-        if (pipe?.handle) {
-          const probe = renderedProbe || proj.spatial.last_rendered_probe || {
-            hasEvidence: true,
-            subjectInFramePct: 78,
-            deadFrames: 0,
-            fpsMeasured: 12,
-            nonBlank: true,
-            frameCount: 16,
-          };
-          const rawCheck = adapters.spatialNode.runThreeStageCheck(pipe.handle, { renderedProbe: probe });
-          const summary = adapters.spatialNode.summarizeCheckReport(rawCheck);
-          return normalizeCheckReportShape(summary, proj.spatial.revision);
-        }
-      } catch {
-        // fallback to geometry check below
-      }
+    const { spatialNode } = await loadSiblingAdapters();
+    const st = proj.spatial.engine_state;
+    if (!spatialNode?.runSpatialPipeline || !spatialNode?.runThreeStageCheck || !st) {
+      return projectSpatialCheck(null, null, { revision: proj.spatial.revision });
     }
-
-    const g = proj.spatial.scene_graph;
-    if (!g) throw Object.assign(new Error('Build SpatialLang 3D scene first'), { status: 400 });
-    const placeIds = new Set(g.places.map((p) => p.id));
-    let withinAcyclic = true;
-    for (const p of g.places) {
-      const seen = new Set([p.id]);
-      let cur = p.within;
-      while (cur) {
-        if (seen.has(cur) || !placeIds.has(cur)) { withinAcyclic = false; break; }
-        seen.add(cur);
-        cur = g.places.find((x) => x.id === cur)?.within ?? null;
-      }
-    }
-    const openingsSymmetric = g.openings.every((o) => o.symmetric === true && placeIds.has(o.from) && placeIds.has(o.to));
-    const cam = g.cameras[0] ?? { position: [1.5, 1.65, 8.8], lookAt: [5.5, 1.2, 4.5], fovDeg: 45 };
-    const actor = g.standIns[0] ?? { x: 3, y: 0, z: 5, height: 1.72 };
-    const inBounds = actor.x >= 0 && actor.x <= g.world.bounds.width && actor.z >= 0 && actor.z <= g.world.bounds.depth;
-    const dist = Math.hypot(actor.x - cam.position[0], actor.z - cam.position[2]);
-    const activeProbe = renderedProbe || proj.spatial.last_rendered_probe || null;
-    const subjectInFramePct =
-      activeProbe && activeProbe.subjectInFramePct !== undefined
-        ? Number(activeProbe.subjectInFramePct)
-        : inBounds && dist >= 1.5 && dist <= 16
-          ? 78
-          : 25;
-    const deadFrames =
-      activeProbe && (activeProbe.deadFramesCount !== undefined || activeProbe.deadFrames !== undefined)
-        ? Number(activeProbe.deadFramesCount ?? activeProbe.deadFrames)
-        : inBounds && openingsSymmetric && withinAcyclic
-          ? 0
-          : 2;
-    const staticPass = withinAcyclic && openingsSymmetric && inBounds;
-    const sampledPass = staticPass && dist > 1.0 && subjectInFramePct >= 60;
-    const renderedPass = subjectInFramePct >= 60 && deadFrames === 0;
-
-    return {
-      contract: 'spatial.check_report/2',
+    const pipe = spatialNode.runSpatialPipeline({ ...st, sceneId: proj.spatial.scene_id || 'shot_1' });
+    if (!pipe?.handle) throw Object.assign(new Error('spatial_pipeline_unavailable'), { status: 503 });
+    const probe = currentSpatialProbe(proj.spatial, proj.story.revision ?? null, pipe.handle,
+      renderedProbe ?? proj.spatial.last_rendered_probe);
+    const check = spatialNode.runThreeStageCheck(pipe.handle, probe ? { renderedProbe: probe } : {});
+    return projectSpatialCheck(check, spatialNode.summarizeCheckReport(check), {
       revision: proj.spatial.revision,
-      passed: staticPass && sampledPass && renderedPass,
-      static: { status: staticPass ? 'pass' : 'fail', passed: staticPass, boundsOk: inBounds, collisionsOk: true, sightlinesOk: staticPass },
-      sampled_state: { status: sampledPass ? 'pass' : 'fail', passed: sampledPass, keyframesChecked: 3, avgSubjectInFramePct: subjectInFramePct },
-      rendered: { status: renderedPass ? 'pass' : 'fail', passed: renderedPass, subjectInFramePct, minSubjectInFramePct: 60, deadFrames, zeroDeadFrames: deadFrames === 0 },
-    };
+      authored: proj.spatial.blocking_source === 'authored',
+      provenance: probe ? proj.spatial.captureProvenance : null,
+    });
   }
 
-  async function buildSpatialPrevis(projectId) {
+  async function buildSpatialPrevis(projectId, { tpId, blocking, sceneRequest, requestId } = {}, userId) {
     const adapters = await loadSiblingAdapters();
+    if (!adapters.spatialNode?.runSpatialPipeline || !adapters.spatialEngine?.createSpatialEngine) {
+      throw Object.assign(new Error('spatial_engine_unavailable'), { status: 503 });
+    }
     return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
+      const proj = await loadProject(projectId, { userId });
+      const writeCtx = await spatialWriteContext(projectId, userId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      const graph = buildDefaultSceneGraph(proj);
-      proj.spatial.revision += 1;
-      proj.spatial.scene_graph = graph;
-      proj.spatial.scene_jsx = sceneGraphToJsx(graph);
-
-      if (adapters.spatialNode?.runSpatialPipeline) {
-        try {
-          const { scopes, sceneJsx } = buildSpatialLangScopes(proj);
-          const pipe = adapters.spatialNode.runSpatialPipeline({
-            bundleId: `bnd_${proj.project_id}`,
-            revision: proj.spatial.revision,
-            activeScopeId: '/world/set',
-            scopes,
-            scenes: { shot_1: sceneJsx },
-            sceneId: 'shot_1',
-          });
-          if (pipe?.state) {
-            proj.spatial.engine_state = pipe.state;
-            proj.spatial.scene_jsx = sceneJsx;
-            proj.spatial.stages = pipe.stages.map((s) => ({ stage: s.stage, status: s.status }));
-          }
-        } catch {
-          proj.spatial.stages = proj.spatial.stages.map((s) => ({ ...s, status: 'built' }));
-        }
-      } else {
-        proj.spatial.stages = proj.spatial.stages.map((s) => ({ ...s, status: 'built' }));
+      const tp = tpId ? proj.story.timePoints.find((item) => item.tp_id === tpId) : proj.story.timePoints[0];
+      if (!tp) throw Object.assign(new Error('time_point_required'), { status: 422 });
+      const revision = proj.spatial.revision + 1;
+      if (sceneRequest && (!sceneRequest.scopes || !sceneRequest.scenes || !sceneRequest.sceneId)) {
+        throw Object.assign(new Error('invalid_spatial_scene_request'), { status: 422 });
       }
-
+      const fallback = sceneRequest ? null : buildSpatialLangScopes(proj, tp, blocking ?? tp.spatial_blocking);
+      const request = {
+        ...(sceneRequest || {}), contract: 'spatial.scene_request/1',
+        requestId: `scene_${projectId}_${revision}`, bundleId: `bnd_${projectId}`,
+        bundleRevision: revision, sceneRevision: revision,
+        scopes: sceneRequest?.scopes ?? fallback.scopes,
+        scenes: sceneRequest?.scenes ?? { shot_1: fallback.sceneJsx },
+        sceneId: sceneRequest?.sceneId ?? 'shot_1',
+      };
+      const engine = adapters.spatialEngine.createSpatialEngine();
+      const compiled = await engine.compile(request, spatialAssetResolver ?? { has: () => false, resolve: () => null });
+      if (!compiled.ok || !compiled.handle) {
+        throw Object.assign(new Error('spatial_compile_failed'), { status: 422, errors: compiled.errors });
+      }
+      const dur = Number(tp.duration_seconds);
+      if (!Number.isFinite(dur) || dur <= 0 || dur > 8 || Math.abs(compiled.handle.duration - dur) > 0.002) {
+        throw Object.assign(new Error('spatial_time_point_coverage_mismatch'), { status: 422 });
+      }
+      const pipe = adapters.spatialNode.runSpatialPipeline({
+        bundleId: request.bundleId, revision, activeScopeId: sceneRequest?.activeScopeId ?? '/world/set',
+        scopes: request.scopes, scenes: request.scenes, sceneId: request.sceneId,
+        cameraRigs: request.cameraRigs, neutralBindings: request.neutralBindings, assetDigests: compiled.handle.assetDigests,
+      });
+      if (!pipe?.ok || !pipe?.state || !pipe?.handle) {
+        throw Object.assign(new Error('spatial_pipeline_failed'), { status: 422, errors: pipe?.errors });
+      }
+      Object.assign(proj.spatial, {
+        revision, story_revision: proj.story.revision ?? null, tp_id: tp.tp_id,
+        duration_seconds: dur, scene_id: request.sceneId, engineAbiVersion: engine.capabilities().engineAbiVersion,
+        blocking_source: sceneRequest || blocking || tp.spatial_blocking ? 'authored' : 'diagnostic_default',
+        scene_graph: projectSpatialSceneGraph(pipe.handle, pipe.state, engine), scene_jsx: request.scenes[request.sceneId],
+        engine_state: pipe.state, compiledDigest: pipe.handle.contentDigest, assetManifest: request.assetManifest ?? [],
+        stages: pipe.stages.map((stage) => ({ stage: stage.stage, status: stage.status })),
+        last_rendered_probe: null, captureProvenance: null, captureReceipt: null,
+        assets: { locationGrid: null, blockingStill: null, previsVideo: null },
+      });
       proj.spatial.checkReport = await evaluateThreeStageCheck(proj);
-      pushActivity(proj, 'scenes', `Built 7-stage SpatialLang 3D previs (rev ${proj.spatial.revision}).`);
-      await saveProject(proj);
+      await persistSpatialState(proj, writeCtx, requestId);
       return proj.spatial;
     });
   }
 
-  async function patchSpatialScene(projectId, patch = {}) {
-    const adapters = await loadSiblingAdapters();
+  async function patchSpatialScene(projectId, patch = {}, userId) {
+    const { spatialNode, spatialEngine } = await loadSiblingAdapters();
     return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
+      const proj = await loadProject(projectId, { userId });
+      const writeCtx = await spatialWriteContext(projectId, userId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      if (!proj.spatial.scene_graph) {
-        proj.spatial.scene_graph = buildDefaultSceneGraph(proj);
+      const st = proj.spatial.engine_state;
+      if (!st || !spatialNode?.amend_scene_graph) throw Object.assign(new Error('current_spatial_scene_required'), { status: 422 });
+      const sceneId = proj.spatial.scene_id || 'shot_1';
+      const scopeId = st.activeScopeId;
+      const ops = Array.isArray(patch.ops) ? structuredClone(patch.ops) : [];
+      if (patch.injectWithinCycle || patch.withinCycle || patch.injectAsymmetricOpening) {
+        throw Object.assign(new Error('spatial_layout_invalid'), { status: 422 });
       }
-      const g = proj.spatial.scene_graph;
-      if (patch.standInPosition && Array.isArray(patch.standInPosition) && g.standIns[0]) {
-        g.standIns[0].x = Number(patch.standInPosition[0]) || g.standIns[0].x;
-        g.standIns[0].y = Number(patch.standInPosition[1]) || g.standIns[0].y;
-        g.standIns[0].z = Number(patch.standInPosition[2]) || g.standIns[0].z;
+      const scene = spatialEngine.parseSceneJSX(st.scenes[sceneId])[0];
+      let changedScene = false;
+      if (patch.standInPosition !== undefined) {
+        const point = patch.standInPosition;
+        if (!Array.isArray(point) || point.length !== 3 || point.some((value) => !Number.isFinite(value))) {
+          throw Object.assign(new Error('invalid_spatial_blocking_coordinates'), { status: 422 });
+        }
+        const actor = scene.cast.find((item) => item.id === patch.actorId) ?? (!patch.actorId ? scene.cast[0] : null);
+        if (!actor) throw Object.assign(new Error('spatial_actor_not_found'), { status: 422 });
+        actor.at = [point[0], point[2]]; actor.z = point[1]; changedScene = true;
       }
-      if (patch.cameraPosition && Array.isArray(patch.cameraPosition) && g.cameras[0]) {
-        g.cameras[0].position = patch.cameraPosition.map((n) => Number(n) || 0);
+      if (typeof patch.cameraLabel === 'string' && patch.cameraLabel.trim() && scene.beats[0]) {
+        scene.beats[0].label = patch.cameraLabel.trim(); changedScene = true;
       }
-      if (typeof patch.cameraLabel === 'string' && patch.cameraLabel.trim() && g.cameras[0]) {
-        g.cameras[0].label = patch.cameraLabel.trim();
+      if (changedScene) ops.push({ op: 'patch_scene_jsx', sceneId, jsx: spatialEngine.printSceneJSX(scene) });
+      if (patch.cameraPosition !== undefined) {
+        const point = patch.cameraPosition;
+        if (!Array.isArray(point) || point.length !== 3 || point.some((value) => !Number.isFinite(value))) {
+          throw Object.assign(new Error('invalid_spatial_camera_coordinates'), { status: 422 });
+        }
+        const scope = structuredClone(st.scopes[scopeId]);
+        const camera = scope.lights.find((item) => ['CAMERA_VIEW', 'CAMERA_PIN'].includes(item.type));
+        if (!camera) throw Object.assign(new Error('spatial_camera_not_found'), { status: 422 });
+        Object.assign(camera, { x: point[0], y: point[2], z: point[1], elevationZ: point[1] });
+        ops.push({ op: 'upsert_scope', scopeId, scope });
       }
       if (typeof patch.addProp === 'string' && patch.addProp.trim()) {
-        g.dressing.push({
-          id: `dress_${g.dressing.length + 1}`,
-          name: patch.addProp.trim(),
-          place: g.places[0]?.id || 'place_outer',
-          x: 4.5,
-          y: 0.4,
-          z: 4.2,
-        });
+        ops.push({ op: 'upsert_dressing', scopeId, sticker: {
+          id: `prop_${crypto.randomUUID()}`, name: patch.addProp.trim(), type: 'CUSTOM',
+          x: 4.5, y: 4.5, w: 0.5, d: 0.5, h: 0.4, facing: 'S', layer: 'L4',
+        } });
       }
-
-      if (adapters.spatialNode?.amend_scene_graph && proj.spatial.engine_state) {
-        const ops = Array.isArray(patch.ops) ? [...patch.ops] : [];
-        if (patch.injectAsymmetricOpening) {
-          ops.push(
-            {
-              op: 'upsert_layout_card',
-              card: {
-                owner: '/world/set',
-                openings: [
-                  { id: 'asym_door_1', to: '/world/alcove', wall: 'east', kind: 'door', at: 2, width: 1.1, height: 2.2 },
-                ],
-              },
-            },
-            {
-              op: 'upsert_layout_card',
-              card: {
-                owner: '/world/alcove',
-                openings: [],
-              },
-            },
-          );
-        }
-        if (patch.injectWithinCycle || patch.withinCycle) {
-          ops.push({
-            op: 'upsert_layout_card',
-            card: {
-              owner: '/world/set',
-              within: '/world/set',
-            },
-          });
-        }
-        if (typeof patch.addProp === 'string' && patch.addProp.trim()) {
-          ops.push({
-            op: 'upsert_dressing',
-            scopeId: '/world/set',
-            sticker: {
-              id: `prop_${Date.now()}`,
-              name: patch.addProp.trim(),
-              type: 'CUSTOM',
-              x: 4.5,
-              y: 4.5,
-              w: 0.5,
-              d: 0.5,
-              h: 0.4,
-              facing: 'S',
-              layer: 'L4',
-            },
-          });
-        }
-        if (patch.cameraPosition && Array.isArray(patch.cameraPosition)) {
-          ops.push({
-            op: 'upsert_camera',
-            scopeId: '/world/set',
-            light: {
-              id: 'cam_main',
-              type: 'CAMERA_VIEW',
-              x: Number(patch.cameraPosition[0]) || 7,
-              y: Number(patch.cameraPosition[2]) || 12,
-              z: Number(patch.cameraPosition[1]) || 1.7,
-              elevationZ: Number(patch.cameraPosition[1]) || 1.7,
-              yaw: 0,
-              pitch: -8,
-              fov: 55,
-            },
-          });
-        }
-        if (ops.length > 0) {
-          const amended = adapters.spatialNode.amend_scene_graph(proj.spatial.engine_state, { ops });
-          if (amended && amended.ok === false) {
-            throw Object.assign(
-              new Error(`Spatial layout validation failed: ${(amended.errors || []).map((e) => e.message || e.code).join('; ') || amended.error}`),
-              {
-                status: 422,
-                code: amended.error || 'spatial_validation_failed',
-                errors: amended.errors || [],
-                issues: amended.errors || [],
-              },
-            );
-          }
-          if (amended?.ok && amended.state) {
-            proj.spatial.engine_state = amended.state;
-            proj.spatial.revision = amended.revision;
-            const propsComment = g.dressing.map((d) => `  <!-- Dressing: ${d.name} -->`).join('\n');
-            proj.spatial.scene_jsx = [amended.state.scenes?.shot_1 || proj.spatial.scene_jsx, propsComment].filter(Boolean).join('\n');
-          }
-        }
-      } else {
-        proj.spatial.revision += 1;
-        proj.spatial.scene_jsx = sceneGraphToJsx(g);
+      if (!ops.length) return proj.spatial;
+      const amended = spatialNode.amend_scene_graph(st, { expectedRevision: patch.expectedRevision ?? st.revision, ops });
+      if (!amended?.ok || !amended.state) throw Object.assign(new Error('spatial_patch_failed'), { status: 422, errors: amended?.errors });
+      const compiled = spatialNode.runSpatialPipeline({ ...amended.state, sceneId });
+      if (!compiled?.handle) throw Object.assign(new Error('spatial_compile_failed'), { status: 422 });
+      if (Math.abs(compiled.handle.duration - proj.spatial.duration_seconds) > 0.002) {
+        throw Object.assign(new Error('spatial_time_point_coverage_mismatch'), { status: 422 });
       }
-
-      proj.spatial.last_rendered_probe = null;
-      proj.spatial.patch_history.unshift({
-        revision: proj.spatial.revision,
-        at: nowIso(),
-        mode: 'amend_scene_graph',
-        patch,
+      Object.assign(proj.spatial, {
+        scene_graph: projectSpatialSceneGraph(compiled.handle, amended.state, spatialEngine.createSpatialEngine()),
+        engine_state: amended.state, revision: amended.revision, compiledDigest: compiled.handle.contentDigest,
+        scene_jsx: amended.state.scenes[sceneId], last_rendered_probe: null,
+        captureProvenance: null, captureReceipt: null,
+        assets: { locationGrid: null, blockingStill: null, previsVideo: null },
       });
-      proj.spatial.stages = proj.spatial.stages.map((s) => ({ ...s, status: 'patched' }));
+      proj.spatial.patch_history.unshift({ revision: proj.spatial.revision, at: nowIso(), mode: 'amend_scene_graph', patch });
+      proj.spatial.stages = compiled.stages.map((stage) => ({ stage: stage.stage, status: stage.status }));
       proj.spatial.checkReport = await evaluateThreeStageCheck(proj);
-      pushActivity(proj, 'scenes', `Applied incremental amend_scene_graph patch (rev ${proj.spatial.revision}).`);
-      await saveProject(proj);
+      await persistSpatialState(proj, writeCtx, patch.requestId);
       return proj.spatial;
     });
   }
 
-  async function checkSpatialScene(projectId, opts = {}) {
+  async function checkSpatialScene(projectId, { requestId } = {}, userId) {
     return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
+      const proj = await loadProject(projectId, { userId });
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
+      // Availability is a read-only observation. An unconfigured host cannot
+      // author a fallback scene or persist a check in the Studio projection.
+      if (!spatialOwner && !diagnosticSpatialStore) {
+        return { ...projectSpatialCheck(null, null, { revision: proj.spatial.revision }), ownerUnavailable: true };
+      }
+      const writeCtx = await spatialWriteContext(projectId, userId);
       if (!proj.spatial.scene_graph) {
         proj.spatial.scene_graph = buildDefaultSceneGraph(proj);
         proj.spatial.revision = Math.max(1, proj.spatial.revision);
         proj.spatial.scene_jsx = sceneGraphToJsx(proj.spatial.scene_graph);
       }
-      const rawProbe = opts?.renderedProbe || (opts?.subjectInFramePct !== undefined || opts?.deadFrames !== undefined || opts?.deadFramesCount !== undefined ? opts : null);
-      const deadCount = rawProbe
-        ? Number(rawProbe.deadFramesCount ?? (Array.isArray(rawProbe.deadFrames) ? rawProbe.deadFrames.length : rawProbe.deadFrames) ?? 0)
-        : 0;
-      const probe = rawProbe
-        ? {
-            hasEvidence: true,
-            subjectInFramePct: Number(rawProbe.subjectInFramePct ?? 78),
-            deadFramesCount: deadCount,
-            ...(Array.isArray(rawProbe.deadFrames) ? { deadFrames: rawProbe.deadFrames } : {}),
-            fpsMeasured: Number(rawProbe.fpsMeasured ?? 12),
-            nonBlank: rawProbe.nonBlank !== false,
-            frameCount: Number(rawProbe.frameCount ?? 16),
-          }
-        : null;
-      proj.spatial.last_rendered_probe = probe;
-      proj.spatial.checkReport = await evaluateThreeStageCheck(proj, probe);
-      await saveProject(proj);
+      proj.spatial.checkReport = await evaluateThreeStageCheck(proj);
+      await persistSpatialState(proj, writeCtx, requestId);
       return proj.spatial.checkReport;
     });
   }
 
-  async function renderSpatialCaptures(projectId) {
+  async function renderSpatialCaptures(projectId, { ownerContext } = {}, userId) {
     const adapters = await loadSiblingAdapters();
     return withProjectLock(projectId, async () => {
-      const proj = await loadProject(projectId);
+      const proj = await loadProject(projectId, { userId });
+      const writeCtx = await spatialWriteContext(projectId, userId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      if (!proj.spatial.scene_graph) {
-        proj.spatial.scene_graph = buildDefaultSceneGraph(proj);
-        proj.spatial.revision = Math.max(1, proj.spatial.revision);
-        proj.spatial.scene_jsx = sceneGraphToJsx(proj.spatial.scene_graph);
-      }
-      if (!proj.spatial.engine_state && adapters.spatialNode?.runSpatialPipeline) {
-        const { scopes, sceneJsx } = buildSpatialLangScopes(proj);
-        const pipe = adapters.spatialNode.runSpatialPipeline({
-          bundleId: `bnd_${proj.project_id}`,
-          revision: Math.max(1, proj.spatial.revision),
-          activeScopeId: '/world/set',
-          scopes,
-          scenes: { shot_1: sceneJsx },
-          sceneId: 'shot_1',
-        });
-        if (pipe?.state) {
-          proj.spatial.engine_state = pipe.state;
-          proj.spatial.scene_jsx = sceneJsx;
-          proj.spatial.stages = pipe.stages.map((s) => ({ stage: s.stage, status: s.status }));
-        }
+      if (!proj.spatial.engine_state || proj.spatial.story_revision !== (proj.story.revision ?? null)) {
+        throw Object.assign(new Error('current_spatial_scene_required'), { status: 422 });
       }
 
       let gridPng = null;
@@ -2244,6 +1820,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       let mp4Buf = null;
       let mp4Path = null;
       let renderedProbe = null;
+      let captureHandle = null;
 
       if (
         adapters.spatialNode?.renderActorFreeLocationGrid &&
@@ -2259,8 +1836,14 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             activeScopeId: st.activeScopeId,
             scopes: st.scopes,
             scenes: st.scenes,
-            sceneId: 'shot_1',
+            sceneId: proj.spatial.scene_id || 'shot_1',
+            cameraRigs: st.cameraRigs, layoutCards: st.layoutCards, neutralBindings: st.neutralBindings, assetDigests: st.assetDigests,
           });
+          captureHandle = pipe.handle;
+          const sceneDuration = Number(proj.spatial.duration_seconds);
+          if (!Number.isFinite(sceneDuration) || sceneDuration <= 0 || sceneDuration > 8) {
+            throw Object.assign(new Error('spatial_shot_duration_unsupported'), { status: 422 });
+          }
           const gridRes = await adapters.spatialNode.renderActorFreeLocationGrid({
             scopes: st.scopes,
             scopeId: st.activeScopeId,
@@ -2272,8 +1855,8 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             handle: pipe.handle,
             scopes: st.scopes,
             scenes: st.scenes,
-            sceneId: 'shot_1',
-            t: 1.0,
+            sceneId: proj.spatial.scene_id || 'shot_1',
+            t: sceneDuration / 2,
             includeBanner: true,
             bannerText: VERBATIM_BLOCKING_STILL_BANNER,
           });
@@ -2285,10 +1868,10 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             handle: pipe.handle,
             scopes: st.scopes,
             scenes: st.scenes,
-            sceneId: 'shot_1',
+            sceneId: proj.spatial.scene_id || 'shot_1',
             startT: 0,
-            endT: 2,
-            fps: 8,
+            endT: sceneDuration,
+            fps: 12,
             outputPath: targetMp4,
             includeBanner: true,
             bannerText: VERBATIM_PREVIS_VIDEO_BANNER,
@@ -2298,109 +1881,26 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
             mp4Path = targetMp4;
             renderedProbe = vidRes.renderedProbe ?? null;
           }
-        } catch {
-          // fallback below if needed
+        } catch (error) {
+          if (error?.status) throw error;
+          throw Object.assign(new Error('spatial_capture_failed', { cause: error }), { status: 503 });
         }
       }
 
-      const g = proj.spatial.scene_graph;
-      const locTitle = xmlSafe(g.places[0]?.name || 'Location Set');
-      const actorTitle = xmlSafe(g.standIns[0]?.name || 'Stand-In');
-
-      if (!gridPng) {
-        gridPng = await renderSvgToPng({
-          width: 960,
-          height: 540,
-          background: '#0f1628',
-          svgInner: `
-            <rect x="20" y="20" width="445" height="240" rx="8" fill="#18223d" stroke="#5cc8ff" stroke-width="2"/>
-            <rect x="495" y="20" width="445" height="240" rx="8" fill="#18223d" stroke="#5cc8ff" stroke-width="2"/>
-            <rect x="20" y="280" width="445" height="240" rx="8" fill="#18223d" stroke="#5cc8ff" stroke-width="2"/>
-            <rect x="495" y="280" width="445" height="240" rx="8" fill="#18223d" stroke="#5cc8ff" stroke-width="2"/>
-            <text x="40" y="48" fill="#f4f6fa" font-size="16" font-weight="bold" font-family="Arial">NORTH EYE-LEVEL · ${locTitle} (ACTOR-FREE)</text>
-            <polygon points="80,220 240,120 400,220" fill="#2b3d63" stroke="#8df0ff" stroke-width="2"/>
-            <rect x="205" y="150" width="70" height="70" fill="#0b1020" stroke="#ffd58a" stroke-width="2"/>
-            <text x="515" y="48" fill="#f4f6fa" font-size="16" font-weight="bold" font-family="Arial">EAST OBLIQUE · DOORWAY OPENING</text>
-            <polygon points="560,210 720,90 880,210" fill="#263659" stroke="#8df0ff" stroke-width="2"/>
-            <text x="40" y="308" fill="#f4f6fa" font-size="16" font-weight="bold" font-family="Arial">OVERHEAD PLAN · ACYCLIC WITHIN</text>
-            <rect x="90" y="330" width="300" height="160" fill="none" stroke="#b5f1d1" stroke-width="3"/>
-            <text x="515" y="308" fill="#f4f6fa" font-size="16" font-weight="bold" font-family="Arial">WEST ELEVATION · ZERO STAND-INS</text>
-            <rect x="660" y="360" width="120" height="120" fill="#233254" stroke="#c4a6ff" stroke-width="2"/>
-          `,
-        });
+      if (!gridPng || !stillBytes || !mp4Buf || !renderedProbe || !captureHandle) {
+        throw Object.assign(new Error('spatial_capture_unavailable'), { status: 503 });
       }
-      const gridSaved = await saveAsset(projectId, `loc_grid_rev${proj.spatial.revision}.png`, gridPng);
-
-      if (!stillBytes) {
-        const rawStillPng = await renderSvgToPng({
-          width: 960,
-          height: 540,
-          background: '#11182c',
-          svgInner: `
-            <line x1="0" y1="420" x2="960" y2="420" stroke="#4dc9ff" stroke-width="2"/>
-            <polygon points="120,420 480,140 840,420" fill="#1d2948" stroke="#7b5cff" stroke-width="2"/>
-            <rect x="430" y="230" width="100" height="190" rx="18" fill="#8df0ff" fill-opacity="0.35" stroke="#8df0ff" stroke-width="3"/>
-            <circle cx="480" cy="200" r="28" fill="#c4a6ff" stroke="#f4f6fa" stroke-width="2"/>
-            <text x="480" y="470" text-anchor="middle" fill="#f4f6fa" font-size="18" font-family="Arial">Camera: ${xmlSafe(g.cameras[0]?.label || 'Wide')} · Proxy: ${actorTitle}</text>
-          `,
-        });
-        const deriv = await stampExifDerivative({
-          cleanOriginalBytes: rawStillPng,
-          staplingPolicy: 'blocking_still',
-          bannerText: VERBATIM_BLOCKING_STILL_BANNER,
-        });
-        stillBytes = deriv.bytes;
-      }
-      const stillSaved = await saveAsset(projectId, `blocking_still_rev${proj.spatial.revision}.png`, stillBytes);
-
+      const gridSaved = await registerOwnedAsset(projectId, userId, { ownerContext, requestId: `spatial:${projectId}:${proj.spatial.revision}:grid`, assetId: `spatial_${projectId}_${proj.spatial.revision}_grid`, bytes: gridPng, mimeType: 'image/png', assetRole: 'SpatialCapture', expectedSha256: crypto.createHash('sha256').update(gridPng).digest('hex') });
+      const stillSaved = await registerOwnedAsset(projectId, userId, { ownerContext, requestId: `spatial:${projectId}:${proj.spatial.revision}:still`, assetId: `spatial_${projectId}_${proj.spatial.revision}_still`, bytes: stillBytes, mimeType: 'image/png', assetRole: 'SpatialCapture', expectedSha256: crypto.createHash('sha256').update(stillBytes).digest('hex') });
       const mp4Name = `previs_rev${proj.spatial.revision}.mp4`;
-      if (!mp4Buf) {
-        const framesDir = path.join(assetsDir, sanitizeId(projectId), `frames_rev${proj.spatial.revision}`);
-        await fsp.mkdir(framesDir, { recursive: true });
-        const totalFrames = 16;
-        for (let f = 0; f < totalFrames; f++) {
-          const t = f / (totalFrames - 1);
-          const actorX = Math.round(280 + t * 340);
-          const rawFrame = await renderSvgToPng({
-            width: 640,
-            height: 360,
-            background: '#10172a',
-            svgInner: `
-              <rect x="0" y="0" width="640" height="36" fill="#111827"/>
-              <text x="320" y="23" text-anchor="middle" fill="#f9fafb" font-size="12" font-weight="bold" font-family="Arial">${xmlSafe(VERBATIM_PREVIS_VIDEO_BANNER)}</text>
-              <line x1="0" y1="290" x2="640" y2="290" stroke="#4dc9ff" stroke-width="2"/>
-              <rect x="${actorX - 24}" y="165" width="48" height="125" rx="12" fill="#8df0ff" fill-opacity="0.45" stroke="#8df0ff" stroke-width="2"/>
-              <circle cx="${actorX}" cy="145" r="18" fill="#c4a6ff" stroke="#f4f6fa" stroke-width="2"/>
-            `,
-          });
-          await fsp.writeFile(path.join(framesDir, `frame_${String(f).padStart(3, '0')}.png`), rawFrame);
-        }
-        mp4Path = path.join(assetsDir, sanitizeId(projectId), mp4Name);
-        await runFfmpeg([
-          '-y',
-          '-framerate', '8',
-          '-i', path.join(framesDir, 'frame_%03d.png'),
-          '-c:v', 'libx264',
-          '-pix_fmt', 'yuv420p',
-          '-movflags', '+faststart',
-          mp4Path,
-        ]);
-        mp4Buf = await fsp.readFile(mp4Path);
-      } else if (mp4Path) {
-        await fsp.writeFile(mp4Path, mp4Buf);
-      }
 
-      proj.spatial.last_rendered_probe = renderedProbe;
-      proj.spatial.checkReport = await evaluateThreeStageCheck(proj, renderedProbe);
 
       const probe = mp4Path ? await runFfprobe(mp4Path).catch(() => ({})) : {};
+      const mp4Owned = await registerOwnedAsset(projectId, userId, { ownerContext, requestId: `spatial:${projectId}:${proj.spatial.revision}:video`, assetId: `spatial_${projectId}_${proj.spatial.revision}_video`, bytes: mp4Buf, mimeType: 'video/mp4', assetRole: 'SpatialCapture', expectedSha256: crypto.createHash('sha256').update(mp4Buf).digest('hex'), ...(Number(probe?.format?.duration) > 0 ? { durationSeconds: Number(probe.format.duration) } : {}) });
       const mp4Meta = {
-        assetId: mp4Name,
-        url: `/studio-api/v2/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(mp4Name)}`,
-        bytes: mp4Buf.length,
-        sha256: crypto.createHash('sha256').update(mp4Buf).digest('hex'),
+        ...mp4Owned,
         banner: VERBATIM_PREVIS_VIDEO_BANNER,
-        duration_seconds: Number(probe?.format?.duration) || 2,
+        duration_seconds: Number(probe?.format?.duration) || null,
       };
 
       proj.spatial.assets = {
@@ -2408,13 +1908,49 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         blockingStill: { ...stillSaved, banner: VERBATIM_BLOCKING_STILL_BANNER },
         previsVideo: mp4Meta,
       };
+      const artifactSpecs = [
+        { role: 'location_grid', pass: 'clean_color', dto: gridSaved, bytes: gridPng, mimeType: 'image/png' },
+        { role: 'blocking_still', pass: 'callout_color', dto: stillSaved, bytes: stillBytes, mimeType: 'image/png' },
+        { role: 'previs_video', pass: 'clean_color', dto: mp4Meta, bytes: mp4Buf, mimeType: 'video/mp4' },
+      ];
+      const plan = {
+        driver: 'spatiallang-node-previs/1', engineAbiVersion: adapters.spatialEngine.ENGINE_ABI_VERSION,
+        contentDigest: captureHandle.contentDigest, sceneId: proj.spatial.scene_id || 'shot_1',
+        sceneRevision: proj.spatial.revision, storyRevision: proj.story.revision ?? null,
+        timePointId: proj.spatial.tp_id, interval: { startT: 0, endT: Number(proj.spatial.duration_seconds) },
+        fps: renderedProbe.fps, roles: artifactSpecs.map((item) => item.role),
+      };
+      const planDigest = adapters.spatialEngine.computeJcsDigest(plan);
+      const captureId = `cap_${planDigest.slice(0, 24)}`;
+      const canRegister = artifactSpecs.every((item) => item.dto.ownerRegistered === true);
+      const registration = artifactSpecs.map((item) => item.dto);
+      const receipt = {
+        contract: 'spatial.capture_receipt/1', captureId, planDigest, terminalStatus: 'complete',
+        artifacts: artifactSpecs.map((item) => ({ artifactId: item.dto.assetId, pass: item.pass,
+          sha256: item.dto.sha256, byteLength: item.bytes.length })),
+      };
+      const validReceipt = adapters.spatialEngine.validateSpatialContract('spatial.capture_receipt/1', receipt);
+      if (!validReceipt.valid) throw Object.assign(new Error('spatial_capture_receipt_invalid'), { status: 503 });
+      proj.spatial.captureReceipt = receipt;
+      proj.spatial.captureProvenance = {
+        ...plan, planDigest, captureId, receipt, registration,
+        registrationStatus: canRegister ? 'registered' : 'diagnostic_local_only',
+        artifacts: artifactSpecs.map((item) => ({ role: item.role, assetId: item.dto.assetId,
+          sha256: item.dto.sha256, byteLength: item.bytes.length, mimeType: item.mimeType })),
+      };
+      const evidence = { ...renderedProbe, revision: proj.spatial.revision,
+        storyRevision: proj.story.revision ?? null, contentDigest: captureHandle.contentDigest,
+        coveredInterval: plan.interval, captureId };
+      proj.spatial.last_rendered_probe = evidence;
+      proj.spatial.checkReport = await evaluateThreeStageCheck(proj, evidence);
+
       proj.references.location_reference = {
         ...proj.spatial.assets.locationGrid,
         promptHint: VERBATIM_LOCATION_REF_PROMPT,
       };
       pushActivity(proj, 'scenes', 'Rendered Actor-Free Location Grid (@image1), Blocking Still, and Previs MP4.');
-      await saveProject(proj);
-      return { ...proj.spatial.assets, checkReport: proj.spatial.checkReport };
+      await persistSpatialState(proj, writeCtx);
+      return { ...proj.spatial.assets, checkReport: proj.spatial.checkReport, captureReceipt: receipt, provenance: proj.spatial.captureProvenance };
     });
   }
 
@@ -2503,12 +2039,15 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
   }
 
   // ---------------- Production: Video Gate, 7-Part Compile, Generate, Comic Patch, Flipbook ----------------
-  async function approveVideoGate(projectId, { resolution = '720p', duration_seconds = 5, durationSeconds } = {}) {
+  async function approveVideoGate(projectId, { resolution = '720p', duration_seconds, durationSeconds } = {}) {
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const resKey = VIDEO_QUALITY_RATES[resolution] ? resolution : '720p';
-      const dur = Math.max(0.5, Number(duration_seconds ?? durationSeconds) || 5);
+      const dur = Number(duration_seconds ?? durationSeconds);
+      if (!Number.isInteger(dur) || dur < 4 || dur > 30) {
+        throw Object.assign(new Error('video_duration_must_be_4_to_30_whole_seconds'), { status: 422 });
+      }
       const token = 'vgate_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       proj.production.video_gate = {
         resolution: resKey,
@@ -2528,120 +2067,194 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     });
   }
 
-  async function compileShotPacket(projectId, opts = {}) {
+  async function compileShotPacket(projectId, opts = {}, userId) {
+    const { mediaShot } = await loadSiblingAdapters();
+    if (!mediaShot?.compileShotPacket) {
+      throw Object.assign(new Error('media_compiler_unavailable'), { status: 503 });
+    }
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      const medium = opts.medium || 'film_cut';
-      const requiresPrevisVideo = ['film_cut', 'trailer', 'music_video'].includes(medium);
-      const missing = [];
-      if (!proj.spatial.checkReport?.passed) missing.push('spatial_check_report');
-      if (!proj.spatial.assets.locationGrid) missing.push('actor_free_location_grid');
-      if (requiresPrevisVideo && !proj.spatial.assets.previsVideo) missing.push('previs_video');
-      if (!requiresPrevisVideo && !proj.spatial.assets.blockingStill) missing.push('blocking_still');
-
-      if (missing.length > 0) {
-        throw Object.assign(
-          new Error(`Hard 3D Gate blocked compilation: missing ${missing.join(', ')}.`),
-          {
-            status: 422,
-            code: 'missing_spatial_previs_grounding',
-            missing,
-            remediation: 'Open Scenes, build SpatialLang 3D Previs, pass the 3-stage CheckReport (>=60% frame & 0 dead frames), and render captures first.',
-          },
-        );
+      const tp = opts.tpId
+        ? proj.story.timePoints.find((candidate) => candidate.tp_id === opts.tpId)
+        : proj.story.timePoints[0];
+      if (!tp) throw Object.assign(new Error('time_point_required'), { status: 422 });
+      const medium = opts.medium ?? 'film_cut';
+      const method = opts.method ?? (medium === 'comic_book' ? 'reference_guided' : medium === 'storyboard' ? 'storyboard_guided' : 'previs_video_guided');
+      if (medium !== 'comic_book' && (proj.spatial.tp_id !== tp.tp_id
+        || proj.spatial.story_revision !== (proj.story.revision ?? null)
+        || proj.spatial.blocking_source !== 'authored')) {
+        throw Object.assign(new Error('current_authored_blocking_required'), { status: 422 });
       }
-
-      const tp = proj.story.timePoints.find((t) => t.tp_id === opts.tpId) ?? proj.story.timePoints[0] ?? {
-        tp_id: 'tp_0001',
-        duration_seconds: 5,
-        timeAnchorMode: 'opus_context',
-        action_summary: 'Character steps into frame.',
-        dialogue: [],
-      };
-      const continuityMode = opts.continuityMode ?? proj.production.continuity_mode ?? 'starts';
-      proj.production.continuity_mode = continuityMode;
-      const audioMaster = tp.timeAnchorMode === 'supplied_audio' || tp.timeAnchorMode === 'audio_first_tts';
-
-      const cards = proj.cards?.items || [];
-      const cardByType = (t) => cards.find((c) => c.cardType === t);
-      const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Main Set';
-      const locDesc = proj.story.locations[0]?.description || proj.story.scenes[0]?.summary || `${locName} environment`;
-      const charName = proj.story.characters[0]?.name || 'Subject';
-      const movementCard = cardByType('movement');
-      const perfCard = cardByType('performance');
-      const colorCard = cardByType('color');
-      const soundCard = cardByType('sound');
-
-      const sevenParts = {
-        camera: opts.camera || movementCard?.facets?.camera || `Eye-level 35mm lens framing ${locName}, slow lateral dolly tracking ${charName}.`,
-        composition: opts.composition || `Medium-wide framing anchored to @image1 ${locName} spatial layout geometry; ${charName} in foreground third.`,
-        moment_ambience: opts.moment || soundCard?.facets?.ambience || `Ambient light and natural atmosphere across ${locName}: ${String(locDesc).slice(0, 120)}`,
-        action_movement: opts.action || tp.action_summary || movementCard?.facets?.blocking_path || `${charName} moves intentionally through ${locName}.`,
-        performance: opts.performance || perfCard?.facets?.acting || `${charName}: alert physical presence, measured breathing, focused expression.`,
-        dialogue_and_vocals:
-          tp.dialogue?.[0]?.text
-            ? `${tp.dialogue[0].speaker}: "${tp.dialogue[0].text}"`
-            : 'No spoken line; quiet measured exhalation.',
-        grade_color: opts.grade || colorCard?.facets?.palette || `Natural balanced film grade faithful to ${locName} palette and skin tones.`,
-      };
-
-      const slotStrip = [
-        { slot: '@image1', role: 'location_reference', banner: 'clean', label: proj.story.locations[0]?.name || 'Location Grid', url: proj.spatial.assets.locationGrid?.url },
-        { slot: '@image2', role: 'character_sheet', banner: 'top_right_label', label: proj.story.characters[0]?.name || 'Lead', url: proj.references.entity_stamps[0]?.url || null },
-        ...(continuityMode === 'continues' || continuityMode === 'closes'
-          ? [{ slot: '@image3', role: 'previous_output', banner: VERBATIM_CONTINUITY_BANNER, label: 'Previous Shot Tail', url: proj.spatial.assets.blockingStill?.url || null }]
+      const reference = (role, asset, details = {}) => asset?.assetId && asset.sha256 ? [{
+        role,
+        assetId: asset.assetId,
+        cleanOriginalSha256: asset.cleanOriginalSha256 ?? asset.sha256,
+        derivativeSha256: asset.sha256,
+        url: asset.url,
+        ...details,
+      }] : [];
+      const approvedEntities = proj.references.entity_stamps.filter((item) => item.approved === true);
+      const references = [
+        ...reference('location_reference', proj.spatial.assets.locationGrid, {
+          actorFree: proj.spatial.assets.locationGrid?.actorFree === true,
+        }),
+        ...approvedEntities.flatMap((item) => reference(item.role, item, { displayLabel: item.displayLabel })),
+        ...(['continues', 'closes'].includes(opts.continuityMode)
+          ? reference('previous_output', proj.production.previousOutput)
           : []),
-        {
-          slot: requiresPrevisVideo ? '@video1' : '@image4',
-          role: requiresPrevisVideo ? 'previs_video' : 'blocking_still',
-          banner: requiresPrevisVideo ? VERBATIM_PREVIS_VIDEO_BANNER : VERBATIM_BLOCKING_STILL_BANNER,
-          label: requiresPrevisVideo ? '3D Previs MP4' : '3D Blocking Still',
-          url: requiresPrevisVideo ? proj.spatial.assets.previsVideo?.url : proj.spatial.assets.blockingStill?.url,
-        },
-        ...(proj.references.style_collage
-          ? [{ slot: '@image5', role: 'style_sheet', banner: VERBATIM_STYLE_EXCLUSION_BANNER, label: 'Style Collage Sheet', url: proj.references.style_collage.url }]
-          : []),
+        ...(method === 'previs_video_guided'
+          ? reference('previs_video', proj.spatial.assets.previsVideo)
+          : reference('blocking_still', proj.spatial.assets.blockingStill)),
+        ...reference('style_sheet', proj.references.style_collage?.approved ? proj.references.style_collage : null),
       ];
-
-      const assembledPrompt = [
-        ...(continuityMode === 'continues' || continuityMode === 'closes' ? [VERBATIM_CONTINUITY_INSTRUCTION] : []),
-        `1. Camera: ${sevenParts.camera}`,
-        `2. Composition: ${sevenParts.composition}`,
-        `3. Moment (Ambience): ${sevenParts.moment_ambience}`,
-        `4. Action (Movement): ${sevenParts.action_movement}`,
-        `5. Performance: ${sevenParts.performance}`,
-        `6. Dialogue and vocals: ${sevenParts.dialogue_and_vocals}`,
-        `7. Grade (Color): ${sevenParts.grade_color}`,
-        VERBATIM_PERFORMANCE_DECOUPLING,
-        ...(audioMaster ? [VERBATIM_AUDIO_MASTER_TIMING] : []),
-      ].join('\n');
-
+      const compiled = await mediaShot.compileShotPacket({
+        projectId,
+        outputWorkspaceId: opts.outputWorkspaceId ?? proj.outputs.find((item) => item.output === medium)?.id ?? proj.outputs[0]?.id,
+        shotId: tp.tp_id,
+        medium,
+        method,
+        continuityMode: opts.continuityMode === 'starts' ? 'opens' : opts.continuityMode ?? 'standalone',
+        continuesFrom: ['continues', 'closes'].includes(opts.continuityMode)
+          ? proj.production.previousOutput?.shotId
+          : null,
+        presentationPlanRevision: proj.story.revision ?? 1,
+        resolution: proj.production.video_gate.resolution,
+        timePoints: [tp],
+        timeAnchorMode: tp.timeAnchorMode ?? 'opus_context',
+        suppliedAudioAnchors: tp.audio_anchor_asset_id ? { [tp.tp_id]: {
+          assetId: tp.audio_anchor_asset_id,
+          durationSeconds: tp.duration_seconds,
+          sha256: tp.audio_anchor_sha256,
+          url: tp.audio_url,
+        } } : {},
+        spatialCheckReport: proj.spatial.checkReport,
+        references,
+        entityBindings: proj.references.entityBindings ?? [],
+        actionProse: tp.action_summary ?? '',
+        shotSpec: opts.shotSpec,
+        camera: opts.camera,
+        composition: opts.composition,
+        ambience: opts.moment,
+        action: opts.action,
+        performance: opts.performance,
+        grade: opts.grade,
+        panels: opts.panels,
+      });
+      const ownedPacket = mediaExecution ? await mediaExecution.prepare(await mediaContext(projectId,userId), {
+        requestId: opts.requestId ?? 'freeze:' + compiled.shotPacket.dependencyDigest + ':' + medium,
+        compiled, metadata: { medium, sourceId:proj.story.source_id, tpId:tp.tp_id, tpRevision:tp.revision,
+          storyRevision:proj.story.revision??null, spatialRevision:proj.spatial.revision },
+      }) : null;
+      const request = compiled.dispatchManifest[['comic_book', 'storyboard'].includes(medium) ? 'image' : 'video'];
       const packet = {
-        packet_id: 'pkt_' + crypto.randomUUID().slice(0, 10),
+        packet_id: ownedPacket?.packetId ?? 'pkt_' + crypto.randomUUID().slice(0, 10),
+        owner_registered: Boolean(ownedPacket),
+        shot_packet: compiled.shotPacket,
+        packet_digest: compiled.shotPacket.dependencyDigest,
         tp_id: tp.tp_id,
         medium,
-        continuity_mode: continuityMode,
-        time_anchor_mode: tp.timeAnchorMode,
         duration_seconds: tp.duration_seconds,
-        seven_parts: sevenParts,
-        decoupling_instruction: VERBATIM_PERFORMANCE_DECOUPLING,
-        continuity_instruction:
-          continuityMode === 'continues' || continuityMode === 'closes' ? VERBATIM_CONTINUITY_INSTRUCTION : null,
-        audio_timing_instruction: audioMaster ? VERBATIM_AUDIO_MASTER_TIMING : null,
-        slot_strip: slotStrip,
-        assembled_prompt: assembledPrompt,
+        assembled_prompt: request.payload.prompt,
+        slot_strip: request.references.map((ref) => ({
+          role: ref.role, slot: ref.ordinal, label: ref.role, url: ref.url,
+        })),
+        dispatch_manifest: compiled.dispatchManifest,
+        story_revision: proj.story.revision ?? null,
+        spatial_revision: proj.spatial.revision,
         compiled_at: nowIso(),
       };
-
       proj.production.shot_packets = [packet, ...proj.production.shot_packets.slice(0, 19)];
-      pushActivity(proj, 'production', `Compiled 7-part shot packet ${packet.packet_id} for ${tp.tp_id}.`);
       await saveProject(proj);
       return packet;
     });
   }
 
-  function makeHiggsfieldPortForUser(adapters, userId) {
+  function executionGeneration(view) {
+    const state = view.asset && ['collected_unlinked','completed'].includes(view.status) ? 'completed' : ({submitted:'in_progress',running:'in_progress',dispatch_uncertain:'needs_check',retry_queued:'retry_ready',gave_up:'failed'}[view.status] ?? view.status);
+    return {generation_id:view.jobId,media_job_id:view.jobId,request_id:view.requestId,kind:view.kind,
+      status:state,owner_status:view.status,packet_id:view.packetId??null,diagnostic_code:view.diagnosticCode,model_or_endpoint:view.modelId,provider_job_id:view.providerJobId,
+      provider_request_id:view.providerRequestId,prepared_request:view.preparedRequest,effect_permit_id:view.permitId,request_digest_sha256:view.preparedRequest?.requestDigestSha256,
+      measured_review_status:view.reviewStatus,metadata:view.metadata,
+      ...(view.asset?{assetId:view.asset.assetId,sha256:view.asset.sha256,bytes:view.asset.byteSize,mimeType:view.asset.mimeType,
+        url:'/studio-api/v2/projects/'+encodeURIComponent(view.metadata.projectId)+'/assets/'+encodeURIComponent(view.asset.assetId)}:{})};
+  }
+
+  function cacheExecutionView(proj,view) {
+    const generation=executionGeneration({...view,metadata:{...view.metadata,projectId:proj.project_id}});
+    proj.production.generations=[generation,...proj.production.generations.filter(item=>item.generation_id!==generation.generation_id)].slice(0,30);
+    return generation;
+  }
+
+  async function dispatchOwnedGeneration(projectId,opts,userId) {
+    return withProjectLock(projectId,async()=>{
+      const proj=await loadProject(projectId,{userId});
+      if(!proj)throw Object.assign(new Error('not_found'),{status:404});
+      const ctx=await mediaContext(projectId,userId);
+      const packetId=opts.packetId ?? proj.production.shot_packets[0]?.packet_id;
+      const frozen=packetId?await mediaExecution.getPacket(ctx,packetId):null;
+      if(!frozen?.manifest)throw Object.assign(new Error('owned_shot_manifest_required'),{status:422});
+      if(opts.packetDigest && opts.packetDigest!==frozen.packetDigest)throw Object.assign(new Error('shot_packet_digest_mismatch'),{status:409});
+      if(opts.prompt!==undefined||opts.shotPrompt!==undefined||opts.endpoint!==undefined)throw Object.assign(new Error('prepared_input_override_forbidden'),{status:422});
+      const metadata=frozen.metadata;
+      if(metadata.storyRevision!==(proj.story.revision??null)||metadata.spatialRevision!==proj.spatial.revision)throw Object.assign(new Error('current_shot_manifest_required'),{status:409});
+      const kind=opts.kind??'image',request=frozen.manifest[kind==='video'?'video':'image'];
+      if(!['image','video','storyboard','comic_page'].includes(kind))throw Object.assign(new Error('unsupported_generation_kind'),{status:422});
+      if(!request || opts.modelId && opts.modelId!==request.modelId)throw Object.assign(new Error('pinned_model_required'),{status:422});
+      if(kind==='video'){
+        const gate=proj.production.video_gate;
+        if(!gate.approved||opts.approvalToken!==gate.approval_token||gate.resolution!==request.payload.resolution||gate.duration_seconds!==request.payload.duration)throw Object.assign(new Error('video_quality_gate_required'),{status:422});
+      }
+      if(opts.dryRun||opts.simulateOnly)return {status:'prepared',request,timing:frozen.manifest.timing};
+      const connectionProvider=opts.connectionProvider ?? (kind==='video'&&await hasConnectedProvider(userId,'higgsfield_api_key')?'higgsfield_api_key':'higgsfield_connector');
+      let submissionRequestId=opts.requestId??'req_'+crypto.randomUUID();
+      if(opts.submissionRequestId){
+        if(opts.retry!==true)throw Object.assign(new Error('retry_identity_requires_explicit_retry'),{status:422});
+        const original=await mediaExecution.findByRequest(ctx,opts.submissionRequestId);
+        if(!original||original.packetId!==packetId||original.kind!==kind||original.connectionProvider!==connectionProvider)throw Object.assign(new Error('retry_original_submission_mismatch'),{status:409});
+        submissionRequestId=original.requestId;
+      }
+      const view=await mediaExecution.submit(ctx,{requestId:submissionRequestId,packetId,kind,connectionProvider,retry:opts.retry===true,
+        metadata:{...metadata,timing:frozen.manifest.timing}});
+      const generation=cacheExecutionView(proj,view);await saveProject(proj);
+      return {status:generation.status,generation};
+    });
+  }
+
+  async function readGenerationJob(projectId,opts={},userId='local_dev_user') {
+    if(!mediaExecution)throw Object.assign(new Error('media_execution_owner_unavailable'),{status:503});
+    const ctx=await mediaContext(projectId,userId,{access:'read'});
+    const id=opts.generationId??opts.generation_id??opts.jobId;
+    const view=id?await mediaExecution.get(ctx,id):opts.submissionRequestId?await mediaExecution.findByRequest(ctx,opts.submissionRequestId):null;
+    if(!view)throw Object.assign(new Error('owned_media_job_not_found'),{status:404});
+    return {generation:executionGeneration({...view,metadata:{...view.metadata,projectId}})};
+  }
+
+  async function pollOwnedGeneration(projectId,opts,userId) {
+    return withProjectLock(projectId,async()=>{
+      const proj=await loadProject(projectId,{userId});if(!proj)throw Object.assign(new Error('not_found'),{status:404});
+      const ctx=await mediaContext(projectId,userId);
+      const id=opts.generationId??opts.generation_id??opts.jobId;
+      let view=id?await mediaExecution.get(ctx,id):(opts.submissionRequestId??opts.requestId)?await mediaExecution.findByRequest(ctx,opts.submissionRequestId??opts.requestId):null;
+      if(!view)throw Object.assign(new Error('owned_media_job_required'),{status:404});
+      view=await mediaExecution.reconcile(ctx,{jobId:view.jobId});
+      let audioStatus;
+      if(view.kind==='tts'&&view.asset&&view.status==='collected_unlinked'&&view.reviewStatus!=='flagged'){
+        const tp=proj.story.timePoints.find(item=>item.tp_id===view.metadata.tpId);
+        try{
+          if(!tp||view.metadata.sourceId!==proj.story.source_id)throw Object.assign(new Error('revision_conflict'),{code:'revision_conflict'});
+          const saved={...view.asset,url:'/studio-api/v2/projects/'+encodeURIComponent(projectId)+'/assets/'+encodeURIComponent(view.asset.assetId)};
+          const updated=await applyOwnedAudioAnchor(proj,tp,saved,'audio_first_tts',userId,'adopt:'+view.providerRequestId,view.metadata.tpRevision);
+          await mediaExecution.markLinked(ctx,{jobId:view.jobId,linkReceipt:{tpId:updated.tp_id,revision:updated.revision,assetId:view.asset.assetId}});
+          view=await mediaExecution.get(ctx,view.jobId);audioStatus='applied';
+        }catch(error){audioStatus=error.code==='revision_conflict'?'out_of_date':'collected_unlinked';}
+      }
+      const generation=cacheExecutionView(proj,view);if(audioStatus)generation.audio_anchor_status=audioStatus;
+      await saveProject(proj);return {status:generation.status,generation};
+    });
+  }
+
+  function makeHiggsfieldPortForUser(adapters, userId, projectId = null) {
     const resolveCredential = ({ provider }, fn) => withResolvedSecret(userId, provider, fn);
     if (typeof higgsfieldPortFactory === 'function') {
       return higgsfieldPortFactory({ resolveCredential });
@@ -2652,12 +2265,14 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     return adapters.mediaHiggsfield.createHiggsfieldProviderPort({
       resolveCredential,
       timeoutMs: 60_000,
+      runProviderEffect: projectId && mediaEffectGateway ? entry => mediaEffectGateway({ ...entry, projectId }) : null,
+      ...(env.HIGGSFIELD_CONNECTOR_MCP_URL ? { connectorMcpUrl: env.HIGGSFIELD_CONNECTOR_MCP_URL } : {}),
     });
   }
 
-  async function finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort) {
-    if (targetGen.status === 'completed' && targetGen.assetId && targetGen.spend_recorded) {
-      return { status: 'completed', generation: targetGen, spend: proj.spend };
+  async function finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort, userId) {
+    if (targetGen.status === 'completed' && targetGen.assetId) {
+      return { status: 'completed', generation: targetGen };
     }
     if (polled?.status === 'completed' && polled.outputs?.length) {
       const primaryOut =
@@ -2665,13 +2280,59 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
           ? polled.outputs.find((o) => /video|mp4/i.test(o.mimeType || o.url))
           : polled.outputs[0]) || polled.outputs[0];
       const downloaded = await hfPort.downloadOutput({ url: primaryOut.url });
-      const ext = targetGen.kind === 'video' || /mp4|video/i.test(downloaded.mimeType || primaryOut.url) ? '.mp4' : '.png';
-      const saved = await saveAsset(projectId, `live_${targetGen.kind}_${Date.now()}${ext}`, downloaded.bytes);
+      const ext = targetGen.kind === 'tts' ? (/wav/i.test(downloaded.mimeType || primaryOut.url) ? '.wav' : '.mp3')
+        : targetGen.kind === 'video' ? '.mp4' : '.png';
+      const saved = await registerOwnedAsset(projectId, userId, {
+        requestId: 'collect:' + targetGen.provider_request_id, assetId: 'output_' + targetGen.generation_id,
+        bytes: downloaded.bytes, mimeType: downloaded.mimeType, assetRole: targetGen.kind === 'tts' ? 'AudioMaster' : 'CleanOriginal',
+        ...(targetGen.kind === 'tts' ? { audioBinding: { sourceId: targetGen.source_id, tpId: targetGen.tp_id, anchorMode: 'audio_first_tts' } } : {}),
+      });
 
+      const rejectsArtifact = async (reason) => {
+        targetGen.status = 'failed';
+        targetGen.failure_reason = reason;
+        targetGen.measured_review_status = 'not_run';
+        await saveProject(proj);
+        return { status: targetGen.status, generation: targetGen };
+      };
+      if (targetGen.kind === 'video') {
+        const ctx = await mediaContext(projectId, userId, { access: 'read' });
+        const metadata = (await mediaAssets.readMediaMetadata(ctx, { assetId: saved.assetId, expectedSha256: saved.sha256 }).catch(() => null))?.metadata;
+        const stream = metadata?.streams?.find((item) => item.codec_type === 'video');
+        const duration = Number(metadata?.format?.duration);
+        if (!stream || !Number.isFinite(duration) || duration <= 0) {
+          return rejectsArtifact('video_stream_unreadable');
+        }
+        const requestedPixels = parseInt(targetGen.resolution, 10);
+        if (Number.isFinite(requestedPixels) && Math.min(stream.width, stream.height) !== requestedPixels) {
+          return rejectsArtifact('video_resolution_mismatch');
+        }
+        targetGen.observed_media = { width: stream.width, height: stream.height, duration_seconds: duration };
+      } else if (targetGen.kind !== 'tts') {
+        const metadata = await sharp(downloaded.bytes).metadata().catch(() => null);
+        if (!metadata?.width || !metadata?.height) return rejectsArtifact('image_unreadable');
+        if (targetGen.resolution === '4k' && Math.max(metadata.width, metadata.height) < 3800) {
+          return rejectsArtifact('image_resolution_mismatch');
+        }
+        targetGen.observed_media = { width: metadata.width, height: metadata.height };
+      }
+
+      if (targetGen.kind === 'tts') {
+        const tp = proj.story.timePoints.find(item => item.tp_id === targetGen.tp_id);
+        try {
+          if (!tp || targetGen.source_id !== proj.story.source_id) throw Object.assign(new Error('revision_conflict'), { code: 'revision_conflict' });
+          await applyOwnedAudioAnchor(proj, tp, saved, 'audio_first_tts', userId, 'adopt:' + targetGen.provider_request_id, targetGen.tp_revision);
+          targetGen.audio_anchor_status = 'applied';
+        } catch (error) {
+          targetGen.audio_anchor_status = error.code === 'revision_conflict' ? 'out_of_date' : 'collected_unlinked';
+          targetGen.audio_anchor_error = error.code ?? error.message;
+        }
+      }
       Object.assign(targetGen, saved, {
         status: 'completed',
-        mimeType: ext === '.mp4' ? 'video/mp4' : 'image/png',
+        mimeType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
         completed_at: nowIso(),
+        measured_review_status: 'not_run',
       });
 
       if (targetGen.kind === 'comic_page' || (targetGen.kind === 'image' && targetGen.aspect_ratio === '2:3')) {
@@ -2680,25 +2341,9 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         page.composited_asset_id = saved.assetId;
         page.image_url = saved.url;
       }
-      if (!targetGen.spend_recorded) {
-        appendSpendEntry(proj, {
-          provider: 'higgsfield',
-          model: targetGen.model_or_endpoint || 'higgsfield',
-          providerJobId: targetGen.provider_job_id,
-          usd: targetGen.estimated_usd,
-          credits: targetGen.credits_spent,
-          operation: `higgsfield_live_${targetGen.kind}`,
-          dryRun: false,
-        });
-        targetGen.spend_recorded = true;
-      }
-      pushActivity(
-        proj,
-        'production',
-        `Live Higgsfield ${targetGen.kind} (${targetGen.model_or_endpoint}, ${targetGen.credits_spent} cr / $${Number(targetGen.estimated_usd).toFixed(2)}) completed as ${saved.assetId}.`,
-      );
+      pushActivity(proj, 'production', `Higgsfield ${targetGen.model_or_endpoint} returned an artifact for review.`);
       await saveProject(proj);
-      return { status: 'completed', generation: targetGen, spend: proj.spend };
+      return { status: 'completed', generation: targetGen };
     }
 
     if (polled?.terminal) {
@@ -2707,15 +2352,16 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       targetGen.completed_at = nowIso();
       pushActivity(proj, 'production', `Higgsfield job ${targetGen.provider_job_id} ended (${targetGen.status}: ${targetGen.failure_reason}).`);
       await saveProject(proj);
-      return { status: targetGen.status, generation: targetGen, spend: proj.spend };
+      return { status: targetGen.status, generation: targetGen };
     }
 
-    return { status: 'in_progress', generation: targetGen, spend: proj.spend };
+    return { status: 'in_progress', generation: targetGen };
   }
 
   async function pollGenerationJob(projectId, opts = {}, userId = 'local_dev_user') {
+    if(mediaExecution)return pollOwnedGeneration(projectId,opts,userId);
     const adapters = await loadSiblingAdapters();
-    const hfPort = makeHiggsfieldPortForUser(adapters, userId);
+    const hfPort = makeHiggsfieldPortForUser(adapters, userId, projectId);
     const ownerUuid = toDeterministicUuid(userId);
     const generationId = opts?.generationId || opts?.generation_id || null;
     const providerJobId = opts?.providerJobId || opts?.provider_job_id || null;
@@ -2727,57 +2373,29 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     const prep = await withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-      let gen = proj.production.generations.find(
+      const gen = proj.production.generations.find(
         (g) =>
           (generationId && g.generation_id === generationId) ||
           (providerJobId && g.provider_job_id === providerJobId) ||
           (requestId && g.request_id === requestId),
       );
-      if (!gen && providerJobId) {
-        const kind = opts?.kind || 'video';
-        const resKey = opts?.resolution || proj.production.video_gate.resolution || '480p';
-        const dur = Number(opts?.duration_seconds) || proj.production.video_gate.duration_seconds || 4;
-        const table = buildVideoQualityTable(dur, resKey);
-        const row = table.find((r) => r.resolution === resKey) || table[0];
-        const credits = opts?.credits !== undefined ? Number(opts.credits) : (kind === 'video' ? row.total_credits : 1);
-        const estUsd = opts?.estimatedUsd !== undefined ? Number(opts.estimatedUsd) : (kind === 'video' ? row.estimated_usd : 0.04);
-        gen = {
-          generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
-          kind,
-          status: 'in_progress',
-          dry_run: false,
-          live: true,
-          model_or_endpoint: kind === 'video' ? 'bytedance/seedance-2.5/reference-to-video' : 'marketing-studio/image/flare',
-          provider_job_id: providerJobId,
-          request_id: requestId,
-          status_url: `https://api.higgsfield.ai/requests/${encodeURIComponent(providerJobId)}/status`,
-          credits_spent: credits,
-          estimated_usd: estUsd,
-          spend_recorded: false,
-          aspect_ratio: opts?.aspectRatio || (kind === 'comic_page' ? '2:3' : '16:9'),
-          resolution: resKey,
-          mimeType: kind === 'video' ? 'video/mp4' : 'image/png',
-          created_at: nowIso(),
-        };
-        proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
-        await saveProject(proj);
-      }
       if (!gen) {
         throw Object.assign(new Error('Generation job not found.'), { status: 404 });
       }
       if (gen.status === 'completed' && gen.assetId) {
-        return { done: true, result: { status: 'completed', generation: gen, spend: proj.spend } };
+        return { done: true, result: { status: 'completed', generation: gen } };
       }
-      if (gen.status === 'failed') {
-        return { done: true, result: { status: 'failed', generation: gen, spend: proj.spend } };
+      if (gen.error_code === 'higgsfield_request_changed'
+        || gen.status === 'failed'
+        || !gen.provider_job_id && gen.connection_provider === 'higgsfield_connector') {
+        return { done: true, result: { status: gen.status, generation: gen } };
       }
       return {
         done: false,
         generationId: gen.generation_id,
         providerJobId: gen.provider_job_id,
-        requestId: gen.request_id,
+        requestId: gen.provider_request_id ?? gen.request_id,
         genSnapshot: { ...gen },
-        spend: proj.spend,
       };
     });
 
@@ -2791,328 +2409,139 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     do {
       polled = await hfPort.pollJob({
         ownerAuthId: ownerUuid,
-        connection: { provider: 'higgsfield_api_key' },
+        connection: { provider: prep.genSnapshot.connection_provider ?? 'higgsfield_api_key' },
         providerJobId: prep.providerJobId,
         requestId: prep.requestId,
       });
-      if (polled?.terminal || maxWaitMs === 0) break;
+      if (polled?.terminal || maxWaitMs === 0 || !prep.providerJobId) break;
       await new Promise((r) => setTimeout(r, pollIntervalMs));
     } while (Date.now() - startedAt < maxWaitMs);
-
-    if (!polled?.terminal) {
-      return { status: 'in_progress', generation: prep.genSnapshot, spend: prep.spend };
-    }
 
     return withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
       const targetGen = proj.production.generations.find((g) => g.generation_id === prep.generationId);
       if (!targetGen) throw Object.assign(new Error('Generation job disappeared'), { status: 404 });
-      return finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort);
+      if (polled?.providerJobId && !targetGen.provider_job_id) {
+        targetGen.provider_job_id = polled.providerJobId;
+        targetGen.status = 'in_progress';
+        await saveProject(proj);
+      }
+      if (!polled?.terminal) {
+        const status = targetGen.provider_job_id ? 'in_progress' : 'needs_check';
+        return { status, generation: targetGen };
+      }
+      return finalizeHiggsfieldJobLocked(proj, projectId, targetGen, polled, hfPort, userId);
     });
   }
 
   async function dispatchGeneration(projectId, opts = {}, userId = 'local_dev_user') {
-    const kind = opts?.kind || 'image';
-    const approvalToken = opts?.approvalToken ?? null;
-    const requestedModelId = opts?.modelId ? String(opts.modelId) : null;
-    const hasCustomFactory = typeof higgsfieldPortFactory === 'function';
-    const hfKeyConnected = hasCustomFactory || (await hasConnectedProvider(userId, 'higgsfield_api_key'));
-    const hfConnectorConnected = await hasConnectedProvider(userId, 'higgsfield_connector');
-    const isDryRun =
-      opts?.dryRun !== undefined
-        ? Boolean(opts.dryRun)
-        : opts?.live === true
-          ? false
-          : !(hfKeyConnected || hfConnectorConnected);
-
-    const adapters = await loadSiblingAdapters();
-
-    if (!isDryRun && !opts?.simulateOnly && (opts?.providerJobId || opts?.requestId)) {
-      const existingCheck = await withProjectLock(projectId, async () => {
-        const p = await loadProject(projectId);
-        return p?.production?.generations?.find(
-          (g) =>
-            (opts.providerJobId && g.provider_job_id === opts.providerJobId) ||
-            (opts.requestId && g.request_id === opts.requestId),
-        ) || null;
-      });
-      if (existingCheck) {
-        return pollGenerationJob(projectId, { generationId: existingCheck.generation_id, waitMs: opts.waitMs ?? opts.maxPollMs }, userId);
-      }
+    if(mediaExecution)return dispatchOwnedGeneration(projectId,opts,userId);
+    const kind = opts.kind ?? 'image';
+    if (!['image', 'video', 'storyboard', 'comic_page'].includes(kind)) {
+      throw Object.assign(new Error('unsupported_generation_kind'), { status: 422 });
     }
-
-    const prep = await withProjectLock(projectId, async () => {
+    const adapters = await loadSiblingAdapters();
+    if (!adapters.mediaShot?.materializeShotRequest) {
+      throw Object.assign(new Error('media_transport_unavailable'), { status: 503 });
+    }
+    if (!opts.dryRun && !opts.simulateOnly && (!mediaAssets || !mediaContext)) throw Object.assign(new Error('media_owner_unavailable'), { status: 503 });
+    const requestId = opts.requestId || `req_${crypto.randomUUID()}`;
+    const result = await withProjectLock(projectId, async () => {
       const proj = await loadProject(projectId);
       if (!proj) throw Object.assign(new Error('not_found'), { status: 404 });
-
-      if (kind === 'video' || kind === 'storyboard') {
-        if (!proj.spatial.checkReport?.passed || !proj.spatial.assets.locationGrid) {
-          throw Object.assign(new Error('missing_spatial_previs_grounding'), { status: 422, code: 'missing_spatial_previs_grounding' });
+      const existing = proj.production.generations.find((job) => job.request_id === requestId);
+      if (existing) {
+        if (existing.kind !== kind || (opts.packetId && opts.packetId !== existing.packet_id)) {
+          throw Object.assign(new Error('request_payload_conflict'), { status: 409 });
         }
-        if (kind === 'video' && !proj.spatial.assets.previsVideo) {
-          throw Object.assign(new Error('missing_spatial_previs_grounding'), { status: 422, code: 'missing_spatial_previs_grounding' });
-        }
+        return { status: existing.status, generation: existing };
       }
-
+      const packet = opts.packetId
+        ? proj.production.shot_packets.find((candidate) => candidate.packet_id === opts.packetId)
+        : proj.production.shot_packets[0];
+      const manifest = packet?.dispatch_manifest;
+      if (!manifest || packet.spatial_revision !== proj.spatial.revision
+        || packet.story_revision !== (proj.story.revision ?? null)) {
+        throw Object.assign(new Error('current_shot_manifest_required'), { status: 422 });
+      }
+      const request = manifest[kind === 'video' ? 'video' : 'image'];
+      if (!request || (opts.modelId && opts.modelId !== request.modelId)) {
+        throw Object.assign(new Error('pinned_model_required'), { status: 422 });
+      }
       if (kind === 'video') {
-        const gateOk = proj.production.video_gate.approved && (!approvalToken || approvalToken === proj.production.video_gate.approval_token);
-        if (!gateOk) {
-          throw Object.assign(
-            new Error('One Human Gate Video Quality approval is required before video dispatch.'),
-            { status: 422, code: 'video_quality_gate_required' },
-          );
+        const gate = proj.production.video_gate;
+        if (!gate.approved || opts.approvalToken !== gate.approval_token
+          || gate.resolution !== request.payload.resolution
+          || gate.duration_seconds !== request.payload.duration) {
+          throw Object.assign(new Error('video_quality_gate_required'), { status: 422 });
         }
       }
-
-      if ((requestedModelId === 'nano_banana_2_1' || requestedModelId === 'text2speech_v2') && !hfConnectorConnected) {
-        throw Object.assign(
-          new Error('Connect Higgsfield OAuth Connector in Connections & Keys for Nano Banana 2.1 / text2speech_v2, or use marketing-studio/image/flare or Seedance 2.5 via API key'),
-          { status: 422, code: 'model_requires_higgsfield_connector' },
-        );
+      if (opts.dryRun || opts.simulateOnly) return { status: 'prepared', request, timing: manifest.timing };
+      const useApi = kind === 'video' && (opts.connectionProvider === 'higgsfield_api_key'
+        || !opts.connectionProvider && await hasConnectedProvider(userId, 'higgsfield_api_key'));
+      const provider = useApi ? 'higgsfield_api_key' : 'higgsfield_connector';
+      if (!higgsfieldPortFactory && !await hasConnectedProvider(userId, provider)) {
+        throw Object.assign(new Error('pinned_higgsfield_route_unavailable'), { status: 422 });
       }
-
-      const table = buildVideoQualityTable(proj.production.video_gate.duration_seconds, proj.production.video_gate.resolution);
-      const selectedRow = table.find((r) => r.selected) || table[1];
-      const credits = kind === 'video' ? selectedRow.total_credits : 1;
-      const defaultUsd = kind === 'video' ? selectedRow.estimated_usd : 0.04;
-      const estUsd = opts?.simulatedCostUsd !== undefined ? Number(opts.simulatedCostUsd) : defaultUsd;
-
-      if (!isDryRun && proj.spend.spent_usd + estUsd > USD_CAP + 1e-9) {
-        throw Object.assign(new Error('budget_cap_exceeded'), { status: 402, code: 'budget_cap_exceeded' });
+      const hfPort = makeHiggsfieldPortForUser(adapters, userId, projectId);
+      const ownerAuthId = toDeterministicUuid(userId);
+      const connection = { provider };
+      const bytesByAsset = new Map();
+      for (const ref of request.references) {
+        const asset = await readAsset(projectId, ref.assetId, userId);
+        if (!asset) throw Object.assign(new Error('shot_reference_unavailable'), { status: 422 });
+        const sha256 = crypto.createHash('sha256').update(asset.bytes).digest('hex');
+        if (sha256 !== ref.derivativeSha256) {
+          throw Object.assign(new Error('shot_reference_digest_mismatch'), { status: 422 });
+        }
+        bytesByAsset.set(ref.assetId, { ...asset, sha256 });
       }
-
-      if (!isDryRun && !opts?.simulateOnly) {
-        if (!hfKeyConnected && !hfConnectorConnected) {
-          throw Object.assign(new Error('Connect Higgsfield API Key in Connections & Keys before live generation.'), {
-            status: 403,
-            code: 'byo_secret_missing',
-          });
-        }
-        const ownerUuid = toDeterministicUuid(userId);
-        const hfPort = makeHiggsfieldPortForUser(adapters, userId);
-
-        const latestPacket = proj.production.shot_packets[0] || null;
-        const tp = proj.story.timePoints[0] || {};
-        const locName = proj.story.locations[0]?.name || proj.story.scenes[0]?.title || 'Scene set';
-        const charName = proj.story.characters[0]?.name || 'lead character';
-        const uploadedImageUrls = [];
-        const uploadedRefs = {};
-
-        if (proj.spatial.assets.locationGrid?.assetId) {
-          const locAsset = await readAsset(projectId, proj.spatial.assets.locationGrid.assetId);
-          if (locAsset?.bytes) {
-            const up = await hfPort.uploadMedia({
-              ownerAuthId: ownerUuid,
-              connection: { provider: 'higgsfield_api_key' },
-              bytes: locAsset.bytes,
-              contentType: 'image/png',
-            });
-            uploadedImageUrls.push(up.public_url);
-            uploadedRefs.location_grid_url = up.public_url;
-          }
-        }
-        if (proj.references.entity_stamps?.[0]?.assetId) {
-          const charAsset = await readAsset(projectId, proj.references.entity_stamps[0].assetId);
-          if (charAsset?.bytes) {
-            const up = await hfPort.uploadMedia({
-              ownerAuthId: ownerUuid,
-              connection: { provider: 'higgsfield_api_key' },
-              bytes: charAsset.bytes,
-              contentType: 'image/png',
-            });
-            uploadedImageUrls.push(up.public_url);
-            uploadedRefs.character_sheet_url = up.public_url;
-          }
-        }
-        if (proj.references.style_collage?.assetId) {
-          const styleAsset = await readAsset(projectId, proj.references.style_collage.assetId);
-          if (styleAsset?.bytes) {
-            const up = await hfPort.uploadMedia({
-              ownerAuthId: ownerUuid,
-              connection: { provider: 'higgsfield_api_key' },
-              bytes: styleAsset.bytes,
-              contentType: 'image/png',
-            });
-            uploadedImageUrls.push(up.public_url);
-            uploadedRefs.style_collage_url = up.public_url;
-          }
-        }
-        if (proj.spatial.assets.blockingStill?.assetId && (kind === 'storyboard' || kind === 'image')) {
-          const blockAsset = await readAsset(projectId, proj.spatial.assets.blockingStill.assetId);
-          if (blockAsset?.bytes) {
-            const up = await hfPort.uploadMedia({
-              ownerAuthId: ownerUuid,
-              connection: { provider: 'higgsfield_api_key' },
-              bytes: blockAsset.bytes,
-              contentType: 'image/png',
-            });
-            uploadedImageUrls.push(up.public_url);
-            uploadedRefs.blocking_still_url = up.public_url;
-          }
-        }
-
-        let previsVideoUrl = null;
-        if (kind === 'video' && proj.spatial.assets.previsVideo?.assetId) {
-          const prevAsset = await readAsset(projectId, proj.spatial.assets.previsVideo.assetId);
-          if (prevAsset?.bytes) {
-            const upVid = await hfPort.uploadMedia({
-              ownerAuthId: ownerUuid,
-              connection: { provider: 'higgsfield_api_key' },
-              bytes: prevAsset.bytes,
-              contentType: 'video/mp4',
-            });
-            previsVideoUrl = upVid.public_url;
-            uploadedRefs.previs_video_url = previsVideoUrl;
-          }
-        }
-
-        const requestId = opts?.requestId || `req_${kind}_${crypto.randomUUID().slice(0, 12)}`;
-        const aspectRatio = opts?.aspectRatio || (kind === 'comic_page' ? '2:3' : '16:9');
-        const promptText = String(
-          opts?.prompt ||
-            opts?.shotPrompt ||
-            latestPacket?.assembled_prompt ||
-            [
-              `1. Camera: Eye-level 35mm cinematic framing matching @image1 spatial layout in ${locName}.`,
-              `2. Composition: ${locName} anchoring ${charName}.`,
-              `3. Action: ${tp.action_summary || `${charName} holds steady in scene light.`}`,
-              VERBATIM_LOCATION_REF_PROMPT,
-              VERBATIM_PERFORMANCE_DECOUPLING,
-            ].join('\n'),
-        )
-          .trim()
-          .slice(0, 1950);
-
-        let sub;
-        let usedEndpointOrModel;
-        if (kind === 'video') {
-          usedEndpointOrModel = 'bytedance/seedance-2.5/reference-to-video';
-          sub = await hfPort.submitJob({
-            ownerAuthId: ownerUuid,
-            connection: { provider: 'higgsfield_api_key' },
-            requestId,
-            modelId: 'seedance_2_5',
-            kind: 'video',
-            payload: {
-              prompt: promptText,
-              duration: Math.min(8, Math.max(4, Math.round(Number(proj.production.video_gate.duration_seconds) || 4))),
-              resolution: proj.production.video_gate.resolution || '480p',
-              aspect_ratio: aspectRatio,
-              bitrate_mode: 'standard',
-              generate_audio: true,
-              image_references: uploadedImageUrls.slice(0, 8),
-              video_references: previsVideoUrl ? [previsVideoUrl] : [],
-            },
-          });
-        } else {
-          usedEndpointOrModel = opts?.endpoint || 'marketing-studio/image/flare';
-          sub = await hfPort.submitRestDiagnosticImage({
-            ownerAuthId: ownerUuid,
-            connection: { provider: 'higgsfield_api_key' },
-            requestId,
-            endpoint: usedEndpointOrModel,
-            body: {
-              prompt: promptText,
-              resolution: opts?.resolution || '1k',
-              aspect_ratio: aspectRatio,
-              quality: opts?.quality || 'low',
-              image_urls: uploadedImageUrls.slice(0, 8),
-            },
-          });
-        }
-
-        if (sub.status !== 'submitted' || !sub.providerJobId) {
-          throw Object.assign(
-            new Error(`Higgsfield submit did not succeed (${sub.code || sub.uncertaintyReason || sub.status}): ${sub.detail || ''}`),
-            {
-              status: sub.status === 'auth_failed' ? 401 : 422,
-              code: sub.code || sub.uncertaintyReason || 'higgsfield_submit_failed',
-            },
-          );
-        }
-
-        // Persist submitted/in_progress job BEFORE polling so slow Seedance jobs are NEVER lost or double-charged!
-        const pendingGen = {
-          generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
-          kind,
-          status: 'in_progress',
-          dry_run: false,
-          live: true,
-          model_or_endpoint: usedEndpointOrModel,
-          provider_job_id: sub.providerJobId,
-          request_id: requestId,
-          status_url: `https://api.higgsfield.ai/requests/${encodeURIComponent(sub.providerJobId)}/status`,
-          credits_spent: credits,
-          estimated_usd: estUsd,
-          spend_recorded: false,
-          aspect_ratio: aspectRatio,
-          resolution: proj.production.video_gate.resolution || '480p',
-          uploaded_refs: uploadedRefs,
-          prompt_excerpt: promptText.slice(0, 200),
-          mimeType: kind === 'video' ? 'video/mp4' : 'image/png',
-          created_at: nowIso(),
-        };
-        proj.production.generations = [pendingGen, ...proj.production.generations.slice(0, 29)];
-        pushActivity(proj, 'production', `Submitted live Higgsfield ${kind} job ${sub.providerJobId} (${usedEndpointOrModel}).`);
-        await saveProject(proj);
-
-        return {
-          mode: 'live_async_poll',
-          generation: { ...pendingGen },
-          spend: proj.spend,
-        };
-      }
-
-      const png = await renderSvgToPng({
-        width: 720,
-        height: kind === 'storyboard' || kind === 'comic_page' ? 1080 : 405,
-        background: '#131b31',
-        svgInner: `
-          <rect x="24" y="24" width="672" height="${kind === 'storyboard' || kind === 'comic_page' ? 1032 : 357}" rx="12" fill="#1b2645" stroke="#8df0ff" stroke-width="2"/>
-          <text x="360" y="90" text-anchor="middle" fill="#f4f6fa" font-size="22" font-weight="bold" font-family="Arial">${xmlSafe(proj.name)} · ${xmlSafe(kind.toUpperCase())} PREVIEW</text>
-          <text x="360" y="140" text-anchor="middle" fill="#b9c6ff" font-size="14" font-family="Arial">Local $0 Preview Artifact (BYO Gate Ready)</text>
-        `,
+      const materialized = await adapters.mediaShot.materializeShotRequest(request, async (ref) => {
+        const asset = bytesByAsset.get(ref.assetId);
+        const upload = await hfPort.uploadMedia({ ownerAuthId, connection, bytes: asset.bytes, contentType: asset.contentType });
+        return { value: upload.mediaId ?? upload.public_url, sha256: asset.sha256 };
       });
-      const saved = await saveAsset(projectId, `gen_${kind}_${Date.now()}.png`, png);
-      const gen = {
+      if (typeof hfPort.prepareJob !== 'function') throw Object.assign(new Error('media_provider_preparation_unavailable'), { status: 503 });
+      const preparedRequest = hfPort.prepareJob({ connection, ...materialized });
+      const job = {
         generation_id: 'gen_' + crypto.randomUUID().slice(0, 10),
+        request_id: requestId,
+        provider_request_id: providerRequestKey(ownerAuthId, projectId, requestId),
+        packet_id: packet.packet_id,
+        prepared_request: preparedRequest,
+        input_fingerprint_sha256: crypto.createHash('sha256').update(adapters.contracts.canonicalizeJcs({
+          request: preparedRequest,
+          references: request.references.map(({ ordinal, assetId, derivativeSha256 }) => ({ ordinal, assetId, derivativeSha256 })),
+          storyRevision: packet.story_revision, spatialRevision: packet.spatial_revision,
+        })).digest('hex'),
+        model_or_endpoint: request.modelId,
+        connection_provider: provider,
+        status: 'submit_pending',
         kind,
-        status: 'completed',
-        dry_run: Boolean(isDryRun),
-        estimated_usd: isDryRun ? 0 : estUsd,
-        mimeType: 'image/png',
+        dry_run: false,
+        live: true,
+        timing: manifest.timing,
+        aspect_ratio: materialized.payload.aspect_ratio,
+        resolution: materialized.payload.resolution,
+        mimeType: kind === 'video' ? 'video/mp4' : 'image/png',
         created_at: nowIso(),
-        ...saved,
       };
-      proj.production.generations = [gen, ...proj.production.generations.slice(0, 29)];
-      if (!isDryRun) {
-        appendSpendEntry(proj, {
-          provider: 'higgsfield',
-          usd: estUsd,
-          credits,
-          operation: `simulated_${kind}`,
-          dryRun: false,
-        });
-      }
-      pushActivity(proj, 'production', `Generated ${kind} (${isDryRun ? '$0 local preview' : '$' + estUsd.toFixed(2)}).`);
+      proj.production.generations.unshift(job);
       await saveProject(proj);
-      return { mode: 'dry_or_sim', result: { status: 'completed', generation: gen, spend: proj.spend } };
+      const submission = await hfPort.submitJob({
+        ownerAuthId, connection, requestId: job.provider_request_id, ...materialized,
+        expectedRequestDigestSha256: job.prepared_request.requestDigestSha256,
+      });
+      job.status = submission.status === 'submitted' && submission.providerJobId ? 'in_progress'
+        : (submission.status === 'dispatch_uncertain' || submission.providerJobId) ? 'needs_check' : 'failed';
+      job.provider_job_id = submission.providerJobId ?? null;
+      job.effect_permit_id = submission.permitId ?? null;
+      job.error_code = submission.code ?? submission.uncertaintyReason ?? null;
+      await saveProject(proj);
+      return { status: job.status, generation: job };
     });
-
-    if (prep.mode !== 'live_async_poll') return prep.result;
-    if (opts?.async === true) {
-      return { status: 'in_progress', generation: prep.generation, spend: prep.spend };
-    }
-    const defaultWaitMs = kind === 'video' ? 600_000 : 120_000;
-    const waitMs = opts?.waitMs !== undefined || opts?.maxPollMs !== undefined
-      ? Math.min(600_000, Math.max(0, Number(opts.waitMs ?? opts.maxPollMs) || 0))
-      : defaultWaitMs;
-    return pollGenerationJob(
-      projectId,
-      { generationId: prep.generation.generation_id, waitMs, pollIntervalMs: opts?.pollIntervalMs },
-      userId,
-    );
+    return result;
   }
 
   async function ensureInitialComicPage(proj) {
@@ -3236,48 +2665,24 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       const audioAssetId = opts?.audio_asset_id || tp?.audio_anchor_asset_id || page.audio_segments?.[0]?.audio_asset_id || null;
       const audioAsset = audioAssetId && audioAssetId !== 'tts_default' ? await readAsset(projectId, audioAssetId) : null;
 
-      let dur = Math.max(2, Number(page.duration_seconds) || Number(tp?.duration_seconds) || 4);
+      if (!audioAsset?.path || tp?.duration_source !== 'measured_audio') {
+        throw Object.assign(new Error('measured_dialogue_audio_required'), { status: 422 });
+      }
+      const duration = await probeMediaDurationSeconds(audioAsset.path);
       const mp4Name = `flipbook_${Date.now()}.mp4`;
       const mp4Path = path.join(assetsDir, sanitizeId(projectId), mp4Name);
-
-      if (audioAsset?.path) {
-        dur = await probeMediaDurationSeconds(audioAsset.path, dur);
-        await runFfmpeg([
-          '-y',
-          '-loop', '1',
-          '-i', pageAsset.path,
-          '-i', audioAsset.path,
-          '-map', '0:v:0',
-          '-map', '1:a:0',
-          '-t', dur.toFixed(2),
-          '-vf', 'scale=720:1080:force_original_aspect_ratio=decrease,pad=720:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
-          '-c:v', 'libx264',
-          '-c:a', 'aac',
-          '-shortest',
-          '-movflags', '+faststart',
-          mp4Path,
-        ]);
-      } else {
-        await runFfmpeg([
-          '-y',
-          '-loop', '1',
-          '-i', pageAsset.path,
-          '-f', 'lavfi',
-          '-i', `sine=frequency=293:duration=${dur.toFixed(2)}`,
-          '-filter:a', 'volume=0.05',
-          '-t', dur.toFixed(2),
-          '-vf', 'scale=720:1080,format=yuv420p',
-          '-c:v', 'libx264',
-          '-c:a', 'aac',
-          '-shortest',
-          '-movflags', '+faststart',
-          mp4Path,
-        ]);
-      }
+      await runFfmpeg([
+        '-y',
+        '-loop', '1', '-i', pageAsset.path,
+        '-i', audioAsset.path,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-t', duration.toFixed(3),
+        '-vf', 'scale=720:1080:force_original_aspect_ratio=decrease,pad=720:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
+        '-c:v', 'libx264', '-c:a', 'aac', '-shortest',
+        '-movflags', '+faststart', mp4Path,
+      ]);
       const mp4Buf = await fsp.readFile(mp4Path);
-      const anchorSource =
-        tp?.anchor_source ||
-        (tp?.timeAnchorMode === 'supplied_audio' ? 'supplied_audio' : audioAsset ? 'audio_first_tts' : 'fallback_sine');
+      const anchorSource = tp.anchor_source;
       const flipbook = {
         contract: 'media.comic_flipbook/1',
         flipbook_id: 'fb_' + crypto.randomUUID().slice(0, 10),
@@ -3286,11 +2691,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         presentation_plan_revision: 1,
         timeAnchorMode: tp?.timeAnchorMode || 'audio_first_tts',
         anchor_source: anchorSource,
-        audio_anchor_asset_id: audioAsset ? audioAsset.assetId : null,
+        audio_anchor_asset_id: audioAssetId,
         audio_timing_note: VERBATIM_SUPPLY_VOCAL_NOTE,
         audio_timing_instruction: VERBATIM_AUDIO_MASTER_TIMING,
         aspect_ratio: '2:3',
-        total_duration_seconds: dur,
+        total_duration_seconds: duration,
         pages: [page],
         export_formats: ['mp4', 'interactive_flipbook'],
         output_asset_id: mp4Name,
@@ -3298,7 +2703,7 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
         bytes: mp4Buf.length,
       };
       proj.production.flipbook = flipbook;
-      pushActivity(proj, 'production', `Assembled voiced comic flipbook MP4 (${dur}s, anchor=${anchorSource}, ${(mp4Buf.length / 1024).toFixed(1)} KB).`);
+      pushActivity(proj, 'production', `Assembled voiced comic flipbook MP4 (${duration}s, anchor=${anchorSource}, ${(mp4Buf.length / 1024).toFixed(1)} KB).`);
       await saveProject(proj);
       return flipbook;
     });
@@ -3308,10 +2713,6 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     const proj = await withProjectLock(projectId, async () => {
       const p = await loadProject(projectId);
       if (!p) return null;
-      if (p.production.comic_pages.length === 0) {
-        await ensureInitialComicPage(p);
-        await saveProject(p);
-      }
       return p;
     });
     if (!proj) return null;
@@ -3342,13 +2743,17 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
       name: proj.name,
       outputs: proj.outputs,
       queue: buildGuidedHarness(proj),
-      spend: proj.spend,
       connected_providers: connectedProviders,
       story: {
         source_name: proj.story.source_name,
         source_format: proj.story.source_format,
         word_count: proj.story.word_count,
         comprehended_at: proj.story.comprehended_at,
+        proposal: proj.story.comprehension_proposal ? {
+          proposalId: proj.story.comprehension_proposal.proposalId,
+          status: proj.story.comprehension_proposal.status,
+          coverage: proj.story.comprehension_proposal.coverage ?? null,
+        } : null,
         scenes: proj.story.scenes,
         characters: proj.story.characters,
         locations: proj.story.locations,
@@ -3389,8 +2794,6 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     ];
     const passedCount = checks.filter((c) => c.passed).length;
     const completionPct = Math.round((passedCount / checks.length) * 100);
-    const qualityScore = proj.spatial.checkReport?.rendered?.subjectInFramePct ?? (passedCount > 0 ? 80 : 0);
-    const accuracyScore = proj.cards.alerts.length === 0 && proj.story.timePoints.length > 0 ? 96 : 60;
 
     const deliverables = [];
     if (proj.spatial.assets.locationGrid) {
@@ -3422,52 +2825,18 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     return {
       project_id: proj.project_id,
       scorecard: {
-        quality_score: qualityScore,
-        accuracy_score: accuracyScore,
+        quality_score: null,
+        accuracy_score: null,
+        measured_review_status: 'not_run',
         completion_score: completionPct,
         passed_checks: passedCount,
         total_checks: checks.length,
         checks,
       },
       deliverables,
-      spend_receipt: {
-        usd_cap: proj.spend.usd_cap,
-        spent_usd: proj.spend.spent_usd,
-        remaining_usd: proj.spend.remaining_usd,
-        by_provider: proj.spend.by_provider,
-        credits_by_provider: proj.spend.credits_by_provider || { higgsfield: 0 },
-        entry_count: proj.spend.entries.length,
-        redacted: true,
-      },
     };
   }
 
-  function buildGraphSnapshot(proj) {
-    const nodes = [
-      ...(proj.story.characters || []).map((c) => ({ id: c.entityId, type: 'L4.CAST', label: c.name })),
-      ...(proj.story.locations || []).map((l) => ({ id: l.entityId, type: 'L3.LOCATION', label: l.name })),
-      ...(proj.story.props || []).map((p) => ({ id: p.entityId, type: 'L4.PROP', label: p.name })),
-    ];
-    const timepoints = (proj.story.timePoints || []).map((t, i) => ({
-      id: t.tp_id,
-      index: i,
-      label: t.label || t.tp_id,
-      start: i * 5,
-      end: (i + 1) * 5,
-    }));
-    const edges = [];
-    for (const tp of timepoints) {
-      for (const n of nodes.slice(0, 3)) {
-        edges.push({ source: n.id, target: tp.id, kind: 'time_point' });
-      }
-    }
-    return {
-      project: { id: proj.project_id, name: proj.name },
-      timepoints,
-      nodes,
-      edges,
-    };
-  }
 
   return {
     listProjects,
@@ -3480,10 +2849,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     removeConnection,
     verifyConnection,
     withResolvedSecret,
-    recordSpend,
     intakeStory,
     comprehendStory,
+    adoptStoryProposal,
     patchTimePoint,
+    listHiggsfieldVoices,
     generateAudioFirst,
     uploadSuppliedAudio,
     synthesizeStarterCards,
@@ -3499,10 +2869,11 @@ export function createV2CompositionStore({ dataDir, pgSql = null, env = process.
     compileShotPacket,
     dispatchGeneration,
     pollGenerationJob,
+    readGenerationJob,
     applyComicBalloonPatch,
     buildVoicedFlipbook,
     buildOverviewPayload,
     buildDeliveryScorecard,
-    buildGraphSnapshot,
+    buildGraphSnapshot: buildStoryGraph,
   };
 }

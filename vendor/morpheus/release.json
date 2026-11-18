@@ -1,0 +1,38 @@
+[
+  {
+    "name": "@morpheus/contracts",
+    "version": "1.0.0",
+    "file": "morpheus-contracts-1.0.0-063eeb5705c91bb8.tgz",
+    "sha256": "063eeb5705c91bb8d73772039ba579e1025bfc954cbda390a5b9eb1a737f423d"
+  },
+  {
+    "name": "@morpheus/skills",
+    "version": "1.0.2",
+    "file": "morpheus-skills-1.0.2-4ef7117f8767a745.tgz",
+    "sha256": "4ef7117f8767a74516e338bc5784bdd55529ee9a70c081a16dd0b631e98c81b0"
+  },
+  {
+    "name": "@morpheus/runtime",
+    "version": "1.0.0",
+    "file": "morpheus-runtime-1.0.0-d1985c1eb67cf0f5.tgz",
+    "sha256": "d1985c1eb67cf0f536485a8d0dc56fe12cca050cfa9d6caa5cd73ce8d9a8e653"
+  },
+  {
+    "name": "@morpheus/media",
+    "version": "2.0.0",
+    "file": "morpheus-media-2.0.0-fb3ef76b4f57bfcd.tgz",
+    "sha256": "fb3ef76b4f57bfcd2d07200d14d95760e41c2e5ce71a4eb5d71354408bd7505a"
+  },
+  {
+    "name": "@storyatom/story-atom",
+    "version": "0.1.0",
+    "file": "storyatom-story-atom-0.1.0-1d1f2a547d7b8e35.tgz",
+    "sha256": "1d1f2a547d7b8e3570d32f26fa6a6843a4efa5172704d0d030ada2070a01ce88"
+  },
+  {
+    "name": "@spatiallang/engine",
+    "version": "0.2.2",
+    "file": "spatiallang-engine-0.2.2-c6827d2521cbfdb6.tgz",
+    "sha256": "c6827d2521cbfdb6a5b71998953f5afc856f317f2206a652f932e217836c5c3c"
+  }
+]

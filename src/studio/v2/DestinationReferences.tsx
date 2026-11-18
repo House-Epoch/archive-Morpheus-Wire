@@ -48,7 +48,7 @@ export function DestinationReferences({
       style={{ display: 'grid', gap: 12, padding: '0 12px 12px', minWidth: 0 }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <h3 style={{ margin: 0, color: '#f4f6fa' }}>References, Style Collage &amp; Orthogonal Cards</h3>
+        <h3 style={{ margin: 0, color: '#f4f6fa' }}>References</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -66,7 +66,7 @@ export function DestinationReferences({
             disabled={busyAction === 'validate-cards'}
             onClick={() => void onValidateCards(cards).catch((e) => setErrMsg(e instanceof Error ? e.message : 'Validation failed'))}
           >
-            Validate Orthogonal Cards
+            Check cards
           </button>
         </div>
       </div>
@@ -112,7 +112,7 @@ export function DestinationReferences({
           style={{ padding: 10, borderRadius: 10, background: '#0f1529', border: '1px solid rgba(155,170,255,0.24)', display: 'grid', gap: 8 }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ color: '#f4f6fa' }}>Location Reference (@image1)</strong>
+            <strong style={{ color: '#f4f6fa' }}>Location reference</strong>
             <span style={{ fontSize: 11, fontWeight: 700, color: '#b5f1d1' }}>Actor-Free</span>
           </div>
           {locationRef ? (
@@ -128,7 +128,7 @@ export function DestinationReferences({
               ) : null}
             </>
           ) : (
-            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>Render Location Grid in Scenes to populate @image1.</p>
+            <p style={{ margin: 0, fontSize: 13, color: '#b9c6ff' }}>Capture the location in Scenes first.</p>
           )}
         </div>
       </div>
@@ -138,7 +138,7 @@ export function DestinationReferences({
         data-testid="ref-exif-restamp-panel"
         style={{ padding: 12, borderRadius: 10, background: '#0f1529', border: '1px solid rgba(155,170,255,0.24)', display: 'grid', gap: 8 }}
       >
-        <strong style={{ color: '#f4f6fa' }}>Character &amp; Prop EXIF-1 / D9 Restamp</strong>
+        <strong style={{ color: '#f4f6fa' }}>Reference labels</strong>
         {entities.length ? (
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
             {entities.map((ent) => {
@@ -163,14 +163,14 @@ export function DestinationReferences({
                     </span>
                     {stamp ? (
                       <span data-testid={`ref-exif-badge-${ent.entityId}`} style={{ fontSize: 12, color: '#b5f1d1' }}>
-                        EXIF Orientation: {stamp.orientation} · Label: {stamp.label}
+                        Label: {stamp.label}
                       </span>
                     ) : null}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <input
                       type="text"
-                      aria-label={`D9 restamp label for ${ent.name}`}
+                      aria-label={`Reference label for ${ent.name}`}
                       value={draftLabel}
                       data-testid={`ref-restamp-input-${ent.entityId}`}
                       onChange={(e) => setLabelOverrides((prev) => ({ ...prev, [ent.entityId]: e.target.value }))}
@@ -183,7 +183,7 @@ export function DestinationReferences({
                       disabled={busyAction === `restamp-${ent.entityId}`}
                       onClick={() => void onExifRestamp({ entityId: ent.entityId, label: draftLabel })}
                     >
-                      {stamp ? 'D9 Restamp' : 'Stamp EXIF-1'}
+                      {stamp ? 'Update label' : 'Add label'}
                     </button>
                   </div>
                   {stamp?.url ? (
@@ -209,7 +209,7 @@ export function DestinationReferences({
         style={{ padding: 12, borderRadius: 10, background: '#0f1529', border: '1px solid rgba(155,170,255,0.24)', display: 'grid', gap: 8 }}
       >
         <strong style={{ color: '#f4f6fa' }}>
-          Orthogonal Cards ({cards.length}) · Conflict Alerts ({alerts.length})
+          Cards ({cards.length}) · Needs review ({alerts.length})
         </strong>
         {alerts.length > 0 ? (
           <div style={{ display: 'grid', gap: 8 }}>

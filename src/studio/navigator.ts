@@ -27,7 +27,10 @@ export type NavigatorOptions = {
   identityOf?: (id: string) => PanelIdentity | null;
   sourceLines?: (timepoints: string[]) => Promise<Record<string, string>>;
 };
+export type NavigatorMode = 'focus' | 'detailed' | 'narrative';
 export interface GraphNavigator {
+  mode: NavigatorMode;
+  setMode(mode: NavigatorMode): void;
   load(g: Graph): Promise<void>;
   sync(g: Graph): Promise<void>;
   windowRange(): [number, number];

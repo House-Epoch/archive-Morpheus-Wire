@@ -1,15 +1,24 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { instructionMarkdownBody } from './instruction-markdown.mjs';
 
 
 // The actual Studio model instructions live here. Both Studio chat and MCP export use these same values.
 
 export const PROMPT_VERSION = 'chat-14';
+export const AGENT_ENTRY_GUIDE = Object.freeze({
+  uri: '/studio-api/agent-instructions/entry',
+  source: 'studio/AGENT_ENTRY.md',
+  activeSurface: 'authenticated_runtime',
+  activeTools: '/v1/catalog/tools',
+  compatibilityPrompts: 'chat-14',
+});
+
 
 // ONE CONTRACT (Nik, D5): the production flow and the co-author guidance an outside agent reads (Story Atom skill/shared-contract.md,
 // the source) reach this chat word for word from this copy. Edit the Story Atom file and copy it here; shared-contract.test.mjs fails
 // when the two differ. Only the tool names bound to each step (STUDIO_STEP_TOOLS) differ between the surfaces.
-export const SHARED_CONTRACT = readFileSync(new URL('./shared-contract.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n').trim();
+export const SHARED_CONTRACT = instructionMarkdownBody(readFileSync(new URL('./shared-contract.md', import.meta.url), 'utf8'));
 export const STUDIO_STEP_TOOLS = 'Tools by step here: 0 build_graph, projects confirm_story, workspace; 1 fill_fields explore, cover style_ref; 2 cover; 3 wave references; 4 wave storyboards, review; 5 wave compose_board; 6 wave output; 7 workspace assemble.';
 
 // The one approval statement of the Studio chat. (The external catalog, external-agent.mjs, serves the shared contract instead.)
@@ -140,7 +149,7 @@ export function studioInstructionDocument({ tools = [], skillNames = [], studioS
   const content = ['STUDIO CONVERSATION INSTRUCTIONS', prompts.conversation, '\nSTUDIO OPENING MODE (only for opening a project)', prompts.opening,
     '\nSTUDIO FINAL REPLY MODE (only after tool work)', prompts.final_reply].join('\n\n');
   return { id: 'storyhouse.studio-agent-instructions', version: PROMPT_VERSION, source: 'studio/chat-instructions.mjs', source_commit: sourceCommit,
-    sha256: createHash('sha256').update(content).digest('hex'), content, prompts,
+    sha256: createHash('sha256').update(content).digest('hex'), content, prompts, entry_guide: AGENT_ENTRY_GUIDE,
     skill_catalog: studioSkillNames.map(name => ({ name, when: CATALOG.find(([candidate]) => candidate === name)?.[1] || 'Read the registered specialist steps before use.' })), tools,
     catalog_sha256: createHash('sha256').update(JSON.stringify(tools)).digest('hex') };
 }
@@ -155,6 +164,11 @@ export function mountStudioInstructionRoutes(app, { tools = [], skillNames = [],
   app.get('/studio-api/agent-instructions', (req, res) => {
     if (!authorized(req)) return res.status(401).json({ error: 'authorization_required' });
     res.set('Cache-Control', 'no-store').json(document());
+  });
+  app.get('/studio-api/agent-instructions/entry', (req, res) => {
+    if (!authorized(req)) return res.status(401).json({ error: 'authorization_required' });
+    const content = instructionMarkdownBody(readFileSync(new URL('./AGENT_ENTRY.md', import.meta.url), 'utf8'));
+    res.set('Cache-Control', 'no-store').json({ ...AGENT_ENTRY_GUIDE, content, sha256: createHash('sha256').update(content).digest('hex') });
   });
   app.get('/studio-api/agent-instructions/skills/:name', async (req, res) => {
     if (!authorized(req)) return res.status(401).json({ error: 'authorization_required' });

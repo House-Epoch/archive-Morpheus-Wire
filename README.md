@@ -4,6 +4,10 @@ title: README
 type: note
 ---
 
+## Current candidate
+
+Use [Operating the local Story House](LOCAL-AGENT-RUNTIME.md) for the installed Goal 9 candidate, its dependencies, and its public agent commands. The binding and wallet guidance below describes the earlier hosted implementation.
+
 > ## MANDATORY RULE: CLEAR AUTHORITY, one owner per job, never intertwined (EJ, 2026-10-26)
 > - **Story Atom (`story-atom`) owns and runs the story engine:** the graph, the source cut, the Time Graph, the name merge pre-binding, binding, every graph prompt, the build.
 > - **Morpheus Wire media (`morpheus-media`, `morpheus-media-sdk`) makes the media from that graph.** It reads Story Atom's graph and never writes the story.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { timeAnchorLabel } from './timingLabels';
 
 export type ComicBalloonPatchItem = {
   contract: 'media.comic_balloon_patch/1';
@@ -95,7 +96,7 @@ const BALLOON_TYPES: NonNullable<ComicBalloonPatchItem['balloon_type']>[] = [
 ];
 
 /**
- * Interactive Animated Voiced Comic Flipbook player (`media.comic_flipbook/1`)
+ * Interactive Voiced flipbook player (`media.comic_flipbook/1`)
  * paired with Graphical Comic Correction balloon overlay editor (`media.comic_balloon_patch/1`).
  * Edits dialogue balloons cleanly in place without regenerating artwork.
  */
@@ -268,7 +269,7 @@ export function ComicFlipbookPlayer({
   if (!flipbook || !pages.length || !currentPage) {
     return (
       <section className="st-approve" data-testid="flipbook-player">
-        <strong>Animated Voiced Comic Flipbook</strong>
+        <strong>Voiced flipbook</strong>
         <p className="splash-hint">No flipbook pages</p>
       </section>
     );
@@ -277,15 +278,15 @@ export function ComicFlipbookPlayer({
   return (
     <section
       className="st-approve"
-      aria-label="Animated Voiced Comic Flipbook Player"
+      aria-label="Voiced flipbook Player"
       data-testid="flipbook-player"
       style={{ display: 'grid', gap: 12, padding: 12, borderRadius: 10 }}
     >
       <div className="st-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div>
-          <strong>Animated Voiced Comic Flipbook</strong>
+          <strong>Voiced flipbook</strong>
           <div style={{ fontSize: 12, opacity: 0.8 }}>
-            Page {pageIdx + 1} of {pages.length} · Anchor: {flipbook.timeAnchorMode} · Total {flipbook.total_duration_seconds}s
+            Page {pageIdx + 1} of {pages.length} · {timeAnchorLabel(flipbook.timeAnchorMode)} · Total {flipbook.total_duration_seconds}s
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { TimeAnchorControls, type PatchTimePointPayload, type TimePointAnchorItem } from './TimeAnchorControls';
+import { TimeAnchorControls, type VoiceSelection, type PatchTimePointPayload, type TimePointAnchorItem } from './TimeAnchorControls';
 import { ComicFlipbookPlayer, type ComicBalloonPatchItem, type ComicFlipbookData } from './ComicFlipbookPlayer';
 import type { ShotPacketV2, SpatialStateV2, VideoQualityRow } from './v2Api';
 
@@ -35,7 +35,8 @@ type Props = {
   busyAction: string | null;
   onSelectTp: (tpId: string) => void;
   onPatchTimePoint: (cmd: PatchTimePointPayload) => Promise<void>;
-  onGenerateAudioFirst?: (tpId: string) => Promise<void>;
+  onGenerateAudioFirst?: (tpId: string, voice: VoiceSelection) => Promise<void>;
+  onLoadVoices?: (cursor?: string) => Promise<{ voices: VoiceSelection[]; next_cursor?: string | null }>;
   onApproveVideoGate: (payload: { resolution: '480p' | '720p' | '1080p'; duration_seconds: number }) => Promise<void>;
   onCompileShot: (payload: { medium: string; tpId?: string; continuityMode: string }) => Promise<void>;
   onDispatchGenerate: (payload: { kind: 'image' | 'storyboard' | 'video' | 'comic_page'; dryRun: boolean; live?: boolean; async?: boolean; approvalToken?: string | null }) => Promise<void>;
@@ -61,6 +62,7 @@ export function DestinationProduction({
   onSelectTp,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onLoadVoices,
   onApproveVideoGate,
   onCompileShot,
   onDispatchGenerate,
@@ -138,10 +140,10 @@ export function DestinationProduction({
       >
         <div>
           <strong style={{ color: gate3dLocked ? '#ff9f9f' : '#b5f1d1' }}>
-            {gate3dLocked ? '3D Previs Gate Locked (missing_spatial_previs_grounding)' : '3D Previs Gate Grounded'}
+            {gate3dLocked ? 'Scene grounding needed' : 'Scene grounding ready'}
           </strong>
           <div style={{ fontSize: 12, color: '#b9c6ff' }}>
-            CheckReport: {hasCheck ? 'PASS' : 'missing'} · @image1 Location Grid: {hasLocGrid ? 'ready' : 'missing'} · Previs: {hasPrevisMedia ? 'ready' : 'missing'}
+            Scene check: {hasCheck ? 'passed' : 'pending'} · Location: {hasLocGrid ? 'ready' : 'pending'} · Previs: {hasPrevisMedia ? 'ready' : 'pending'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -283,7 +285,7 @@ export function DestinationProduction({
             disabled={busyAction === 'compile-shot'}
             onClick={() => void runAction(() => onCompileShot({ medium, tpId: activeTp?.tp_id, continuityMode }))}
           >
-            Compile 7-Part Shot
+            Prepare shot
           </button>
           <button
             type="button"
@@ -333,7 +335,7 @@ export function DestinationProduction({
           }}
         >
           <strong style={{ color: '#f4f6fa' }}>
-            5-Group Slot Strip &amp; 7-Part Shot Prompt ({latestPacket.packet_id})
+            Shot direction
           </strong>
           <div data-testid="production-slot-strip" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {latestPacket.slot_strip.map((slot) => (
@@ -439,6 +441,7 @@ export function DestinationProduction({
         onSelectTp={onSelectTp}
         onPatchTimePoint={onPatchTimePoint}
         onGenerateAudioFirst={onGenerateAudioFirst}
+        onLoadVoices={onLoadVoices}
       />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

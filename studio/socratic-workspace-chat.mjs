@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { instructionMarkdownBody } from './instruction-markdown.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pillarsChanged, styleLabel } from './conversation-runtime.mjs';
@@ -22,7 +23,7 @@ const ASPECT_RE = /\b(16:9|9:16|1:1|4:5|2:3|3:2|21:9|4:3|3:4)\b/;
 
 function loadMarkdown(file) {
   try {
-    return readFileSync(path.join(PROMPTS_DIR, file), 'utf8').replace(/\r\n?/g, '\n').trim();
+    return instructionMarkdownBody(readFileSync(path.join(PROMPTS_DIR, file), 'utf8'));
   } catch {
     return '';
   }

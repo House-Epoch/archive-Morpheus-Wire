@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { TimeAnchorControls, type PatchTimePointPayload } from './TimeAnchorControls';
+import { TimeAnchorControls, type VoiceSelection, type PatchTimePointPayload } from './TimeAnchorControls';
 import type { V2ProjectOverview } from './v2Api';
+import { timeAnchorLabel } from './timingLabels';
 
 type Props = {
   projectId: string;
@@ -10,9 +11,11 @@ type Props = {
   busyAction: string | null;
   onIntakeFileOrText: (payload: { fileName: string; mimeType?: string; contentBase64?: string; text?: string }) => Promise<void>;
   onRunComprehend: () => Promise<void>;
+  onAdoptProposal?: (proposalId: string) => Promise<void>;
   onSelectTp: (tpId: string) => void;
   onPatchTimePoint: (cmd: PatchTimePointPayload) => Promise<void>;
-  onGenerateAudioFirst: (tpId: string) => Promise<void>;
+  onGenerateAudioFirst: (tpId: string, voice: VoiceSelection) => Promise<void>;
+  onLoadVoices?: (cursor?: string) => Promise<{ voices: VoiceSelection[]; next_cursor?: string | null }>;
   onUploadSuppliedAudio?: (payload: { tpId: string; fileName: string; contentBase64: string }) => Promise<void>;
 };
 
@@ -24,9 +27,11 @@ export function DestinationStory({
   busyAction,
   onIntakeFileOrText,
   onRunComprehend,
+  onAdoptProposal,
   onSelectTp,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onLoadVoices,
   onUploadSuppliedAudio,
 }: Props) {
   const [scriptDraft, setScriptDraft] = useState('');
@@ -79,7 +84,7 @@ export function DestinationStory({
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <h3 style={{ margin: 0, color: '#f4f6fa' }}>Story Intake &amp; Two-Step Comprehension</h3>
+          <h3 style={{ margin: 0, color: '#f4f6fa' }}>Story</h3>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#b9c6ff' }}>
             {story?.source_name
               ? `Source: ${story.source_name} (${story.word_count} words)`
@@ -93,7 +98,7 @@ export function DestinationStory({
           disabled={busyAction === 'comprehend'}
           onClick={() => void onRunComprehend().catch((e) => setErrMsg(e instanceof Error ? e.message : 'Comprehend failed'))}
         >
-          {busyAction === 'comprehend' ? 'Comprehending…' : 'Run Two-Step Comprehension'}
+          {busyAction === 'comprehend' ? 'Preparing…' : 'Prepare story'}
         </button>
       </div>
 
@@ -111,7 +116,7 @@ export function DestinationStory({
         }}
       >
         <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#f4f6fa' }}>
-          <span>Upload .docx, .pdf, .fdx, .txt, or .md script</span>
+          <span>Upload script</span>
           <input
             type="file"
             accept=".docx,.pdf,.txt,.md,.fdx"
@@ -141,7 +146,7 @@ export function DestinationStory({
           />
           <div>
             <button type="submit" className="cc-btn-quiet" data-testid="story-intake-submit" disabled={!scriptDraft.trim() || busyAction === 'intake'}>
-              Save script text
+              Save script
             </button>
           </div>
         </form>
@@ -164,6 +169,21 @@ export function DestinationStory({
         </div>
       ) : null}
 
+      {story?.proposal && story.proposal.status !== 'adopted' ? (
+        <div className="st-approve">
+          <p>{story.proposal.coverage
+            ? `${story.proposal.coverage.accepted} of ${story.proposal.coverage.expected} story beats read`
+            : 'Story draft pending'}</p>
+          {story.proposal.status === 'completed' && onAdoptProposal ? (
+            <button type="button" className="splash-button" disabled={Boolean(busyAction)}
+              onClick={() => void onAdoptProposal(story.proposal!.proposalId)
+                .catch((err) => setErrMsg(err instanceof Error ? err.message : 'Story approval failed'))}>
+              Use story draft
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <TimeAnchorControls
         projectId={projectId}
         outputWorkspaceId={outputWorkspaceId}
@@ -172,6 +192,7 @@ export function DestinationStory({
         onSelectTp={onSelectTp}
         onPatchTimePoint={onPatchTimePoint}
         onGenerateAudioFirst={onGenerateAudioFirst}
+        onLoadVoices={onLoadVoices}
       />
 
       {onUploadSuppliedAudio && timePoints.length > 0 ? (
@@ -187,7 +208,7 @@ export function DestinationStory({
             color: '#b9c6ff',
           }}
         >
-          <span>Upload Supplied Audio Master (.wav / .mp3) for {selectedShotId ?? timePoints[0].tp_id}</span>
+          <span>Upload audio (.wav / .mp3)</span>
           <input
             type="file"
             accept=".wav,.mp3,.m4a,audio/*"
@@ -232,10 +253,10 @@ export function DestinationStory({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ color: '#f4f6fa' }}>
-                  {tp.tp_id} · {tp.label || `Beat ${tp.ordinal + 1}`}
+                  {tp.tp_id} · {tp.label || `Beat ${tp.ordinal}`}
                 </strong>
                 <span style={{ fontSize: 12, color: '#8df0ff' }}>
-                  {tp.duration_seconds}s · {tp.timeAnchorMode}
+                  {tp.duration_seconds}s · {timeAnchorLabel(tp.timeAnchorMode)}
                 </span>
               </div>
               {tp.action_summary ? (

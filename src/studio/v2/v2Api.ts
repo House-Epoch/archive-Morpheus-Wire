@@ -1,3 +1,4 @@
+import type { VoiceSelection } from './TimeAnchorControls';
 import { studio } from '../api';
 import type { ConflictAlertItem, ConflictSuggestedPatch } from './ConflictAlertCard';
 import type { TimePointAnchorItem } from './TimeAnchorControls';
@@ -139,13 +140,13 @@ export type V2ProjectOverview = {
   name: string;
   outputs: Array<{ id: string; name: string; output: string; aspect_ratio?: string }>;
   queue: GuidedHarnessQueue;
-  spend: SpendLedger & { credits_by_provider?: { higgsfield: number } };
   connected_providers?: { anthropic: boolean; openai: boolean; higgsfield: boolean };
   story: {
     source_name: string | null;
     source_format: string | null;
     word_count: number;
     comprehended_at: string | null;
+    proposal?: { proposalId: string; status: string; coverage?: { expected: number; accepted: number } | null } | null;
     scenes: Array<{ sceneId: string; title: string; summary?: string; locationId?: string }>;
     characters: StoryEntityItem[];
     locations: StoryEntityItem[];
@@ -196,22 +197,13 @@ export type V2ProjectOverview = {
 export type V2DeliveryScorecard = {
   project_id: string;
   scorecard: {
-    quality_score: number;
-    accuracy_score: number;
+    measured_review_status: 'not_run';
     completion_score: number;
     passed_checks: number;
     total_checks: number;
     checks: Array<{ id: string; label: string; passed: boolean }>;
   };
   deliverables: Array<{ id: string; label: string; url: string; kind: string }>;
-  spend_receipt: {
-    usd_cap: number;
-    spent_usd: number;
-    remaining_usd: number;
-    by_provider: { anthropic: number; openai: number; higgsfield: number };
-    entry_count: number;
-    redacted: boolean;
-  };
 };
 
 export const fetchV2Overview = (token: string, projectId: string) =>
@@ -238,17 +230,27 @@ export const uploadStoryIntake = (
 export const runStoryComprehend = (
   token: string,
   projectId: string,
-  opts?: { live?: boolean; mode?: string; maxTimePoints?: number; excerptText?: string },
+  opts?: { proposalId?: string },
 ) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/comprehend`, {
     method: 'POST',
     body: JSON.stringify(opts || {}),
   });
 
-export const generateAudioFirstForTp = (token: string, projectId: string, tpId: string, opts?: { live?: boolean }) =>
+export const adoptStoryProposal = (token: string, projectId: string, proposalId: string) =>
+  studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/adopt`, {
+    method: 'POST',
+    body: JSON.stringify({ proposalId }),
+  });
+
+export const listHiggsfieldVoices = (token: string, cursor?: string) =>
+  studio<{ voices: VoiceSelection[]; next_cursor?: string | null }>(token,
+    '/v2/voices/higgsfield' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
+
+export const generateAudioFirstForTp = (token: string, projectId: string, tpId: string, voice: VoiceSelection) =>
   studio(token, `/v2/projects/${encodeURIComponent(projectId)}/story/audio-first`, {
     method: 'POST',
-    body: JSON.stringify({ tpId, ...(opts || {}) }),
+    body: JSON.stringify({ tpId, voice_id: voice.voice_id, voice_type: voice.voice_type, requestId: crypto.randomUUID() }),
   });
 
 export const uploadSuppliedAudioForTp = (
@@ -261,10 +263,12 @@ export const uploadSuppliedAudioForTp = (
     body: JSON.stringify(payload),
   });
 
-export const buildSpatialPrevis = (token: string, projectId: string) =>
+export type SpatialBlockingInput = { tpId?: string; blocking: { from: [number, number]; to: [number, number] } };
+
+export const buildSpatialPrevis = (token: string, projectId: string, plan: SpatialBlockingInput) =>
   studio<SpatialStateV2>(token, `/v2/projects/${encodeURIComponent(projectId)}/spatial/build`, {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify(plan),
   });
 
 export const patchSpatialScene = (token: string, projectId: string, patch: Record<string, unknown>) =>

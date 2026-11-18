@@ -1,133 +1,89 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const STUDIO_ROOT = path.resolve(__dirname, '..');
-export const REPOS_ROOT = path.resolve(STUDIO_ROOT, '..');
-export const WORKTREES_ROOT = path.resolve(REPOS_ROOT, '..', 'Worktrees');
+export const STUDIO_ROOT = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 
-function pickExistingPath(...candidates) {
-  for (const p of candidates) {
-    if (p && fs.existsSync(p)) return p;
-  }
-  return null;
-}
+const ADAPTER_EXPORTS = {
+  contracts: '@morpheus/contracts',
+  runtime: '@morpheus/runtime',
+  runtimeHosts: '@morpheus/runtime/hosts',
+  runtimePolicy: '@morpheus/runtime/policy',
+  runtimeByoVault: '@morpheus/runtime/security/byo-vault',
+  skills: '@morpheus/skills',
+  skillsCompiler: '@morpheus/skills/prompt-economy',
+  skillsAlerts: '@morpheus/skills/conflict-alerts',
+  mediaV2: '@morpheus/media/v2',
+  mediaShot: '@morpheus/media/v2/shot-packet',
+  mediaHiggsfield: '@morpheus/media/v2/higgsfield-port',
+  storyComp: '@storyatom/story-atom/v2-comprehension',
+  storyStore: '@storyatom/story-atom/v2-store',
+  spatialEngine: '@spatiallang/engine',
+  spatialNode: '@spatiallang/engine/hosts/node',
+  pgModule: 'postgres',
+};
 
-async function tryImport(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return null;
+async function loadOptionalExport(specifier, issues, loader) {
+  let url;
   try {
-    return await import(pathToFileURL(filePath).href);
+    url = import.meta.resolve(specifier);
+  } catch (err) {
+    issues[specifier] = err.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+      ? 'export_missing'
+      : err.code === 'ERR_MODULE_NOT_FOUND' ? 'package_missing' : 'resolution_failed';
+    return null;
+  }
+  try {
+    return await loader(url);
   } catch {
+    // An installed package with a bad dependency or missing artifact is
+    // different from a package that was intentionally left out.
+    issues[specifier] = 'load_failed';
     return null;
   }
 }
 
-export function resolveSiblingRoots() {
-  return {
-    contracts: pickExistingPath(path.join(REPOS_ROOT, 'morpheus-contracts')),
-    runtime: pickExistingPath(path.join(REPOS_ROOT, 'morpheus-runtime')),
-    skills: pickExistingPath(path.join(REPOS_ROOT, 'morpheus-skills')),
-    media: pickExistingPath(path.join(REPOS_ROOT, 'morpheus-media')),
-    storyAtom: pickExistingPath(
-      path.join(REPOS_ROOT, 'story-atom'),
-      path.join(WORKTREES_ROOT, 'morpheus-v2-story-atom'),
-    ),
-    spatialLang: pickExistingPath(path.join(WORKTREES_ROOT, 'morpheus-v2-spatiallang')),
-  };
-}
+let installedAdapters;
 
-let cachedAdapters = null;
-
-/**
- * Loads sibling Morpheus v2 modules in-process for single-server cold composition.
- */
-export async function loadSiblingAdapters() {
-  if (cachedAdapters) return cachedAdapters;
-  const roots = resolveSiblingRoots();
-
-  const [
-    contracts,
-    runtime,
-    runtimeHttp,
-    runtimeConnections,
-    runtimeDispatcher,
-    runtimeByoVault,
-    skills,
-    skillsCompiler,
-    skillsAlerts,
-    mediaV2,
-    mediaShot,
-    mediaHiggsfield,
-    storyComp,
-    spatialEngine,
-    spatialNode,
-    pgMod,
-  ] = await Promise.all([
-    tryImport(roots.contracts && path.join(roots.contracts, 'src', 'index.mjs')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'index.mjs')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'http.mjs')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'connections.mjs')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'hosts', 'dispatcher.mjs')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'src', 'security', 'byo-vault.mjs')),
-    tryImport(roots.skills && path.join(roots.skills, 'src', 'index.mjs')),
-    tryImport(roots.skills && path.join(roots.skills, 'src', 'prompt-economy', 'compiler.mjs')),
-    tryImport(roots.skills && path.join(roots.skills, 'src', 'prompt-economy', 'conflict-alerts.mjs')),
-    tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'index.mjs')),
-    tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'shot-packet', 'compiler.mjs')),
-    tryImport(roots.media && path.join(roots.media, 'src', 'v2', 'higgsfield-port.mjs')),
-    tryImport(roots.storyAtom && path.join(roots.storyAtom, 'src', 'v2-comprehension', 'index.mjs')),
-    tryImport(roots.spatialLang && path.join(roots.spatialLang, 'dist', 'engine', 'index.js')),
-    tryImport(roots.spatialLang && path.join(roots.spatialLang, 'dist', 'hosts', 'node', 'index.js')),
-    tryImport(roots.runtime && path.join(roots.runtime, 'node_modules', 'postgres', 'src', 'index.js')),
+async function loadInstalledComposition() {
+  const issues = {};
+  const entries = await Promise.all(
+    Object.entries(ADAPTER_EXPORTS).map(async ([name, specifier]) => [
+      name,
+      await loadOptionalExport(specifier, issues, (url) => import(url)),
+    ]),
+  );
+  const { runtimeHosts, pgModule, ...modules } = Object.fromEntries(entries);
+  const [catalog, navDistDir] = await Promise.all([
+    loadOptionalExport('@morpheus/skills/catalog', issues, (url) => import(url, { with: { type: 'json' } })),
+    loadOptionalExport('@storyatom/story-atom/navigator/browser', issues, async (url) => {
+      const entry = fileURLToPath(url);
+      await access(entry);
+      return path.dirname(entry);
+    }),
   ]);
-
-  let playbooksCatalog = null;
-  if (roots.skills) {
-    const pbPath = path.join(roots.skills, 'catalog', 'playbooks.json');
-    if (fs.existsSync(pbPath)) {
-      try {
-        playbooksCatalog = JSON.parse(await fsp.readFile(pbPath, 'utf8'));
-      } catch {
-        playbooksCatalog = null;
-      }
-    }
-  }
-
-  const navDistDir = roots.storyAtom
-    ? pickExistingPath(
-        path.join(roots.storyAtom, 'dist', 'navigator'),
-        path.join(roots.storyAtom, 'display', 'graph-navigator', 'dist'),
-      )
-    : null;
-
-  cachedAdapters = {
-    roots,
+  return Object.freeze({
+    ...modules,
+    runtimeHttp: runtimeHosts,
+    runtimeConnections: runtimeHosts,
+    runtimeDispatcher: runtimeHosts,
+    playbooksCatalog: catalog?.default ?? null,
     navDistDir,
-    contracts,
-    runtime,
-    runtimeHttp,
-    runtimeConnections,
-    runtimeDispatcher,
-    runtimeByoVault,
-    skills,
-    skillsCompiler,
-    skillsAlerts,
-    playbooksCatalog,
-    mediaV2,
-    mediaShot,
-    mediaHiggsfield,
-    storyComp,
-    spatialEngine,
-    spatialNode,
-    pg: pgMod?.default ?? null,
-  };
-  return cachedAdapters;
+    pg: pgModule?.default ?? null,
+    loadIssues: Object.freeze(issues),
+  });
 }
+
+export function loadInstalledAdapters() {
+  installedAdapters ??= loadInstalledComposition();
+  return installedAdapters;
+}
+
+// Compatibility for Studio callers that still use the older name.
+export const loadSiblingAdapters = loadInstalledAdapters;
 
 /**
  * Opens a loopback-only Postgres client (`127.0.0.1:56322`) when reachable.
@@ -173,8 +129,7 @@ export function toDeterministicUuid(id) {
 export function resolveVaultMasterKeyHex(env = process.env) {
   const explicit = env.MORPHEUS_VAULT_MASTER_KEY;
   if (explicit && /^[0-9a-fA-F]{64}$/.test(explicit.trim())) return explicit.trim();
-  const seed = env.DOWNLOAD_LINK_SECRET || env.SERVICE_TOKEN || 'morpheus-cold-local-dev-vault-key-v2';
-  return crypto.createHash('sha256').update(seed).digest('hex');
+  return null;
 }
 
 export function runFfmpeg(args, { timeoutMs = 20000 } = {}) {

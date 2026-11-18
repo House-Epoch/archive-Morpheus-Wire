@@ -1,3 +1,4 @@
+import type { SpatialBlockingInput } from './v2Api';
 import { useState } from 'react';
 import {
   PROJECT_DESTINATIONS,
@@ -8,7 +9,7 @@ import {
 } from './resolveProjectLocation.mjs';
 import type { InvolvementMode, ProjectLocationAction, SwitchPrompt } from './projectLocationState.mjs';
 import { ConflictAlertCard, type ConflictAlertItem, type ConflictSuggestedPatch, type ConflictWhereToFix } from './ConflictAlertCard';
-import type { PatchTimePointPayload, TimePointAnchorItem } from './TimeAnchorControls';
+import type { VoiceSelection, PatchTimePointPayload, TimePointAnchorItem } from './TimeAnchorControls';
 import type { ComicBalloonPatchItem, ComicFlipbookData } from './ComicFlipbookPlayer';
 import { ConnectionsVaultPanel } from './ConnectionsVaultPanel';
 import { DestinationOverview } from './DestinationOverview';
@@ -98,14 +99,16 @@ type Props = {
   scorecardData?: V2DeliveryScorecard | null;
   busyAction?: string | null;
   onPatchTimePoint?: (cmd: PatchTimePointPayload) => void | Promise<void>;
-  onGenerateAudioFirst?: (tpId: string) => void | Promise<void>;
+  onGenerateAudioFirst?: (tpId: string, voice: VoiceSelection) => void | Promise<void>;
+  onLoadVoices?: (cursor?: string) => Promise<{ voices: VoiceSelection[]; next_cursor?: string | null }>;
   onUploadSuppliedAudio?: (payload: { tpId: string; fileName: string; contentBase64: string }) => Promise<void>;
   onSaveBalloonPatch?: (patch: ComicBalloonPatchItem) => void | Promise<void>;
   onApplyAlertPatch?: (patch: ConflictSuggestedPatch, alert: ConflictAlertItem) => void | Promise<void>;
   onSynthesizeStarterCards?: () => Promise<void>;
   onIntakeStory?: (payload: { fileName: string; mimeType?: string; contentBase64?: string; text?: string }) => Promise<void>;
   onRunComprehend?: () => Promise<void>;
-  onBuildPrevis?: () => Promise<void>;
+  onAdoptProposal?: (proposalId: string) => Promise<void>;
+  onBuildPrevis?: (plan: SpatialBlockingInput) => Promise<void>;
   onPatchScene?: (patch: Record<string, unknown>) => Promise<void>;
   onCheckScene?: () => Promise<void>;
   onRenderCaptures?: () => Promise<void>;
@@ -147,12 +150,14 @@ export function WorkspaceOverview({
   busyAction = null,
   onPatchTimePoint,
   onGenerateAudioFirst,
+  onLoadVoices,
   onUploadSuppliedAudio,
   onSaveBalloonPatch,
   onApplyAlertPatch,
   onSynthesizeStarterCards,
   onIntakeStory,
   onRunComprehend,
+  onAdoptProposal,
   onBuildPrevis,
   onPatchScene,
   onCheckScene,
@@ -413,12 +418,14 @@ export function WorkspaceOverview({
           busyAction={busyAction}
           onIntakeFileOrText={onIntakeStory ?? noopAsync}
           onRunComprehend={onRunComprehend ?? noopAsync}
+          onAdoptProposal={onAdoptProposal}
           onSelectTp={(tpId) => dispatch({ type: 'SELECT_SHOT', shotId: tpId })}
           onPatchTimePoint={async (cmd) => {
             if (onPatchTimePoint) await onPatchTimePoint(cmd);
           }}
-          onGenerateAudioFirst={async (tpId) => {
-            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId);
+          onLoadVoices={onLoadVoices}
+          onGenerateAudioFirst={async (tpId, voice) => {
+            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId, voice);
           }}
           onUploadSuppliedAudio={onUploadSuppliedAudio}
         />
@@ -430,6 +437,7 @@ export function WorkspaceOverview({
           spatial={overviewData?.spatial ?? null}
           busyAction={busyAction}
           onBuildPrevis={onBuildPrevis ?? noopAsync}
+          selectedBeat={location.shotId}
           onPatchScene={onPatchScene ?? noopAsync}
           onCheckScene={onCheckScene ?? noopAsync}
           onRenderCaptures={onRenderCaptures ?? noopAsync}
@@ -478,8 +486,9 @@ export function WorkspaceOverview({
           onPatchTimePoint={async (cmd) => {
             if (onPatchTimePoint) await onPatchTimePoint(cmd);
           }}
-          onGenerateAudioFirst={async (tpId) => {
-            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId);
+          onLoadVoices={onLoadVoices}
+          onGenerateAudioFirst={async (tpId, voice) => {
+            if (onGenerateAudioFirst) await onGenerateAudioFirst(tpId, voice);
           }}
           onApproveVideoGate={onApproveVideoGate ?? noopAsync}
           onCompileShot={onCompileShot ?? noopAsync}

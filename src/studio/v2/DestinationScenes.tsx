@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import type { SpatialStateV2 } from './v2Api';
+import type { SpatialBlockingInput, SpatialStateV2 } from './v2Api';
 
 type Props = {
   scenes: Array<{ sceneId: string; title: string; summary?: string }>;
   spatial: SpatialStateV2 | null;
   busyAction: string | null;
-  onBuildPrevis: () => Promise<void>;
+  onBuildPrevis: (plan: SpatialBlockingInput) => Promise<void>;
+  selectedBeat?: string | null;
   onPatchScene: (patch: Record<string, unknown>) => Promise<void>;
   onCheckScene: () => Promise<void>;
   onRenderCaptures: () => Promise<void>;
@@ -17,11 +18,13 @@ export function DestinationScenes({
   spatial,
   busyAction,
   onBuildPrevis,
+  selectedBeat,
   onPatchScene,
   onCheckScene,
   onRenderCaptures,
   onOpenStoryScene,
 }: Props) {
+  const [direction, setDirection] = useState('');
   const [propName, setPropName] = useState('');
   const [camLabel, setCamLabel] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -52,20 +55,31 @@ export function DestinationScenes({
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <h3 style={{ margin: 0, color: '#f4f6fa' }}>Scenes &amp; SpatialLang 3D Previs</h3>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#b9c6ff' }}>
-            Revision {spatial?.revision ?? 0} · 7-stage pipeline + incremental patching
-          </p>
+          <h3 style={{ margin: 0, color: '#f4f6fa' }}>Scenes</h3>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <label>
+            Screen direction{' '}
+            <select value={direction} onChange={(event) => setDirection(event.target.value)}>
+              <option value="">Choose direction</option>
+              <option value="left_to_right">Left to right</option>
+              <option value="right_to_left">Right to left</option>
+            </select>
+          </label>
           <button
             type="button"
             className="splash-button"
             data-testid="spatial-build-btn"
-            disabled={busyAction === 'spatial-build'}
-            onClick={() => void onBuildPrevis().catch((e) => setErrMsg(e instanceof Error ? e.message : 'Build failed'))}
+            disabled={busyAction === 'spatial-build' || !direction}
+            onClick={() => {
+              const blocking: SpatialBlockingInput['blocking'] = direction === 'left_to_right'
+                ? { from: [8, 6], to: [4, 6] }
+                : { from: [4, 6], to: [8, 6] };
+              void onBuildPrevis({ tpId: selectedBeat ?? undefined, blocking })
+                .catch((error) => setErrMsg(error instanceof Error ? error.message : 'Build failed'));
+            }}
           >
-            {busyAction === 'spatial-build' ? 'Building 3D…' : 'Build 3D Previs'}
+            {busyAction === 'spatial-build' ? 'Building 3D…' : 'Build scene'}
           </button>
           <button
             type="button"
@@ -74,7 +88,7 @@ export function DestinationScenes({
             disabled={busyAction === 'spatial-check'}
             onClick={() => void onCheckScene().catch((e) => setErrMsg(e instanceof Error ? e.message : 'Check failed'))}
           >
-            Run 3-Stage Check
+            Check scene
           </button>
           <button
             type="button"
@@ -118,7 +132,7 @@ export function DestinationScenes({
                 background: '#0b1020',
               }}
             >
-              {idx + 1}. {st.stage}: {st.status}
+              {st.stage} · {st.status}
             </span>
           );
         })}
@@ -138,17 +152,19 @@ export function DestinationScenes({
           }}
         >
           <strong style={{ color: '#f4f6fa' }}>
-            3-Stage CheckReport: {check.passed ? 'PASSED' : 'BLOCKED'}
+            Scene checks · {check.passed ? 'Passed' : check.rendered?.status === 'not_run' ? 'Capture pending' : 'Review needed'}
           </strong>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
             <span style={{ padding: '3px 9px', borderRadius: 999, background: '#0b1020', color: check.static?.passed !== false ? '#b5f1d1' : '#ff9f9f', border: '1px solid rgba(155,170,255,0.25)' }}>
               Static: {check.static?.status}
             </span>
             <span style={{ padding: '3px 9px', borderRadius: 999, background: '#0b1020', color: check.sampled_state?.passed !== false ? '#b5f1d1' : '#ff9f9f', border: '1px solid rgba(155,170,255,0.25)' }}>
-              Sampled State: {check.sampled_state?.status}
+              Motion sample: {check.sampled_state?.status}
             </span>
             <span style={{ padding: '3px 9px', borderRadius: 999, background: '#0b1020', color: check.rendered?.passed !== false ? '#b5f1d1' : '#ff9f9f', border: '1px solid rgba(155,170,255,0.25)' }}>
-              Rendered: {check.rendered?.subjectInFramePct}% (&gt;=60%) · Dead Frames: {check.rendered?.deadFrames}
+              {check.rendered?.status === 'not_run'
+                ? 'Frame checks pending'
+                : `Visible subject ${check.rendered?.subjectInFramePct ?? '—'}% · Dead frames ${check.rendered?.deadFrames ?? '—'}`}
             </span>
           </div>
         </div>
@@ -224,7 +240,7 @@ export function DestinationScenes({
           {assets.locationGrid ? (
             <figure style={{ margin: 0, padding: 10, borderRadius: 10, background: '#0f1529', border: '1px solid rgba(155,170,255,0.24)' }}>
               <figcaption style={{ fontSize: 12, fontWeight: 600, color: '#8df0ff', marginBottom: 6 }}>
-                @image1 Actor-Free 3D Location Grid
+                Location grid
               </figcaption>
               <img
                 src={assets.locationGrid.url}
@@ -238,7 +254,7 @@ export function DestinationScenes({
           {assets.blockingStill ? (
             <figure style={{ margin: 0, padding: 10, borderRadius: 10, background: '#0f1529', border: '1px solid rgba(155,170,255,0.24)' }}>
               <figcaption style={{ fontSize: 12, fontWeight: 600, color: '#c4a6ff', marginBottom: 6 }}>
-                Per-Shot Blocking Still
+                Blocking still
               </figcaption>
               <img
                 src={assets.blockingStill.url}
