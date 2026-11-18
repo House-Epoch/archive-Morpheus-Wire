@@ -373,8 +373,11 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
     await page.waitForSelector('[data-testid="tape-project_lantern"]');
     await page.click('[data-testid="tape-project_lantern"]');
 
-    // 1. OVERVIEW
+    // 1. OVERVIEW. This flow drives every manual control, so it works hands-on (manual controls open on every tab).
     await page.waitForSelector('[data-testid="dest-view-overview"]');
+    await page.click('[data-testid="v2-settings-toggle"]');
+    await page.click('[data-testid="involvement-hands_on"]');
+    await page.keyboard.press('Escape');
     await page.waitForSelector('[data-testid="overview-spend-tracker"]');
     await page.waitForSelector('[data-testid="overview-guided-harness"]');
     assert.match((await page.textContent('[data-testid="spend-meter-value"]')) || '', /\$0\.00 \/ \$20\.00/);
@@ -425,6 +428,7 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
 
     // 5. PRODUCTION (Video Quality Gate + 5-Group Slot Strip + 7-Part Prompt + Comic Patch + Voiced Flipbook MP4)
     await page.click('[data-testid="dest-tab-production"]');
+    await page.click('[data-testid="output-view-shots"]');
     await page.waitForSelector('[data-testid="dest-view-production"]');
     await page.click('[data-testid="approve-video-gate-btn"]');
     await page.waitForFunction(() => /Approved/.test(document.querySelector('[data-testid="video-gate-status"]')?.textContent || ''));
@@ -445,7 +449,7 @@ test('Real headless msedge.exe drives all 6 Studio destinations end-to-end again
     await page.waitForSelector('[data-testid="flipbook-mp4-video"]');
 
     // 6. DELIVERY (Scorecard + Deliverables + Redacted Spend Receipt)
-    await page.click('[data-testid="dest-tab-delivery"]');
+    await page.click('[data-testid="output-view-deliver"]');
     await page.waitForSelector('[data-testid="dest-view-delivery"]');
     await page.waitForSelector('[data-testid="delivery-scorecard"]');
     await page.waitForSelector('[data-testid="delivery-spend-receipt"]');

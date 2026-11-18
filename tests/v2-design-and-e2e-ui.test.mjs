@@ -659,21 +659,27 @@ test('real headless msedge.exe verifies desktop >=1280px & mobile <=760px, contr
     await page.waitForSelector('.sa-graph-navigator canvas');
     await auditVisiblePage('desktop-room-overview');
 
-    // Toggle Connections & Keys vault panel and verify masked readback + zero wallet chrome
+    // Toggle Connections & Keys vault panel (in the settings menu) and verify masked readback + zero wallet chrome
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
     await page.waitForSelector('[data-testid="connections-vault-panel"]');
     await page.waitForFunction(() => /Connected/.test(document.querySelector('[data-testid="vault-status-higgsfield_api_key"]')?.textContent || ''));
     const statusText = await page.textContent('[data-testid="vault-status-higgsfield_api_key"]');
     assert.match(statusText || '', /Connected.*••••4321/);
     await auditVisiblePage('desktop-vault');
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
 
     // Switch to Production (TimeAnchorControls) and Delivery (ComicFlipbookPlayer)
+    await page.click('[data-testid="v2-settings-toggle"]');
+    await page.click('[data-testid="involvement-hands_on"]');
+    await page.keyboard.press('Escape');
     await page.click('[data-testid="dest-tab-production"]');
+    await page.click('[data-testid="output-view-shots"]');
     await page.waitForSelector('[data-testid="time-anchor-controls"]');
     await auditVisiblePage('desktop-production');
 
-    await page.click('[data-testid="dest-tab-delivery"]');
+    await page.click('[data-testid="output-view-deliver"]');
     await page.waitForSelector('[data-testid="flipbook-player"]');
     await auditVisiblePage('desktop-delivery');
 
@@ -688,8 +694,9 @@ test('real headless msedge.exe verifies desktop >=1280px & mobile <=760px, contr
     await page.waitForSelector('[data-testid="studio-room"]');
     const mobileAudit = await auditVisiblePage('mobile-room');
     assert.equal(mobileAudit.overflowX, false, 'Mobile room must not overflow horizontally at 390px');
-    await page.click('#st-mtab-graph');
-    await page.waitForSelector('[data-testid="v2-vault-toggle"]', { state: 'visible' });
+    await page.click('#st-mtab-panel');
+    await page.waitForSelector('[data-testid="v2-settings-toggle"]', { state: 'visible' });
+    await page.click('[data-testid="v2-settings-toggle"]');
     await page.click('[data-testid="v2-vault-toggle"]');
     await page.waitForSelector('[data-testid="connections-vault-panel"]');
     const mobileVaultAudit = await auditVisiblePage('mobile-vault');

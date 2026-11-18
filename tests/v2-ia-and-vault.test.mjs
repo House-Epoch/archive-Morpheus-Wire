@@ -67,8 +67,8 @@ test('resolveProjectLocation opens deep-linked rooms directly without in-memory 
   assert.equal(reParsed.ok, true);
   assert.deepEqual(reParsed.location, res.location);
 
-  // Supports all 6 primary destinations and 5 non-mutating lenses.
-  assert.deepEqual(PROJECT_DESTINATIONS, ['overview', 'story', 'scenes', 'references', 'production', 'delivery']);
+  // Supports all 7 primary destinations and 5 non-mutating lenses.
+  assert.deepEqual(PROJECT_DESTINATIONS, ['overview', 'story', 'graph', 'scenes','references', 'production', 'delivery']);
   assert.deepEqual(PROJECT_LENSES, ['focused', 'detailed', 'narrative', 'list', 'timeline']);
   for (const dest of PROJECT_DESTINATIONS) {
     for (const lens of PROJECT_LENSES) {

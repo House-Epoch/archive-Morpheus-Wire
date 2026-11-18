@@ -14,6 +14,8 @@ import {
   createLocationRequestGuard,
   projectLocationReducer,
 } from './v2/projectLocationState.mjs';
+import { StudioTabBar, tabOf } from './v2/StudioTabBar';
+import { OutputStrip } from './v2/OutputStrip';
 import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
 import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
 import type { ComicBalloonPatchItem } from './v2/ComicFlipbookPlayer';
@@ -174,7 +176,9 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
       onWindow: readWindow,
       onViewChange: () => {
         readWindow();
-        if (built && graphLoaded.current && modeRef.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
+        // The navigator's own Focus / Detailed / Narrative toggle is the one lens control: whatever it shows is the location's lens,
+        // including when the location held a lens the navigator has no button for (list, timeline), so the highlight never disagrees.
+        if (built && graphLoaded.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
       },
       // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
       onRename: async (n, name) => {
@@ -239,6 +243,7 @@ function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRenam
         if (stop.signal.aborted) return;
         graphLoaded.current = true;
         if (modeRef.current) nav.setMode(modeRef.current);
+        else lensChangeRef.current?.(nav.mode === 'focus' ? 'focused' : nav.mode);
         readWindow();
       });
     };
@@ -567,8 +572,7 @@ function Tabs<T extends string>({ items, value, onChange, prefix, label, classNa
     </div>
   );
 }
-const PANEL_TABS: TabItem<'graph' | 'video' | 'comic'>[] = [{ id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
-const MOBILE_TABS: TabItem<'chat' | 'graph' | 'video' | 'comic'>[] = [{ id: 'chat', label: 'Chat' }, { id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
+const MOBILE_TABS: TabItem<'chat' | 'panel'>[] = [{ id: 'chat', label: 'Chat' }, { id: 'panel', label: 'Project', title: 'The project’s views' }];
 function useMobile() {
   const q = '(max-width: 760px)';
   const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
@@ -586,19 +590,12 @@ const knownNames = new Map<string, string>();
 
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project, onOpen }: { token: string; project: string; onOpen: (id: string) => void }) {
-  const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
-  const [mview, setMview] = useState<'chat' | 'graph' | 'video' | 'comic'>('chat');
+  const [mview, setMview] = useState<'chat' | 'panel'>('chat');
   const mobile = useMobile();
   const [seen, setSeen] = useState({ video: false, comic: false });
-  const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
-  const graphShown = showing('graph');
-  useEffect(() => { if (showing('video') && !seen.video) setSeen(x => ({ ...x, video: true })); if (showing('comic') && !seen.comic) setSeen(x => ({ ...x, comic: true })); });
-  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
-  useEffect(() => {
-    if (!graphShown) return;
-    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    return () => cancelAnimationFrame(f);
-  }, [graphShown]);
+  // Inside the Output tab: the cut (the video editor or the comic) or the shot console. Delivery is its own destination.
+  const [outputView, setOutputView] = useState<'cut' | 'shots'>('cut');
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [locationState, dispatchLocation] = useReducer(
     projectLocationReducer,
     project,
@@ -700,15 +697,28 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     return () => ticket.abort();
   }, [token, project]);
 
+  // What the panel body draws: the graph, the cut (video editor or comic), or a view's content (WorkspaceOverview).
+  const destination = locationState.location.destination;
+  const cutIsComic = roomWorkspaces.find((w) => w.id === activeWorkspaceId)?.output === 'comic'
+    || /comic/i.test(v2Overview?.outputs.find((o) => o.id === activeWorkspaceId)?.output ?? '');
+  const tab: 'graph' | 'video' | 'comic' | null = destination === 'graph' ? 'graph'
+    : destination === 'production' && outputView === 'cut' ? (cutIsComic ? 'comic' : 'video') : null;
+  const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
+  // Opening Output with no output chosen picks the first one, so the tab never opens on an empty picker.
+  const firstOutputId = v2Overview?.outputs?.[0]?.id ?? roomWorkspaces[0]?.id ?? null;
   useEffect(() => {
-    if (locationState.location.destination === 'production') {
-      const selected = roomWorkspaces.find((w) => w.id === activeWorkspaceId);
-      if (selected?.output === 'comic') setTab('comic');
-      else if (selected) setTab('video');
-    } else if (locationState.location.destination === 'story') {
-      setTab('graph');
+    if ((destination === 'production' || destination === 'delivery') && !activeWorkspaceId && firstOutputId) {
+      dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: firstOutputId });
     }
-  }, [locationState.location.destination, activeWorkspaceId, roomWorkspaces]);
+  }, [destination, activeWorkspaceId, firstOutputId]);
+  const graphShown = showing('graph');
+  useEffect(() => { if (showing('video') && !seen.video) setSeen(x => ({ ...x, video: true })); if (showing('comic') && !seen.comic) setSeen(x => ({ ...x, comic: true })); });
+  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
+  useEffect(() => {
+    if (!graphShown) return;
+    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => cancelAnimationFrame(f);
+  }, [graphShown]);
   const conversationIdRef = useRef('');
   const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
   const conversationMetadataRequest = useRef(0);
@@ -1207,7 +1217,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   return (
     <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" data-workspace-id={activeWorkspaceId ?? undefined}>
       <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
-        controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
+        controls={id => id === 'chat' ? 'st-chat' : 'mw-view'} onChange={setMview} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         {dragging ? <div className="st-drop is-dragging" data-testid="chat-drop-zone" aria-hidden="true"><strong>Drop files to attach</strong></div> : null}
         {/* EJ 2026-10-25: the chat's header is its workspace. The project (story, graph) stays the same across conversations; each
@@ -1395,8 +1405,54 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             disabled={sendAction(gate, !!(draft.trim() || attached || files.length)) === 'none'} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
-      <section className="st-panel" aria-label="Project views">
-        <div style={{ maxHeight: '58%', overflowY: 'auto', flexShrink: 0 }}>
+      <section className="st-panel mw-panel" aria-label="Project views">
+        <StudioTabBar
+          destination={destination}
+          involvement={locationState.involvement}
+          activityOpen={locationState.activityOpen}
+          detailsOpen={locationState.detailsOpen}
+          vaultOpen={vaultOpen}
+          onToggleVault={() => setVaultOpen((v) => !v)}
+          dispatch={dispatchLocation}
+        />
+        {destination === 'production' || destination === 'delivery' ? (
+          <OutputStrip
+            outputs={(v2Overview?.outputs?.length ? v2Overview.outputs : roomWorkspaces).map((o) => ({ id: o.id, name: o.name, output: o.output }))}
+            activeId={activeWorkspaceId}
+            view={destination === 'delivery' ? 'deliver' : outputView}
+            onSelectOutput={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+            onView={(v) => {
+              if (v === 'deliver') { dispatchLocation({ type: 'SELECT_DESTINATION', destination: 'delivery' }); return; }
+              setOutputView(v);
+              if (destination !== 'production') dispatchLocation({ type: 'SELECT_DESTINATION', destination: 'production' });
+            }}
+          />
+        ) : null}
+        <div className="st-panel-body mw-body" role="tabpanel" id="mw-view" aria-labelledby={'dest-tab-' + tabOf(destination)}>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
+          {seen.video ? (
+            <div className="st-pane" hidden={!showing('video')}>
+              <EditorPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
+          {seen.comic ? (
+            <div className="st-pane" hidden={!showing('comic')}>
+              <ComicPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
+          <div className="mw-scroll" hidden={tab !== null || (mobile && mview === 'chat')}>
           <WorkspaceOverview
             token={token}
             projectName={name || v2Overview?.name || 'Untitled project'}
@@ -1487,33 +1543,12 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
               await refreshV2();
             }}
             onAsk={ask}
+            vaultOpen={vaultOpen}
+            onOpenVault={() => setVaultOpen(true)}
+            onCloseVault={() => setVaultOpen(false)}
+            outputView={outputView}
           />
-        </div>
-        <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
-        <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
-          {seen.video ? (
-            <div className="st-pane" hidden={!showing('video')}>
-              <EditorPanel
-                token={token}
-                project={project}
-                workspaceId={activeWorkspaceId}
-                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
-                onAsk={ask}
-              />
-            </div>
-          ) : null}
-          {seen.comic ? (
-            <div className="st-pane" hidden={!showing('comic')}>
-              <ComicPanel
-                token={token}
-                project={project}
-                workspaceId={activeWorkspaceId}
-                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
-                onAsk={ask}
-              />
-            </div>
-          ) : null}
+          </div>
         </div>
       </section>
     </div>
