@@ -132,8 +132,6 @@ function ExploreTile({ token, image, project, nodeId, conversationId, showCaptio
 /** The press on a card, and what it became: the stamp is read back from the chat after a reload (card-decision.mjs). */
 export type CardDecision = 'approve' | 'reject';
 type Step = 'idle' | 'saving' | 'approved' | 'asking' | 'sending' | 'rejected';
-// Morpheus Wire's table price for one cast_edit (Nano Banana 2.1 at 1k), the cost a character picture change shows before its press.
-const CAST_EDIT_CREDITS = 1.5;
 
 /**
  * Style reference (one look picture; Approve locks it as the style reference) or one suggested picture named for the character,
@@ -220,11 +218,11 @@ export function ExploreCard({
             <textarea id={'chg-' + shown[0]?.id} data-testid="explore-change" rows={2} maxLength={500} value={change} autoFocus
               onChange={e => setChange(e.target.value)} disabled={shownStep === 'sending'} />
             <div className="st-card-row">
-              <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : paidEdit ? `Make this change · ${CAST_EDIT_CREDITS} credits` : 'Make this change'}</button>
+              <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : 'Make this change'}</button>
               <button type="button" className="cc-btn-quiet" data-testid="explore-fresh" disabled={shownStep === 'sending'} onClick={() => void reject(true)}>New image instead</button>
               <button type="button" className="cc-btn-quiet" disabled={shownStep === 'sending'} onClick={() => { setStep('idle'); setError(''); }}>Back</button>
             </div>
-            {paidEdit ? <small className="st-image-caption" data-testid="explore-edit-cost">The change runs on your Higgsfield account ({CAST_EDIT_CREDITS} credits). A new image instead is free.</small> : null}
+            {paidEdit ? <small className="st-image-caption" data-testid="explore-edit-cost">Runs on your Higgsfield account</small> : null}
           </form>
         ) : (
           <div className="st-card-row">
