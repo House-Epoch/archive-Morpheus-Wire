@@ -18,6 +18,7 @@ import {
   evaluateEffectPolicy,
   fetchLatestPolicySnapshot,
   insertPolicySnapshot,
+  createProjectProviderGateway,
 } from '../src/policy/index.mjs';
 import { upsertUserConnection } from '../src/security/byo-vault.mjs';
 import { createVaultCredentialResolver } from '../src/adapters/media.mjs';
@@ -28,8 +29,7 @@ import {
   readSupabaseCliTokenInMemory,
 } from '../scripts/r0-r3-cutover.mjs';
 
-const RUNTIME_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PORTAL_ROOT = path.resolve(RUNTIME_ROOT, '..', '..');
+import { RUNTIME_ROOT, PORTAL_ROOT } from './support/portal.mjs';
 
 function loadMediaModule(...segments) {
   const repoPath = path.join(RUNTIME_ROOT, '..', 'morpheus-media', ...segments);
@@ -687,7 +687,19 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
   });
 
   it('Part B.1: Local StreamableHTTP SSE MCP connector conformance (generate_image, generate_audio, generate_video, media_import_url, jobs_wait)', async () => {
-    const { createHiggsfieldProviderPort } = await loadMediaModule('src', 'v2', 'index.mjs');
+    const { createHiggsfieldProviderPort, createMediaStore } = await loadMediaModule('src', 'v2', 'index.mjs');
+    // Studio-shaped composition: provider calls only through Runtime's permit gateway.
+    const b1Project = `t20_b1_${crypto.randomUUID().slice(0, 8)}`;
+    const b1Store = createMediaStore({ sql: localSql, callerImpl: 'candidate' });
+    await b1Store.ensureWriteFence({ projectId: b1Project, ownerAuthId: USER_LIVE, principalId: USER_LIVE }, { epoch: 1, storeGeneration: 1 });
+    await insertPolicySnapshot(localSql, {
+      projectId: b1Project, ownerAuthId: USER_LIVE, policyRevision: 1, executionMode: 'authoritative',
+      flags: { ...DEFAULT_POLICY_FLAGS, CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, CANDIDATE_EMERGENCY_STOP: false },
+    });
+    const b1Gateway = createProjectProviderGateway({
+      sql: localSql,
+      readGrant: (e) => b1Store.getWriteContext({ ownerAuthId: e.ownerAuthId, principalId: e.ownerAuthId, projectId: e.projectId }),
+    });
     const masterKey = crypto.randomBytes(32).toString('hex');
     const dummyToken = 'oauth_connector_local_sse_token_001';
 
@@ -705,6 +717,7 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
     const provider = createHiggsfieldProviderPort({
       resolveCredential: createVaultCredentialResolver({ sql: localSql, masterKey }),
       connectorMcpUrl: mcpServer.mcpUrl,
+      runProviderEffect: (entry) => b1Gateway({ ...entry, projectId: b1Project }),
     });
 
     const imgSub = await provider.submitJob({
@@ -748,8 +761,14 @@ describe('Wave 5 T-20: Canary Cohort, T39 Permit Race, T37 Rollback, T40 Emergen
       url: 'https://assets.example.com/ref.png',
       type: 'image',
     });
-    assert.equal(impRes.status, 'imported');
-    assert.match(impRes.mediaId, /^hfp_/);
+    // The Media owner closed the connector URL-import surface; it must refuse rather than fetch.
+    assert.equal(impRes.status, 'rejected');
+    assert.equal(impRes.code, 'unsupported_connector_import_surface');
+    const b1Permits = await localSql`SELECT status FROM media_private.domain_effect_permits WHERE project_id = ${b1Project}`;
+    assert.deepEqual(b1Permits.map((r) => r.status).sort(), ['submitted', 'submitted', 'submitted']);
+    await localSql`DELETE FROM media_private.domain_effect_permits WHERE project_id = ${b1Project}`;
+    await localSql`DELETE FROM media_private.domain_write_fences WHERE project_id = ${b1Project}`;
+    await localSql`DELETE FROM runtime_private.policy_snapshots WHERE project_id = ${b1Project}`;
 
     const pollRes = await provider.pollJob({
       ownerAuthId: USER_LIVE,

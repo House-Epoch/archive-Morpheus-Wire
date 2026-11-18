@@ -42,6 +42,7 @@ import {
   LIFECYCLE_BOUNDARIES,
   computePolicyDigest,
   insertPolicySnapshot,
+  createProjectProviderGateway,
   evaluateEffectPolicy,
   upsertQualificationCreditGuard,
   upsertUserConnection,
@@ -64,10 +65,10 @@ import {
   CallMeshAgentHostAdapter,
 } from '../src/agent-host/callmesh-adapter.mjs';
 import { buildFailureReport } from '../src/observability/trace-and-report.mjs';
+import { withRuntimeTx, insertOutboxEventInTx } from '../src/application/runs/index.mjs';
 import { createRuntimeTestCreditGuard, createVaultCredentialResolver } from '../src/adapters/media.mjs';
 
-const RUNTIME_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PORTAL_ROOT = path.resolve(RUNTIME_ROOT, '..', '..');
+import { RUNTIME_ROOT, PORTAL_ROOT, siblingRepo } from './support/portal.mjs';
 const VENDOR_CALLMESH_DIR = path.join(RUNTIME_ROOT, 'vendor', 'callmesh');
 
 function loadPortalModule(...segments) {
@@ -511,14 +512,10 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
     tempWorkDir = await fs.mkdtemp(path.join(os.tmpdir(), 'morpheus-w5-chaos-'));
     fakeHiggsfield = await startLoopbackFakeHiggsfieldServer();
 
-    const storyAtomBase = fsSync.existsSync(path.join(RUNTIME_ROOT, '..', 'story-atom', 'src', 'v2-store'))
-      ? path.join('Repos', 'story-atom')
-      : path.join('Worktrees', 'morpheus-v2-story-atom');
-    const mediaBase = fsSync.existsSync(path.join(RUNTIME_ROOT, '..', 'morpheus-media', 'src', 'v2'))
-      ? path.join('Repos', 'morpheus-media')
-      : path.join('Worktrees', 'morpheus-v2-morpheus-media');
-    const spatialBase = fsSync.existsSync(path.join(RUNTIME_ROOT, '..', 'SpatialLang', 'dist', 'engine', 'index.js'))
-      ? path.join('Repos', 'SpatialLang')
+    const storyAtomBase = path.relative(PORTAL_ROOT, siblingRepo('story-atom', 'src', 'v2-store'));
+    const mediaBase = path.relative(PORTAL_ROOT, siblingRepo('morpheus-media', 'src', 'v2'));
+    const spatialBase = fsSync.existsSync(path.join(siblingRepo('SpatialLang'), 'dist', 'engine', 'index.js'))
+      ? path.relative(PORTAL_ROOT, siblingRepo('SpatialLang'))
       : path.join('Worktrees', 'morpheus-v2-spatiallang');
 
     const [
@@ -545,7 +542,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
       loadPortalModule(mediaBase, 'src', 'v2', 'validators', 'perceivable.mjs'),
       loadPortalModule(spatialBase, 'dist', 'engine', 'index.js'),
       loadPortalModule(spatialBase, 'dist', 'hosts', 'node', 'index.js'),
-      loadPortalModule('Repos', 'morpheus-skills', 'src', 'index.mjs'),
+      loadPortalModule(path.relative(PORTAL_ROOT, siblingRepo('morpheus-skills', 'src')), 'src', 'index.mjs'),
       loadPortalModule(mediaBase, 'node_modules', 'sharp', 'lib', 'index.js'),
     ]);
 
@@ -620,7 +617,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
   it('T35 & Release Lock: enforces strict no-egress guard (blocking external HTTP) and verifies pinned release lock', async () => {
     const lockCheck = verifyReleaseLock({
       contractsModule: await import('@morpheus/contracts'),
-      contractsDir: path.join(PORTAL_ROOT, 'Repos', 'morpheus-contracts'),
+      contractsDir: siblingRepo('morpheus-contracts', 'package.json'),
       runtimeDir: RUNTIME_ROOT,
     });
     assert.equal(lockCheck.valid, true);
@@ -785,12 +782,20 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         });
       },
     };
-    const mediaStore = mediaMod.createMediaStore({ sql, accountSelectionPort });
+    // Studio-shaped composition (cloud-studio/studio/v2-media-host.mjs): the Media owner runs as the
+    // candidate implementation and every provider call passes Runtime's permit gateway.
+    const mediaStore = mediaMod.createMediaStore({ sql, accountSelectionPort, callerImpl: 'candidate' });
     const credentialResolver = createVaultCredentialResolver({ sql, masterKey: MASTER_KEY });
+    const providerGateway = createProjectProviderGateway({
+      sql,
+      readGrant: (entry) => mediaStore.getWriteContext({ ownerAuthId: entry.ownerAuthId, principalId: entry.ownerAuthId, projectId: entry.projectId }),
+    });
+    const projectOfOwner = new Map([[USER_A, PROJ_A], [USER_B, PROJ_B]]);
     const providerPort = mediaMod.createHiggsfieldProviderPort({
       resolveCredential: credentialResolver,
       apiBaseUrl: fakeHiggsfield.baseUrl,
       log: (ev) => capturedLogs.push(ev),
+      runProviderEffect: (entry) => providerGateway({ ...entry, projectId: projectOfOwner.get(entry.ownerAuthId) }),
     });
 
     async function makePortraitExif6Fixture() {
@@ -927,7 +932,20 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         })),
       });
 
-      // Patch TP duration mutably (story.patchTimePoint)
+      // An audio-locked TP keeps its measured duration: a bare user edit is refused by the owner.
+      await assert.rejects(
+        storyStore.patchTimePoint({
+          projectId,
+          ownerAuthId,
+          requestId: `tp_patch_locked_${projectId}`,
+          sourceId: `src_${projectId}`,
+          tpId: 'tp_0001',
+          expectedRevision: 1,
+          patch: { duration_seconds: 3.1, duration_source: 'user_edit' },
+        }),
+        (err) => err.code === 'invalid_audio_anchor',
+      );
+      // Patch TP duration mutably (story.patchTimePoint) after explicitly releasing the audio anchor.
       const patchedTp = await storyStore.patchTimePoint({
         projectId,
         ownerAuthId,
@@ -935,7 +953,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         sourceId: `src_${projectId}`,
         tpId: 'tp_0001',
         expectedRevision: 1,
-        patch: { duration_seconds: 3.1, duration_source: 'user_edit' },
+        patch: { timeAnchorMode: 'opus_context', audio_anchor_asset_id: null, duration_seconds: 3.1, duration_source: 'user_edit' },
       });
       assert.equal(patchedTp.timePoint.durationSeconds, 3.1);
 
@@ -1317,7 +1335,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
 
       // Media Store + Queue Runner (Nano Banana 2.1 job)
       const mediaCtx = { projectId, ownerAuthId, principalId: ownerAuthId, expectedEpoch: 1 };
-      await mediaStore.ensureWriteFence(mediaCtx, { activeImplementation: 'v2_primary', epoch: 1 });
+      await mediaStore.ensureWriteFence(mediaCtx, { activeImplementation: 'candidate', epoch: 1 });
       const shotPacketId = `pkt_${projectId}`;
       await mediaStore.putShotPacket(mediaCtx, {
         requestId: `put_pkt_${projectId}`,
@@ -1358,7 +1376,7 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         qualificationGuardId: `guard_${projectId}`,
         creditCostPerJob: 2,
       });
-      assert.equal(tick1.dispatched, 1);
+      assert.equal(tick1.dispatched, 1, JSON.stringify(tick1));
 
       return { heroEntityId, spatialWs, bundleV1, spStore, spCtx, mediaCtx, runner };
     }
@@ -1405,12 +1423,19 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
     // -----------------------------------------------------------------------
 
     // FAULT 4a: Killed worker mid-turn + stale session resume rejection (H14) via HTTP/SDK runtime door
-    const httpSrv = await startHttpServer({ dispatcher });
+    // The public door trusts only a verified bearer; spoofed identity headers are rejected.
+    const fixtureBearer = `w5_bearer_${crypto.randomUUID()}`;
+    const httpSrv = await startHttpServer({
+      dispatcher,
+      authenticateRequest: (req) => (req.headers.authorization === `Bearer ${fixtureBearer}`
+        ? { ownerAuthId: USER_A, principalId: USER_A, projectId: PROJ_A }
+        : null),
+    });
     try {
       const sdkA = createRuntimeClient({
         baseUrl: httpSrv.baseUrl,
         defaultProjectId: PROJ_A,
-        authContext: { ownerAuthId: USER_A, principalId: USER_A, projectId: PROJ_A },
+        authContext: { ownerAuthId: USER_A, principalId: USER_A, projectId: PROJ_A, bearerToken: fixtureBearer },
       });
       const step1Id = `step_${crypto.randomUUID()}`;
       const runStarted = await sdkA.runs.start({
@@ -1484,6 +1509,10 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
 
     // FAULT 4b: Dead collector / uncertain provider attempt reconciled via needs_check_at (NO duplicate dispatch)
     // First test OTel / outbox collector outage recovery
+    // Public writes deliver inline, so commit one owner event that the dead collector must hold.
+    const { event: collectorEvent } = await withRuntimeTx(sql, USER_A, (tx) => insertOutboxEventInTx(tx, {
+      projectId: PROJ_A, ownerAuthId: USER_A, aggregateId: 'collector_outage', eventType: 'fixture.collector_outage', payload: { runId: 'collector_outage' },
+    }));
     let failOnce = true;
     const deferredOutbox = await deliverPendingOutbox({
       sql,
@@ -1499,7 +1528,8 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
         }
       },
     });
-    assert.ok(deferredOutbox.pendingCount >= 1);
+    assert.ok(deferredOutbox.pendingCount >= 1, JSON.stringify(deferredOutbox));
+    assert.ok(deferredOutbox.deferred.some((d) => d.eventId === collectorEvent.eventId && d.committedPreserved));
     const recoveredOutbox = await deliverPendingOutbox({
       sql,
       hookDispatcher,
@@ -1522,14 +1552,14 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
     fakeHiggsfield.state.defaultSubmitMode = 'accept_then_drop_500';
     const submitsBeforeUncertain = fakeHiggsfield.state.submits.length;
 
-    await tenantA.runner.tick(tenantA.mediaCtx, {
+    const uncertainTick = await tenantA.runner.tick(tenantA.mediaCtx, {
       allowNewDispatch: true,
       allowReconcileAndCollect: false,
       qualificationGuardId: `guard_${PROJ_A}`,
       creditCostPerJob: 2,
     });
     const submitsAfterDrop = fakeHiggsfield.state.submits.length;
-    assert.equal(submitsAfterDrop, submitsBeforeUncertain + 1);
+    assert.equal(submitsAfterDrop, submitsBeforeUncertain + 1, JSON.stringify(uncertainTick).slice(0, 1500));
 
     const [uncertainAttempt] = await sql`
       SELECT attempt_id, status, needs_check_at, uncertainty_reason
@@ -1787,13 +1817,13 @@ describe('Wave 5 T-18: Local Integrated Chaos, No-Egress Proof, <$6/2k-TP & Cros
       ? path.join(PORTAL_ROOT, 'Repos', 'SpatialLang')
       : path.join(PORTAL_ROOT, 'Worktrees', 'morpheus-v2-spatiallang');
     const repoDirs = {
-      'morpheus-contracts': path.join(PORTAL_ROOT, 'Repos', 'morpheus-contracts'),
-      'morpheus-skills': path.join(PORTAL_ROOT, 'Repos', 'morpheus-skills'),
+      'morpheus-contracts': siblingRepo('morpheus-contracts', 'package.json'),
+      'morpheus-skills': siblingRepo('morpheus-skills', 'package.json'),
       'morpheus-runtime': RUNTIME_ROOT,
-      'story-atom': path.join(PORTAL_ROOT, 'Repos', 'story-atom'),
+      'story-atom': siblingRepo('story-atom', 'package.json'),
       SpatialLang: spatialLedgerDir,
-      'morpheus-media': path.join(PORTAL_ROOT, 'Repos', 'morpheus-media'),
-      'cloud-studio': path.join(PORTAL_ROOT, 'Repos', 'cloud-studio'),
+      'morpheus-media': siblingRepo('morpheus-media', 'package.json'),
+      'cloud-studio': siblingRepo('cloud-studio', 'package.json'),
     };
 
     for (const entry of ledger.repositories) {

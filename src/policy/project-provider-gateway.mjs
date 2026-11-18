@@ -24,9 +24,16 @@ export function createProjectProviderGateway({ sql, domainSql = sql, readGrant, 
     if (!Number.isSafeInteger(epoch) || !Number.isSafeInteger(generation) || !grant.boundaryId) {
       return { allowed: false, status: 'denied', denialCode: 'provider_owner_grant_incomplete' };
     }
+    // The gateway governs candidate-lane provider effects only (flags-and-rollout:
+    // liveEligible requires domainActiveImplementation=candidate). Say so plainly
+    // instead of surfacing a generic policy denial after permit bookkeeping.
+    if (grant.callerImpl !== 'candidate') {
+      return { allowed: false, status: 'denied', denialCode: 'provider_dispatch_requires_candidate_owner' };
+    }
     const boundaryId = grant.boundaryId;
     const effectRequestId = createHash('sha256').update(canonicalizeJcs({ projectId, requestId, preparedDigest: preparedRequest.requestDigestSha256 })).digest('hex');
     const worker = [boundaryId, projectId, generation].join('/');
+    let observedResponse = null;
     const result = await gateway.authorizeAndStartEffect({
       projectId, ownerAuthId, runId: entry.jobId ?? requestId, jobId: entry.jobId ?? requestId,
       requestId: effectRequestId, boundaryId, callerImpl: grant.callerImpl, expectedEpoch: epoch, dispatcherGen: generation,
@@ -39,12 +46,22 @@ export function createProjectProviderGateway({ sql, domainSql = sql, readGrant, 
         storeClass: 'authoritative', providerTransport: 'gateway' },
       executeOutboundEffect: async () => {
         const response = await send();
-        if (response.status >= 500) throw new Error('provider_response_uncertain');
+        if (response.status >= 500) {
+          observedResponse = response;
+          throw new Error('provider_response_uncertain');
+        }
         return { response, providerRequestId: response.data?.request_id ?? response.data?.results?.[0]?.id ?? null };
       },
     });
-    return result.status === 'submitted'
-      ? { allowed: true, response: result.providerResult.response, permitId: result.permit.permit_id }
-      : { allowed: false, status: result.status, denialCode: result.denialCode ?? result.status, permitId: result.permit?.permit_id ?? null };
+    if (result.status === 'submitted') {
+      return { allowed: true, response: result.providerResult.response, permitId: result.permit.permit_id };
+    }
+    if (result.status === 'dispatch_uncertain') {
+      // The send started under a permit that is now durably dispatch_uncertain. Hand the
+      // owner port what was observed so it records its own reconcile reason; never retry.
+      if (observedResponse) return { allowed: true, response: observedResponse, permitId: result.permit?.permit_id ?? null, dispatchUncertain: true };
+      throw Object.assign(new Error('provider_dispatch_uncertain'), { code: 'provider_dispatch_uncertain', permitId: result.permit?.permit_id ?? null });
+    }
+    return { allowed: false, status: result.status, denialCode: result.denialCode ?? result.status, permitId: result.permit?.permit_id ?? null };
   };
 }
