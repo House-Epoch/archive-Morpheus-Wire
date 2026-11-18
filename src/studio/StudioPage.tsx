@@ -5,11 +5,10 @@ import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
 import { isStudioUnavailable, studio, type StudioProject } from './api';
-import { pickProject } from './landing';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
- * to home) and shows the payer picker: who pays for generation and their balance.
+ * to home) and shows which provider connections are set.
  * When this site has no Studio service, a plain notice replaces the page instead of a blank screen.
  */
 export function StudioPage({ token, project, onGo, onSignOut }: { token: string; project: string | null; onGo: (route: string) => void; onSignOut?: () => void }) {
@@ -35,8 +34,7 @@ export function StudioPage({ token, project, onGo, onSignOut }: { token: string;
     return (
       <div className="st-page">
         <main className="st-unavailable" role="status" data-testid="studio-unavailable">
-          <h1>The Studio is not available on this site yet.</h1>
-          <p>Your account is not affected. Go back to the homepage{onSignOut ? ' or sign out' : ''}.</p>
+          <h1>Studio unavailable on this site</h1>
           <div className="st-unavailable-actions">
             <button type="button" onClick={() => onGo('')}>Back to the homepage</button>
             {onSignOut ? <button type="button" className="is-quiet" onClick={onSignOut}>Sign out</button> : null}
@@ -45,8 +43,8 @@ export function StudioPage({ token, project, onGo, onSignOut }: { token: string;
       </div>
     );
   }
-  // A pick is the only way into a room: a tape, a new project, or a room's "Open it".
-  const open = (id: string) => { pickProject(id); onGo('studio/' + id); };
+  // A tape, a new project or a room's "Open it" opens that room; deep links resolve through resolveProjectLocation.
+  const open = (id: string) => onGo('studio/' + id);
   const back = project ? 'Projects' : 'Homepage';
   return (
     <div className={'st-page' + (project ? ' in-room' : '')}>

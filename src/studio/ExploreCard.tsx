@@ -218,7 +218,7 @@ export function ExploreCard({
           <form className="st-card-ask" onSubmit={e => { e.preventDefault(); void reject(false); }}>
             <label htmlFor={'chg-' + shown[0]?.id}>What should change?</label>
             <textarea id={'chg-' + shown[0]?.id} data-testid="explore-change" rows={2} maxLength={500} value={change} autoFocus
-              placeholder={isStyle ? 'e.g. warmer light, less grain' : 'e.g. shorter hair, a green coat'} onChange={e => setChange(e.target.value)} disabled={shownStep === 'sending'} />
+              onChange={e => setChange(e.target.value)} disabled={shownStep === 'sending'} />
             <div className="st-card-row">
               <button type="submit" className="splash-button" data-testid="explore-send-change" disabled={!change.trim() || shownStep === 'sending'}>{shownStep === 'sending' ? 'Sending…' : paidEdit ? `Make this change · ${CAST_EDIT_CREDITS} credits` : 'Make this change'}</button>
               <button type="button" className="cc-btn-quiet" data-testid="explore-fresh" disabled={shownStep === 'sending'} onClick={() => void reject(true)}>New image instead</button>

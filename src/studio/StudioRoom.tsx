@@ -1449,7 +1449,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         <div className="mw-chat-tools">
         <InvolvementControl value={locationState.involvement} dispatch={dispatchLocation} />
         <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
-          title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
+          title="Make missing cast and place pictures"
           style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
           {fillRunning ? 'Making pictures…' : 'Generate the rest'}
         </button>

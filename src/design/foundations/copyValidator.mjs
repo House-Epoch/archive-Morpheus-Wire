@@ -66,6 +66,16 @@ export const FORBIDDEN_GHOST_COPY_PATTERNS = Object.freeze([
     reason: 'Legacy platform wallet or credit-balance chrome must be retired',
   },
   {
+    code: 'ghost_prompt_example',
+    pattern: /^\s*(e\.g\.|for example\b)/i,
+    reason: 'Planted example prompt (belongs in deliberate help, not in a field or chrome)',
+  },
+  {
+    code: 'ghost_explanatory_filler',
+    pattern: /Add a clip from your library to start|Use Add on a clip in the Library|Upload video, audio or images|Ask Morpheus to turn your story into comic pages|Your account is not affected|Synthesize starter cards on Overview|Build Style Collage to generate/i,
+    reason: 'Instructional narration under an already labelled action (PLAN-022 design spec section 5)',
+  },
+  {
     code: 'ghost_prompt_echo',
     pattern: /\b(System prompt|You are an AI assistant|Return valid JSON only)\b/i,
     reason: 'Prompt template leakage into UI chrome',
@@ -92,6 +102,7 @@ export function validateChromeCopy(entries) {
           reason: rule.reason,
           excerpt: text.slice(0, 140),
         });
+        break; // one violation per string, from the first rule it breaks
       }
     }
   }
