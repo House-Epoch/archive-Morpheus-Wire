@@ -30,6 +30,7 @@ import { createMediaHost } from './v2-media-host.mjs';
 import { createMediaRuntimePort } from './v2-media-runtime-port.mjs';
 import { createSpatialHostPort } from './v2-spatial-host.mjs';
 import { createSpatialOwnerHost } from './v2-spatial-owner.mjs';
+import { createProjectJoin } from './project-join.mjs';
 import { createV2Router } from './v2-routes.mjs';
 import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
@@ -357,13 +358,38 @@ const spatialHost = createSpatialOwnerHost({
   callerImpl: env.MORPHEUS_SPATIAL_IMPLEMENTATION ?? 'candidate',
 });
 const workspaceViews = studioPgSql && storyOwner ? createWorkspaceViews(studioPgSql) : null;
+// Project join (PLAN-022 owner scoping): Media route + fence with the owner's provider grants, and the Spatial fence. Existing
+// projects join lazily on their first owner write; a new project joins when it is created.
+const runtimePolicy = await import('@morpheus/runtime/policy').catch(() => null);
+let v2StoreRef = null;
+const projectJoin = createProjectJoin({
+  policy: runtimePolicy, runtimeSql: runtimePgSql, mediaSql: mediaPgSql, spatialSql: spatialPgSql,
+  mediaImplementation: env.MORPHEUS_MEDIA_IMPLEMENTATION ?? 'candidate',
+  spatialImplementation: env.MORPHEUS_SPATIAL_IMPLEMENTATION ?? 'candidate',
+  providerGrantsFor: async ({ userId }) => {
+    if (!userId || !v2StoreRef) return [];
+    const list = await v2StoreRef.listConnections(userId).catch(() => null);
+    const rows = Array.isArray(list) ? list : list?.connections ?? [];
+    return rows.some((c) => /^higgsfield/.test(c.provider) && c.connected) ? ['higgsfield'] : [];
+  },
+});
+// Join only after Story confirms this person owns the project, so no route or fence is ever written for someone else's id.
+const joined = (contextFn) => contextFn ? async (projectId, userId, opts = {}) => {
+  if ((opts.access ?? 'write') !== 'read' && userId && storyReadPort?.resolveProjectAccess) {
+    const ownerAuthId = toDeterministicUuid(userId);
+    const granted = await storyReadPort.resolveProjectAccess({ projectId, verifiedAuthId: ownerAuthId });
+    if (granted?.accessRole === 'owner' && granted.projectId === projectId) await projectJoin.join({ projectId, ownerAuthId, userId });
+  }
+  return contextFn(projectId, userId, opts);
+} : contextFn;
 const v2Store = createV2CompositionStore({
   workspaceViews,
-  spatialOwner: spatialHost.spatialOwner, spatialContext: spatialHost.spatialContext,
+  spatialOwner: spatialHost.spatialOwner, spatialContext: joined(spatialHost.spatialContext), projectJoin,
   publicStoryPort,
   dataDir: path.dirname(COSTS), pgSql: studioPgSql, env, localVault: COLD_LOCAL, storyOwner, sourceStorage,
-  mediaAssets: mediaHost.mediaAssets, mediaContext: mediaHost.mediaContext, mediaEffectGateway: mediaHost.runProviderEffect, mediaExecution: mediaHost.mediaExecution,
+  mediaAssets: mediaHost.mediaAssets, mediaContext: joined(mediaHost.mediaContext), mediaEffectGateway: mediaHost.runProviderEffect, mediaExecution: mediaHost.mediaExecution,
 });
+v2StoreRef = v2Store;
 const v2CanonicalProjectId = async (person, id) => {
   if (storyReadPort) {
     const access = await storyReadPort.resolveProjectAccess({ projectId: id, verifiedAuthId: toDeterministicUuid(person.id) });
@@ -1775,7 +1801,7 @@ app.post('/studio-api/projects', route(async (req, res) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
   if (COLD_LOCAL || workspaceViews) {
-    const made = await v2Store.createProject(name, toDeterministicUuid(person.id));
+    const made = await v2Store.createProject(name, toDeterministicUuid(person.id), person.id);
     return void res.json({ project_id: made.project_id, name: made.name });
   }
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
