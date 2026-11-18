@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule, type NavigatorMode } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
@@ -18,6 +18,7 @@ import { InvolvementControl, StudioTabBar, tabOf } from './v2/StudioTabBar';
 import { toGraphThemeAdapter } from '../design/foundations/adapters.mjs';
 import { ContextBar, LensBar } from './v2/ContextBar';
 import { Disclosures } from './v2/CleanViews';
+import { AssetRefreshContext } from './v2/FreshMedia';
 import { OutputStrip } from './v2/OutputStrip';
 import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
 import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
@@ -46,6 +47,7 @@ import {
   uploadSuppliedAudioForTp,
   validateOrthogonalCardsApi,
   savePresentationPlan,
+  refreshAssetUrl,
   type V2DeliveryScorecard,
   type V2ProjectOverview,
 } from './v2/v2Api';
@@ -663,6 +665,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   // Inside the Output tab: the cut (the video editor or the comic) or the shot console. Delivery is its own destination.
   const [outputView, setOutputView] = useState<'cut' | 'shots'>('cut');
   const [vaultOpen, setVaultOpen] = useState(false);
+  const refreshAsset = useCallback((assetId: string) => refreshAssetUrl(token, project, assetId).then((r) => r.url), [token, project]);
   const [locationState, dispatchLocation] = useReducer(
     projectLocationReducer,
     project,
@@ -1556,6 +1559,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           ) : null}
           <div className="mw-scroll" hidden={tab !== null || (mobile && mview === 'chat')}>
+          <AssetRefreshContext.Provider value={refreshAsset}>
           <WorkspaceOverview
             token={token}
             projectName={name || v2Overview?.name || 'Untitled project'}
@@ -1655,6 +1659,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             onCloseVault={() => setVaultOpen(false)}
             outputView={outputView}
           />
+          </AssetRefreshContext.Provider>
           </div>
         </div>
       </section>

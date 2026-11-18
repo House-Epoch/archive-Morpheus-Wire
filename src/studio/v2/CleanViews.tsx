@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Action, EmptyRecovery, StatusBadge } from '../../design';
+import { FreshImg, FreshVideo } from './FreshMedia';
 import type { ProjectDestination } from './resolveProjectLocation.mjs';
 import type { PatchTimePointPayload } from './TimeAnchorControls';
 import type { SpatialStateV2, V2ProjectOverview } from './v2Api';
@@ -372,9 +373,9 @@ export function PrevisView({ sceneId, story, spatial, selectedTpId, onSelectTp, 
 
       {assets?.blockingStill || assets?.previsVideo || assets?.locationGrid ? (
         <div className="mw-captures" data-testid="spatial-captures-grid">
-          {assets.previsVideo ? <figure><video controls preload="metadata" src={assets.previsVideo.url} data-testid="spatial-previs-video" /><figcaption>Previs</figcaption></figure> : null}
-          {assets.blockingStill ? <figure><img src={assets.blockingStill.url} alt="Blocking still for this beat" /><figcaption>Blocking</figcaption></figure> : null}
-          {assets.locationGrid ? <figure><img src={assets.locationGrid.url} alt="The location from several angles, without actors" /><figcaption>Location</figcaption></figure> : null}
+          {assets.previsVideo ? <figure><FreshVideo controls preload="metadata" src={assets.previsVideo.url} data-testid="spatial-previs-video" /><figcaption>Previs</figcaption></figure> : null}
+          {assets.blockingStill ? <figure><FreshImg src={assets.blockingStill.url} alt="Blocking still for this beat" /><figcaption>Blocking</figcaption></figure> : null}
+          {assets.locationGrid ? <figure><FreshImg src={assets.locationGrid.url} alt="The location from several angles, without actors" /><figcaption>Location</figcaption></figure> : null}
         </div>
       ) : null}
 
@@ -500,7 +501,7 @@ export function LookView({ data, selectedEntityId, onAsk }: { data: V2ProjectOve
         { label: 'Check consistency', text: 'Check the reference pictures for anything inconsistent with the story and tell me what you find.' },
       ]} />
       {collage ? (
-        <figure className="mw-collage"><img src={collage.url} alt="Style collage" /><figcaption>Style</figcaption></figure>
+        <figure className="mw-collage"><FreshImg src={collage.url} alt="Style collage" /><figcaption>Style</figcaption></figure>
       ) : null}
       {groups.map(g => (
         <div key={g.title}>
@@ -512,7 +513,7 @@ export function LookView({ data, selectedEntityId, onAsk }: { data: V2ProjectOve
                 return (
                   <li key={e.entityId} data-entity={e.entityId} className={selectedEntityId === e.entityId ? 'is-on' : ''} data-testid={'ref-entity-' + e.entityId}>
                     <div className="mw-card mw-entity">
-                      <div className="mw-thumb">{pic ? <img src={pic.url} alt={e.name} /> : <span aria-hidden="true">{e.name.slice(0, 1)}</span>}</div>
+                      <div className="mw-thumb">{pic ? <FreshImg src={pic.url} alt={e.name} /> : <span aria-hidden="true">{e.name.slice(0, 1)}</span>}</div>
                       <div>
                         <strong>{e.name}</strong>
                         {e.appearance || e.description ? <p className="mw-muted">{e.appearance || e.description}</p> : null}

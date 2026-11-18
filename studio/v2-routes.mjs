@@ -421,6 +421,19 @@ export function createV2Router({
   }));
 
   // ---------------- Project Asset Binary Serving (PNG / MP4 / WAV) ----------------
+  // A fresh link for an existing asset (PLAN-022 IA: an expired media URL refreshes its capability through the asset ID, never
+  // through a new generation). Signed-in access only; the asset must exist for this project.
+  router.get('/projects/:id/assets/:assetId/url', wrap(async (req, res) => {
+    if (!assetSegment.test(req.params.assetId) || req.params.assetId.includes('..')) {
+      return res.status(404).json({ error: 'asset_not_found' });
+    }
+    const person = await personFor(req);
+    const projectId = await resolveProject(req, person, req.params.id);
+    const asset = await v2Store.readAsset(projectId, req.params.assetId, person.id);
+    if (!asset) return res.status(404).json({ error: 'asset_not_found' });
+    res.json({ assetId: req.params.assetId, url: '/studio-api/v2/projects/' + encodeURIComponent(projectId) + '/assets/' + req.params.assetId });
+  }));
+
   router.get('/projects/:id/assets/:assetId', wrap(async (req, res) => {
     if (!assetSegment.test(req.params.assetId) || req.params.assetId.includes('..')) {
       return res.status(404).json({ error: 'asset_not_found' });
