@@ -1,27 +1,4 @@
-/**
- * Clean loader for `@morpheus/contracts` supporting both package export resolution
- * (when linked in node_modules) and worktree-relative resolution without touching package.json.
- */
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-
-async function loadContracts() {
-  try {
-    return await import('@morpheus/contracts');
-  } catch (err) {
-    if (err?.code !== 'ERR_MODULE_NOT_FOUND' && !String(err?.message || '').includes('@morpheus/contracts')) {
-      throw err;
-    }
-    const localRepoEntry = path.resolve(HERE, '..', '..', '..', '..', 'Repos', 'morpheus-contracts', 'src', 'index.mjs');
-    return await import(pathToFileURL(localRepoEntry).href);
-  }
-}
-
-const contracts = await loadContracts();
-
-export const {
+export {
   CONTRACT_DEFINITIONS,
   CONTRACT_BY_ID,
   ModelRegistry,
@@ -65,4 +42,4 @@ export const {
   buildPerceivableReceipt,
   buildConflictAlert,
   detectWardrobeStateConflict,
-} = contracts;
+} from '@morpheus/contracts';

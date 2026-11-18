@@ -23,6 +23,9 @@ import {
   expandSparseCarryToCanonical,
   executeStep2PoolWithBisection,
   runTwoStepComprehension,
+  prepareStoryComprehension,
+  TWO_STEP_WIRE_FORMAT,
+  isTwoStepEnabled,
   estimateTwoStep2000TpCost,
   resolveTimeAnchors,
   patchTimePoint,
@@ -34,7 +37,7 @@ import {
 import { validateContract, isEntityUlid } from '../src/v2-comprehension/contracts.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PORTAL_ROOT = path.resolve(HERE, '..', '..', '..');
+const PORTAL_ROOT = process.env.MORPHEUS_TEST_PORTAL_ROOT || path.resolve(HERE, '..', '..', '..');
 const SPIKE_DIR = path.join(
   PORTAL_ROOT,
   'domains',
@@ -257,7 +260,11 @@ test('2. Replays recorded tp-spike/run-01 artifacts: Step 1 Lexicon freeze, Spar
   assert.equal(checkRes.blocking, false);
   assert.equal(checkRes.autoRetryTriggered, false);
   assert.equal(checkRes.quotedDialogueRecall, 1.0);
-  assert.equal(checkRes.notices.length, 0);
+  // Recorded legacy output may need speaker attribution or turn-handle review.
+  // These are retained advisories, never semantic rejection or paid auto-retry.
+  assert.ok(checkRes.notices.every(n =>
+    ['non_character_speaker_review', 'possible_fragmented_speaker_turn'].includes(n.code)
+    && n.origin === 'checker' && n.blocking === false));
   assert.ok(checkRes.modelNotices.some((n) => n.origin === 'model' && n.code === 'new_entity_request'));
 
   // Verify exact < $6.00 / 2,000-TP cost formula parity with analysis.json
@@ -370,7 +377,13 @@ test('3. Two-Step Engine: flag gating, Cache BP 1/BP 2 model+effort config, froz
       }
       return {
         stop_reason: 'end_turn',
-        parsed: { phase: 'time_graph', tps: sparse },
+        parsed: {
+          phase: 'time_graph',
+          tps: sparse,
+          issues: pool.coreTpIds.includes('tp_0002')
+            ? [{ code: 'new_entity_request', tpIds: ['tp_0002'], message: 'A guard speaks, with no matching frozen reference.' }]
+            : [],
+        },
         receipt: { stop_reason: 'end_turn', usage: { input_tokens: 200, cache_read_input_tokens: 1300, output_tokens: 450 } },
       };
     },
@@ -387,7 +400,135 @@ test('3. Two-Step Engine: flag gating, Cache BP 1/BP 2 model+effort config, froz
   const tp2 = res.timePoints.find((t) => t.tp_id === 'tp_0002');
   assert.equal(tp2.dialogue[0].speaker_entity_id, null);
   assert.ok(res.modelNotices.some((n) => n.origin === 'model' && n.code === 'new_entity_request' && n.tpIds.includes('tp_0002')));
+  assert.ok(res.advisories.notices.some((n) => n.origin === 'checker' && n.code === 'new_entity_request' && n.tpIds.includes('tp_0002')));
   assert.equal(res.frozenBundle.lexicon.entities.length, 2); // Frozen lexicon NEVER mutated mid-fanout
+});
+
+test('qualified proposal sends the whole frozen source and retains private response evidence', async () => {
+  const sourceText = Array.from({ length: 100 }, (_, index) =>
+    `At lantern ${index + 1}, Bea checked the pier's weather log and silently waved to the person returning from the water.`,
+  ).join('\n');
+  const sliced = sliceSourceToTimePoints(sourceText, { sourceId: 'src_recorded' });
+  const recorded = [];
+  const provider = [];
+  const args = {
+    projectId: 'proj_recorded',
+    sourceId: 'src_recorded',
+    sourceText,
+    policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: true },
+    recordAttempt: async (entry) => recorded.push(entry),
+    invokeModel: async (entry) => {
+      provider.push(entry);
+      assert.deepEqual(recorded.find((row) =>
+        row.outcome === 'started' && row.stage === entry.stage && row.label === (entry.label ?? entry.stage))?.request, entry.request);
+      assert.ok(entry.request.system.includes('RESPONSE_CONTRACT'));
+      assert.ok(entry.request.messages[0].content[0].text.endsWith(sliced.marked_text));
+      assert.ok(!Object.hasOwn(entry.request, 'combinedPrefixDigest') && !Object.hasOwn(entry.request, 'cache_breakpoints'));
+      const parsed = entry.stage === 'lexicon'
+        ? { phase: 'lexicon', entities: [{ slug: 'bea', name: 'Bea', cls: 'character' }] }
+        : entry.stage === 'cache_ready'
+          ? { phase: 'cache_ready', ready: true }
+          : {
+              phase: 'time_graph',
+              wire_format: TWO_STEP_WIRE_FORMAT,
+              tps: entry.pool.coreTpIds.map((id) => ({
+                tp: Number(id.slice(3)), d: 2.2, s: 'tp_0001/1:c', l: null, p: ['e1'],
+              })),
+            };
+      return { parsed, raw: JSON.stringify(parsed), stop_reason: 'end_turn' };
+    },
+  };
+  const result = await prepareStoryComprehension(args);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.coverage.expected, sliced.tp_count);
+  assert.equal(result.coverage.accepted, sliced.tp_count);
+  assert.ok(result.timePoints.length > 50);
+  assert.deepEqual(result.timePoints.map((tp) => tp.source_text), sliced.slices.map((tp) => tp.text));
+  assert.equal(new Set(result.timePoints.map((tp) => tp.sequence_ref)).size, 1);
+  assert.equal(result.totalCostUsd, null);
+  assert.equal(result.usageEvidence.scope, 'unknown');
+  assert.equal(result.attempts.filter((entry) => 'response' in entry).length, 0);
+  const settled = recorded.filter((row) => row.outcome === 'response_recorded');
+  assert.equal(settled.length, provider.length);
+  assert.ok(settled.every((row) => row.responseScope === 'raw' && typeof row.response === 'string'));
+  const warmupPrefix = provider.find((entry) => entry.stage === 'cache_ready').request.messages[0].content.slice(0, 2);
+  const pools = provider.filter((entry) => entry.stage === 'time_graph');
+  assert.ok(pools.length > 1);
+  assert.equal(pools[0].pool.marginAfter.length, 3);
+  assert.equal(pools[1].pool.marginBefore.length, 3);
+  assert.ok(pools.every((entry) => JSON.stringify(entry.request.messages[0].content.slice(0, 2)) === JSON.stringify(warmupPrefix)));
+
+  assert.equal(isTwoStepEnabled({ STORY_ATOM_TWO_STEP_ENABLED: 'false' }), false);
+  assert.equal(isTwoStepEnabled({}, { STORY_ATOM_TWO_STEP_ENABLED: 'true' }), false);
+  assert.equal((await prepareStoryComprehension({ ...args, recordAttempt: null })).status, 'unavailable');
+  assert.equal((await prepareStoryComprehension({ ...args, policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: 'true' } })).status, 'disabled');
+  assert.equal(recorded.length, provider.length * 2);
+});
+
+test('codec preserves source lineage, time range, full dialogue spans and scoped relationships across pool boundaries', () => {
+  const frozenBundle = freezeStep1Lexicon({
+    projectId: 'proj_codec',
+    sourceId: 'src_codec',
+    sourceSha256: 'a'.repeat(64),
+    markedText: '[tp_0001]\nPresent.\n[tp_0002]\nStill here.',
+    rawLexicon: { entities: [{ slug: 'bea', name: 'Bea', cls: 'character' }] },
+  });
+  const bea = frozenBundle.lexicon.entities[0].entityId;
+  const relationships = [{
+    subject_entity_id: bea, predicate: 'holds', object_entity_id: null,
+    temporal_scope: 'while the light is on', uncertainty: 'object unseen', evidence_tps: ['tp_0001', 'tp_0002'],
+  }];
+  const durations = { duration_seconds: 2.2, duration_range: [1.8, 2.7], duration_assumptions: ['pause inside the line'] };
+  const canonical = ['tp_0001', 'tp_0002'].map((tp_id, index) => ({
+    tp_id, ...durations, sequence_ref: 'tp_0001/1', sequence_boundary: index ? 'ends' : 'starts',
+    relationships, dialogue: [{
+      speaker_entity_id: bea, delivery_mode: 'physically_spoken',
+      utterance_ref: 'tp_0001/3', speaker_turn_ref: 'tp_0001/2',
+      utterance_boundary: index ? 'ends' : 'starts', speaker_turn_boundary: index ? 'ends' : 'starts',
+      text: index ? 'Still here.' : 'Present.', tp_spans: ['tp_0001', 'tp_0002'],
+    }],
+  }));
+  const echoed = canonical.map((point, index) => {
+    const encoded = encodePoolToSparseCarry([point], frozenBundle.shortEntityMap);
+    const expanded = expandSparseCarryToCanonical({ tps: encoded, wire_format: TWO_STEP_WIRE_FORMAT }, {
+      projectId: 'proj_codec', sourceId: 'src_codec', frozenBundle, coreTpIds: [point.tp_id], batchIndex: 9 - index,
+    });
+    assert.equal(expanded.checkerNotices.length, 0);
+    return expanded.batch.timePoints[0];
+  });
+  echoed.forEach((point, index) => {
+    assert.deepEqual(point.dialogue, canonical[index].dialogue);
+    assert.deepEqual(point.duration_range, durations.duration_range);
+    assert.deepEqual(point.duration_assumptions, durations.duration_assumptions);
+    assert.deepEqual(point.relationships, relationships);
+    assert.equal(point.sequence_ref, canonical[index].sequence_ref);
+  });
+});
+
+test('an invalid point and a failed sibling pool remain partial with missing coverage and raw diagnostics', async () => {
+  const source = Array.from({ length: 20 }, () => 'Bea walked slowly around the pier and documented a fresh painted mark on every corner.').join(' ');
+  const slicesResult = sliceSourceToTimePoints(source, { sourceId: 'src_partial' });
+  const result = await runTwoStepComprehension({
+    projectId: 'proj_partial', sourceId: 'src_partial', slicesResult, poolSize: 2,
+    policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: true },
+    invokeStep1: async () => ({
+      parsed: { entities: [{ slug: 'bea', cls: 'character' }] },
+      receipt: { usage: { input_tokens: 100, output_tokens: 40 } },
+    }),
+    invokeStep2: async ({ pool }) => {
+      if (pool.batchIndex === 2) throw new Error('retryable transport unavailable');
+      const parsed = { tps: pool.coreTpIds.map((tpId) => ({ tp: Number(tpId.slice(3)), d: tpId === 'tp_0002' ? 0 : 1.5 })) };
+      return { parsed, raw: JSON.stringify(parsed) };
+    },
+  });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.timePoints[0].tp_id, 'tp_0001');
+  assert.deepEqual(result.coverage.missing, ['tp_0002', 'tp_0003', 'tp_0004']);
+  assert.ok(result.attempts.some((attempt) => attempt.responseScope === 'raw' && attempt.response.includes('"d":0')));
+  assert.ok(result.attempts.some((attempt) => attempt.outcome === 'transport_failed'));
+  assert.ok(result.advisories.notices.some((notice) => notice.code === 'invalid_duration_seconds'));
+  assert.equal(result.usageEvidence.scope, 'partial');
+  assert.equal(result.totalCostUsd, null);
 });
 
 test('4. Dual Time-Anchor Resolver (opus_context | supplied_audio | audio_first_tts), timeline drags, & 3 non-conflated coordinates', async () => {

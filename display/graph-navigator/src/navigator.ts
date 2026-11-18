@@ -1206,6 +1206,23 @@ export class GraphNavigator {
       if (!this.panelOpen) this.setPanelOpen(true, !this.reducedMotion);
     });
     this.el.modes.addEventListener('click', ev => { const b = (ev.target as HTMLElement).closest('[data-mode]') as HTMLElement | null; if (b) this.setMode(asMode(b.dataset.mode)); });
+    this.el.modes.addEventListener('keydown', ev => {
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      const buttons = Array.from(this.el.modes.querySelectorAll<HTMLButtonElement>('button[data-mode]'));
+      const index = buttons.indexOf(ev.target as HTMLButtonElement);
+      if (index < 0) return;
+      let next: number;
+      switch (ev.key) {
+        case 'ArrowRight': case 'ArrowDown': next = (index + 1) % buttons.length; break;
+        case 'ArrowLeft': case 'ArrowUp': next = (index + buttons.length - 1) % buttons.length; break;
+        case 'Home': next = 0; break;
+        case 'End': next = buttons.length - 1; break;
+        default: return;
+      }
+      ev.preventDefault();
+      this.setMode(asMode(buttons[next].dataset.mode));
+      buttons[next].focus();
+    });
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
     this.el.vis.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
     this.el.detail.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
@@ -1368,7 +1385,9 @@ export class GraphNavigator {
   }
   private renderModes() {
     for (const b of this.el.modes.querySelectorAll<HTMLElement>('[data-mode]')) {
-      b.setAttribute('aria-checked', String(b.dataset.mode === this.mode));   // graph-navigator.css styles the chosen view
+      const selected = b.dataset.mode === this.mode;
+      b.setAttribute('aria-checked', String(selected));
+      b.tabIndex = selected ? 0 : -1;
     }
   }
   /** Time points on (anchored) or hidden (radial gravity mode). */

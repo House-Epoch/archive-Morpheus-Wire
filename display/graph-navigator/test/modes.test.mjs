@@ -9,7 +9,7 @@ const OTHER = ['L1.TIME_OF_DAY', 'L2.THEME', 'L5.ARC', 'L6.MOTIF', 'L3.EVENT', '
 
 test('Focus is the default, labelled for clients', () => {
   assert.equal(DEFAULT_MODE, 'focus');
-  assert.deepEqual(MODE_LABELS, { focus: 'Focus', detailed: 'Detailed' });
+  assert.deepEqual(MODE_LABELS, { focus: 'Focus', detailed: 'Detailed', narrative: 'Narrative' });
   assert.match(MODE_HINTS.focus, /wardrobe/); assert.match(MODE_HINTS.detailed, /themes/);
 });
 
@@ -34,4 +34,10 @@ test('an unknown saved mode falls back to Focus', () => {
   assert.equal(asMode('focus'), 'focus');
   assert.equal(asMode(undefined), 'focus');
   assert.equal(asMode('everything'), 'focus');
+});
+
+test('Narrative preserves story, cast, dialogue and time points while hiding production detail', () => {
+  assert.equal(asMode('narrative'), 'narrative');
+  for (const kind of ['STORY','L1.ROOT','L4.CAST','L6.DIALOGUE','TIME_POINT']) assert.equal(shownIn('narrative', kind), true, kind);
+  for (const kind of ['L3.LOCATION','L4.PROP','L4.WARDROBE','L5.ACTION','L2.THEME']) assert.equal(shownIn('narrative', kind), false, kind);
 });

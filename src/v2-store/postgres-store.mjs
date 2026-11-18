@@ -8,6 +8,7 @@ import {
   validateContract,
 } from '@morpheus/contracts';
 import { StoreError, mapPgError } from './errors.mjs';
+import { createComprehensionStore } from './comprehension-store.mjs';
 import { generateCardId, generateEntityId, isEntityUlid } from './ids.mjs';
 import {
   evaluateSubmissionDependencies,
@@ -96,10 +97,14 @@ function normalizeTimePointRow(row) {
     tokenCount: Number(row.token_count),
     sourceText: row.source_text,
     durationSeconds: Number(row.duration_seconds),
+    durationRange: row.continuity?.durationRange ?? null,
+    durationAssumptions: row.continuity?.durationAssumptions ?? [],
     durationSource: row.duration_source,
     timeAnchorMode: row.time_anchor_mode,
     contractTimeAnchorMode: row.continuity?.timeAnchorMode ?? (row.time_anchor_mode === 'audio_anchor' ? 'supplied_audio' : 'opus_context'),
     audioAnchorAssetId: row.audio_anchor_asset_id ?? null,
+    audioObservation: row.continuity?.audioObservation ?? null,
+    narrativeDurationSeconds: row.continuity?.narrativeDurationSeconds ?? null,
     timingGroupRef: row.timing_group_ref ?? null,
     sequenceRef: row.sequence_ref ?? null,
     sequenceBoundary: row.sequence_boundary,
@@ -108,6 +113,7 @@ function normalizeTimePointRow(row) {
     mentionedEntityIds: row.mentioned_entity_ids || [],
     actionSummary: row.action_summary || '',
     dialogue: row.dialogue || [],
+    relationships: row.continuity?.relationships ?? [],
     continuity: row.continuity || {},
     revision: Number(row.revision),
   };
@@ -126,6 +132,17 @@ export function createStoryV2Store(options = {}) {
   async function close() {
     if (ownSql) {
       await sql.end();
+    }
+  }
+
+  async function withStoryTx(ownerAuthId, execute) {
+    try {
+      return await sql.begin(async (tx) => {
+        await setStoryRole(tx, ownerAuthId);
+        return execute(tx);
+      });
+    } catch (error) {
+      throw mapPgError(error);
     }
   }
 
@@ -496,70 +513,78 @@ export function createStoryV2Store(options = {}) {
     );
   }
 
+  async function writeTimePoints(tx, { projectId, sourceId, timePoints }) {
+    const saved = [];
+    for (const tp of timePoints) {
+      const {
+        continuity: rawContinuity,
+        visibleEntityIds,
+        propsVisible,
+        propOccurrences,
+        ...contractFields
+      } = tp;
+      const check = validateContract('story.time_point/1', { contract: 'story.time_point/1', ...contractFields });
+      if (!check.valid) {
+        throw new StoreError('validation_error', check.errors[0]?.message || 'Invalid time_point', {
+          httpStatus: 422,
+          errors: check.errors,
+        });
+      }
+      const sqlAnchorMode = CONTRACT_TO_SQL_ANCHOR_MODE[tp.timeAnchorMode] ?? 'model_estimate';
+      const continuity = {
+        ...(rawContinuity || {}),
+        timeAnchorMode: tp.timeAnchorMode,
+        ...(visibleEntityIds ? { visibleEntityIds } : {}),
+        ...(propsVisible ? { propsVisible } : {}),
+        ...(propOccurrences ? { propOccurrences } : {}),
+        ...(tp.duration_range !== undefined ? { durationRange: tp.duration_range } : {}),
+        ...(tp.duration_assumptions !== undefined ? { durationAssumptions: tp.duration_assumptions } : {}),
+        ...(tp.relationships !== undefined ? { relationships: tp.relationships } : {}),
+      };
+      const [row] = await tx`
+        INSERT INTO story_private.time_points (
+          project_id, source_id, tp_id, ordinal, token_count, source_text,
+          duration_seconds, duration_source, time_anchor_mode, audio_anchor_asset_id,
+          timing_group_ref, sequence_ref, sequence_boundary, location_entity_id,
+          present_entity_ids, mentioned_entity_ids, action_summary, dialogue, continuity
+        ) VALUES (
+          ${projectId}, ${sourceId}, ${tp.tp_id}, ${tp.ordinal}, ${tp.token_count ?? 25}, ${tp.source_text ?? ''},
+          ${tp.duration_seconds}, ${tp.duration_source}, ${sqlAnchorMode}, ${tp.audio_anchor_asset_id ?? null},
+          ${tp.timing_group_ref ?? null}, ${tp.sequence_ref ?? null}, ${tp.sequence_boundary ?? 'unknown'},
+          ${tp.location_entity_id ?? null}, ${tp.present_entity_ids ?? []}, ${tp.mentioned_entity_ids ?? []},
+          ${tp.action_summary ?? ''}, ${tx.json(tp.dialogue ?? [])}, ${tx.json(continuity)}
+        )
+        ON CONFLICT (project_id, source_id, tp_id) DO UPDATE
+        SET ordinal = EXCLUDED.ordinal,
+            token_count = EXCLUDED.token_count,
+            source_text = EXCLUDED.source_text,
+            duration_seconds = EXCLUDED.duration_seconds,
+            duration_source = EXCLUDED.duration_source,
+            time_anchor_mode = EXCLUDED.time_anchor_mode,
+            audio_anchor_asset_id = EXCLUDED.audio_anchor_asset_id,
+            timing_group_ref = EXCLUDED.timing_group_ref,
+            sequence_ref = EXCLUDED.sequence_ref,
+            sequence_boundary = EXCLUDED.sequence_boundary,
+            location_entity_id = EXCLUDED.location_entity_id,
+            present_entity_ids = EXCLUDED.present_entity_ids,
+            mentioned_entity_ids = EXCLUDED.mentioned_entity_ids,
+            action_summary = EXCLUDED.action_summary,
+            dialogue = EXCLUDED.dialogue,
+            continuity = EXCLUDED.continuity,
+            revision = story_private.time_points.revision + 1
+        RETURNING *
+      `;
+      saved.push(normalizeTimePointRow(row));
+    }
+    return saved;
+  }
+
   async function upsertTimePoints(ctx) {
     const { projectId, sourceId, timePoints } = ctx;
     return runFencedTx(
-      { ...ctx, operation: 'story.upsertTimePoints', payload: { sourceId, count: timePoints.length, tpIds: timePoints.map((t) => t.tp_id) } },
+      { ...ctx, operation: 'story.upsertTimePoints', payload: { sourceId, timePoints } },
       async (tx) => {
-        const saved = [];
-        for (const tp of timePoints) {
-          const {
-            continuity: rawContinuity,
-            visibleEntityIds,
-            propsVisible,
-            propOccurrences,
-            ...contractFields
-          } = tp;
-          const check = validateContract('story.time_point/1', { contract: 'story.time_point/1', ...contractFields });
-          if (!check.valid) {
-            throw new StoreError('validation_error', check.errors[0]?.message || 'Invalid time_point', {
-              httpStatus: 422,
-              errors: check.errors,
-            });
-          }
-          const sqlAnchorMode = CONTRACT_TO_SQL_ANCHOR_MODE[tp.timeAnchorMode] ?? 'model_estimate';
-          const continuity = {
-            ...(rawContinuity || {}),
-            timeAnchorMode: tp.timeAnchorMode,
-            ...(visibleEntityIds ? { visibleEntityIds } : {}),
-            ...(propsVisible ? { propsVisible } : {}),
-            ...(propOccurrences ? { propOccurrences } : {}),
-          };
-          const [row] = await tx`
-            INSERT INTO story_private.time_points (
-              project_id, source_id, tp_id, ordinal, token_count, source_text,
-              duration_seconds, duration_source, time_anchor_mode, audio_anchor_asset_id,
-              timing_group_ref, sequence_ref, sequence_boundary, location_entity_id,
-              present_entity_ids, mentioned_entity_ids, action_summary, dialogue, continuity
-            ) VALUES (
-              ${projectId}, ${sourceId}, ${tp.tp_id}, ${tp.ordinal}, ${tp.token_count ?? 25}, ${tp.source_text ?? ''},
-              ${tp.duration_seconds}, ${tp.duration_source}, ${sqlAnchorMode}, ${tp.audio_anchor_asset_id ?? null},
-              ${tp.timing_group_ref ?? null}, ${tp.sequence_ref ?? null}, ${tp.sequence_boundary ?? 'unknown'},
-              ${tp.location_entity_id ?? null}, ${tp.present_entity_ids ?? []}, ${tp.mentioned_entity_ids ?? []},
-              ${tp.action_summary ?? ''}, ${tx.json(tp.dialogue ?? [])}, ${tx.json(continuity)}
-            )
-            ON CONFLICT (project_id, source_id, tp_id) DO UPDATE
-            SET ordinal = EXCLUDED.ordinal,
-                token_count = EXCLUDED.token_count,
-                source_text = EXCLUDED.source_text,
-                duration_seconds = EXCLUDED.duration_seconds,
-                duration_source = EXCLUDED.duration_source,
-                time_anchor_mode = EXCLUDED.time_anchor_mode,
-                audio_anchor_asset_id = EXCLUDED.audio_anchor_asset_id,
-                timing_group_ref = EXCLUDED.timing_group_ref,
-                sequence_ref = EXCLUDED.sequence_ref,
-                sequence_boundary = EXCLUDED.sequence_boundary,
-                location_entity_id = EXCLUDED.location_entity_id,
-                present_entity_ids = EXCLUDED.present_entity_ids,
-                mentioned_entity_ids = EXCLUDED.mentioned_entity_ids,
-                action_summary = EXCLUDED.action_summary,
-                dialogue = EXCLUDED.dialogue,
-                continuity = EXCLUDED.continuity,
-                revision = story_private.time_points.revision + 1
-            RETURNING *
-          `;
-          saved.push(normalizeTimePointRow(row));
-        }
+        const saved = await writeTimePoints(tx, { projectId, sourceId, timePoints });
         return {
           result: { timePoints: saved },
           aggregateId: sourceId,
@@ -594,18 +619,68 @@ export function createStoryV2Store(options = {}) {
           });
         }
 
-        const nextDuration = patch.duration_seconds ?? existing.duration_seconds;
-        const nextDurationSource = patch.duration_source ?? existing.duration_source;
-        const nextContractAnchor = patch.timeAnchorMode ?? existing.continuity?.timeAnchorMode;
-        const nextSqlAnchor = patch.timeAnchorMode
-          ? (CONTRACT_TO_SQL_ANCHOR_MODE[patch.timeAnchorMode] ?? existing.time_anchor_mode)
-          : existing.time_anchor_mode;
+        const existingMode = existing.continuity?.timeAnchorMode ?? (existing.time_anchor_mode === 'audio_anchor' ? 'supplied_audio' : 'opus_context');
+        const nextContractAnchor = patch.timeAnchorMode ?? existingMode;
+        const nextSqlAnchor = patch.timeAnchorMode ? CONTRACT_TO_SQL_ANCHOR_MODE[nextContractAnchor] : existing.time_anchor_mode;
         const nextAudioAsset = patch.audio_anchor_asset_id !== undefined ? patch.audio_anchor_asset_id : existing.audio_anchor_asset_id;
+        const nextDuration = patch.duration_seconds ?? Number(existing.duration_seconds);
+        const nextDurationSource = patch.duration_source ?? (
+          patch.duration_seconds !== undefined && nextContractAnchor === 'opus_context' ? 'user_edit' : existing.duration_source
+        );
+        const audioMode = nextContractAnchor === 'supplied_audio' || nextContractAnchor === 'audio_first_tts';
+        if (!['opus_context', 'supplied_audio', 'audio_first_tts'].includes(nextContractAnchor)
+          || (audioMode && (!nextAudioAsset || nextDurationSource !== 'measured_audio'))
+          || (!audioMode && nextDurationSource === 'measured_audio')) {
+          throw new StoreError('invalid_audio_anchor', 'Measured audio requires a verified audio anchor and a matching timing mode', { httpStatus: 422 });
+        }
+
+        let audioObservation = existing.continuity?.audioObservation ?? null;
+        const changesTiming = ['timeAnchorMode', 'duration_seconds', 'duration_source', 'audio_anchor_asset_id']
+          .some((field) => Object.hasOwn(patch, field));
+        if (audioMode && changesTiming) {
+          const measured = await options.readAudioObservation?.({
+            projectId, ownerAuthId: ctx.ownerAuthId, sourceId, tpId, assetId: nextAudioAsset, anchorMode: nextContractAnchor,
+          });
+          if (!measured || measured.assetId !== nextAudioAsset || !measured.revision
+            || !Number.isFinite(measured.startSeconds) || measured.startSeconds < 0
+            || !Number.isFinite(measured.endSeconds) || measured.endSeconds <= measured.startSeconds
+            || Math.abs(measured.endSeconds - measured.startSeconds - nextDuration) > 0.001) {
+            throw new StoreError('unverified_audio_anchor', 'Audio timing must match a measured interval from the owned media asset', { httpStatus: 422 });
+          }
+          audioObservation = {
+            assetId: measured.assetId, revision: measured.revision,
+            startSeconds: measured.startSeconds, endSeconds: measured.endSeconds,
+          };
+        }
+        const narrativeDurationSeconds = existing.continuity?.narrativeDurationSeconds
+          ?? (audioMode && existingMode === 'opus_context' ? Number(existing.duration_seconds) : null);
         const nextContinuity = {
           ...(existing.continuity || {}),
           ...(patch.continuity || {}),
-          ...(nextContractAnchor ? { timeAnchorMode: nextContractAnchor } : {}),
+          timeAnchorMode: nextContractAnchor,
+          audioObservation: audioMode ? audioObservation : null,
+          narrativeDurationSeconds,
         };
+        const candidate = {
+          contract: 'story.time_point/1',
+          tp_id: tpId,
+          ordinal: Number(existing.ordinal),
+          duration_seconds: nextDuration,
+          duration_source: nextDurationSource,
+          timeAnchorMode: nextContractAnchor,
+          audio_anchor_asset_id: nextAudioAsset ?? null,
+          sequence_ref: existing.sequence_ref,
+          sequence_boundary: existing.sequence_boundary,
+          location_entity_id: existing.location_entity_id,
+          present_entity_ids: existing.present_entity_ids || [],
+          mentioned_entity_ids: existing.mentioned_entity_ids || [],
+          action_summary: patch.action_summary ?? existing.action_summary,
+          dialogue: patch.dialogue ?? existing.dialogue,
+        };
+        const check = validateContract(candidate.contract, candidate);
+        if (!check.valid) {
+          throw new StoreError('validation_error', 'TimePoint edit does not satisfy the Story contract', { httpStatus: 422, errors: check.errors });
+        }
 
         const [updated] = await tx`
           UPDATE story_private.time_points
@@ -613,8 +688,8 @@ export function createStoryV2Store(options = {}) {
               duration_source = ${nextDurationSource},
               time_anchor_mode = ${nextSqlAnchor},
               audio_anchor_asset_id = ${nextAudioAsset},
-              action_summary = ${patch.action_summary ?? existing.action_summary},
-              dialogue = ${tx.json(patch.dialogue ?? existing.dialogue)},
+              action_summary = ${candidate.action_summary},
+              dialogue = ${tx.json(candidate.dialogue)},
               continuity = ${tx.json(nextContinuity)},
               revision = revision + 1
           WHERE project_id = ${projectId} AND source_id = ${sourceId} AND tp_id = ${tpId}
@@ -1925,6 +2000,81 @@ export function createStoryV2Store(options = {}) {
       });
     }
 
+    async function listOwnedProjects({ownerAuthId}) {
+      return withReadTx(ownerAuthId, tx => tx`SELECT project_id AS "projectId",title,created_at AS "createdAt"
+        FROM story_private.projects WHERE owner_auth_id=${ownerAuthId}::uuid ORDER BY created_at DESC,project_id`);
+    }
+
+    async function readWorkspaceStory({projectId,ownerAuthId,sourceId=null}) {
+      return withReadTx(ownerAuthId, async tx => {
+        const [project]=await tx`SELECT title,created_at AS "createdAt" FROM story_private.projects
+          WHERE project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid`;
+        if (!project) return null;
+        const [source]=await tx`SELECT source_id FROM story_private.sources WHERE project_id=${projectId}
+          AND (${sourceId}::text IS NULL OR source_id=${sourceId})
+          ORDER BY created_at DESC,source_id DESC LIMIT 1`;
+        const entities=await tx`SELECT * FROM story_private.class_lexicon
+          WHERE project_id=${projectId} AND authorship <> 'retired' ORDER BY entity_id`;
+        const points=source ? await tx`SELECT * FROM story_private.time_points
+          WHERE project_id=${projectId} AND source_id=${source.source_id} ORDER BY ordinal,tp_id` : [];
+        return {...project,sourceId:source?.source_id ?? null,entities:entities.map(normalizeEntityRow),timePoints:points.map(normalizeTimePointRow)};
+      });
+    }
+
+    async function readSkillContextPage({projectId,ownerAuthId,handle,sourceId=null,cursor=0,limit=10}) {
+      if(!Number.isSafeInteger(cursor)||cursor<0||!Number.isSafeInteger(limit)||limit<1||limit>20)
+        throw new StoreError('invalid_context_page','Story context pages allow one to twenty records and a nonnegative cursor',{httpStatus:400});
+      const pointHandles=new Set(['context.time_points','context.tp_pool_window','context.source_window','context.dialogue_fragments','context.dialogue_lines','context.beat_intervals','context.story_occurrences']);
+      const entityHandles=new Set(['context.class_lexicon']);
+      const cardHandles=new Map([['context.prop_states',['prop_state']],['context.progression_timeline',['prop_progression']],['context.wardrobe_state_pair',['wardrobe','state','prop_state']]]);
+      if(!pointHandles.has(handle)&&!entityHandles.has(handle)&&!cardHandles.has(handle))return{status:'unsupported',data:null,reason:'story_context_handle_not_implemented'};
+      return withReadTx(ownerAuthId,async tx=>{
+        const [project]=await tx`SELECT project_id FROM story_private.projects WHERE project_id=${projectId} AND owner_auth_id=${ownerAuthId}::uuid`;
+        if(!project)return{status:'unobserved',data:null,reason:'project_not_observed_in_owner_scope'};
+        let rows,selectedSource=null;
+        if(pointHandles.has(handle)){
+          const [source]=await tx`SELECT source_id FROM story_private.sources WHERE project_id=${projectId}
+            AND (${sourceId}::text IS NULL OR source_id=${sourceId}) ORDER BY created_at DESC,source_id DESC LIMIT 1`;
+          if(!source)return{status:'unobserved',data:null,reason:'source_not_observed'};
+          selectedSource=source.source_id;
+          rows=await tx`SELECT * FROM story_private.time_points WHERE project_id=${projectId} AND source_id=${selectedSource}
+            ORDER BY ordinal,tp_id LIMIT ${limit+1} OFFSET ${cursor}`;
+        }else if(entityHandles.has(handle))rows=await tx`SELECT * FROM story_private.class_lexicon WHERE project_id=${projectId}
+            AND authorship <> 'retired' ORDER BY entity_id LIMIT ${limit+1} OFFSET ${cursor}`;
+        else rows=await tx`SELECT * FROM story_private.cards WHERE project_id=${projectId} AND card_type=ANY(${cardHandles.get(handle)}::text[])
+            AND authorship <> 'retired' ORDER BY card_id LIMIT ${limit+1} OFFSET ${cursor}`;
+        const hasMore=rows.length>limit,page=rows.slice(0,limit);
+        if(!page.length)return{status:'unobserved',data:null,reason:cursor?'page_not_observed':'owner_records_not_observed',cursor,returnedCount:0,hasMore:false,nextCursor:null};
+        let items;
+        if(entityHandles.has(handle))items=page.map(normalizeEntityRow);
+        else if(cardHandles.has(handle))items=page.map(normalizeCardRow);
+        else items=page.map(normalizeTimePointRow).map(point=>{
+          if(handle==='context.source_window')return{tpId:point.tpId,ordinal:point.ordinal,sourceText:point.sourceText,revision:point.revision};
+          if(handle==='context.dialogue_fragments'||handle==='context.dialogue_lines')return{tpId:point.tpId,ordinal:point.ordinal,dialogue:point.dialogue,revision:point.revision};
+          if(handle==='context.beat_intervals')return{tpId:point.tpId,ordinal:point.ordinal,durationSeconds:point.durationSeconds,durationSource:point.durationSource,revision:point.revision};
+          return point;
+        });
+        return{status:'observed',data:{sourceId:selectedSource,items},pagingUnit:pointHandles.has(handle)?'time_point':entityHandles.has(handle)?'entity':'card',
+          cursor,returnedCount:items.length,hasMore,nextCursor:hasMore?cursor+items.length:null,provenance:'story_owner_read'};
+      });
+    }
+
+    async function resolveProjectAccess({ projectId, verifiedAuthId }) {
+      if (typeof projectId !== 'string' || !projectId.trim()
+        || typeof verifiedAuthId !== 'string'
+        || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(verifiedAuthId)) {
+        throw new StoreError('invalid_access_context', 'Project access requires a verified account and project', { httpStatus: 400 });
+      }
+      return withReadTx(verifiedAuthId, async (tx) => {
+        const [row] = await tx`SELECT * FROM story_private.resolve_project_access(${projectId})`;
+        return row ? {
+          projectId: row.project_id,
+          ownerAuthId: row.owner_auth_id,
+          accessRole: row.access_role,
+        } : null;
+      });
+    }
+
     async function getCard({ projectId, ownerAuthId, cardId }) {
       return withReadTx(ownerAuthId, async (tx) => {
         const [row] = await tx`
@@ -1951,6 +2101,10 @@ export function createStoryV2Store(options = {}) {
       getPresentationTimeline,
       getPropStateAt,
       getContextPacket,
+      resolveProjectAccess,
+      readWorkspaceStory,
+      readSkillContextPage,
+      listOwnedProjects,
       getEntity,
       getCard,
       listAdvisories,
@@ -1959,6 +2113,8 @@ export function createStoryV2Store(options = {}) {
         withReadTx(ownerAuthId, (tx) => loadProjectLinkIndices(tx, projectId)),
     };
   }
+
+  const comprehensionStore = createComprehensionStore({ runFencedTx, withStoryTx, writeTimePoints, persistAdvisoryNotice });
 
   return {
     sql,
@@ -1980,5 +2136,6 @@ export function createStoryV2Store(options = {}) {
     setWorkspaceTpOverride,
     handleProjectDeletionEvent,
     createStoryReadPort,
+    ...comprehensionStore,
   };
 }

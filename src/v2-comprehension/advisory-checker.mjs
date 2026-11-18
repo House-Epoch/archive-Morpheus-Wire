@@ -63,6 +63,7 @@ export function runAdvisoryChecks({
   expectedTpIds = null,
   timeAnchorMode = null,
 }) {
+  const entitiesById = new Map((frozenBundle?.lexicon?.entities || []).map(e => [e.entityId, e]));
   const classLexiconIds = new Set(
     (frozenBundle?.lexicon?.entities || []).map((e) => e.entityId),
   );
@@ -136,6 +137,17 @@ export function runAdvisoryChecks({
       entityRefs.push({ kind: 'entity', ref: eid, facet: 'mentioned_entity_ids' });
     }
     for (const dlg of tp.dialogue || []) {
+      const speaker = entitiesById.get(dlg.speaker_entity_id);
+      if (speaker?.entityClass && !['character', 'creature', 'faction_cohort'].includes(speaker.entityClass)) {
+        notices.push(makeNotice({
+          noticeId: nextId('speaker_class'), projectId, code: 'non_character_speaker_review',
+          message: `Dialogue on "${tpId}" names the ${speaker.entityClass} "${speaker.displayLabel ?? speaker.canonicalName}" as speaker; source attribution needs review.`,
+          tpIds: [tpId],
+          whereToFix: { primaryCardId: tpId, primaryCardType: 'time_point', primaryFacet: 'dialogue.speaker_entity_id' },
+          howToFix: 'Check whether the source explicitly makes this entity speak. Keep supported personification; otherwise correct the speaker, or move unvoiced description to action_summary and remove that dialogue proposal.',
+          suggestedPatches: [{ operation: 'patch', cardId: tpId, facet: 'dialogue', suggestedValueHint: { reviewSpeakerAndVoiceAttribution: true } }],
+        }));
+      }
       if (dlg.speaker_entity_id !== null && dlg.speaker_entity_id !== undefined) {
         entityRefs.push({ kind: 'entity', ref: dlg.speaker_entity_id, facet: 'dialogue.speaker_entity_id' });
       }
@@ -302,6 +314,30 @@ export function runAdvisoryChecks({
           ],
         }));
       }
+    }
+  }
+
+  // A syntactic signal for review, not a claim that conversational semantics are proven.
+  let previousSpoken = null;
+  for (const tp of timePoints || []) {
+    for (const dlg of tp.dialogue || []) {
+      if (!['physically_spoken', 'quoted_speech'].includes(dlg.delivery_mode) || !dlg.speaker_entity_id) continue;
+      if (previousSpoken && tp.sequence_ref && tp.sequence_ref === previousSpoken.tp.sequence_ref
+        && dlg.speaker_entity_id === previousSpoken.dlg.speaker_entity_id
+        && dlg.utterance_ref !== previousSpoken.dlg.utterance_ref
+        && dlg.speaker_turn_ref && previousSpoken.dlg.speaker_turn_ref
+        && dlg.speaker_turn_ref !== previousSpoken.dlg.speaker_turn_ref) {
+        const tpIds = [...new Set([previousSpoken.tp.tp_id, tp.tp_id])];
+        notices.push(makeNotice({
+          noticeId: nextId('turn_split'), projectId, code: 'possible_fragmented_speaker_turn',
+          message: `Consecutive utterances by the same speaker have different speaker-turn references near "${tp.tp_id}".`,
+          tpIds,
+          whereToFix: { primaryCardId: tp.tp_id, primaryCardType: 'time_point', primaryFacet: 'dialogue.speaker_turn_ref' },
+          howToFix: 'Review the source conversational beat. If another speaker or a new conversation did not intervene, retain separate utterance references and use one source-start speaker-turn reference with coherent boundaries. Keep separate turns when the source supports them.',
+          suggestedPatches: [{ operation: 'patch', cardId: tp.tp_id, facet: 'dialogue', suggestedValueHint: { candidateSpeakerTurnRef: previousSpoken.dlg.speaker_turn_ref } }],
+        }));
+      }
+      previousSpoken = { tp, dlg };
     }
   }
 

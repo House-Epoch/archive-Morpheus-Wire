@@ -261,3 +261,9 @@
 .gn-a11y-item[aria-selected="true"] { border-color: var(--gn-focus); background: rgba(92, 200, 255, 0.16); }
 .gn-a11y-item:focus-visible { outline: 2px solid var(--gn-focus); outline-offset: 1px; }
 .gn-a11y-meta { font-size: 11px; color: var(--gn-muted); white-space: nowrap; }
+
+/* Keep the native graph index reachable below the three lens controls on narrow panes. */
+@container (max-width: 480px) {
+  .gn-a11y-toggle { top: 52px; }
+  .gn-a11y-tree { top: 86px; max-height: calc(100% - 98px); }
+}

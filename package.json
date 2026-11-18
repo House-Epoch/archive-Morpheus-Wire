@@ -10,8 +10,11 @@
   "exports": {
     "./service": "./service/sa/index.mjs",
     "./skill": "./skill/SKILL.md",
+    "./navigator": "./display/graph-navigator/dist/graph-navigator.js",
     "./v2-store": "./src/v2-store/index.mjs",
-    "./v2-comprehension": "./src/v2-comprehension/index.mjs"
+    "./v2-comprehension": "./src/v2-comprehension/index.mjs",
+    "./navigator/browser": "./dist/navigator/graph-navigator.js",
+    "./navigator/browser.css": "./dist/navigator/graph-navigator.css"
   },
   "bin": {
     "story-atom": "./service/server.mjs"

@@ -27,7 +27,7 @@ export interface NavigatorViewState {
   trackListScroll?: Record<string, number>;
   hiddenLevels: string[]; hiddenTypes: string[]; hiddenNodes: string[]; solo: string[]; expanded: string[];
   /** Focus (default) or Detailed. */
-  mode?: 'focus' | 'detailed';
+  mode?: 'focus' | 'detailed' | 'narrative';
   layout: { id: string; x: number; y: number; ox?: number; oy?: number }[];
 }
 

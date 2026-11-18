@@ -9,7 +9,8 @@ import { createHostInstructions } from '../../service/sdk/host-instructions.mjs'
 // it in the served skill and the composed host text; the web Studio chat reads the same words from its copy (cloud-studio
 // studio/shared-contract.md), whose test pins this same hash. Change the text: update this file, copy it there, update both pins.
 const SHARED_CONTRACT_SHA256 = '08fac64907b2970712635413fc82ac4b81bff90e45f3d6514b86e529bafe5a9a';
-const norm = t => t.replace(/\r\n/g, '\n').trim();
+// Per-repository vault metadata is outside the exact pinned instruction body.
+const norm = t => t.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '').trim();
 const SHARED = norm(readFileSync(new URL('../../skill/shared-contract.md', import.meta.url), 'utf8'));
 
 test('shared contract: the source is the pinned text and both outside surfaces carry it word for word, first', async () => {

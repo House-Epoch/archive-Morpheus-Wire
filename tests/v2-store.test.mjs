@@ -6,6 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateContract } from '@morpheus/contracts';
 import {
+  createStoryComprehensionApplication,
+  sliceSourceToTimePoints,
+  TWO_STEP_WIRE_FORMAT,
+} from '@storyatom/story-atom/v2-comprehension';
+import {
   createStoryV2Store,
   StoreError,
   generateEntityId,
@@ -48,6 +53,130 @@ describe('story-atom v2 Postgres Store, Dual Link Index, Stable Patching & Prop 
       assert.equal(/\bpublic\.[a-z_]+/i.test(content), false, `${file} must not reference public.* tables`);
       assert.equal(/\bsa_runs\b/i.test(content), false, `${file} must not reference sa_runs`);
     }
+  });
+
+  it('retains the complete TP edit payload and requires owned measurement to lock audio timing', async () => {
+    const projectId = `${TEST_PREFIX}_timing`;
+    const sourceId = `${projectId}_source`;
+    const scope = { projectId, ownerAuthId: USER_A, sourceId };
+    await store.createProject({ projectId, ownerAuthId: USER_A, title: 'TimePoint timing' });
+    await store.upsertSource({ ...scope, sourceSha256: SHA_SRC, assetId: 'asset_script' });
+    const authored = {
+      tp_id: 'tp_0001', ordinal: 1, source_text: 'The lantern goes dark.',
+      duration_seconds: 2, duration_source: 'model_estimate', timeAnchorMode: 'opus_context',
+      duration_range: [1.5, 2.5], duration_assumptions: ['one quiet beat'],
+      sequence_ref: 'tp_0001/1', sequence_boundary: 'complete',
+      present_entity_ids: [], mentioned_entity_ids: [], action_summary: 'Lantern goes dark.', dialogue: [],
+    };
+    const request = { ...scope, requestId: 'same-tp-submission', timePoints: [authored] };
+    const { timePoints: [initial] } = await store.upsertTimePoints(request);
+    assert.deepEqual(initial.durationRange, authored.duration_range);
+    assert.deepEqual(initial.durationAssumptions, authored.duration_assumptions);
+    assert.equal((await store.upsertTimePoints(request)).replayed, true);
+    await assert.rejects(
+      () => store.upsertTimePoints({ ...request, timePoints: [{ ...authored, action_summary: 'Different content.' }] }),
+      (err) => err.code === 'idempotency_conflict',
+    );
+
+    const edit = { ...scope, tpId: 'tp_0001', expectedRevision: initial.revision };
+    const claimedAnchor = {
+      timeAnchorMode: 'supplied_audio', duration_source: 'measured_audio',
+      duration_seconds: 3.5, audio_anchor_asset_id: 'asset_audio',
+    };
+    await assert.rejects(
+      () => store.patchTimePoint({ ...edit, patch: { duration_source: 'measured_audio' } }),
+      (err) => err.code === 'invalid_audio_anchor',
+    );
+    await assert.rejects(
+      () => store.patchTimePoint({ ...edit, patch: claimedAnchor }),
+      (err) => err.code === 'unverified_audio_anchor',
+    );
+    const audioStore = createStoryV2Store({
+      sql: store.sql,
+      readAudioObservation: async (args) => {
+        assert.deepEqual(args, { ...scope, tpId: 'tp_0001', assetId: 'asset_audio', anchorMode: 'supplied_audio' });
+        return { assetId: 'asset_audio', revision: 'alignment_2', startSeconds: 1.25, endSeconds: 4.75 };
+      },
+    });
+    const { timePoint: anchored } = await audioStore.patchTimePoint({ ...edit, patch: claimedAnchor });
+    assert.equal(anchored.narrativeDurationSeconds, 2);
+    assert.equal(anchored.durationSeconds, 3.5);
+    assert.deepEqual(anchored.audioObservation, {
+      assetId: 'asset_audio', revision: 'alignment_2', startSeconds: 1.25, endSeconds: 4.75,
+    });
+    assert.deepEqual(anchored.durationRange, authored.duration_range);
+  });
+
+  it('retains a private full-source proposal for explicit adoption after an application restart', async () => {
+    const projectId = `${TEST_PREFIX}_proposal`;
+    const sourceId = `${projectId}_source`;
+    const proposalId = `${projectId}_draft`;
+    const sourceText = 'Bea raises the lantern. Dressed as the night watch, she steps onto the pier.';
+    const sliced = sliceSourceToTimePoints(sourceText, { sourceId });
+    const scope = { projectId, ownerAuthId: USER_A, sourceId, proposalId };
+    await store.createProject({ projectId, ownerAuthId: USER_A, title: 'Adopted Story' });
+    await store.upsertSource({ ...scope, sourceSha256: sliced.source_sha256, assetId: 'asset_script' });
+    await store.sql`
+      INSERT INTO story_private.project_members (project_id, owner_auth_id, principal_id, access_role)
+      VALUES (${projectId}, ${USER_A}, ${USER_B}, 'viewer')
+    `;
+    const readPort = store.createStoryReadPort();
+    const viewer = await readPort.resolveProjectAccess({ projectId, verifiedAuthId: USER_B });
+    assert.deepEqual(viewer, { projectId, ownerAuthId: USER_A, accessRole: 'viewer' });
+    assert.equal(await readPort.resolveProjectAccess({ projectId, verifiedAuthId: '33333333-3333-4333-8333-333333333333' }), null);
+    let dispatched = 0;
+    const application = createStoryComprehensionApplication({
+      store,
+      readSource: async ({ assetId }) => {
+        assert.equal(assetId, 'asset_script');
+        return sourceText;
+      },
+      invokeModel: async ({ stage, pool }) => {
+        dispatched += 1;
+        const parsed = stage === 'lexicon'
+          ? { phase: 'lexicon', entities: [
+              { slug: 'bea', name: 'Bea', cls: 'character' },
+              { slug: 'night_watch', name: 'Night watch', cls: 'character', personaOf: 'bea' },
+            ] }
+          : stage === 'cache_ready'
+            ? { phase: 'cache_ready', ready: true }
+            : { phase: 'time_graph', wire_format: TWO_STEP_WIRE_FORMAT, tps: pool.coreTpIds.map((id) => ({
+                tp: Number(id.slice(3)), d: 2.5, s: 'tp_0001/1:k', l: null, p: ['e1'], a: 'Bea raises the lantern.',
+              })) };
+        return { parsed, raw: JSON.stringify(parsed), stop_reason: 'end_turn' };
+      },
+    });
+    const request = { ...scope, policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: true } };
+    const [prepared, duplicate] = await Promise.all([application.prepare(request), application.prepare(request)]);
+    assert.ok([prepared.status, duplicate.status].includes('completed'));
+    assert.equal(dispatched, 3);
+    assert.equal((await readPort.getContextPacket({ projectId, ownerAuthId: USER_A })).entities.length, 0);
+    assert.equal(await store.getComprehensionProposal({ ...scope, ownerAuthId: USER_B }), null);
+    const [{ private_attempts }] = await store.sql`
+      SELECT count(*)::int AS private_attempts FROM story_private.comprehension_attempts
+      WHERE proposal_id = ${proposalId} AND request->'request' IS NOT NULL AND result->>'responseScope' = 'raw'
+    `;
+    assert.equal(private_attempts, 3);
+
+    const restarted = createStoryV2Store();
+    try {
+      const readback = await restarted.getComprehensionProposal(scope);
+      assert.equal(readback.status, 'completed');
+      assert.equal(readback.result.coverage.accepted, sliced.tp_count);
+      assert.ok(readback.result.attempts.every((attempt) => !Object.hasOwn(attempt, 'response')));
+      const adopted = await restarted.adoptComprehensionProposal({ ...scope, requestId: 'adopt-proposal' });
+      assert.equal(adopted.status, 'adopted');
+      assert.equal(adopted.timePointCount, sliced.tp_count);
+      assert.equal((await restarted.adoptComprehensionProposal({ ...scope, requestId: 'adopt-proposal' })).replayed, true);
+      assert.equal((await restarted.getComprehensionProposal(scope)).status, 'adopted');
+    } finally {
+      await restarted.close();
+    }
+    const [{ personas }] = await store.sql`
+      SELECT count(*)::int AS personas FROM story_private.known_facts
+      WHERE project_id = ${projectId} AND predicate = 'persona_of'
+    `;
+    assert.equal(personas, 1);
   });
 
   it('enforces RLS isolation, assert_domain_writer_epoch, JCS deduplication, and atomic outbox commit', async () => {

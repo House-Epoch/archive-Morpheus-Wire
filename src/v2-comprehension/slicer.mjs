@@ -99,11 +99,11 @@ export function sliceSourceToTimePoints(sourceText, options = {}) {
 /**
  * Partitions ordered slices (or target slice IDs) into Step 2 worker pools with
  * read-only `margin` neighbor TPs on each side.
- * Default poolSize = 50 and margin = 2 per tp-spike empirical < $6/2000-TP winner.
+ * Default poolSize = 50 with the locked three neighboring TimePoints on each side.
  * @param {Array<{ tp_id: string }>} allSlices
  * @param {{ poolSize?: number, margin?: number, targetTpIds?: string[] }} [options]
  */
-export function buildStep2Pools(allSlices, { poolSize = 50, margin = 2, targetTpIds = null } = {}) {
+export function buildStep2Pools(allSlices, { poolSize = 50, margin = 3, targetTpIds = null } = {}) {
   if (!Array.isArray(allSlices) || allSlices.length === 0) {
     throw new Error('EMPTY_SLICES');
   }
