@@ -1,0 +1,58 @@
+/* Morpheus Wire 5-Layer Design System Foundations (T-17 / T42).
+   Preserves observed Studio, Brand, Graph Ink, Source View, and Editor lane values
+   with offline-safe system font stacks and accessible >= 4.5:1 muted contrast. */
+
+:root {
+  --mw-surface-canvas: #05070b;
+  --mw-surface-panel: #0b1020;
+  --mw-surface-card: rgba(6, 9, 16, 0.55);
+  --mw-surface-bar: rgba(5, 7, 11, 0.88);
+  --mw-text-primary: #f4f6fa;
+  --mw-text-muted: #9aa8cf;
+  --mw-border-quiet: rgba(155, 170, 255, 0.16);
+  --mw-border-strong: rgba(155, 170, 255, 0.35);
+
+  --mw-brand-night: #0b0e14;
+  --mw-brand-slate: #151b25;
+  --mw-brand-violet: #7b5cff;
+  --mw-brand-dream: #4dc9ff;
+  --mw-brand-lilac: #c4a6ff;
+  --mw-brand-periwinkle: #b9c6ff;
+  --mw-brand-ice: #8df0ff;
+  --mw-brand-cloud: #f4f6fa;
+
+  --mw-action-primary-bg: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff);
+  --mw-action-primary-fg: #0b0e14;
+  --mw-focus-ring: #8df0ff;
+  --mw-focus-mint: #b4f0ce;
+  --mw-status-ok: #b5f1d1;
+  --mw-status-warn: #ffd58a;
+  --mw-status-failed: #ff9f9f;
+
+  --mw-font-sans: 'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, -apple-system, sans-serif;
+  --mw-font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+
+  /* Graph Ink + Source View adapter defaults */
+  --gn-bg: #0b1020;
+  --gn-panel: #0f1529;
+  --gn-border: #1f2944;
+  --gn-text: #e4e8f4;
+  --gn-muted: #94a0c0;
+  --gn-focus: #5cc8ff;
+  --gn-solo: #ffb547;
+
+  --sv-a: 92, 200, 255;
+  --sv-b: 255, 181, 71;
+  --sv-dim: #8b98bc;
+  --sv-mid: #94a0c0;
+  --sv-hi: #e4e8f4;
+  --sv-accent: #5cc8ff;
+  --sv-font: var(--mw-font-sans);
+  --sv-mono: var(--mw-font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+}

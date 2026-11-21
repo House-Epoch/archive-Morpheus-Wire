@@ -1,0 +1,105 @@
+import { sliceSourceToTimePoints } from './slicer.mjs';
+import { runTwoStepComprehension } from './two-step-engine.mjs';
+
+/**
+ * Prepare a draft from the entire owned source. The host supplies an admitted
+ * model transport and a private attempt sink scoped to this project/revision.
+ * Graph adoption is a separate owner write.
+ */
+export async function prepareStoryComprehension({
+  projectId,
+  sourceId,
+  sourceText,
+  policyFlags,
+  invokeModel,
+  recordAttempt,
+  expectedSourceSha256 = null,
+  existingEntityIdsByCanonical = {},
+  lexiconRevision = 1,
+  maxParallel,
+}) {
+  if (![projectId, sourceId, sourceText].every((value) => typeof value === 'string' && value.trim())) {
+    throw new TypeError('Comprehension requires a project, source identity and non-empty source text');
+  }
+  if (policyFlags?.STORY_ATOM_TWO_STEP_ENABLED !== true) {
+    return { status: 'disabled', enabled: false };
+  }
+  if (typeof invokeModel !== 'function' || typeof recordAttempt !== 'function') {
+    return { status: 'unavailable', enabled: true, failure: { code: 'story_comprehension_adapter_required' } };
+  }
+
+  const slicesResult = sliceSourceToTimePoints(sourceText, { sourceId });
+  if (expectedSourceSha256 !== null && slicesResult.source_sha256 !== expectedSourceSha256) {
+    return { status: 'failed', enabled: true, failure: { code: 'source_revision_mismatch' } };
+  }
+  const transport = (stage) => ({ request: complete, ...scope }) => {
+    const { cache_breakpoints, combinedPrefixDigest, ...request } = complete;
+    return invokeModel({
+      stage,
+      ...scope,
+      request,
+      metadata: { cacheBreakpoints: cache_breakpoints, combinedPrefixDigest },
+    });
+  };
+
+  const result = await runTwoStepComprehension({
+    projectId, sourceId, slicesResult, policyFlags, lexiconRevision,
+    existingEntityIdsByCanonical, recordAttempt, maxParallel, requireVersionedWire: true,
+    invokeStep1: transport('lexicon'),
+    invokeWarmup: transport('cache_ready'),
+    invokeStep2: transport('time_graph'),
+  });
+
+  // Raw provider material is available to the owner via recordAttempt only.
+  // Consumers get the work proposal, provenance and scoped attempt summaries.
+  const { attempts = [], ...proposal } = result;
+  return {
+    ...proposal,
+    sourceId,
+    sourceSha256: slicesResult.source_sha256,
+    tokenizerVersion: slicesResult.slicer,
+    attempts: attempts.map(({ response, ...summary }) => summary),
+  };
+}
+
+/**
+ * Compose Story ownership with a scoped source-storage port and an admitted
+ * model transport. Only Story owns adoption, raw responses and graph writes.
+ */
+export function createStoryComprehensionApplication({ store, readSource, invokeModel }) {
+  if (!store || typeof readSource !== 'function' || typeof invokeModel !== 'function') {
+    throw new TypeError('The Story application requires source storage, a model transport and the Story store');
+  }
+  return {
+    async prepare(ctx) {
+      const { projectId, ownerAuthId, sourceId, proposalId, policyFlags } = ctx;
+      if (policyFlags?.STORY_ATOM_TWO_STEP_ENABLED !== true) {
+        return { status: 'disabled', enabled: false };
+      }
+      const draft = await store.beginComprehensionProposal(ctx);
+      if (!draft.created) {
+        return { proposalId, status: draft.status, proposal: draft.result };
+      }
+      const start = { projectId, ownerAuthId, sourceId, proposalId };
+      let result;
+      try {
+        const sourceText = await readSource({ ...start, assetId: draft.assetId });
+        result = await prepareStoryComprehension({
+          ...start, sourceText, policyFlags, expectedSourceSha256: draft.sourceSha256,
+          existingEntityIdsByCanonical: draft.existingEntityIdsByCanonical,
+          recordAttempt: (entry) => store.recordComprehensionAttempt({ ...start, entry }),
+          invokeModel: (entry) => invokeModel({ ...start, ...entry }),
+        });
+      } catch {
+        result = { status: 'failed', failure: { code: 'source_unavailable' } };
+      }
+      const saved = await store.finishComprehensionProposal({
+        ...ctx,
+        proposal: { ...result, sourceId, sourceSha256: draft.sourceSha256 },
+      });
+      return { proposalId, status: saved.status, proposal: saved.proposal };
+    },
+    adopt: store.adoptComprehensionProposal,
+    read: store.getComprehensionProposal,
+  };
+}
