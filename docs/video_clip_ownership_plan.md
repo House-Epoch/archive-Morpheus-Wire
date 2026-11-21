@@ -1,6 +1,17 @@
 # Video Clip Ownership Planner — implementation contract
 
-Status: proposed implementation northstar
+Status: superseded (historical)
+
+> **Superseded (2026-08-28).** The multi-frame clip model described in this
+> document — clips owning one to three consecutive frames with
+> `opening_anchor` / `intermediate_anchor` / `terminal_anchor` roles — was
+> replaced by a strict **one frame per clip** contract. Every clip is grounded
+> by exactly one approved frame (`role: opening_anchor`, `order: 1`), the
+> provider treats that image as the clip's first moment, and no start/end
+> transition exists. The binding contract is
+> `agent_prompts/agents/clip_planner_agent/2_emit.md` and the validator
+> `_clip_plan_problems` in `storyatom/package/video_contract.py`, which
+> rejects multi-frame clips. The sections below are kept for history only.
 
 > **Superseding corrections.** This note predated several binding decisions and is corrected here so that the PR body, the role prompt, the schema, the validator, the tests and this document all describe one contract.
 >

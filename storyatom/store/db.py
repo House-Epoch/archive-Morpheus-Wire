@@ -254,6 +254,317 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._ensure_schema()
+        self._ensure_authoring_calls()
+        with self._conn:
+            self._conn.execute('''CREATE TABLE IF NOT EXISTS authoring_publications (
+                project TEXT NOT NULL, sequence INTEGER NOT NULL, publication_id TEXT NOT NULL,
+                accepted_artifact TEXT NOT NULL, proof TEXT NOT NULL,
+                PRIMARY KEY(project, sequence), UNIQUE(project, publication_id))''')
+            if 'is_current' not in {r['name'] for r in self._conn.execute('PRAGMA table_info(edges)')}:
+                self._conn.execute('ALTER TABLE edges ADD COLUMN is_current INTEGER NOT NULL DEFAULT 1')
+
+    def _ensure_authoring_calls(self) -> None:
+        # Execution facts travel inside the authoring checkpoint. Hosted callers
+        # must persist this SQLite artifact to Storage before advancing a job.
+        # Do not create story nodes or rewrite any historical authored content.
+        with self._lock, self._conn:
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS authoring_calls (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project TEXT NOT NULL, run TEXT NOT NULL,
+                    agent TEXT NOT NULL, wave TEXT NOT NULL,
+                    scope TEXT NOT NULL, target TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN
+                        ('started', 'complete', 'incomplete', 'unparsed'))
+                )
+            """)
+            self._conn.execute("""
+                CREATE INDEX IF NOT EXISTS authoring_calls_identity
+                ON authoring_calls(project, scope, agent, target, sequence)
+            """)
+            columns = {row['name'] for row in self._conn.execute('PRAGMA table_info(authoring_calls)')}
+            if 'blocking_problems' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN blocking_problems TEXT NOT NULL DEFAULT '[]'")
+            if 'receipt_hash' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN receipt_hash TEXT NOT NULL DEFAULT ''")
+            if 'prefix_hash' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN prefix_hash TEXT NOT NULL DEFAULT ''")
+            if 'superseded_by' not in columns:
+                self._conn.execute("ALTER TABLE authoring_calls ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''")
+            for name, declaration in {
+                'source_revision': "TEXT NOT NULL DEFAULT ''",
+                'dependency_revision': "TEXT NOT NULL DEFAULT ''",
+                'attempt_count': 'INTEGER NOT NULL DEFAULT 0',
+                'accepted_artifact': "TEXT NOT NULL DEFAULT ''",
+                'actual_cost': 'REAL',
+                'reason_for_retry': "TEXT NOT NULL DEFAULT ''",
+                'usage_evidence': "TEXT NOT NULL DEFAULT '{}'",
+                'response_text': "TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if name not in columns:
+                    self._conn.execute(f'ALTER TABLE authoring_calls ADD COLUMN {name} {declaration}')
+
+    def begin_authoring_call(self, *, run: str, agent: str, wave: str,
+                             scope: str | None, target: str | None,
+                             receipt_hash: str = '', prefix_hash: str = '',
+                             source_revision: str = '', replacement_grant: dict | None = None) -> int:
+        with self._lock, self._conn:
+            from storyatom.llm.submissions import journal_enabled
+            journaled = journal_enabled()
+            if replacement_grant is not None and not journaled:
+                from storyatom.contracts import ContractError
+                raise ContractError('SEMANTIC_RECONCILIATION_REFUSED', '/provider/reconciliation',
+                                    'Legacy replacement requires a durable host submission journal')
+            exempt = None
+            if journaled:
+                self._conn.execute('''CREATE TABLE IF NOT EXISTS submission_intents (
+                    project TEXT NOT NULL, sequence INTEGER NOT NULL, id TEXT NOT NULL UNIQUE,
+                    PRIMARY KEY(project,sequence))''')
+                if replacement_grant is not None:
+                    from storyatom.store.legacy_outcome import validate
+                    exempt = validate(self, replacement_grant, agent=agent, scope=scope, target=target,
+                                      receipt_hash=receipt_hash, source_revision=source_revision)
+                pending = self._conn.execute('''SELECT * FROM authoring_calls WHERE project=?
+                    AND agent=? AND scope=? AND (target=? OR ?=1) AND status='started' ORDER BY sequence DESC''',
+                    (self.project,agent,scope or '',target or '',int(bool(source_revision)))).fetchall()
+                pending = [row for row in pending if row['sequence'] != exempt]
+                if pending:
+                    from storyatom.contracts import ContractError
+                    marker = self._conn.execute('SELECT id FROM submission_intents WHERE project=? AND sequence=?',
+                        (self.project,pending[0]['sequence'])).fetchone()
+                    if (len(pending) == 1 and marker is not None and pending[0]['target'] == (target or '') and pending[0]['receipt_hash'] == receipt_hash
+                            and pending[0]['source_revision'] == source_revision):
+                        return int(pending[0]['sequence'])
+                    raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
+                        'Existing submission has no matching recoverable intent; replacement is prohibited')
+            attempt, reason = 0, ''
+            if source_revision:
+                from storyatom.contracts import ContractError
+                prior = self._conn.execute('''SELECT * FROM authoring_calls WHERE
+                    project=? AND agent=? AND scope=? AND source_revision=?
+                    ORDER BY sequence DESC''', (self.project, agent, scope or '', source_revision)).fetchall()
+                matching = [row for row in prior if row['dependency_revision'] == receipt_hash]
+                attempt = len(matching) + 1
+                if any(row['status'] == 'started' and row['sequence'] != exempt for row in prior):
+                    raise ContractError('SEMANTIC_OUTCOME_UNKNOWN', f'/agents/{agent}',
+                        'A preserved semantic submission has no terminal receipt; reconcile it before replacement')
+                if attempt > 3 or len(prior) >= 6:
+                    raise ContractError('SEMANTIC_REPAIR_LIMIT', f'/agents/{agent}',
+                        'Semantic repair budget exhausted: at most 3 attempts per dependency revision and 6 per source revision')
+                reason = ('initial_authoring' if not prior else 'dependencies_changed' if not matching
+                          else 'accepted_artifact_changed' if matching[0]['status'] == 'complete'
+                          else 'contract_repair')
+            if exempt is not None:
+                reason = 'legacy_unknown_reconciliation_policy'
+            cursor = self._conn.execute("""
+                INSERT INTO authoring_calls(
+                    project, run, agent, wave, scope, target, status, receipt_hash, prefix_hash,
+                    source_revision, dependency_revision, attempt_count, reason_for_retry
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?)
+            """, (self.project, run, agent, wave, scope or '', target or '',
+                  receipt_hash or '', prefix_hash or '', source_revision,
+                  receipt_hash if source_revision else '', attempt, reason))
+            sequence = int(cursor.lastrowid)
+            if exempt is not None:
+                from storyatom.store.legacy_outcome import record
+                record(self, replacement_grant, sequence)
+            if journaled:
+                from uuid import uuid4
+                self._conn.execute('INSERT INTO submission_intents(project,sequence,id) VALUES (?,?,?)',
+                                   (self.project,sequence,str(uuid4())))
+            return sequence
+
+    def publish_preserved_chrono(self, **request) -> dict:
+        """Publish an exact delivered replacement without altering paid history."""
+        from storyatom.store.chrono_publication import publish
+        return publish(self, **request)
+
+    def record_authoring_delivery(self, sequence: int, *, response_text: str, usage: dict) -> None:
+        """Preserve paid bytes before parsing/graph validation can fail."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""UPDATE authoring_calls SET response_text=?, usage_evidence=?
+                WHERE sequence=? AND project=? AND status='started'""",
+                (response_text, json.dumps(usage, ensure_ascii=False), sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring delivery has no active submission receipt')
+
+    def finish_authoring_call(self, sequence: int, *, parsed: bool, has_more: bool,
+                              blocking_problems: list[str] | None = None,
+                              accepted_artifact: str = '', usage: dict | None = None,
+                              response_text: str = '') -> None:
+        blockers = list(blocking_problems or [])
+        status = 'unparsed' if not parsed else 'incomplete' if has_more or blockers else 'complete'
+        evidence = dict(usage or {})
+        actual_cost = None
+        if evidence.get('provider') in {'openai', 'xai', 'deepseek'}:
+            # Use the same meter/pricing calculation as the existing usage
+            # ledger, never a reservation or a fabricated zero on missing data.
+            from storyatom.usage.calculator import enrich_call_record, ledger_call_from_usage
+            try:
+                priced = enrich_call_record(**ledger_call_from_usage(evidence))
+                evidence['cost_evidence'] = priced
+                if priced.get('rates') and (evidence.get('raw') or
+                    (evidence.get('input_tokens') is not None and evidence.get('output_tokens') is not None)):
+                    actual_cost = priced['total_cost_usd']
+            except (ValueError, KeyError, TypeError) as error:
+                evidence['cost_reconciliation_required'] = type(error).__name__
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                UPDATE authoring_calls SET status = ?, blocking_problems = ?,
+                    accepted_artifact = ?, usage_evidence = ?, response_text = ?, actual_cost = ?
+                WHERE sequence = ? AND project = ? AND status = 'started'
+            """, (status, json.dumps(blockers, ensure_ascii=False),
+                  accepted_artifact if status == 'complete' else '',
+                  json.dumps(evidence, ensure_ascii=False), response_text, actual_cost, sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring call is absent or already finished')
+            if status == 'complete' and accepted_artifact:
+                current = self._conn.execute('SELECT * FROM authoring_calls WHERE sequence=?', (sequence,)).fetchone()
+                from storyatom.store.legacy_outcome import mapping
+                if current['source_revision'] and not current['target'] and mapping(self, sequence) is None:
+                    # A complete global artifact replaces historical partition
+                    # obligations only after validation, preserving their audit.
+                    self._conn.execute('''UPDATE authoring_calls SET superseded_by=?
+                        WHERE project=? AND agent=? AND scope=? AND target<>'' AND sequence<?''',
+                        (f'global:{sequence}', self.project, current['agent'], current['scope'], sequence))
+
+    def supersede_authoring_call(self, sequence: int, *, replacements: list[str]) -> None:
+        """Retire a truncated packet whose split children completed the assignment."""
+        label = ",".join(replacements)
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                UPDATE authoring_calls SET superseded_by = ?
+                WHERE sequence = ? AND project = ?
+            """, (label, sequence, self.project))
+            if cursor.rowcount != 1:
+                raise ValueError('Authoring call is absent')
+
+    def complete_authoring_receipt(self, *, agent: str, scope: str | None,
+                                   target: str | None, receipt_hash: str) -> dict | None:
+        """Latest complete call for this exact work receipt, or None."""
+        if not receipt_hash:
+            return None
+        with self._lock:
+            published = self._published_authoring_receipt(agent=agent, scope=scope, target=target,
+                                                         receipt_hash=receipt_hash)
+            if published is not None:
+                return published
+            row = self._conn.execute("""
+                SELECT * FROM authoring_calls
+                WHERE project = ? AND agent = ? AND scope = ? AND target = ?
+                  AND receipt_hash = ? AND status = 'complete' AND superseded_by = ''
+                ORDER BY sequence DESC LIMIT 1
+            """, (self.project, agent, scope or '', target or '', receipt_hash)).fetchone()
+            if row is None:
+                return None
+            if self._invalidated_by_publication(row):
+                return None
+            return dict(row, blocking_problems=json.loads(row['blocking_problems']))
+
+    def _invalidated_by_publication(self, call):
+        for row in self._conn.execute('''SELECT p.proof,c.scope FROM authoring_publications p
+                JOIN authoring_calls c ON c.project=p.project AND c.sequence=p.sequence
+                WHERE p.project=? AND p.sequence>?''', (self.project, call['sequence'])):
+            if call['scope'] in ('', row['scope']) and call['agent'] in json.loads(row['proof'])['invalidated_agents']:
+                return True
+        return False
+
+    def _published_authoring_receipt(self, *, agent, scope, target, receipt_hash):
+        if agent != 'chrono_agent' or target:
+            return None
+        row = self._conn.execute('''SELECT c.*, p.accepted_artifact AS publication_artifact
+            FROM authoring_calls c JOIN authoring_publications p
+            ON p.project=c.project AND p.sequence=c.sequence
+            WHERE c.project=? AND c.agent=? AND c.scope=? AND c.target=''
+            AND c.receipt_hash=? AND c.superseded_by=''
+            AND NOT EXISTS (SELECT 1 FROM authoring_calls n WHERE n.project=c.project
+                AND n.agent=c.agent AND n.scope=c.scope AND n.target=c.target AND n.sequence>c.sequence)
+            ORDER BY c.sequence DESC LIMIT 1''', (self.project, agent, scope or '', receipt_hash)).fetchone()
+        if row is None:
+            return None
+        from storyatom.waves.receipt import accepted_semantic_artifact
+        from storyatom.waves.spec import AGENTS
+        if row['publication_artifact'] != accepted_semantic_artifact(self, AGENTS[agent], scope):
+            return None
+        return dict(row, accepted_artifact=row['publication_artifact'], blocking_problems=[],
+                    acceptance_kind='preserved_response_publication')
+
+    def record_authoring_preflight_failure(self, *, run: str, agent: str, wave: str,
+                                           scope: str | None, target: str | None,
+                                           problem: str) -> int:
+        """Persist a blocked subject before any provider submission, atomically.
+
+        This is execution evidence, not an authored model result. It follows
+        the same exact-subject supersession and checkpoint rules as failures
+        after submission, so manual packaging cannot bypass missing context.
+        """
+        if not isinstance(problem, str) or not problem.startswith('context_preflight:'):
+            raise ValueError('An explicit context preflight failure is required')
+        with self._lock, self._conn:
+            cursor = self._conn.execute("""
+                INSERT INTO authoring_calls(project, run, agent, wave, scope, target, status, blocking_problems)
+                VALUES (?, ?, ?, ?, ?, ?, 'incomplete', ?)
+            """, (self.project, run, agent, wave, scope or '', target or '', json.dumps([problem], ensure_ascii=False)))
+            return int(cursor.lastrowid)
+
+    def completed_chrono_sibling_for_recovery(self, *, agent: str, scope: str | None) -> bool:
+        """Reuse an independent wave-3 subject only across an unchanged frontier.
+
+        Chrono's siblings do not consume its concurrent output. Any intervening
+        upstream authoring or stale input invalidates this narrow recovery proof.
+        This is not a general success cache or permission to skip missing calls.
+        """
+        if agent not in {'relation_agent', 'faction_agent', 'lore_agent'}:
+            return False
+        with self._lock:
+            rows = self._conn.execute('''SELECT c.* FROM authoring_calls c
+                WHERE c.project=? AND c.scope IN ('',?) AND c.sequence=(
+                    SELECT MAX(n.sequence) FROM authoring_calls n
+                    WHERE n.project=c.project AND n.agent=c.agent
+                    AND n.scope=c.scope AND n.target=c.target)''',
+                (self.project, scope or '')).fetchall()
+            failed = [r for r in rows if r['agent']=='chrono_agent' and r['status']!='complete']
+            completed = [r for r in rows if r['agent']==agent and r['target']=='' and r['status']=='complete']
+            if not failed or not completed:
+                return False
+            # A sibling's inputs are frozen when that sibling ran, not when a
+            # later Chrono attempt failed. Intervening upstream work invalidates
+            # the sibling even if it predates the Chrono failure.
+            boundary = min(r['sequence'] for r in completed)
+            if any(float(r['wave']) < 3 and (r['status']!='complete' or r['sequence'] > boundary) for r in rows):
+                return False
+            return not self._conn.execute('''SELECT 1 FROM nodes WHERE project=?
+                AND is_current=1 AND stale<>0 AND (scope IS NULL OR scope=?)
+                AND CAST(wave AS REAL)<=3 LIMIT 1''', (self.project, scope)).fetchone()
+
+    def unfinished_authoring_calls(self, *, scope: str | None = None) -> list[dict]:
+        """Latest result for each exact subject, including interrupted calls.
+
+        A scoped package includes shared authorship; another medium's failures
+        do not contaminate it. Empty scope means the whole-project export.
+        Older checkpoints without this ledger remain explicitly legacy: absence
+        is not evidence of source coverage, and this method does not invent it.
+        """
+        with self._lock:
+            from storyatom.store.legacy_outcome import superseded_partition
+            rows = self._conn.execute("""
+                SELECT c.* FROM authoring_calls c
+                WHERE c.project = ? AND (? IS NULL OR c.scope IN ('', ?))
+                  AND c.sequence = (
+                    SELECT max(newer.sequence) FROM authoring_calls newer
+                    WHERE newer.project = c.project AND newer.agent = c.agent
+                      AND newer.scope = c.scope AND newer.target = c.target
+                  )
+                  AND COALESCE(c.superseded_by, '') = ''
+                ORDER BY c.sequence
+            """, (self.project, scope, scope)).fetchall()
+            return [dict(row, blocking_problems=(['Chrono publication changed semantic dependencies']
+                        if self._invalidated_by_publication(row) else json.loads(row['blocking_problems']))) for row in rows
+                    if not superseded_partition(self, row)
+                    if (row['status'] != 'complete' or self._invalidated_by_publication(row))
+                    if self._published_authoring_receipt(agent=row['agent'], scope=row['scope'] or None,
+                        target=row['target'], receipt_hash=row['receipt_hash']) is None]
 
     @classmethod
     def open(cls, sandbox: Path, project: str) -> "Store":
@@ -439,6 +750,53 @@ class Store:
                             run=run, kind=STALE, at=now)
             self._write_tags(cur, stored_cid, tags)
             return guid
+
+    def retire_source_dialogue(self, cid: str, *, expected_fields: dict,
+                               authority_proof: dict, run: str) -> None:
+        """Apply an explicitly reviewed source-alias retirement without deleting history.
+
+        The caller owns source/grid proof and cloud fencing. Exact field binding
+        prevents a stale proposal from retiring a subsequently edited record.
+        This operation never creates an accepted semantic/provider receipt.
+        """
+        if (not isinstance(authority_proof, dict)
+                or authority_proof.get('format') != 'storyatom.source_alias_retirement/v1'
+                or authority_proof.get('cid') != cid
+                or authority_proof.get('reason') not in {'derived_wrapper', 'duplicate_source_alias'}
+                or not isinstance(authority_proof.get('canonical_source_sha256'), str)
+                or len(authority_proof['canonical_source_sha256']) != 64
+                or any(char not in '0123456789abcdef' for char in authority_proof['canonical_source_sha256'])):
+            raise ValueError('Reviewed canonical source authority proof required')
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            row = self._require_row(cur, cid, None)
+            if (not cid.startswith('dlg_')
+                    or row['authored_by'] not in {'dialogue_agent', 'dialogue_extract_agent'}
+                    or json.loads(row['fields']) != expected_fields):
+                raise ValueError('Source dialogue retirement differs from reviewed current record')
+            if json.loads(row['locked']):
+                raise LockedFieldError(f'{cid}: locked dialogue requires an explicit owner revision')
+            cur.execute('UPDATE nodes SET is_current=0 WHERE guid=?', (row['guid'],))
+            self._patch(cur, cid, 'is_current', True, False, author='store:source_authority',
+                        run=run, kind=WRITE, at=_now())
+            self._patch(cur, cid, 'source_authority_retirement', ABSENT, authority_proof,
+                        author='store:source_authority', run=run, kind=WRITE, at=_now())
+
+    def retire_speech_tag(self, cid: str, *, run: str) -> bool:
+        """Retire an obsolete mechanical child while retaining its version and audit."""
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            row = self._identity_row(cur, cid, None)
+            if row is None:
+                return False
+            if not cid.startswith("spk_") or row["authored_by"] != "speech_tags":
+                raise ValueError("Only mechanically authored speech tags may be retired")
+            if json.loads(row["locked"]):
+                raise LockedFieldError(f"{cid}: locked speech tag requires explicit reconciliation")
+            cur.execute("UPDATE nodes SET is_current = 0 WHERE guid = ?", (row["guid"],))
+            self._patch(cur, cid, "is_current", True, False, author="store:speech_tags",
+                        run=run, kind=WRITE, at=_now())
+            return True
 
     def write_edge(
         self,
@@ -686,6 +1044,29 @@ class Store:
                     if row["cid"] not in flagged:
                         flagged.append(row["cid"])
         return flagged
+
+    def review_stale(self, reviewed: Node, *, author: str, run: str,
+                     evidence: str) -> None:
+        """Record a review of an exact stale snapshot without rewriting authorship.
+
+        The caller supplies its review evidence; this store enforces that the
+        scoped node, content and stale reason still match what was reviewed.
+        Original author, paid run, version and locks are retained.
+        """
+        if not evidence.strip() or not author.strip() or not run.strip():
+            raise ValueError("Stale review requires evidence, actor and run")
+        with self._lock, self._conn:
+            current = self.node(reviewed.cid, scope=reviewed.scope)
+            if current != reviewed or not reviewed.stale:
+                raise ValueError("Reviewed stale snapshot changed")
+            cur = self._conn.cursor()
+            cur.execute("UPDATE nodes SET stale=0, stale_reason='' WHERE guid=? AND is_current=1",
+                        (reviewed.guid,))
+            self._patch(cur, reviewed.cid, "stale",
+                        (True, reviewed.stale_reason),
+                        {"stale": False, "scope": reviewed.scope,
+                         "version": reviewed.version, "evidence": evidence},
+                        author=author, run=run, kind="stale_review", at=_now())
 
     # ---- tags -----------------------------------------------------------
 
@@ -945,7 +1326,7 @@ class Store:
         *source* nobody declared, and no per-node walk can reach one.
         """
         return [_to_edge(row) for row in self._select(
-            "SELECT * FROM edges WHERE project = ? ORDER BY id", (self.project,)
+            "SELECT * FROM edges WHERE project = ? AND is_current=1 ORDER BY id", (self.project,)
         )]
 
     def edges_from(self, cid: str) -> list[Edge]:
@@ -962,7 +1343,7 @@ class Store:
         """
         handles = self._handles(cid)
         rows = self._select(
-            f"SELECT * FROM edges WHERE project = ? AND {column} IN "
+            f"SELECT * FROM edges WHERE project = ? AND is_current=1 AND {column} IN "
             + _placeholders(handles) + " ORDER BY id",
             (self.project, *handles),
         )

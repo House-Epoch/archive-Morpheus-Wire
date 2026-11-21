@@ -50,14 +50,7 @@ Every `modes[]` id has exactly one peer top-level `mode_` node; every top-level 
 {
   "nodes": [
     {
-      "cid": "prop_ledger",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "prop_agent"
-      },
-      "name": "the ledger",
+      "cid": "prop_ledger", "name": "the ledger",
       "aliases": [
         {"expression": "the ledger", "first_seen": "r0412"},
         {"expression": "the book", "first_seen": "r0458"}
@@ -70,33 +63,18 @@ Every `modes[]` id has exactly one peer top-level `mode_` node; every top-level 
       "seen": true
     },
     {
-      "cid": "mode_ledger_shut",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "prop_agent"
-      },
-      "name": "shut",
+      "cid": "mode_ledger_shut", "name": "shut",
       "appearance": "Clasp seated; red boards closed; fore-edge a hard two-colour line.",
       "cause": "resting state left deliberately at the counting house",
       "edges": [{"to": "prop_ledger", "type": "belongs_to"}]
     },
     {
-      "cid": "mode_ledger_open",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "prop_agent"
-      },
-      "name": "open",
+      "cid": "mode_ledger_open", "name": "open",
       "appearance": "Flat and wide; spine cracked back; two ruled columns of upright hand; clasp hanging off the near edge.",
       "cause": "pressed open with a thumb and both hands",
       "edges": [{"to": "prop_ledger", "type": "belongs_to"}]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

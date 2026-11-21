@@ -97,6 +97,24 @@ class MediaPackageTests(unittest.TestCase):
                 "angle": "level",
                 "view": "orb_060",
                 "subjects": ["cast_ren at age_ren_adult"],
+                "extras": [{"xtr_id": "xtr_second_clerk"}],
+                "crowds": ["crd_harbour_customers"],
+                "presence": ["xtr_second_clerk", "crd_harbour_customers"],
+                "living_world": {
+                    "world_condition": "The counting house continues operating around Ren.",
+                    "social_context": "Ordinary harbour trade during a private dispute.",
+                    "population_density": "busy",
+                    "background_activity": [{
+                        "subjects": ["xtr_second_clerk", "crd_harbour_customers"],
+                        "activity": "The clerk serves the waiting customers.",
+                        "depth": "middle_background",
+                        "area": "subloc_counting_house",
+                        "attention": "the open ledger queue",
+                        "event_relation": "work continues around the dispute",
+                        "continuity": "continues",
+                        "prominence": "readable",
+                    }],
+                },
                 "dialogue": ["dlg_0001"],
                 "sound": {"ambience": "harbour rain"},
                 "motion_phase": "hand settles on the cover",
@@ -118,6 +136,10 @@ class MediaPackageTests(unittest.TestCase):
         image = media["image"]["fields"]
         self.assertIn("prompt", image)
         self.assertIn("Ren over the counter", image.get("composition") or "")
+        self.assertEqual(image.get("extras"), ["xtr_second_clerk"])
+        self.assertEqual(image.get("crowds"), ["crd_harbour_customers"])
+        self.assertIn("living environment", image["prompt"])
+        self.assertIn("The clerk serves the waiting customers", image["prompt"])
 
         sound = media["sound"]["fields"]
         self.assertEqual(sound.get("dialogue_ids"), ["dlg_0001"])
@@ -125,6 +147,9 @@ class MediaPackageTests(unittest.TestCase):
 
         video = media["video"]["fields"]
         self.assertEqual(video.get("motion"), "hand settles on the cover")
+        self.assertEqual(video.get("extras"), ["xtr_second_clerk"])
+        self.assertEqual(video.get("crowds"), ["crd_harbour_customers"])
+        self.assertIn("living environment", video["prompt"])
         movements = video.get("movements") or []
         # The event cid happens to contain the beat cid, but packaging cannot
         # use that spelling to manufacture event→beat ownership and inherit the

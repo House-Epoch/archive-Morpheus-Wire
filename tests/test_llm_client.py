@@ -10,6 +10,7 @@ backoff sleep is injected.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import sys
 import tempfile
@@ -31,8 +32,11 @@ from storyatom.llm.client import (  # noqa: E402
     CHRONO_FALLBACK_EFFORT,
     CHRONO_FALLBACK_MODEL,
     CHRONO_OPENAI_EFFORT,
+    CHRONO_REQUEST_TIMEOUT_SECONDS,
+    CHRONO_SINGLE_LANE_TIMEOUT_SECONDS,
     ClientPool,
     LlmError,
+    LlmResult,
     OpenAICompatClient,
     RetryPolicy,
     chat_json_chrono,
@@ -134,6 +138,27 @@ def _client(provider: str = "xai", **kwargs: Any) -> OpenAICompatClient:
 
 
 class ClientPoolTests(unittest.TestCase):
+    def test_global_viewer_has_one_bounded_whole_graph_window(self) -> None:
+        from storyatom.waves.spec import AGENTS
+        pool = ClientPool(make_config(), conv_id='test-project')
+        ordinary = pool.for_model(AGENTS['viewer_agent'].model)
+        viewer = pool.for_agent(AGENTS['viewer_agent'])
+        self.assertEqual(viewer.timeout, 1800.0)
+        self.assertEqual(ordinary.timeout, 180.0)
+        self.assertEqual(viewer.model, ordinary.model)
+        self.assertEqual(viewer.max_output_tokens, ordinary.max_output_tokens)
+        self.assertIs(pool.for_agent(AGENTS['viewer_agent']), viewer)
+
+    def test_default_transport_tree_fits_the_durable_recovery_window(self) -> None:
+        self.assertLessEqual(
+            client_module.transport_tree_budget_seconds(
+                provider_lanes=client_module.MAX_SEQUENTIAL_PROVIDER_LANES
+            ),
+            client_module.MAX_DEFAULT_TRANSPORT_TREE_SECONDS,
+        )
+        self.assertEqual(client_module.DEFAULT_REQUEST_TIMEOUT_SECONDS, 180.0)
+        self.assertEqual(client_module.DEFAULT_RETRY.attempts, 3)
+
     def test_missing_xai_key_names_the_env_var(self) -> None:
         pool = ClientPool(make_config(xai_api_key=""), conv_id="test-project")
         with self.assertRaises(LlmError) as ctx:
@@ -155,9 +180,10 @@ class ClientPoolTests(unittest.TestCase):
         self.assertEqual(pool.for_model("grok-4.3").provider, "xai")
 
     def test_each_tier_gets_its_provider_and_concrete_model(self) -> None:
-        pool = ClientPool(make_config(), conv_id="storyatom-proj")
+        pool = ClientPool(make_config(openai_api="openai-key"), conv_id="storyatom-proj")
         grok = pool.for_model("grok-4.3")
         deepseek = pool.for_model("deepseek-v4")
+        sol = pool.for_model("openai-sol")
 
         self.assertEqual(grok.provider, "xai")
         self.assertEqual(grok.model, "grok-4.3")
@@ -167,6 +193,10 @@ class ClientPoolTests(unittest.TestCase):
         self.assertEqual(deepseek.provider, "deepseek")
         self.assertEqual(deepseek.model, "deepseek-v4-flash")
         self.assertEqual(deepseek.base_url, "https://api.deepseek.com")
+
+        self.assertEqual(sol.provider, "openai")
+        self.assertEqual(sol.model, "gpt-5.6-sol")
+        self.assertEqual(sol.base_url, "https://api.openai.com/v1")
 
     def test_clients_are_reused(self) -> None:
         # A fresh client per call would hand out a fresh conversation id, and the
@@ -261,6 +291,26 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.provider, "xai")
         self.assertEqual(len(transport.requests), 3)
         self.assertEqual(clock.delays, [1.0, 2.0])
+
+    async def test_each_attempt_has_a_wall_clock_deadline(self) -> None:
+        client = _client(timeout=0.01)
+        calls = 0
+
+        async def never_finishes(*args: Any, **kwargs: Any) -> LlmResult:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(1.0)
+            raise AssertionError("the attempt deadline did not cancel the call")
+
+        client.chat_json = never_finishes  # type: ignore[method-assign]
+        with self.assertRaises(TimeoutError):
+            await chat_json_with_retry(
+                client,
+                "system",
+                "user",
+                retry=RetryPolicy(attempts=2, base_delay=0.0, max_delay=0.0),
+            )
+        self.assertEqual(calls, 2)
 
     async def test_attempts_are_capped_and_the_last_error_surfaces(self) -> None:
         transport = _ScriptedTransport([_Response(429, text="rate limited")] * 4)
@@ -403,7 +453,7 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
     """Chrono may leave its wave-spec tier; every other agent still may not.
 
     OpenAI Sol answers when the call succeeds. A failed *call* — missing key,
-    HTTP error after retry — is recorded and handed to grok-4.6 xhigh. A 200
+    HTTP error after retry — is recorded and handed to grok-4.6 high. A 200
     with a bad story is an answer and is not replaced.
     """
 
@@ -437,7 +487,7 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("max_completion_tokens", request["body"])
         self.assertNotIn("fallback_from", result.usage_raw or {})
 
-    async def test_openai_http_error_falls_back_to_grok_4_6_xhigh(self) -> None:
+    async def test_openai_http_error_falls_back_to_grok_4_6_high(self) -> None:
         result, transport = await self._chrono(
             [
                 _Response(400, text="model not available"),
@@ -457,6 +507,36 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raw["fallback_model"], CHRONO_FALLBACK_MODEL)
         self.assertEqual(raw["fallback_effort"], CHRONO_FALLBACK_EFFORT)
         self.assertIn("HTTP 400", raw["fallback_reason"])
+
+    async def test_openai_outer_deadline_falls_back_to_grok(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api="sk-test"),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        fallback = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(side_effect=[TimeoutError(), fallback]),
+        ) as call:
+            result = await chat_json_chrono(
+                pool, "system", "user", retry=self._retry
+            )
+
+        self.assertEqual(call.await_count, 2)
+        self.assertEqual(result.provider, "xai")
+        raw = result.usage_raw or {}
+        self.assertEqual(raw["fallback_from"], "openai")
+        self.assertEqual(raw["fallback_model"], CHRONO_FALLBACK_MODEL)
 
     async def test_openai_402_falls_back_without_retrying_payment(self) -> None:
         result, transport = await self._chrono(
@@ -494,11 +574,13 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_openai_key_uses_the_recorded_fallback(self) -> None:
         result, transport = await self._chrono(
             [_Response(200, _ok_payload('{"nodes": []}'))],
+            xai_service_tier="priority",
         )
         self.assertEqual(result.provider, "xai")
         self.assertEqual(len(transport.requests), 1)
         self.assertIn("api.x.ai", transport.requests[0]["url"])
         self.assertEqual(transport.requests[0]["body"]["model"], CHRONO_FALLBACK_MODEL)
+        self.assertEqual(transport.requests[0]["body"]["service_tier"], "priority")
         self.assertEqual(
             transport.requests[0]["body"]["reasoning_effort"],
             CHRONO_FALLBACK_EFFORT,
@@ -506,6 +588,57 @@ class ChronoFallbackTests(unittest.IsolatedAsyncioTestCase):
         raw = result.usage_raw or {}
         self.assertEqual(raw["fallback_from"], "openai")
         self.assertIn("OPENAI_API is not set", raw["fallback_reason"])
+
+    async def test_chrono_uses_one_continuous_bounded_provider_attempt(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api=""),
+            retry=RetryPolicy(attempts=3),
+            conv_id="chrono-test",
+        )
+        answer = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(return_value=answer),
+        ) as call:
+            await chat_json_chrono(pool, "system", "user")
+
+        client = call.await_args.args[0]
+        self.assertEqual(client.timeout, CHRONO_SINGLE_LANE_TIMEOUT_SECONDS)
+        self.assertEqual(client.service_tier, "standard")
+        self.assertEqual(call.await_args.kwargs["retry"].attempts, 1)
+
+    async def test_chrono_carries_configured_xai_service_tier(self) -> None:
+        pool = ClientPool(
+            make_config(openai_api="", xai_service_tier="priority"),
+            retry=self._retry,
+            conv_id="chrono-test",
+        )
+        answer = LlmResult(
+            content='{"nodes": []}',
+            model=CHRONO_FALLBACK_MODEL,
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+        with mock.patch.object(
+            client_module,
+            "chat_json_with_retry",
+            new=mock.AsyncMock(return_value=answer),
+        ) as call:
+            await chat_json_chrono(pool, "system", "user", retry=self._retry)
+
+        self.assertEqual(call.await_args.args[0].service_tier, "priority")
 
     async def test_both_providers_failing_raises_the_grok_error(self) -> None:
         transport = _ScriptedTransport(

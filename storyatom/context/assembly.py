@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from storyatom.context.standing import GENERIC_SYSTEM
+from storyatom.contracts import digest
 
 if TYPE_CHECKING:
     from storyatom.intake.grid import Grid
@@ -85,6 +86,8 @@ class Payload:
     prefix_hash: str
     images: list[tuple[Path, str]]
     shared_prefix_hash: str = ""
+    source_grid_digest: str = ""
+    source_anchor_contract: str = ""
 
     def segment(self, index: float) -> Segment | None:
         for seg in self.segments:
@@ -113,6 +116,7 @@ def build(
     output_mandate: str | None = None,
     role_anchor: str | None = None,
     registries: list[Segment] | None = None,
+    expansion_run: str | None = None,
 ) -> Payload:
     wave = str(agent.wave).strip()
     now = wave_number(wave)
@@ -133,8 +137,8 @@ def build(
         Segment(SEG_SYSTEM, "generic system framing", GENERIC_SYSTEM, "never"),
         Segment(SEG_SOURCE, "normalized source", _source_text(grid), "project"),
     ]
-    if policy.runs_expand_prompt():
-        expanded = _expand_text(store, run=getattr(policy, "run", "") or "")
+    if policy.runs_expand_prompt() and agent.name not in {'expand_prompt_agent', 'dialogue_agent'}:
+        expanded = _expand_text(store, run=expansion_run if expansion_run is not None else getattr(policy, "run", "") or "")
         if expanded:
             segments.append(Segment(SEG_EXPAND, "expanded story", expanded, "project"))
     segments.append(
@@ -160,6 +164,8 @@ def build(
         prefix_hash=_hash(segments, PREFIX_THROUGH),
         images=carried,
         shared_prefix_hash=_hash(segments, SHARED_THROUGH),
+        source_grid_digest=digest(grid.to_dict()),
+        source_anchor_contract="storyatom.source_anchor/v1" if agent.name == "choreography_agent" else "",
     )
 
 
@@ -194,6 +200,7 @@ def _source_text(grid: "Grid") -> str:
     rows = len(grid.rows)
     header = (
         f"# SOURCE — normalized, fixed-width, {rows} rows\n"
+        f"Canonical source grid digest: {digest(grid.to_dict())}\n"
         "Every row is addressable: r0412 is a row, r0412c04-r0412c37 a span inside "
         "one. Cite what you claim."
     )

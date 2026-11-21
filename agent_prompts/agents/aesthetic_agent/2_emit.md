@@ -25,7 +25,7 @@ Agent: `aesthetic_agent`.
 | `advancements` | yes | what this world can do / make (tools, light, transport, textiles) -- as look, not lore |
 | `principles[]` | yes | rules that show on surfaces |
 | `restraint` | yes | specific refusals (at least three named things this look will not do) |
-| `evidence[]` | yes | coordinate ranges the reading rests on (evidence, never extent) |
+| `evidence[]` | yes | coordinate ranges the reading rests on |
 | `kind` | yes | `stated` · `implied` |
 
 ### `qualities[]`
@@ -43,14 +43,7 @@ No medium field. No per-scene drift. Palette/contrast/light/texture belong to vi
 {
   "nodes": [
     {
-      "cid": "aes_main",
-      "tags": {
-        "wave": "1",
-        "kind": "interpret",
-        "scope": "full-feature",
-        "authored_by": "aesthetic_agent"
-      },
-      "register": "A working harbour in late autumn -- flat grey light that never reaches noon, everything the colour of wet stone and municipal paint, every surface weathered, mended or salted.",
+      "cid": "aes_main", "register": "A working harbour in late autumn -- flat grey light that never reaches noon, everything the colour of wet stone and municipal paint, every surface weathered, mended or salted.",
       "qualities": [
         {
           "name": "one window and no other light",
@@ -72,7 +65,6 @@ No medium field. No per-scene drift. Palette/contrast/light/texture belong to vi
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

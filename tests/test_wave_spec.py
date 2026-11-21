@@ -7,9 +7,9 @@ from storyatom.canon import NAMESPACES, TAG_VOCABULARY
 from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
-    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
+    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
-    HANDOFF_EXIT_STATE, IMAGE_WAVES,
+    HANDOFF_EXIT_STATE, HANDOFF_HOLDS, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
     PACKAGE_AUTHOR, PACKAGE_NAMESPACES, PACKAGE_WAVE, SCOPE_SHARED_WAVES, SOURCE,
     VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
@@ -22,6 +22,16 @@ WAVE_7 = ("blocking_agent", "atmosphere_agent", "sfx_agent")
 
 
 class TableShapeTests(unittest.TestCase):
+    def test_morpheus_profile_excludes_viewer_but_global_roster_keeps_it(self) -> None:
+        standalone = resolve_policy("balanced", "feature-length")
+        morpheus = resolve_policy("balanced", "feature-length", consumer="morpheus")
+
+        self.assertIn("viewer_agent", [spec.name for spec in agents_for("3.5", standalone)])
+        self.assertNotIn("viewer_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("movement_action_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("states_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+        self.assertIn("presence_agent", [spec.name for spec in agents_for("3.5", morpheus)])
+
     def test_roster_rows_have_unique_names(self) -> None:
         rows = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave)]
         self.assertEqual(len(rows), len(set(rows)))
@@ -46,8 +56,12 @@ class TableShapeTests(unittest.TestCase):
                 self.assertIn(spec.chunk_handoff, CHUNK_HANDOFFS)
 
     def test_every_pipeline_wave_has_a_declared_stage(self) -> None:
+        # Wave 11 stays in WAVE_ORDER (the consumer still passes
+        # `--waves 9 10 11`) but dispatches nobody now that the performance
+        # agent authors both video fields at wave 10 — the same shape as
+        # wave 8, the package wave.
         for wave in WAVE_ORDER:
-            if wave == PACKAGE_WAVE:
+            if wave in (PACKAGE_WAVE, VIDEO_WAVES[-1]):
                 self.assertEqual(agents_at(wave), [])
                 continue
             self.assertTrue(agents_at(wave), wave)
@@ -74,6 +88,10 @@ class NamespaceOwnershipTests(unittest.TestCase):
         for prefix, namespace in NAMESPACES.items():
             with self.subTest(prefix=prefix):
                 owners = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if prefix in spec.namespaces]
+                if prefix == "spk_":
+                    self.assertEqual(owners, [])
+                    self.assertEqual(namespace.agent, "speech_tags")
+                    continue
                 if prefix in PACKAGE_NAMESPACES:
                     self.assertEqual(owners, [])
                     self.assertEqual(namespace.agent, PACKAGE_AUTHOR)
@@ -117,7 +135,7 @@ class CausalOrderTests(unittest.TestCase):
         self.assertLess(WAVE_ORDER.index("2.2"), WAVE_ORDER.index("2.5"))
         self.assertLess(WAVE_ORDER.index("2.5"), WAVE_ORDER.index("2.7"))
         self.assertIn("xtr_", AGENTS["dialogue_agent"].load_bearing)
-        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_PER_SOURCE_CHUNK)
+        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_NONE)
 
     def test_prechrono_siblings_are_independent(self) -> None:
         thematic = AGENTS["thematic_agent"]; choreography = AGENTS["choreography_agent"]
@@ -144,11 +162,20 @@ class CausalOrderTests(unittest.TestCase):
 
 
 class ModelTierAndVisionTests(unittest.TestCase):
-    def test_only_waves_five_and_six_use_deepseek(self) -> None:
+    def test_only_expand_prompt_changes_to_openai_sol_high(self) -> None:
         self.assertEqual(DEEPSEEK_WAVES, ("5", "6"))
         for name, spec in AGENTS.items():
-            expected = "deepseek-v4" if spec.wave in DEEPSEEK_WAVES else "grok-4.3"
-            self.assertEqual(spec.model, expected, name)
+            if name == "expand_prompt_agent":
+                self.assertEqual(spec.model, "openai-sol")
+                self.assertEqual(spec.reasoning_effort, "high")
+            elif name in {"dialogue_agent", "chrono_agent"}:
+                self.assertEqual((spec.model, spec.reasoning_effort), ("openai-sol", "medium"))
+            elif name == "dlgx_agent":
+                self.assertEqual((spec.model, spec.reasoning_effort), ("grok-4.6", "high"))
+            else:
+                expected = "deepseek-v4" if spec.wave in DEEPSEEK_WAVES else "grok-4.3"
+                self.assertEqual(spec.model, expected, name)
+                self.assertIsNone(spec.reasoning_effort, name)
 
     def test_image_reading_is_declared_explicitly(self) -> None:
         self.assertEqual(IMAGE_WAVES, ("1", "2", "2.2"))
@@ -185,7 +212,7 @@ class PatchAuthorityTests(unittest.TestCase):
                 seen[field] = name
         self.assertEqual(seen, {
             "position": "blocking_agent", "bearing": "blocking_agent",
-            "light": "atmosphere_agent", "weather": "atmosphere_agent",
+            "living_world": "atmosphere_agent",
             "sound": "sfx_agent",
         })
         self.assertEqual(set(PATCH_FIELDS), set(seen))
@@ -196,10 +223,12 @@ class PatchAuthorityTests(unittest.TestCase):
 
     def test_video_layers_are_terminal_and_do_not_read_choreo(self) -> None:
         self.assertEqual(WAVE_ORDER[-3:], VIDEO_WAVES)
+        # video_acting_agent (wave 10) and video_motion_agent (wave 11) were
+        # merged into one video_performance_agent at wave 10, which owns both
+        # patch fields. Wave 11 stays declared but dispatches nobody.
         expected = {
             "clip_planner_agent": "9",
-            "video_acting_agent": "10",
-            "video_motion_agent": "11",
+            "video_performance_agent": "10",
         }
         for name, wave in expected.items():
             video = AGENTS[name]
@@ -207,8 +236,10 @@ class PatchAuthorityTests(unittest.TestCase):
             self.assertNotIn("cho_", video.load_bearing)
             self.assertTrue({"frame_", "mov_", "arc_", "cast_", "age_"}.issubset(video.load_bearing))
         self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
-        self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
-        self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
+        self.assertEqual(
+            AGENTS["video_performance_agent"].patch_fields,
+            ("video_acting_plan_v2", "video_motion_plan_v2"),
+        )
 
     def test_blocking_chains_on_exit_state(self) -> None:
         self.assertEqual(
@@ -216,14 +247,16 @@ class PatchAuthorityTests(unittest.TestCase):
             {"blocking_agent"},
         )
         self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_EXIT_STATE)
+        self.assertEqual(AGENTS["viewer_agent"].chunk_handoff, "none")
+        self.assertEqual(AGENTS["viewer_agent"].fanout, FANOUT_NONE)
         self.assertIn(HANDOFF_EXIT_STATE, CHAINED_HANDOFFS)
+        self.assertIn(HANDOFF_HOLDS, CHAINED_HANDOFFS)
         self.assertNotIn(HANDOFF_BOUNDARY_FRAME, CHAINED_HANDOFFS)
 
 
 class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
-            "states_agent": "cast_",
             "beat_agent": "scene_",
             "panel_agent": "page_",
         }

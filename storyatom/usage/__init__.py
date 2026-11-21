@@ -4,6 +4,7 @@ from storyatom.usage.calculator import (
     enrich_call_record,
     format_usage_summary,
     format_wave_agent_table,
+    ledger_call_from_usage,
     normalize_provider_usage,
     price_call,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "enrich_call_record",
     "format_usage_summary",
     "format_wave_agent_table",
+    "ledger_call_from_usage",
     "normalize_provider_usage",
     "price_call",
 ]

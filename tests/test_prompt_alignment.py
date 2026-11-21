@@ -145,13 +145,13 @@ class ChronoRoleAlignmentTests(unittest.TestCase):
 
 
 class DialogueAgentSegmentCapTests(unittest.TestCase):
-    def test_emit_and_thinking_cap_performable_segments_at_fifteen_words(self) -> None:
+    def test_extraction_leaves_speech_segmentation_to_mechanical_code(self) -> None:
         prompts_dir = default_prompts().prompts_dir / "agents" / "dialogue_agent"
         emit = (prompts_dir / "2_emit.md").read_text(encoding="utf-8")
         thinking = (prompts_dir / "3_thinking.md").read_text(encoding="utf-8")
-        self.assertIn("fifteen words", emit)
-        self.assertIn("fifteen words", thinking)
-        self.assertIn("consecutive `dlg_` ids", emit)
+        self.assertIn("mechanical `spk_` segmentation", emit)
+        self.assertIn("no word-count cap", thinking)
+        self.assertNotIn("maximum per `dlg_`", emit)
 
 
 class BeatLoadBearingTests(unittest.TestCase):
@@ -361,7 +361,7 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertGreaterEqual(len(stagings), 1)
 
     def test_example_reuses_the_nearest_earlier_frame_above_the_gate(self) -> None:
-        """Reuse is optional in the emit contract; when present it must be legal."""
+        """Reuse is expected on continued pictures; when present it must be legal."""
         raw = example_document("blocking_agent")
         assert raw is not None
         doc = json.loads(raw)
@@ -377,11 +377,14 @@ class BlockingFacingLookingTests(unittest.TestCase):
             of = str(reuse.get("of") or "")
             same = int(reuse.get("same") or 0)
             difference = str(reuse.get("difference") or "")
-            self.assertGreaterEqual(same, 75)
+            self.assertGreaterEqual(same, 50)
+            self.assertLessEqual(same, 100)
             self.assertTrue(difference.strip())
             self.assertIn(of, seen)
-            self.assertIn(of, str((patch.get("value") or {}).get("staging") or ""))
+            # staging stands on its own: it never leans on the earlier picture by name
+            self.assertNotIn(of, str((patch.get("value") or {}).get("staging") or ""))
             seen.append(cid)
+        self.assertTrue(any((p.get("value") or {}).get("reuse") for p in doc.get("patches") or []))
 
     def test_synopsis_forbids_ordered_event_lists(self) -> None:
         text = _pack("synopsis_agent")

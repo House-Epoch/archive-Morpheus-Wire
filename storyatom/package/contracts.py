@@ -261,13 +261,18 @@ def _age_from_subject(picture: dict[str, Any], cast_id: str) -> str:
     return ""
 
 
-REUSE_MIN_SAME = 75
+# A shot continues an earlier picture when at least half of what this camera
+# sees is that picture. Live 2026-09-02 (three runs, 61 frames) Blocking
+# emitted zero continuations under the old 75% "substantially identical"
+# gate, so every frame rendered from plates alone and adjacent shots of one
+# room drifted in light, set and wardrobe.
+REUSE_MIN_SAME = 50
 
 
 def _reuse_binding(picture: dict[str, Any]) -> dict[str, Any]:
     """Blocking's ``position.reuse``, once it clears its own gate.
 
-    Blocking emits this only when >=75% of the *visible* picture matches an
+    Blocking emits this when >=50% of the *visible* picture matches the nearest
     earlier frame in the chunk and it can name what changed. Below the gate, or
     with nothing named, there is no continuation and nothing to bind.
     """
@@ -388,7 +393,11 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
             _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
 
     presence = _ids(
-        [picture.get("presence"), picture.get("subjects"), picture.get("cast_age_state")],
+        [
+            picture.get("presence"), picture.get("subjects"),
+            picture.get("cast_age_state"), picture.get("extras"),
+            picture.get("crowds"),
+        ],
         "xtr_", "crd_",
     )
     places = _ids([picture.get("location"), picture.get("sublocation")], "loc_", "subloc_")
@@ -432,6 +441,56 @@ def _visual_patch(frame: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
     return light, weather_text, "\n".join(value for value in (scene_condition, progression) if value)
 
 
+_LIVING_WORLD_MAX_ACTIVITIES = 2
+
+
+def _expression_prose(value: Any) -> list[str]:
+    """One line per authored face: ``cast_x: <expression>; eyes on <gaze>``."""
+    lines: list[str] = []
+    for row in _as_list(value):
+        if not isinstance(row, dict):
+            continue
+        cast_id = str(row.get("cast_id") or "").strip()
+        expression = str(row.get("expression") or "").strip()
+        gaze = str(row.get("gaze") or "").strip()
+        if not cast_id or not expression:
+            continue
+        lines.append(f"- {cast_id}: {expression}" + (f"; eyes on {gaze}" if gaze else ""))
+    return lines
+
+
+def _living_world_prose(value: Any) -> list[str]:
+    """Serialize Atmosphere's authored living-world field without inference.
+
+    The renderer reads one sentence of world condition and at most two
+    background activities. The audit fields (social context, density
+    reasoning, depth balance, relationship, continuity) stay on the node for
+    the reader; printed, they said "empty" four ways on every frame of a quiet
+    river path and spent the prompt budget the picture needed (2026-09-02).
+    """
+    if not isinstance(value, dict):
+        text = str(value or "").strip()
+        return [text] if text else []
+    lines = [
+        str(value.get(name) or "").strip()
+        for name in ("world_condition",)
+        if str(value.get(name) or "").strip()
+    ]
+    for row in list(_as_list(value.get("background_activity")))[:_LIVING_WORLD_MAX_ACTIVITIES]:
+        if not isinstance(row, dict):
+            continue
+        subjects = ", ".join(_ids(row.get("subjects"), "xtr_", "crd_"))
+        source = str(row.get("source") or "").strip()
+        actor = subjects or source
+        activity = str(row.get("activity") or "").strip()
+        if not activity:
+            continue
+        depth = str(row.get("depth") or "").strip().replace("_", " ")
+        line = f"{actor}: {activity}" if actor else activity
+        lines.append(f"{line} ({depth})" if depth else line)
+    return lines
+
+
 def _blocking_prose(blocking: Any) -> list[str]:
     """Renderer-facing staging lines for one picture.
 
@@ -462,24 +521,37 @@ def _blocking_prose(blocking: Any) -> list[str]:
         )
         if not detail: continue
         lines.append(f"- {subject}: {detail}" if subject else f"- {detail}")
-    reuse = _reuse_binding({"position": blocking})
-    if reuse:
-        # The picture this shot continues from, named for the renderer as well
-        # as bound as a reference, so the edit is legible beside the image.
-        lines.append(
-            f"Continues from {reuse['of']}: {reuse['same']}% of this picture is "
-            f"unchanged. EDIT: {reuse['difference']}"
-        )
     return lines
+
+
+def reuse_edit_line(reuse: dict[str, Any]) -> str:
+    """The instruction that leads a continued picture's prompt.
+
+    The renderer receives the earlier still as its first image; the first
+    words it reads say what to change in it. Everything after this line
+    describes the resulting picture in full, as every frame prompt does.
+    """
+    if not reuse:
+        return ""
+    return (
+        f"EDIT IMAGE: {str(reuse.get('difference') or '').strip()} "
+        f"(edit the provided previous frame {reuse.get('of')}; "
+        f"{reuse.get('same')}% of the picture stays as it is)"
+    )
 
 
 def frame_prompt(frame: dict[str, Any]) -> str:
     """Serialize renderer-facing picture prose in canonical field order."""
     lines: list[str] = []
+    edit = reuse_edit_line(_reuse_binding(frame))
+    if edit:
+        lines.extend([edit, ""])
     if frame.get("shot"): lines.append(f"Shot: {frame['shot']}")
     if frame.get("angle"): lines.append(f"Angle: {frame['angle']}")
     if frame.get("composition"): lines.extend(["", str(frame["composition"])])
     if frame.get("focus"): lines.extend(["", "Focus:", str(frame["focus"])])
+    expression = _expression_prose(frame.get("expression"))
+    if expression: lines.extend(["", "Faces:", *expression])
     blocking = _blocking_prose(frame.get("position") or frame.get("blocking"))
     if blocking: lines.extend(["", "Blocking:", *blocking])
 
@@ -501,6 +573,8 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     if rendered: lines.extend(["", "Lighting:", *rendered])
     if weather: lines.extend(["", "Weather:", weather])
     if chunk_text: lines.extend(["", chunk_text])
+    living_world = _living_world_prose(frame.get("living_world"))
+    if living_world: lines.extend(["", "Living environment:", *living_world])
     return "\n".join(lines).strip() + ("\n" if lines else "")
 
 
@@ -604,6 +678,17 @@ def cast_variant_package(
     if variant_kind == "state" and not target_state_id:
         ready = False; out.gaps.append(Gap("state_variant_without_state", cast_id, "state variant has no target state"))
     authored_delta = dict(delta or {})
+    if variant_kind == "state":
+        from storyatom.wardrobe_contract import uncovered_body_slots
+
+        uncovered = uncovered_body_slots(authored_delta.get("wardrobe"))
+        if uncovered:
+            ready = False
+            out.gaps.append(Gap(
+                "state_variant_uncovered_body_unsupported", target_state_id or cast_id,
+                "wardrobe leaves upper/lower body uncovered in " + ", ".join(uncovered)
+                + "; this state cannot be sent to a media provider",
+            ))
     if not authored_delta:
         ready = False
         out.gaps.append(Gap(

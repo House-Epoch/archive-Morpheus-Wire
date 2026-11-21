@@ -15,8 +15,7 @@ Morpheus is not another directing layer. The only Morpheus data admitted back in
 ## Implemented
 
 - `clip_planner_agent` at Wave 9.
-- `video_acting_agent` at Wave 10.
-- `video_motion_agent` at Wave 11.
+- `video_performance_agent` at Wave 10 (2026-09-01: replaced `video_acting_agent` at 10 and `video_motion_agent` at 11; it emits both `video_acting_plan_v2` and `video_motion_plan_v2` in one call, formats unchanged). Wave 11 stays in `WAVE_ORDER` and dispatches nobody so consumers passing `--waves 9 10 11` are unaffected.
 - Hard predecessor preflight: Acting cannot call its model until a structurally valid Planner emit exists; Motion cannot call until valid Planner + Acting emits exist. Blocked calls spend zero tokens.
 - Emit validation: each layer may patch only its exact v2 field, once, on the canonical opening `video_` leaf, with the correct format and container.
 - Dedicated Morpheus rendered-frame context path, mechanically separate from intake/source images.

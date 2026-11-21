@@ -28,12 +28,9 @@ The node may carry standard envelope tags required by the OUTPUT mandate. Do not
 {
   "nodes": [
     {
-      "cid": "exp_main",
-      "tags": {"wave": "0.5", "kind": "compose", "authored_by": "expand_prompt_agent"},
-      "body": "In the spring of 1966 the studio lights stayed up late. Jimmy Bowen walked the short stretch from Martoni's to United Western with one cancelled track and one artist who would not accept the cancellation. By morning the record was already on the radio."
+      "cid": "exp_main", "body": "In the spring of 1966 the studio lights stayed up late. Jimmy Bowen walked the short stretch from Martoni's to United Western with one cancelled track and one artist who would not accept the cancellation. By morning the record was already on the radio."
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

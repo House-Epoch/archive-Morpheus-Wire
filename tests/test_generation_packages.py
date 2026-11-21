@@ -159,19 +159,27 @@ class PrimitiveTests(unittest.TestCase):
             "of": "frame_scene_0001_0002", "same": 90,
             "difference": "Ren now looks up from the ledger.",
         })
-        self.assertIn("Continues from frame_scene_0001_0002", package["prompt"])
-        self.assertIn("EDIT: Ren now looks up from the ledger.", package["prompt"])
+        # the edit instruction leads the prompt; the renderer reads it first
+        self.assertTrue(package["prompt"].startswith("EDIT IMAGE: Ren now looks up from the ledger."))
+        self.assertIn("edit the provided previous frame frame_scene_0001_0002", package["prompt"])
+
+    def test_reuse_at_the_gate_is_bound(self) -> None:
+        package = frame_package([self._positioned(reuse={
+            "of": "frame_scene_0001_0002", "same": 50, "difference": "he looks up",
+        })]).packages[0]
+        self.assertEqual(package["reference_bindings"]["reuse"]["same"], 50)
+        self.assertTrue(package["prompt"].startswith("EDIT IMAGE: he looks up"))
 
     def test_reuse_below_the_gate_or_unnamed_is_not_bound(self) -> None:
-        """Blocking's own gate: >=75% the same picture, and name the change."""
+        """Blocking's own gate: >=50% the same picture, and name the change."""
         for reuse in (
-            {"of": "frame_scene_0001_0002", "same": 50, "difference": "he looks up"},
+            {"of": "frame_scene_0001_0002", "same": 40, "difference": "he looks up"},
             {"of": "frame_scene_0001_0002", "same": 90, "difference": ""},
             {"of": "", "same": 90, "difference": "he looks up"},
         ):
             package = frame_package([self._positioned(reuse=reuse)]).packages[0]
             self.assertNotIn("reuse", package["reference_bindings"])
-            self.assertNotIn("Continues from", package["prompt"])
+            self.assertNotIn("EDIT IMAGE", package["prompt"])
 
     def test_a_frame_without_reuse_keeps_its_binding_shape(self) -> None:
         """An unconditional key would rewrite every existing frame's hash."""
@@ -230,6 +238,59 @@ class PrimitiveTests(unittest.TestCase):
         self.assertTrue(found.packages[0]["prompt"])
         self.assertEqual(found.gaps, [])
 
+    def test_explicit_extras_and_crowds_reach_frame_presence_bindings(self) -> None:
+        frame = {
+            "cid": "frame_festival_0001",
+            "subjects": ["cast_mira"],
+            "extras": [{"xtr_id": "xtr_lantern_vendor"}],
+            "crowds": ["crd_festival_parade"],
+            "cast_age_state": [{
+                "cast_id": "cast_mira",
+                "age_id": "age_mira_adult",
+                "state_id": "state_mira_raincoat",
+            }],
+        }
+
+        bindings = picture_reference_bindings(frame)
+
+        self.assertEqual(
+            bindings["presence"],
+            ["xtr_lantern_vendor", "crd_festival_parade"],
+        )
+        self.assertEqual([row["cast_id"] for row in bindings["cast"]], ["cast_mira"])
+
+    def test_living_world_prose_and_subject_tags_reach_frame_package(self) -> None:
+        frame = {
+            "cid": "frame_festival_0002",
+            "shot": "wide",
+            "presence": ["xtr_lantern_vendor", "crd_festival_parade"],
+            "living_world": {
+                "world_condition": "The lantern market continues around the reunion.",
+                "social_context": "A public festival nearing its closing hour.",
+                "population_density": "busy",
+                "background_activity": [{
+                    "subjects": ["xtr_lantern_vendor", "crd_festival_parade"],
+                    "activity": "The vendor serves the parade as it streams past.",
+                    "depth": "middle_background",
+                    "area": "subloc_lantern_lane",
+                    "attention": "the passing customers",
+                    "event_relation": "ordinary work continues around the foreground",
+                    "continuity": "continues",
+                    "prominence": "readable",
+                }],
+            },
+        }
+
+        package = frame_package([frame]).packages[0]
+
+        self.assertEqual(
+            package["reference_bindings"]["presence"],
+            ["xtr_lantern_vendor", "crd_festival_parade"],
+        )
+        self.assertIn("Living environment:", package["prompt"])
+        self.assertIn("xtr_lantern_vendor, crd_festival_parade", package["prompt"])
+        self.assertIn("The vendor serves the parade", package["prompt"])
+
     def test_dialogue_without_canonical_speaker_cannot_be_provider_ready(self) -> None:
         found = clip_package(
             {"clip_id": "clip_1", "frame_ids": ["frame_scene_0001_0001"]},
@@ -273,6 +334,34 @@ class PrimitiveTests(unittest.TestCase):
         )
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIn("variant_without_renderer_fields", {gap.kind for gap in found.gaps})
+
+    def test_unspecified_dress_cannot_become_provider_ready_bare_body(self) -> None:
+        found = cast_variant_package(
+            "cast_mara", variant_kind="state",
+            parent_package_id="pkg_cast_mara_age_mara_adult",
+            target_age_id="age_mara_adult",
+            target_state_id="state_mara_dawn_lantern_practice",
+            delta={"wardrobe": {
+                "headware": "bare head", "top": "bare", "bottoms": "bare",
+                "footware": "bare", "register": "everyday",
+            }},
+        )
+        self.assertFalse(found.packages[0]["provider_ready"])
+        self.assertEqual(found.packages[0]["delta"]["wardrobe"]["top"], "bare")
+        self.assertIn("state_variant_uncovered_body_unsupported", {gap.kind for gap in found.gaps})
+
+    def test_inferred_clothed_wardrobe_is_provider_ready(self) -> None:
+        found = cast_variant_package(
+            "cast_mara", variant_kind="state",
+            parent_package_id="pkg_cast_mara_age_mara_adult",
+            target_age_id="age_mara_adult", target_state_id="state_mara_worktable",
+            delta={"wardrobe": {
+                "headware": "bare head", "top": "plain linen work shirt",
+                "bottoms": "loose cotton work trousers", "footware": "flat leather shoes",
+                "register": "everyday",
+            }},
+        )
+        self.assertTrue(found.packages[0]["provider_ready"])
 
     def test_cast_base_exposes_both_reference_branches_with_exact_description(self) -> None:
         description = "White left eye; dark green right eye; three diagonal scars; silver waist-length braid; prosthetic right forearm; unusually tall narrow build."

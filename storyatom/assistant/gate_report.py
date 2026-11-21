@@ -91,6 +91,7 @@ __all__ = [
     "TIMELINE_DISAGREEMENT",
     "ARC_PROGRESSION_BOUNDS",
     "CHOREOGRAPHY_BROKEN",
+    "TEMPORAL_UNGROUNDED",
     "ARC_PROGRESSION_MISSING",
     "STATE_APPLIES_MISSING",
     "STATE_APPLIES_OVERLAP",
@@ -111,6 +112,7 @@ STATE_APPLIES_OVERLAP = "state_applies_overlap"
 ARC_PROGRESSION_MISSING = "arc_progression_missing"
 ARC_PROGRESSION_BOUNDS = "arc_progression_bounds"
 CHOREOGRAPHY_BROKEN = "choreography_broken"
+TEMPORAL_UNGROUNDED = "temporal_ungrounded"
 # The seventh, and the only one that is not a cross-reading of two lenses. It is
 # a fact about the machinery: a namespace the run's freedom tier gated shut has
 # rows in it. Contract §9 names it, and `write_report` performs the same read on
@@ -132,6 +134,7 @@ HUNTS: tuple[str, ...] = (
     ARC_PROGRESSION_MISSING,
     ARC_PROGRESSION_BOUNDS,
     CHOREOGRAPHY_BROKEN,
+    TEMPORAL_UNGROUNDED,
     GATED,
 )
 
@@ -192,6 +195,10 @@ DIRECTIVES: dict[str, str] = {
     REGISTER_CONFLICT: (
         "the look refuses something the visual spec specifies, and every frame is "
         "composed inside both"
+    ),
+    TEMPORAL_UNGROUNDED: (
+        "a fact whose truth depends on when it occurs has no declared chr_ "
+        "coordinate, so nothing downstream can join it to the spine"
     ),
     GATED: (
         "a wave this run's freedom tier never called has written rows, so what is "
@@ -325,6 +332,7 @@ def gate_report(store: Store, grid: Grid, *, policy: "RunPolicy") -> GateReport:
     findings.extend(_state_applies(store, not_run))
     findings.extend(_arc_progression(store))
     findings.extend(_choreography(store))
+    findings.extend(_temporal_grounding(store))
     findings.extend(_gated(store, policy, not_run))
 
     order = {kind: index for index, kind in enumerate(HUNTS)}
@@ -594,6 +602,27 @@ def _choreography(store: Store) -> list[Finding]:
             summary=f"{len(problems)} cho_ entr(ies) break the story-space contract",
             directive=DIRECTIVES[CHOREOGRAPHY_BROKEN],
             cids=tuple(sorted({cid for cid, _ in problems})),
+            spans=(),
+            detail="; ".join(detail_bits),
+        )
+    ]
+
+
+def _temporal_grounding(store: Store) -> list[Finding]:
+    from storyatom.graph.chrono import temporal_grounding_problems
+
+    problems = temporal_grounding_problems(store)
+    if not problems:
+        return []
+    detail_bits = [f"{item.cid}: {item.reason}" for item in problems[:20]]
+    if len(problems) > 20:
+        detail_bits.append(f"… (+{len(problems) - 20} more)")
+    return [
+        Finding(
+            kind=TEMPORAL_UNGROUNDED,
+            summary=f"{len(problems)} time-dependent node(s) do not resolve onto chr_",
+            directive=DIRECTIVES[TEMPORAL_UNGROUNDED],
+            cids=tuple(item.cid for item in problems),
             spans=(),
             detail="; ".join(detail_bits),
         )

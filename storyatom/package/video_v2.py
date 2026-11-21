@@ -16,14 +16,14 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import Gap, PackageResult, picture_reference_bindings
 from storyatom.package.surface import surface_for_frame
-from storyatom.package.video_contract import effective_dialogue_row, effective_speech_tags
+from storyatom.package.video_contract import complete_clip_speech, effective_dialogue_row, effective_speech_tags
 
 VIDEO_SCHEMA = "storyatom.video_generation.v2"
 CLIP_PLAN_FIELD = "video_clip_plan_v2"
 ACTING_PLAN_FIELD = "video_acting_plan_v2"
 MOTION_PLAN_FIELD = "video_motion_plan_v2"
 PRIMARY_MIN_S = 2
-PRIMARY_MAX_S = 15
+PRIMARY_MAX_S = 10
 EXTENSION_MIN_S = 2
 EXTENSION_MAX_S = 15
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
@@ -487,6 +487,66 @@ def _authored_references(
     return preserved, gaps
 
 
+def _clip_binds_cast(
+    store: Any,
+    entities: list[dict[str, Any]],
+    frame_ids: list[str],
+    frame_by_id: dict[str, Any],
+) -> bool:
+    """Whether a cast subject is bound to this clip.
+
+    Read from the resolved ``entities`` first — it is already the aggregate of
+    every owned frame's ``picture_reference_bindings`` — and, only if that is
+    empty, from the opening frame's own bindings directly. The second read is
+    not a fallback for a different answer; ``entities`` is derived from exactly
+    these bindings, so it exists to stay correct even if a caller ever passes
+    an ``entities`` list assembled a different way.
+    """
+    if any(isinstance(entity, dict) and entity.get("kind") == "cast" for entity in entities):
+        return True
+    if not frame_ids:
+        return False
+    opening_frame = frame_by_id.get(frame_ids[0])
+    if opening_frame is None:
+        return False
+    return bool(_frame_bindings(store, opening_frame).get("cast"))
+
+
+def _clip_reference_advisories(
+    store: Any,
+    clip_id: str,
+    references: Any,
+    entities: list[dict[str, Any]],
+    frame_ids: list[str],
+    frame_by_id: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Advisory only: a clip authored with no image conditioning at all.
+
+    Never a :class:`Gap` and never folded into ``blocking_findings`` or
+    ``provider_ready`` — an empty reference plan is a legitimate authored
+    decision on plenty of clips (a wide establishing shot, an unpeopled
+    cutaway). It is only worth flagging when the clip's own cast binding says
+    a subject is on screen and the provider still has nothing to condition
+    that subject's likeness on. The take is still playable; this is a
+    prompt-tuning signal for whoever authored ``references``, the same way
+    Motion's advisory findings are.
+    """
+    required = references.get("required") if isinstance(references, dict) else None
+    optional = references.get("optional") if isinstance(references, dict) else None
+    if required or optional:
+        return []
+    if not _clip_binds_cast(store, entities, frame_ids, frame_by_id):
+        return []
+    return [{
+        "kind": "clip_references_empty",
+        "where": clip_id,
+        "detail": (
+            f"{clip_id} authored no references.required or references.optional "
+            "though a cast subject is bound to this clip"
+        ),
+    }]
+
+
 def compile_container_v2(
     store: Any,
     container_id: str,
@@ -593,6 +653,12 @@ def compile_container_v2(
 
     clips_value = clip_plan.get("clips")
     clips = [dict(row) for row in clips_value if isinstance(row, dict)] if isinstance(clips_value, list) else []
+    if clips:
+        # The stored plan already carries every effective line (the runner
+        # completes it when Clip Planner writes). This is the safety net for
+        # plans stored before that: place any line still missing so
+        # ownership stays complete, but never grow a clock Motion never saw.
+        clips = complete_clip_speech(store, container_id, frames, clips, grow_extension=False)
     if not isinstance(clips_value, list):
         out.gaps.append(Gap("video_v2_clips_shape", container_id, "clips must be an authored JSON list"))
     else:
@@ -637,6 +703,12 @@ def compile_container_v2(
                         "video_v2_frame_row_shape", clip_id or container_id,
                         f"frames[{frame_index}] must be an authored JSON object",
                     ))
+        if len(frame_rows) not in (1, 2):
+            out.gaps.append(Gap(
+                "video_v2_frame_clip_cardinality",
+                clip_id or container_id,
+                f"one logical clip owns its opening frame and at most one terminal frame; got {len(frame_rows)}",
+            ))
         frame_ids: list[str] = []
         roles: list[str] = []
         for frame_index, item in enumerate(frame_rows):
@@ -915,6 +987,9 @@ def compile_container_v2(
             },
         )
         local_gaps.extend(reference_gaps)
+        advisories = _clip_reference_advisories(
+            store, clip_id, references, entities, frame_ids, frame_by_id,
+        )
         primary_dialogue = [item for item in owned_acting if item["segment"] == "primary"]
         extension_dialogue = [item for item in owned_acting if item["segment"] == "extension"]
 
@@ -962,6 +1037,7 @@ def compile_container_v2(
                 "timeline": extension_timeline,
             },
             "references": references,
+            "advisories": advisories,
             "tail_state": tail_state,
             "provider_ready": provider_ready,
             "blocking_findings": [

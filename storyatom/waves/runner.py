@@ -29,10 +29,54 @@ class PackagingWaveFailed(RuntimeError):
 class WaveRunner(_BaseWaveRunner):
     """Generic wave runner plus deterministic post-wave hooks and Wave 8 packaging."""
 
+    async def run_agent(self, spec, *, primer=None):
+        if getattr(self.policy, 'story_profile', None) == 'storyatom.semantic_only/v1':
+            from storyatom.contracts.semantic_profile import semantic_profile
+            plan = semantic_profile(profile=self.policy.story_profile, freedom=self.policy.freedom.tier,
+                scope=self.policy.scope.name, expand_prompt=self.policy.expand_prompt)
+            if spec.name not in {call['agent'] for call in plan['calls']}:
+                raise AuthoringWaveFailed('semantic_profile_agent_forbidden: ' + spec.name)
+        return await super().run_agent(spec, primer=primer)
+
+    async def run(self, waves=None):
+        if getattr(self.policy, 'story_profile', None) == 'storyatom.semantic_only/v1':
+            from storyatom.contracts.semantic_profile import semantic_profile
+            allowed = semantic_profile(profile=self.policy.story_profile, freedom=self.policy.freedom.tier,
+                scope=self.policy.scope.name, expand_prompt=self.policy.expand_prompt)['waves']
+            waves = list(allowed if waves is None else waves)
+            if (any(w not in allowed for w in waves) or len(waves) != len(set(waves))
+                    or waves != sorted(waves, key=lambda w: allowed.index(w))):
+                raise AuthoringWaveFailed('semantic_profile_wave_forbidden: invalid saved-profile dispatch order')
+        return await super().run(waves)
+
     async def run_wave(self, wave: str):
+        if getattr(self.policy, 'story_profile', None) == 'storyatom.semantic_only/v1':
+            from storyatom.contracts.semantic_profile import semantic_profile
+            allowed = semantic_profile(profile=self.policy.story_profile, freedom=self.policy.freedom.tier,
+                scope=self.policy.scope.name, expand_prompt=self.policy.expand_prompt)['waves']
+            if wave not in allowed:
+                raise AuthoringWaveFailed('semantic_profile_wave_forbidden: saved policy excludes wave ' + wave)
+        unfinished = self.store.unfinished_authoring_calls(scope=self.policy.scope.name)
+        # Resuming at a later wave cannot bypass a checkpoint's known gap.
+        # The owning wave can be explicitly rerun; successful exact subjects
+        # supersede their earlier call results without deleting that history.
+        order = {name: index for index, name in enumerate(WAVE_ORDER)}
+        blocked = [call for call in unfinished if call['wave'] != wave and (
+            call['wave'] not in order or wave not in order
+            or order[call['wave']] < order[wave]
+        )]
+        if blocked:
+            owners = ', '.join(sorted({call['agent'] for call in blocked}))
+            raise AuthoringWaveFailed(
+                f'authoring_incomplete: Story Atom must complete {owners} before wave {wave}'
+            )
         if wave == "8":
             return await self._run_wave_eight()
 
+        if wave == "3":
+            # Recovery may begin at Chrono with a historical speech registry.
+            # Reconcile only mechanical children from preserved paid Dialogue.
+            self._assemble_speech_tags(("dlg_",), "2.5")
         report = await super().run_wave(wave)
         if wave == "2.5":
             self._assemble_speech_tags(("dlg_",), wave)
@@ -50,6 +94,7 @@ class WaveRunner(_BaseWaveRunner):
             parent_prefixes=list(parent_prefixes),
             parents=int(pack.get("parents_processed") or 0),
             nodes_written=int(pack.get("nodes_written") or 0),
+            nodes_retired=list(pack.get("nodes_retired") or []),
         )
 
     async def _run_wave_eight(self):

@@ -219,10 +219,9 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("spc_", NAMED, None, "species_agent", "1", None),
     Namespace("cast_", NAMED, None, "cast_agent", "2", None),
     Namespace("age_", OWNED, "cast_", "cast_agent", "2", None),
-    # Extras and crowds after chrono — mapped onto chr_ by presence_agent, not
-    # invented at wave 2 while the room is still empty of story events.
-    Namespace("xtr_", NAMED, None, "presence_agent", "3.5", None),
-    Namespace("crd_", NAMED, None, "presence_agent", "3.5", None),
+    # Identity precedes dialogue; presence later patches applicability only.
+    Namespace("xtr_", NAMED, None, "body_roster_agent", "2.2", None),
+    Namespace("crd_", NAMED, None, "body_roster_agent", "2.2", None),
     Namespace("loc_", NAMED, None, "location_agent", "2", None),
     Namespace("subloc_", OWNED, "loc_", "location_agent", "2", None),
     Namespace("prop_", NAMED, None, "prop_agent", "2", None),
@@ -258,8 +257,8 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("arc_", NAMED, None, "arc_agent", "3.5", None),
     # §6 gives vw_ as "ordinal · keyed to chr_" rather than naming an order.
     # chr_ is source-ordered and a vw_ carries its number, so it inherits it.
-    # It stays a global ordinal because viewer_agent's fan-out is `none`: one
-    # call, the whole piece, nothing to collide with.
+    # Fan-out is sequential assigned intervals; ids still collide if two
+    # intervals mint the same chr_ ordinal, which the coverage validator refuses.
     Namespace("vw_", ORDINAL, None, "viewer_agent", "3.5", SOURCE),
     # Owned by the `chr_` the call was handed. movement_action_agent fans out one
     # call per indexed event, so a global `mov_0114` was a number every one of
@@ -331,7 +330,7 @@ TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
     "attested":     ("stated", "implied", "required", "authored"),
-    "dress_source": ("stated", "cultural", "factional"),
+    "dress_source": ("stated", "cultural", "factional", "inferred"),
     "tier":         ("cast", "extra", "crowd"),
     "freedom":      ("balanced", "creative"),
     # open-valued: grain/, lane/, authored_by/, locked/

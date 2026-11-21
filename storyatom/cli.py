@@ -170,6 +170,7 @@ def _parser() -> argparse.ArgumentParser:
         "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
     )
     p_intake.add_argument("--project-id", default=None, help="Reuse a stable id (re-intake)")
+    p_intake.add_argument('--story-profile', choices=['storyatom.semantic_only/v1'], default=None)
     p_intake.add_argument(
         "--expand-prompt",
         action="store_true",
@@ -177,6 +178,10 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p_run = sub.add_parser("run", help="Run waves against an intaken project")
+    p_run.add_argument("--resume-incomplete", action="store_true",
+                       help="Preserve proven complete independent subjects at an incomplete Chrono frontier")
+    p_run.add_argument("--consumer", choices=("storyatom", "morpheus"), default="storyatom",
+                       help="Execution profile; Morpheus excludes Viewer from its outline contract")
     _project_arg(p_run)
     p_run.add_argument(
         "--waves",
@@ -371,6 +376,11 @@ def cmd_intake(cfg: Config, args: Any) -> int:
 
     freedom = args.freedom or cfg.creative_freedom
     scope = args.scope or cfg.scope
+    profile = getattr(args, 'story_profile', None)
+    if profile is not None:
+        from storyatom.contracts.semantic_profile import semantic_profile
+        semantic_profile(profile=profile, freedom=freedom, scope=scope,
+                         expand_prompt=bool(getattr(args, 'expand_prompt', False)))
     # This project's default budget, for every later invocation that names none.
     # `is not None` so `--frame-budget 0` records "no budget" rather than falling
     # through to the environment's.
@@ -383,8 +393,18 @@ def cmd_intake(cfg: Config, args: Any) -> int:
     project = None
     if args.project_id:
         candidate = (cfg.sandbox_root.resolve() / str(args.project_id)).resolve()
-        if candidate.is_dir():
+        if candidate.is_dir() and (candidate / P.STATUS).is_file():
             project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+            saved = project.read_json(P.STATUS)
+            if profile != saved.get('story_profile') and (profile or saved.get('story_profile')):
+                raise ValueError('Saved story profile cannot change during re-intake')
+            if profile and (saved.get('creative_freedom') != freedom or saved.get('scope') != scope
+                    or saved.get('expand_prompt') != bool(getattr(args, 'expand_prompt', False))
+                    or saved.get('frame_budget') != budget):
+                raise ValueError('Saved semantic-only policy cannot change during re-intake')
+        elif candidate.is_dir():
+            import shutil
+            shutil.rmtree(candidate, ignore_errors=True)
     if project is None:
         project = SandboxProject.create(
             cfg.sandbox_root,
@@ -394,6 +414,7 @@ def cmd_intake(cfg: Config, args: Any) -> int:
             frame_budget=budget,
             expand_prompt=bool(getattr(args, "expand_prompt", False)),
             project_id=args.project_id,
+            story_profile=profile,
         )
     elif args.frame_budget is not None or getattr(args, "expand_prompt", False):
         # A re-intake that names a budget updates the project's default. One that
@@ -452,6 +473,8 @@ async def run_waves(
     scope: str | None = None,
     frame_budget: int | None = None,
     on_event: Any = None,
+    resume_incomplete: bool = False,
+    consumer: str = "storyatom",
 ) -> Any:
     """Run these waves against this project and return the `RunReport`.
 
@@ -480,7 +503,12 @@ async def run_waves(
         )
 
     policy, run_id = _resolve_policy(
-        cfg, project, freedom=freedom, scope=scope, frame_budget=frame_budget
+        cfg,
+        project,
+        freedom=freedom,
+        scope=scope,
+        frame_budget=frame_budget,
+        consumer=consumer,
     )
     grid = _grid(project)
 
@@ -493,6 +521,14 @@ async def run_waves(
         raise ValueError("\n".join(missing))
 
     store = _store(project)
+    def running_event(event):
+        if event.get('event') == 'wave.start':
+            wave = str(event['wave'])
+            project.update_status(status='running', phase=wave,
+                progress_pct=int(WAVE_ORDER.index(wave) * 100 / len(WAVE_ORDER)),
+                error='', run=run_id, waves=list(waves))
+        if on_event is not None:
+            on_event(event)
     pool = ClientPool(cfg, conv_id=project.project_id)
     try:
         runner = WaveRunner(
@@ -506,7 +542,7 @@ async def run_waves(
             # and until now nothing was passing the id it needs to prevent it.
             client_pool=pool,
             prompts=_prompts(cfg),
-            on_event=on_event,
+            on_event=running_event,
             sandbox=project.root,
             gate_waves=gate_waves,
             max_concurrency=cfg.max_concurrency,
@@ -517,24 +553,39 @@ async def run_waves(
             # so `policy.scope` is always some medium — passing that would give a
             # run nobody scoped a directory named after an answer nobody gave.
             declared_scope=scope,
+            resume_incomplete=resume_incomplete,
         )
         # A retry is a new attempt. Keep the prior failure in durable run/event
         # history, but do not present it as the error of the currently running
         # attempt. Previously status="running" retained status.json.error, so a
         # healthy retry displayed yesterday's traceback until it completed.
-        project.update_status(status="running", error="", run=run_id, waves=list(waves))
+        first_wave = waves[0] if waves else ""
+        project.update_status(status="running", error="", run=run_id, waves=list(waves),
+            phase=first_wave, progress_pct=int(WAVE_ORDER.index(first_wave) * 100 / len(WAVE_ORDER)) if first_wave else 0,
+            stopped_at="", problems=0)
         try:
-            report = await runner.run(waves)
-        except BaseException as exc:
-            # The runner has already flushed `run_report.json` in its own
-            # `finally`; this is `status.json` learning the same thing. Without
-            # it a crashed run leaves the count from the run *before* it, which
-            # is worse than no count — it reads as current and is not.
-            _update_status_failed(
-                project, runner.report, waves=waves, run_id=run_id, error=exc
-            )
-            raise
-        _record_usage(project, report)
+            try:
+                report = await runner.run(waves)
+            except BaseException as exc:
+                # The runner has already flushed `run_report.json` in its own
+                # `finally`; this is `status.json` learning the same thing. Without
+                # it a crashed run leaves the count from the run *before* it, which
+                # is worse than no count — it reads as current and is not.
+                _update_status_failed(
+                    project, runner.report, waves=waves, run_id=run_id, error=exc
+                )
+                raise
+        finally:
+            # The invoice, even for a run that raised. `runner.report` is the
+            # same live object `run()` hands back on success — it does not go
+            # away when a wave raises, and the calls made before the failure are
+            # already on it. Recorded here, ahead of the success-only status
+            # update below, so a run that dies at wave 6 still leaves waves
+            # 1..5 (and whatever of wave 6 finished) on the ledger instead of
+            # losing them until a resume happens to finish clean. `_record_usage`
+            # is keyed per call, so the retry that follows does not double-bill
+            # what this attempt already recorded.
+            _record_usage(project, runner.report)
         _update_status(project, report, waves=waves, run_id=run_id)
         if not report.stopped_at and "8" in waves:
             _package(project, store, policy, grid)
@@ -554,10 +605,16 @@ async def run_waves(
 
 def cmd_run(cfg: Config, args: Any) -> int:
     """Run the waves, stopping at the first gate that is due."""
+    from storyatom.waves.runner import AuthoringWaveFailed
     from storyatom.waves.spec import WAVE_ORDER
 
     project = SandboxProject.open(cfg.sandbox_root, args.project_id)
     waves = list(args.waves) if args.waves else list(WAVE_ORDER)
+    if not args.waves and project.read_json(P.STATUS).get('story_profile') is not None:
+        from storyatom.contracts.semantic_profile import semantic_profile
+        saved = project.read_json(P.STATUS)
+        waves = semantic_profile(profile=saved['story_profile'], freedom=saved['creative_freedom'],
+            scope=saved['scope'], expand_prompt=saved['expand_prompt'])['waves']
     gate_waves = _gate_waves(cfg, args.gate)
 
     print(
@@ -577,9 +634,11 @@ def cmd_run(cfg: Config, args: Any) -> int:
                 scope=args.scope,
                 frame_budget=args.frame_budget,
                 on_event=_event_printer(verbose=args.verbose),
+                resume_incomplete=getattr(args, "resume_incomplete", False),
+                consumer=getattr(args, "consumer", "storyatom"),
             )
         )
-    except ValueError as e:
+    except (ValueError, AuthoringWaveFailed) as e:
         print(e, file=sys.stderr)
         return 2
     except Exception:
@@ -776,37 +835,68 @@ def _print_persisted_report(project: SandboxProject) -> None:
 
 
 def _record_usage(project: SandboxProject, report: Any) -> None:
-    """Append every call to the project's invoice.
+    """Append every call this run made to the project's invoice.
 
     The wave runner writes a usage file per call under `agents/`, which is the
     audit trail; this is the ledger the invoice is built from. Recorded as the
     provider reported it — `role` is the agent name, so `by_role` reads as
     by-agent and a wave's cost is the sum of its lens rows.
+
+    Idempotent per call, keyed by `request_meta.call_key` — the same relative
+    path `_write_artifacts` filed that call's `.usage.json` under
+    (`call_artifact_key`). This matters because the caller now runs this from a
+    `finally`: a wave that fails partway is retried from scratch on resume,
+    which reruns every agent in the wave, and without a key the calls that
+    already reached the ledger during the failed attempt would be billed again
+    when the retry's report is recorded.
+
+    Reads the ledger once up front and writes it once at the end, rather than
+    the read-append-write-per-call `project.append_usage` used to do — a run of
+    eighty calls no longer re-prices the whole file eighty times over.
     """
+    from storyatom.usage.calculator import build_usage_report, compact_usage_summary
+    from storyatom.usage.calculator import ledger_call_from_usage
+    from storyatom.waves._runner_llm import call_artifact_key
+
+    existing = project.read_json(P.USAGE) if project.exists(P.USAGE) else {}
+    calls = list(existing.get("calls") or [])
+    seen = {
+        meta.get("call_key")
+        for c in calls
+        if isinstance(c.get("request_meta"), dict)
+        for meta in (c["request_meta"],)
+        if meta.get("call_key")
+    }
+
+    added = False
     for wave in report.waves:
         for agent in wave.agents:
             for call in agent.calls:
-                usage = call.usage or {}
-                project.append_usage(
-                    {
-                        "role": usage.get("agent") or agent.agent,
-                        "provider": usage.get("provider") or "",
-                        "model": usage.get("model") or "",
-                        "usage_raw": usage.get("raw")
-                        or {
-                            "prompt_tokens": usage.get("input_tokens"),
-                            "completion_tokens": usage.get("output_tokens"),
-                        },
-                        "finish_reason": usage.get("finish_reason"),
-                        "request_meta": {
-                            "wave": call.wave,
-                            "tier": usage.get("tier"),
-                            "target": call.target,
-                            "priming": call.priming,
-                            "prefix_hash": call.prefix_hash,
-                        },
-                    }
+                key = call_artifact_key(
+                    call.wave, agent.agent, agent.scope or None, call.target
                 )
+                if key in seen:
+                    continue
+                usage = dict(call.usage or {})
+                usage["agent"] = usage.get("agent") or agent.agent
+                usage["wave"] = usage.get("wave") or call.wave
+                usage["target"] = call.target
+                usage["priming"] = call.priming
+                usage["prefix_hash"] = usage.get("prefix_hash") or call.prefix_hash
+                entry = ledger_call_from_usage(usage)
+                entry["request_meta"]["call_key"] = key
+                calls.append(entry)
+                seen.add(key)
+                added = True
+
+    if not added:
+        # Nothing new: either the run made no calls, or every call it made was
+        # already on the ledger from an earlier attempt. Either way the file on
+        # disk already says everything this call would write.
+        return
+    doc = build_usage_report(calls)
+    project.write_json(P.USAGE, doc)
+    project.update_status(usage_summary=compact_usage_summary(doc))
 
 
 def _update_status(
@@ -820,6 +910,10 @@ def _update_status(
         status="gated" if report.stopped_at else "completed",
         phase=reached,
         progress_pct=int(done * 100 / len(WAVE_ORDER)),
+        # Hydration may restore the prior failed status after the attempt's
+        # initial `running` write. A successful terminal transition must be
+        # self-contained and clear that stale failure again.
+        error="",
         run=run_id,
         waves=list(waves),
         stopped_at=report.stopped_at,
@@ -1290,7 +1384,16 @@ def _dump_patch(patch: Any) -> dict:
     """
     from storyatom.assistant import ABSENT, UNRESOLVED
 
-    out: dict[str, Any] = {"cid": patch.cid, "field": patch.field, "why": patch.why}
+    out: dict[str, Any] = {
+        "cid": patch.cid,
+        "field": patch.field,
+        "why": patch.why,
+        # Identity is (project, cid, scope).  Dropping scope while persisting an
+        # ask made the reviewed proposal impossible to apply in multi-medium
+        # projects: apply looked for the node at scope=None and failed after the
+        # UI had already shown the exact scoped target.
+        "scope": patch.scope,
+    }
     if patch.before is ABSENT:
         out["before_absent"] = True
     else:
@@ -1313,6 +1416,7 @@ def _read_ask(stored: dict) -> Any:
             before=ABSENT if row.get("before_absent") else row.get("before"),
             after=UNRESOLVED if row.get("after_unresolved") else row.get("after"),
             why=row.get("why", ""),
+            scope=row.get("scope"),
         )
 
     return PatchSet(
@@ -1559,6 +1663,41 @@ def _print_problem_summary(project: SandboxProject) -> None:
 # Usage — carried over from v1, unchanged in behaviour
 # --------------------------------------------------------------------------- #
 
+def _rebuild_usage_from_artifacts(project: SandboxProject) -> tuple[dict[str, Any], int]:
+    """A usage ledger built from the per-call artifacts a run left on disk.
+
+    `usage.json` is a ledger appended to as a run goes; the per-call
+    `<slug>.usage.json` beside each call's prompt and output is the audit trail
+    it is built from (`storyatom/waves/_runner_llm.py`'s module docstring,
+    behaviour 6), and it is written for every call whether or not the run that
+    made it ever reached the point of recording an invoice line — a run that
+    raised before this module's fix existed, a `usage.json` deleted or
+    hand-edited, a sandbox copied without it. Walked directly rather than
+    through a single `SandboxProject` read, because there is no bound on how
+    many `agents/wave_*/<agent>[/<scope>]/*.usage.json` files a run can leave.
+
+    Returns the rebuilt report and how many artifacts it was built from, so the
+    caller can say so rather than silently presenting a rebuilt number as if it
+    had been there all along.
+    """
+    from storyatom.usage.calculator import build_usage_report, ledger_call_from_usage
+
+    calls: list[dict[str, Any]] = []
+    root = project.resolve(P.AGENTS_DIR)
+    if root.is_dir():
+        for path in sorted(root.glob("wave_*/**/*.usage.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            entry = ledger_call_from_usage(record)
+            entry["request_meta"]["call_key"] = path.relative_to(project.root).as_posix()
+            calls.append(entry)
+    return build_usage_report(calls), len(calls)
+
+
 def cmd_usage(cfg: Config, args: Any) -> int:
     from storyatom.usage.calculator import format_usage_summary, format_wave_agent_table
 
@@ -1582,6 +1721,26 @@ def cmd_usage(cfg: Config, args: Any) -> int:
             # still on it, so rebuilding costs nothing and reprinting a table
             # with no rows would read as a run that cost nothing per wave.
             report = project.recompute_usage()
+
+    if not (report.get("calls") or []):
+        # `recompute_usage` above only ever rebuilds from `usage.json`'s own
+        # stored `calls` — so a run that stopped before its calls reached the
+        # ledger (see `_record_usage`) still reads as zero after a recompute.
+        # The per-call artifacts on disk are the audit trail that survives
+        # that; fall back to them rather than reporting a run that cost
+        # nothing when the artifacts say otherwise.
+        artifact_report, artifact_count = _rebuild_usage_from_artifacts(project)
+        if artifact_count:
+            from storyatom.usage.calculator import compact_usage_summary
+
+            report = artifact_report
+            project.write_json(P.USAGE, report)
+            project.update_status(usage_summary=compact_usage_summary(report))
+            print(
+                f"usage.json had no calls; rebuilt from {artifact_count} "
+                "per-call artifacts (agents/wave_*/**/*.usage.json)"
+            )
+            print()
 
     if getattr(args, "by_wave", False):
         print("\n".join(format_wave_agent_table(report)))
@@ -1688,6 +1847,7 @@ def _resolve_policy(
     scope: str | None = None,
     frame_budget: int | None = None,
     expand_prompt: bool | None = None,
+    consumer: str = "storyatom",
 ) -> tuple[Any, str]:
     """The run's resolved freedom x scope x budget, and the id it writes under.
 
@@ -1731,14 +1891,24 @@ def _resolve_policy(
     else:
         resolved_expand = bool(expand_prompt)
     run_id = canon.new_guid()
+    resolver = resolve_policy
+    if status.get('story_profile') is not None:
+        from storyatom.contracts.semantic_profile import FORMAT, resolve_semantic_policy
+        if status['story_profile'] != FORMAT or status.get('output_contract') != 'single_complete_output':
+            raise ValueError('Unsupported saved semantic profile')
+        if (resolved_freedom != status.get('creative_freedom') or resolved_scope != status.get('scope')
+                or resolved_expand != status.get('expand_prompt') or resolved_budget != status.get('frame_budget')):
+            raise ValueError('Saved semantic-only policy cannot be overridden')
+        resolver = resolve_semantic_policy
     return (
-        resolve_policy(
+        resolver(
             resolved_freedom,
             resolved_scope,
             project=project.project_id,
             run=run_id,
             frame_budget=resolved_budget,
             expand_prompt=resolved_expand,
+            consumer=consumer,
         ),
         run_id,
     )
@@ -1753,6 +1923,7 @@ def _policy(cfg: Config, project: SandboxProject, args: Any) -> tuple[Any, str]:
         scope=getattr(args, "scope", None),
         frame_budget=getattr(args, "frame_budget", None),
         expand_prompt=getattr(args, "expand_prompt", None) if hasattr(args, "expand_prompt") and args.expand_prompt else None,
+        consumer=getattr(args, "consumer", "storyatom"),
     )
 
 

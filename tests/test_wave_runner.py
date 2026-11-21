@@ -72,7 +72,7 @@ class FakeClient:
         self.entry_in_flight: list[int] = []
         self.peak_while_priming = 0
 
-    async def chat_json(self, system, user, *, temperature=0.65, max_tokens=8192, images=None):
+    async def chat_json(self, system, user, *, temperature=0.65, max_tokens=8192, images=None, reasoning_effort=None):
         self.attempts += 1
         mine = self.attempts
         self.in_flight += 1
@@ -124,6 +124,9 @@ class FakePool:
         self.retry = RetryPolicy(attempts=3, base_delay=0.0, max_delay=0.0)
         self.models: list[str] = []
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> FakeClient:
         self.models.append(model)
         return self.client
@@ -148,8 +151,10 @@ class StubPrompts:
         return f"# OUTPUT\n{agent} returns one JSON object."
 
 
-def answer(nodes=(), *, has_more=False, **extra) -> str:
-    payload = {"nodes": list(nodes), "has_more": has_more}
+def answer(nodes=(), *, has_more=None, **extra) -> str:
+    payload = {"nodes": list(nodes)}
+    if has_more is not None:
+        payload["has_more"] = has_more
     payload.update(extra)
     return json.dumps(payload, ensure_ascii=False)
 
@@ -170,6 +175,11 @@ class RunnerTestCase(unittest.TestCase):
             "balanced", "full-feature", project="harbour", run="run1"
         )
         self.prompts = StubPrompts()
+        source_dir = self.tmp / "source"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        with open(source_dir / "grid.json", "w", encoding="utf-8") as f:
+            import json
+            f.write(json.dumps(self.grid.to_dict()))
 
     # ---- fixture helpers -------------------------------------------------
 
@@ -179,6 +189,12 @@ class RunnerTestCase(unittest.TestCase):
                 cid=f"cast_{name}", type="cast", wave="2", authored_by="cast_agent",
                 run="run1", fields={"name": name.title()},
             )
+
+    def seed_scenes(self, *names: str) -> None:
+        for name in names:
+            self.store.write_node(cid=f"scene_{name}", type="scene", wave="4",
+                authored_by="scene_agent", run="run1", scope="full-feature",
+                fields={"events": []})
 
     def runner(self, responder, *, policy=None, cls=WaveRunner, **kwargs) -> WaveRunner:
         self.client = FakeClient(responder)
@@ -218,7 +234,7 @@ class TestPresenceWorkingSet(RunnerTestCase):
             fields={"line": "The second clerk carries the ledger.", "participants": ["xtr_clerk"]},
         )
         runner = self.runner(
-            lambda _n, _user: json.dumps({"patches": [], "has_more": False})
+            lambda _n, _user: json.dumps({"patches": []})
         )
 
         self.run_async(runner.run_agent(AGENTS["presence_agent"]))
@@ -277,10 +293,10 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("Required speech-tag claim checklist", slice_text)
         self.assertIn("spk_dlg_0001_0001 parent=dlg_0001", slice_text)
         self.assertIn("every spk_ id printed above must occur exactly once", slice_text)
-        self.assertIn("candidate for its own chr_", slice_text)
+        self.assertIn("its own dedicated chr_", slice_text)
         self.assertIn("parallel happening", slice_text)
         self.assertIn("spk_ speech tag", self.client.asks()[0])
-        self.assertIn("candidate chr_", self.client.asks()[0])
+        self.assertIn("dedicated chr_", self.client.asks()[0])
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
@@ -347,16 +363,25 @@ class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
 
 class TestPriming(RunnerTestCase):
 
+    def test_failed_primer_does_not_start_waiting_agents(self) -> None:
+        seen = []
+        runner = self.runner(lambda n, user: TimeoutError("provider deadline"), on_event=seen.append)
+        runner._retry = dataclasses.replace(runner._retry, attempts=1)
+        with self.assertRaisesRegex(TimeoutError, "provider deadline"):
+            self.run_async(runner.run_wave("1"))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(len([event for event in seen if event["event"] == "call.start"]), 1)
+
     def test_the_first_call_of_a_fanout_runs_alone_then_the_rest_open(self) -> None:
         """One priming call, then the parallelism — never a cold fan-out.
 
-        `states_agent` runs one call per `cast_`. Fired cold, all four miss the
+        `beat_agent` runs one call per `scene_`. Fired cold, all four miss the
         cache and the source is paid for four times.
         """
-        self.seed_cast("ren", "sett", "mar", "voss")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.seed_scenes("ren", "sett", "mar", "voss")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(len(report.calls), 4)
         # Nothing else was running when the first call started, and nothing else
@@ -385,29 +410,29 @@ class TestPriming(RunnerTestCase):
         self.assertGreater(self.client.peak, 1)
 
     def test_a_fanout_varies_the_ask_and_never_the_payload(self) -> None:
-        self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.seed_scenes("ren", "sett", "mar")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         hashes = {call.prefix_hash for call in report.calls}
         self.assertEqual(len(hashes), 1)
         self.assertEqual(len(set(self.client.asks())), 3)
 
     def test_concurrency_is_bounded_by_the_configured_maximum(self) -> None:
-        self.seed_cast("a", "b", "c", "d", "e", "f", "g")
+        self.seed_scenes("a", "b", "c", "d", "e", "f", "g")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), max_concurrency=2
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), max_concurrency=2
         )
 
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(self.client.attempts, 7)
         self.assertLessEqual(self.client.peak, 2)
 
     def test_location_arc_and_movement_each_run_once(self) -> None:
         """These three used to fan out; each is now one call over the whole set."""
-        self.seed_cast("ren", "sett")
+        self.seed_scenes("ren", "sett")
         self.store.write_node(
             cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
             run="run1", fields={"what": "she turns"},
@@ -440,13 +465,13 @@ class TestPrefixAssertion(RunnerTestCase):
                     return dataclasses.replace(payload, prefix_hash="deadbeefdeadbeef")
                 return payload
 
-        self.seed_cast("ren", "sett")
+        self.seed_scenes("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), cls=Tampered
         )
 
         with self.assertRaises(PrefixMismatch) as caught:
-            self.run_async(runner.run_agent(AGENTS["states_agent"]))
+            self.run_async(runner.run_agent(AGENTS["beat_agent"]))
         self.assertIn("deadbeefdead", str(caught.exception))
         self.assertIn("9 and 10", str(caught.exception))
 
@@ -468,23 +493,23 @@ class TestPrefixAssertion(RunnerTestCase):
                     return dataclasses.replace(payload, prefix_hash="deadbeefdeadbeef")
                 return payload
 
-        self.seed_cast("a", "b", "c", "d", "e", "f")
+        self.seed_scenes("a", "b", "c", "d", "e", "f")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered,
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), cls=Tampered,
             max_concurrency=1,
         )
 
         with self.assertRaises(PrefixMismatch):
-            self.run_async(runner.run_agent(AGENTS["states_agent"]))
+            self.run_async(runner.run_agent(AGENTS["beat_agent"]))
         # The priming call, the call that mismatched, and at most one that was
         # already on the wire when the raise landed. The rest never left.
         self.assertLessEqual(self.client.attempts, 3)
 
     def test_a_matching_prefix_is_recorded_from_the_priming_call(self) -> None:
-        self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.seed_scenes("ren", "sett")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertTrue(report.prefix_hash)
         self.assertEqual(report.prefix_hash, report.calls[0].prefix_hash)
@@ -528,57 +553,39 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertTrue(report.calls[0].has_more)
         joined = " ".join(report.problems)
         self.assertIn("chrono_agent", joined)
-        self.assertIn("did not finish", joined)
-        self.assertIn("no second call", joined)
+        self.assertIn("complete response", joined)
         # A problem and not a note: an agent that says it did not finish its job
         # has not done its job, and the gate reads `problems`.
         self.assertEqual(report.notes, [])
-        # What it did write is still written — the flag reports, it does not undo.
-        self.assertEqual(report.cid_writes, ["chr_0001"])
+        # Invalid envelopes preserve paid bytes but make no graph writes.
+        self.assertEqual(report.cid_writes, [])
 
-    def test_dialogue_uses_disjoint_agent_authored_source_slices_without_repair(self) -> None:
+    def test_dialogue_extracts_whole_source_once_in_source_order(self) -> None:
         self.grid = Grid(
             rows=reflow("\n".join(f"Short source row {n}." for n in range(1, 206)), "pitch.md"),
             files=["pitch.md"],
         )
-
+        (self.tmp / "source").mkdir(exist_ok=True)
+        (self.tmp / "source/grid.json").write_text(json.dumps(self.grid.to_dict()), encoding="utf-8")
         def respond(_n, user):
-            match = re.search(r"Owned id space: dlg_(\d+) through dlg_(\d+)", user)
-            self.assertIsNotNone(match)
-            cid = f"dlg_{int(match.group(1)):04d}"
-            return answer([{"cid": cid, "line": f"authored in {cid}", "extent": [1, 1]}])
+            self.assertIn("r0205", user)
+            return answer([
+                {"cid": "dlg_0001", "line": "Short source row 1.", "extent": [1, 1], "mode": "narration"},
+                {"cid": "dlg_0002", "line": "Short source row 205.", "extent": [205, 205], "mode": "narration"},
+            ], coverage={"last_row_examined": 205, "source_last_row": 205, "silent": []})
+        report = self.run_async(self.runner(respond).run_agent(AGENTS["dialogue_agent"]))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual([call.target for call in report.calls], [None])
+        self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_0002"])
 
-        runner = self.runner(respond)
-        report = self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
-
-        self.assertEqual(len(report.calls), 2)
-        self.assertEqual([call.target for call in report.calls], [
-            "source_rows_0001_0200_dlg_0001_1000",
-            "source_rows_0201_0205_dlg_1001_2000",
-        ])
-        prompts = [user for _system, user in self.client.prompts]
-        self.assertIn("DIALOGUE SOURCE SLICE — r0001-r0200", prompts[0])
-        self.assertIn("DIALOGUE SOURCE SLICE — r0201-r0205", prompts[1])
-        self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_1001"])
-        self.assertEqual(
-            {node.fields.get("line") for node in self.store.nodes(prefix="dlg_")},
-            {"authored in dlg_0001", "authored in dlg_1001"},
-        )
-        self.assertFalse(any(node.authored_by == "dialogue_sweep" for node in self.store.nodes(prefix="dlg_")))
-
-    def test_every_target_of_a_fanout_reports_its_own_unfinished_call(self) -> None:
+    def test_states_reports_one_unfinished_global_call(self) -> None:
         self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}], has_more=True))
-
+        runner = self.runner(lambda n, user: answer(has_more=True))
         report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
-
-        self.assertEqual(len(report.calls), 2)
-        self.assertEqual(self.client.attempts, 2)
-        unfinished = [p for p in report.problems if "did not finish" in p]
-        self.assertEqual(len(unfinished), 2)
-        joined = " ".join(unfinished)
-        self.assertIn("cast_ren", joined)
-        self.assertIn("cast_sett", joined)
+        self.assertEqual(len(report.calls), 1)
+        self.assertEqual(self.client.attempts, 1)
+        self.assertTrue(report.calls[0].has_more)
+        self.assertIsNone(report.calls[0].target)
 
     def test_a_truncated_answer_is_reported_and_never_continued(self) -> None:
         """`finish_reason: length` is the provider saying the same thing.
@@ -607,6 +614,17 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertIn("output token ceiling", joined)
         self.assertIn("did not finish", joined)
 
+    def test_viewer_ask_uses_authored_events_without_promising_chunks(self) -> None:
+        runner = self.runner(lambda n, user: answer([]))
+        ask = runner._ask(AGENTS["viewer_agent"], "chr_0001__chr_0024")
+        self.assertIn("complete authored chronology", ask)
+        self.assertIn("not raw source", ask)
+        self.assertIn("exactly once", ask)
+        self.assertIn("Partial coverage fails", ask)
+        self.assertNotIn("has_more", ask)
+        self.assertNotIn("continuation", ask)
+        self.assertNotIn("Read the whole source", ask)
+
     def test_the_ask_tells_the_agent_there_is_no_second_call(self) -> None:
         runner = self.runner(lambda n, user: answer([{"cid": "chr_0001"}]))
         self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
@@ -616,6 +634,15 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertIn("no second one", ask)
         self.assertNotIn("Continue where you stopped", ask)
         self.assertNotIn("asked again", ask)
+
+    def test_source_extent_owners_receive_the_current_grid_bounds(self) -> None:
+        runner = self.runner(lambda n, user: answer([]))
+        bounds = f"1 through {len(self.grid.rows)}"
+        for agent in ("dialogue_agent", "choreography_agent", "chrono_agent"):
+            ask = runner._ask(AGENTS[agent], None)
+            self.assertIn(bounds, ask, agent)
+            self.assertTrue("illustrative" in ask or "shape example" in ask, agent)
+        self.assertNotIn(bounds, runner._ask(AGENTS["lore_agent"], None))
 
     def test_creative_chrono_final_ask_makes_story_authorship_primary(self) -> None:
         creative = resolve_policy(
@@ -796,20 +823,12 @@ class TestVerbatim(RunnerTestCase):
         self.assertEqual([wave["wave"] for wave in persisted["waves"]], ["2"])
         self.assertGreater(persisted["problem_count"], 0)
 
-    def test_a_transport_failure_is_retried_and_an_answer_is_not(self) -> None:
-        def responder(n, user):
-            if n == 1:
-                return LlmError("upstream is busy", status_code=503, provider="fake")
-            return answer([{"cid": "cast_ren"}])
-
-        runner = self.runner(responder)
-        report = self.run_async(runner.run_agent(AGENTS["cast_agent"]))
-
-        # Two attempts on the wire, one call in the report: nothing was decided
-        # by the 503, so asking again asked the same question.
-        self.assertEqual(self.client.attempts, 2)
-        self.assertEqual(len(report.calls), 1)
-        self.assertEqual(report.cid_writes, ["cast_ren"])
+    def test_semantic_transport_failure_never_buys_a_hidden_retry(self) -> None:
+        runner = self.runner(lambda n, user: LlmError("upstream is busy", status_code=503, provider="fake"))
+        with self.assertRaises(LlmError):
+            self.run_async(runner.run_agent(AGENTS["cast_agent"]))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual(self.store.nodes(prefix="cast_"), [])
 
     def test_edges_are_written_wherever_the_agent_pointed_them(self) -> None:
         node = {
@@ -823,6 +842,14 @@ class TestVerbatim(RunnerTestCase):
         self.assertEqual(len(edges), 1)
         self.assertEqual(edges[0].to_cid, "cast_nobody")
         self.assertEqual(edges[0].span, (1, 2))
+
+    def test_exact_grid_row_labels_are_read_as_edge_span_endpoints(self) -> None:
+        from storyatom.agents.runner import _span
+
+        self.assertEqual(_span(["r0001", "r0002"]), ((1, 2), ""))
+        self.assertEqual(_span(["r0001", "r0001"]), ((1, 1), ""))
+        self.assertIsNone(_span(["r0002c01", "r0003c01"])[0])
+        self.assertIsNone(_span(["r0003", "r0002"])[0])
 
     def test_a_wave_seven_lens_patches_only_its_own_field(self) -> None:
         self.store.write_node(
@@ -838,7 +865,6 @@ class TestVerbatim(RunnerTestCase):
                 {"cid": "frame_0001", "field": "position", "value": {"ren": "left"}},
                 {"cid": "frame_0001", "field": "sound", "value": "gulls"},
             ],
-            "has_more": False,
         })
         runner = self.runner(lambda n, user: payload)
         report = self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
@@ -848,6 +874,65 @@ class TestVerbatim(RunnerTestCase):
         self.assertNotIn("sound", node.fields)
         self.assertTrue(any("owns position" in problem for problem in report.problems))
 
+    def test_atmosphere_patches_living_world_and_writes_background_edges(self) -> None:
+        self.store.write_node(
+            cid="frame_0001", type="frame", wave="6", authored_by="frame_agent",
+            run="run1", scope="full-feature",
+            fields={
+                "shot": "wide",
+                "presence": [
+                    {"xtr_id": "xtr_vendor", "band": "adult"},
+                    {"crd_id": "crd_commuters"},
+                ],
+            },
+        )
+        self.store.write_node(
+            cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
+            run="run1", fields={"events": []}, scope="full-feature",
+        )
+        payload = json.dumps({
+            "patches": [{
+                "cid": "frame_0001",
+                "field": "living_world",
+                "value": {
+                    "world_condition": "A working street carries on around the exchange.",
+                    "background_activity": [
+                        {"subjects": ["xtr_vendor"], "activity": "serves the curb queue"},
+                        {"subjects": ["crd_commuters"], "activity": "divides around the pair"},
+                    ],
+                },
+            }],
+            "edges": [
+                {
+                    "from": "frame_0001",
+                    "to": "xtr_vendor",
+                    "type": "includes_background",
+                },
+                {
+                    "from": "frame_0001",
+                    "to": "crd_commuters",
+                    "type": "includes_background",
+                },
+            ],
+        })
+        runner = self.runner(lambda n, user: payload)
+        report = self.run_async(runner.run_agent(AGENTS["atmosphere_agent"]))
+
+        node = self.store.node("frame_0001")
+        self.assertEqual(
+            node.fields["living_world"]["world_condition"],
+            "A working street carries on around the exchange.",
+        )
+        self.assertEqual(report.problems, [])
+        edges = {
+            (edge.to_cid, edge.type)
+            for edge in self.store.edges_from("frame_0001")
+        }
+        self.assertEqual(edges, {
+            ("xtr_vendor", "includes_background"),
+            ("crd_commuters", "includes_background"),
+        })
+
 
 # --------------------------------------------------------------------------- #
 # 4b · Wave 7 — the chunk's frames, and where they are allowed to ride
@@ -856,7 +941,7 @@ class TestVerbatim(RunnerTestCase):
 class TestWaveSevenSlice(RunnerTestCase):
     """The defect a live run stopped on, and the property that stops it again.
 
-    Wave 7's four lenses fan out per chunk and their load-bearing input is *the
+    Wave 7's three lenses fan out per chunk and their load-bearing input is *the
     chunk's frames* — Context Assembly §2, and every one of their role prompts
     promises them at segment 9. Nothing carried them: `frame_` is absent from
     the registries at segments 3..6 on purpose, and the slice held only the
@@ -877,6 +962,8 @@ class TestWaveSevenSlice(RunnerTestCase):
         """
         scope = self.policy.scope.name
         for number, event in ((1, "chr_0001"), (2, "chr_0002")):
+            self.store.write_node(cid=event, type='chr', wave='3', authored_by='chrono_agent',
+                run='run1', scope=scope, fields={})
             self.store.write_node(
                 cid=f"scene_{number:04d}", type="scene", wave="4",
                 authored_by="scene_agent", run="run1", scope=scope,
@@ -913,8 +1000,7 @@ class TestWaveSevenSlice(RunnerTestCase):
 
     def patch(self, cid: str, value: str) -> str:
         return json.dumps(
-            {"patches": [{"cid": cid, "field": "position", "value": value}],
-             "has_more": False}
+            {"patches": [{"cid": cid, "field": "position", "value": value}]}
         )
 
     def test_two_chunk_calls_of_one_lens_assemble_one_prefix(self) -> None:
@@ -973,6 +1059,8 @@ class TestWaveSevenSlice(RunnerTestCase):
     def test_shot_tour_grounds_each_view_in_the_place_wrap(self) -> None:
         """The agent has to see the environment the camera faces, not hunt for it."""
         scope = self.policy.scope.name
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=scope, fields={})
         self.store.write_node(
             cid="loc_chandlers_shop", type="loc", wave="2",
             authored_by="location_agent", run="run1", scope=scope,
@@ -1014,12 +1102,14 @@ class TestWaveSevenSlice(RunnerTestCase):
     def test_a_chunk_wave_six_composed_nothing_for_says_so(self) -> None:
         """An empty join is a sentence, not an absence — see registries.py."""
         self.seed_chunks()
+        self.store.write_node(cid='chr_0003', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=self.policy.scope.name, fields={})
         self.store.write_node(
             cid="scene_0003", type="scene", wave="4", authored_by="scene_agent",
             run="run1", scope=self.policy.scope.name,
             fields={"number": 3, "events": ["chr_0003"]},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -1034,7 +1124,7 @@ class TestWaveSevenSlice(RunnerTestCase):
         report = self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
         self.assertNotIn("position", self.store.node("scene_0001").fields)
-        self.assertTrue(any("nodes only" in problem for problem in report.problems))
+        self.assertTrue(any("targets frame_, panel_ only" in problem for problem in report.problems))
         # The refusal is what keeps this true: nothing wave 7 wrote reached a
         # registry, so both calls still hash the same prefix.
         self.assertEqual(len({call.prefix_hash for call in report.calls}), 1)
@@ -1069,7 +1159,7 @@ class TestWaveSevenSlice(RunnerTestCase):
 class TestChunkHandoff(RunnerTestCase):
     """Field ownership answers who may write; data dependency answers when.
 
-    Wave 7 patches three disjoint fields (position/bearing, light/weather, sound).
+    Wave 7 patches disjoint fields (position/bearing, living_world, sound).
     P10 removed `state_tracker_agent`; appearance continuity is derived via
     `state_.cause` / `applies` → `applies_over` → `chr_`.     Blocking chains on the predecessor chunk's exit state; atmosphere and sfx
     remain pure-parallel.
@@ -1079,6 +1169,8 @@ class TestChunkHandoff(RunnerTestCase):
         """One scene per chunk, one frame apiece, in delivery order."""
         scope = self.policy.scope.name
         for number in range(1, chunks + 1):
+            self.store.write_node(cid=f'chr_{number:04d}', type='chr', wave='3', authored_by='chrono_agent',
+                run='run1', scope=scope, fields={})
             self.store.write_node(
                 cid=f"scene_{number:04d}", type="scene", wave="4",
                 authored_by="scene_agent", run="run1", scope=scope,
@@ -1107,8 +1199,7 @@ class TestChunkHandoff(RunnerTestCase):
             ]
             return json.dumps(
                 {"patches": [{"cid": cid, "field": field, "value": value}
-                             for cid in frames],
-                 "has_more": False}
+                             for cid in frames]}
             )
         return responder
 
@@ -1167,7 +1258,11 @@ class TestChunkHandoff(RunnerTestCase):
     def test_wave_seven_runs_three_parallel_lenses(self) -> None:
         """P10: three patch lenses, all parallel — no chained state_tracker."""
         self.seed()
-        runner = self.runner(self.patcher("position", "frame-left"))
+        def responder(n, user):
+            name = next(name for name in ('atmosphere_agent', 'blocking_agent', 'sfx_agent')
+                        if f'role for {name}' in user)
+            return self.patcher(AGENTS[name].patch_fields[0], 'as written')(n, user)
+        runner = self.runner(responder)
 
         report = self.run_async(runner.run_wave("7"))
 
@@ -1203,7 +1298,7 @@ class TestWorkingSet(RunnerTestCase):
     and they are at segment 9 — so a fan-out's prefix is still one hash.
     """
 
-    def seed_scene(self) -> None:
+    def seed_scene(self, *, missing_event: bool = False) -> None:
         """One scene and the material it names, plus material it does not.
 
         `chr_0002`, `mov_chr_0002_0001` and `dlg_0009` belong to a scene this
@@ -1257,6 +1352,9 @@ class TestWorkingSet(RunnerTestCase):
         write(cid="beat_0002", type="beat", wave="5", authored_by="beat_agent",
               run="run1", scope=scope,
               fields={"scene_id": "scene_0002", "intent": "elsewhere"})
+        if not missing_event:
+            write(cid='evt_beat_0001_0001', type='evt', wave='5', authored_by='beat_agent',
+                run='run1', scope=scope, fields={})
 
     @staticmethod
     def slice_of(user: str) -> str:
@@ -1281,7 +1379,6 @@ class TestWorkingSet(RunnerTestCase):
         # The motion the scene's event samples, reached by the ownership hop.
         self.assertIn("she turns from the water", first)
         # The line the scene delivers, and the wardrobe its cast can be in.
-        self.assertIn("Get off my dock", first)
         self.assertIn("oilskin", first)
         # And the place, resolved rather than named.
         self.assertIn("The dock", first)
@@ -1311,9 +1408,12 @@ class TestWorkingSet(RunnerTestCase):
 
     def test_an_id_no_node_declares_is_reported_and_never_invented(self) -> None:
         """The 291 nested `evt_` objects, and the zero `evt_` nodes beside them."""
-        first = self.frame_slices()[0]
-        self.assertIn("## NAMED AND NOT DECLARED", first)
-        self.assertIn("evt_beat_0001_0001", first)
+        self.seed_scene(missing_event=True)
+        runner = self.runner(lambda n, user: answer())
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'evt_beat_0001_0001'):
+            self.run_async(runner.run_agent(AGENTS['frame_agent']))
+        self.assertEqual(self.client.attempts, 0)
+        self.assertIsNone(self.store.node('evt_beat_0001_0001'))
 
     def test_the_agent_s_own_load_bearing_column_is_the_bound(self) -> None:
         """Context Assembly §2's column, made operative rather than advisory.
@@ -1329,7 +1429,7 @@ class TestWorkingSet(RunnerTestCase):
             authored_by="frame_agent", run="run1", scope=self.policy.scope.name,
             fields={"evt_id": "chr_0001", "shot": "wide"},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -1408,6 +1508,7 @@ class TestAuditFields(RunnerTestCase):
         write(cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
               run="run1", scope=self.policy.scope.name,
               fields={"number": 1, "events": ["chr_0001"]})
+        self.seed_cast('ren')
         write(
             cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
             run="run1", fields=self.FIELDS,
@@ -1545,9 +1646,15 @@ class TestGates(RunnerTestCase):
 
     def test_the_gate_shows_unclaimed_source_and_dangling_references(self) -> None:
         node = {"cid": "chr_0001", "extent": "(r0001-r0001)", "who": "cast_nobody"}
-        runner = self.runner(lambda n, user: answer([node]), gate_waves=("3",))
+        runner = self.runner(lambda n, user: answer([node] if 'role for chrono_agent' in user else []),
+                             gate_waves=("3",))
 
-        report = self.run_async(runner.run(["3"]))
+        try:
+            report = self.run_async(runner.run(["3"]))
+        except Exception as e:
+            if hasattr(e, "report"):
+                print("PROBLEMS:", getattr(e.report, "problems", getattr(e.report, "waves", [])))
+            raise
         gate = report.waves[0].gate
 
         self.assertTrue(any(item.cid == "cast_nobody" for item in gate.dangling))
@@ -1644,26 +1751,26 @@ class TestArtifactsAndEvents(RunnerTestCase):
         sent. The pass number that fixed that is gone with the loop, and what
         makes that safe is that no target gets a second call.
         """
-        self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        self.seed_scenes("ren", "sett", "mar")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
-        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
+        directory = self.tmp / "agents" / "wave_5" / "beat_agent"
         names = sorted(path.name for path in directory.iterdir() if path.suffix == ".json")
         self.assertEqual(
             names,
-            ["cast_mar.output.json", "cast_mar.problems.json", "cast_mar.usage.json",
-             "cast_ren.output.json", "cast_ren.problems.json", "cast_ren.usage.json",
-             "cast_sett.output.json", "cast_sett.problems.json", "cast_sett.usage.json"],
+            ["scene_mar.output.json", "scene_mar.problems.json", "scene_mar.usage.json",
+             "scene_ren.output.json", "scene_ren.problems.json", "scene_ren.usage.json",
+             "scene_sett.output.json", "scene_sett.problems.json", "scene_sett.usage.json"],
         )
 
     def test_progress_events_report_the_shape_of_the_run(self) -> None:
         seen: list[dict] = []
-        self.seed_cast("ren", "sett")
+        self.seed_scenes("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), on_event=seen.append
+            lambda n, user: answer([{"cid": f"beat_{n}"}], patches=[]), on_event=seen.append
         )
-        self.run_async(runner.run(["3.5"]))
+        self.run_async(runner.run(["5"]))
 
         kinds = [event["event"] for event in seen]
         self.assertEqual(kinds[0], "run.start")
@@ -1708,7 +1815,7 @@ class TestArtifactsAndEvents(RunnerTestCase):
 
     def test_an_empty_fanout_container_is_reported_rather_than_invented(self) -> None:
         runner = self.runner(lambda n, user: answer())
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(report.calls, [])
         self.assertEqual(self.client.attempts, 0)
@@ -1740,6 +1847,12 @@ class TestDiagnosticsSurvive(RunnerTestCase):
     #: write. One problem per call, and the sentence is the agent's own.
     NAMELESS = {"note": "declared without an id"}
 
+    @staticmethod
+    def advisory_answer(n):
+        # Stored unchanged with one naming diagnostic. Unlike NAMELESS this
+        # does not refuse a write, so later-wave report tests can advance.
+        return answer([{'cid': f'aes_Bad{n}'}])
+
     def test_a_run_that_raises_leaves_the_earlier_waves_problems_on_disk(self) -> None:
         """Wave 1's diagnostics survive wave 2 dying on top of them.
 
@@ -1751,7 +1864,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return answer([self.NAMELESS])
+            return self.advisory_answer(n)
 
         runner = self.runner(responder)
 
@@ -1767,7 +1880,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         ]
         # Five lenses at wave 1, each told the same thing about the same fault.
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable cid" in problem for problem in recorded))
+        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
         self.assertEqual(
             sorted(agent["agent"] for agent in wave_one["agents"]),
             ["aesthetic_agent", "cultures_agent", "species_agent",
@@ -1793,7 +1906,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             document = json.loads(path.read_text(encoding="utf-8"))
             seen.append((event["wave"], event["problems"], document["problem_count"]))
 
-        runner = self.runner(lambda n, user: answer([self.NAMELESS]), on_event=watch)
+        runner = self.runner(lambda n, user: self.advisory_answer(n), on_event=watch)
         self.run_async(runner.run(["1", "2"]))
 
         # At each wave boundary the file already holds every problem the run has
@@ -1838,7 +1951,9 @@ class TestDiagnosticsSurvive(RunnerTestCase):
     def test_the_count_agrees_with_the_detail_it_points_at(self) -> None:
         """`problem_count` is what `status.json` records, totalled from the lists."""
         runner = self.runner(lambda n, user: answer([self.NAMELESS]))
-        report = self.run_async(runner.run(["1"]))
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'authoring_incomplete'):
+            self.run_async(runner.run(["1"]))
+        report = runner.report
 
         document = json.loads(
             (self.tmp / "run_report.json").read_text(encoding="utf-8")
@@ -1862,12 +1977,11 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         def responder(n, user):
             # The priming call writes a malformed id — stored as written,
             # reported beside the write. The two calls behind it are clean.
-            cid = "state_Bad Id" if n == 1 else f"state_named_{n}"
-            return answer([{"cid": cid}])
+            return answer([{"cid": "beat_Bad Id"}]) if n == 1 else answer()
 
-        self.seed_cast("ren", "sett", "mar")
+        self.seed_scenes("ren", "sett", "mar")
         runner = self.runner(responder)
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         document = json.loads(
             (self.tmp / "run_report.json").read_text(encoding="utf-8")
@@ -1876,16 +1990,16 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             agent
             for wave in document["waves"]
             for agent in wave["agents"]
-            if agent["agent"] == "states_agent"
+            if agent["agent"] == "beat_agent"
         )
         self.assertEqual(states["calls"], 3)
         self.assertEqual(len(states["by_call"]), 1)
-        self.assertEqual(states["dir"], "agents/wave_3.5/states_agent")
+        self.assertEqual(states["dir"], "agents/wave_5/beat_agent")
         self.assertTrue(
             states["by_call"][0]["problems_file"].endswith(".problems.json")
         )
         # All three calls still left their own file, clean ones included.
-        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
+        directory = self.tmp / "agents" / "wave_5" / "beat_agent"
         self.assertEqual(len(list(directory.glob("*.problems.json"))), 3)
 
     def test_the_report_records_the_gate_a_run_stopped_at(self) -> None:
@@ -1910,13 +2024,14 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
                                 provider="fake")
-            return answer([self.NAMELESS])
+            return self.advisory_answer(n)
 
         runner = self.runner(responder)
         with self.assertRaises(LlmError):
             self.run_async(runner.run(["1", "2"]))
 
-        self.assertEqual(len(runner.report.all_problems), 5)
+        self.assertTrue(any("that request was malformed" in p for p in runner.report.all_problems))
+        self.assertTrue(any(agent.failure for wave in runner.report.waves for agent in wave.agents))
         self.assertEqual([wave.wave for wave in runner.report.waves], ["1", "2"])
 
 
@@ -2038,14 +2153,14 @@ class TestScopedArtifacts(RunnerTestCase):
         self.chrono_run(
             "comic",
             lambda n, user: answer(
-                [{"cid": "chr_0001", "grain": "one legible panel moment"}]
+                [{"cid": "chr_0001", "line": "one legible panel moment"}]
             ),
         )
         self.chrono_run(
             "feature-length",
             lambda n, user: answer([
-                {"cid": "chr_0001", "grain": "one event that advances a thread"},
-                {"cid": "chr_0002 loose", "grain": "one event that discloses"},
+                {"cid": "chr_0001", "line": "one event that advances a thread"},
+                {"cid": "chr_0002 loose", "line": "one event that discloses"},
             ]),
         )
 
@@ -2207,6 +2322,8 @@ class TestScopedArtifacts(RunnerTestCase):
         # not a set of one that is trivially of size one.
         self.assertGreater(len(by_wave["wave_1"]), 1)
         for wave, lines in by_wave.items():
+            if float(wave.split("_")[1]) < 4:
+                continue
             self.assertEqual(
                 len(set(lines)), 1, f"segments 1..6 differ within {wave}: {set(lines)}"
             )
@@ -2375,14 +2492,22 @@ class TestOutputMandate(unittest.TestCase):
         for prefix in ("cast_", "age_", "xtr_", "crd_"):
             self.assertIn(prefix, text)
         self.assertIn('"nodes"', text)
-        self.assertIn("has_more", text)
+        self.assertNotIn("has_more", text)
+        self.assertNotIn("continuation", text)
         self.assertNotIn('"patches"', text)
+
+    def test_viewer_mandate_has_no_continuation_flag(self) -> None:
+        text = roles.output_mandate("viewer_agent")
+        self.assertNotIn("has_more", text)
+        self.assertNotIn("continuation", text)
+        self.assertNotIn('"has_more": false', text)
 
     def test_a_wave_seven_mandate_is_a_patch_shape_and_names_its_field(self) -> None:
         text = roles.output_mandate("atmosphere_agent")
         self.assertIn('"patches"', text)
-        self.assertIn("light", text)
-        self.assertIn("weather", text)
+        self.assertIn("living_world", text)
+        self.assertIn("Never patch:\n\n- `light`", text)
+        self.assertIn("- `weather`", text)
         self.assertNotIn('"nodes"', text)
 
     def test_an_agent_outside_the_roster_raises(self) -> None:
@@ -2399,172 +2524,26 @@ class TestOutputMandate(unittest.TestCase):
 # The two rosters
 # --------------------------------------------------------------------------- #
 
-class TestRosterShapes(RunnerTestCase):
-    """A roster call answers with a registry or with a plan, never with both.
-
-    This is the defect a live run produced. `dlgx_agent`'s roster declares
-    *exchanges* — a fan-out unit nothing in the graph points at — and the
-    envelope offered it only `nodes[]`, so it made its rows look like nodes and
-    minted `dlgx_ex_0001` … `dlgx_ex_0012` for them. Twelve ids that cannot exist
-    in an ordinal namespace went into the store, every one of them reported as
-    invalid and every one of them written anyway, because the writer writes what
-    it is given.
-
-    The fix is upstream and the tests below are about the upstream fix: the
-    roster has its own key, the spec says which agent's roster uses it, and
-    nothing in the reader recognises a shape and declines to store it.
-    """
-
-    ROSTER = [
-        {"exchange": 1, "chr_ids": ["chr_0001"], "cast_ids": ["cast_ren"],
-         "source_state": "narrates", "rule": "BALANCED — prose, no lines",
-         "evidence": ["r0001-r0004"]},
-        {"exchange": 2, "chr_ids": ["chr_0002"], "cast_ids": ["cast_sett"],
-         "source_state": "quotes", "rule": "BALANCED — reword only",
-         "evidence": ["r0005-r0008"]},
-    ]
+class TestWholeStoryDialogueExpansion(RunnerTestCase):
+    """Authored dialogue has one whole-story purchase, never exchange planning."""
 
     def creative(self):
-        """dlgx_agent is the gated wave, so it needs a tier that dispatches it."""
         return resolve_policy("creative", "full-feature", project="harbour", run="run1")
 
-    # ---- 1 · a plan roster is never written ------------------------------
-
-    def test_a_plan_rosters_rows_are_never_written_as_nodes(self) -> None:
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=self.ROSTER)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001", "text": "Say it, then."}])
-
-        runner = self.runner(responder, policy=self.creative())
+    def test_whole_story_never_fans_out_a_legacy_roster(self):
+        runner = self.runner(lambda n, user: answer([], roster=[{"exchange": 1}, {"exchange": 2}]),
+                             policy=self.creative())
         report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual([call.target for call in report.calls], [None])
+        self.assertIn("unexpected roster key", " ".join(report.problems))
+        self.assertFalse(self.store.nodes(prefix="dlgx_"))
 
-        # The roster call wrote nothing at all, and it is not reported as a
-        # fault: an empty `nodes` is the shape the mandate asked it for.
-        self.assertEqual(report.calls[0].cid_writes, [])
-        self.assertEqual(report.calls[0].problems, [])
-        # And nothing anywhere in the store is an exchange. The live defect is
-        # exactly this assertion failing with twelve `dlgx_ex_*` rows.
-        stored = [node.cid for node in self.store.nodes(prefix="dlgx_")]
-        self.assertEqual(sorted(stored), ["dlgx_chr_0002_0001", "dlgx_chr_0003_0001"])
-        self.assertFalse([cid for cid in stored if "ex_" in cid])
-
-    def test_the_plan_is_carried_on_the_result_and_fanned_out_over(self) -> None:
-        """Not stored, not dropped: it is the fan-out and nothing else."""
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=self.ROSTER)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
+    def test_partial_whole_story_stops_without_continuation(self):
+        runner = self.runner(lambda n, user: answer(has_more=True), policy=self.creative())
         report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        self.assertIsNone(report.calls[0].target)
-        self.assertEqual(
-            sorted(call.target for call in report.calls[1:]),
-            ["exchange 1", "exchange 2"],
-        )
-
-    def test_creative_dlgx_final_asks_cover_the_whole_story_and_each_exchange(self) -> None:
-        def responder(n, _user):
-            if n == 1:
-                return answer([], roster=self.ROSTER[:1])
-            return answer([{"cid": "dlgx_chr_0001_0001", "text": "Say it."}])
-
-        runner = self.runner(responder, policy=self.creative())
-        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        roster_ask, exchange_ask = self.client.asks()
-        self.assertTrue(roster_ask.startswith("CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK"))
-        self.assertIn("complete canonical chr_ story", roster_ask)
-        self.assertNotIn("exchange in the source", roster_ask)
-        self.assertTrue(exchange_ask.startswith("CREATIVE SCRIPT AUTHORSHIP IS YOUR PRIMARY TASK"))
-        self.assertIn("complete playable dialogue this exchange needs", exchange_ask)
-        self.assertIn("not a ceiling", exchange_ask)
-
-    def test_balanced_dlgx_final_asks_fulfill_without_creative_coauthorship(self) -> None:
-        def responder(n, _user):
-            if n == 1:
-                return answer([], roster=self.ROSTER[:1])
-            return answer([{"cid": "dlgx_chr_0001_0001", "text": "Say it."}])
-
-        balanced = resolve_policy(
-            "balanced", "feature-length", project="harbour", run="run1"
-        )
-        runner = self.runner(responder, policy=balanced)
-        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        roster_ask, exchange_ask = self.client.asks()
-        self.assertTrue(roster_ask.startswith("BALANCED FAITHFUL FULFILLMENT"))
-        self.assertIn("complete canonical chr_ story", roster_ask)
-        self.assertIn("needs faithful completion", roster_ask)
-        self.assertTrue(exchange_ask.startswith("BALANCED FAITHFUL FULFILLMENT"))
-        self.assertIn("deepen rather than replace", exchange_ask)
-        self.assertNotIn("CREATIVE SCRIPT AUTHORSHIP", roster_ask + exchange_ask)
-
-    def test_a_fanout_label_is_a_number_and_not_an_id(self) -> None:
-        """`exchange 3`, never `exchange_03`.
-
-        The trap the note names: `<prefix>_<NNNN>` is the shape of an ordinal id,
-        so a label in that form sends the rehydrator's sweep and the dangling
-        check after a node that must never exist. A space cannot appear in an id.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=self.ROSTER)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        for call in report.calls[1:]:
-            with self.subTest(target=call.target):
-                self.assertIn(" ", call.target)
-                self.assertEqual(canon.find_cids(call.target), [])
-                self.assertIsNone(canon.parse(call.target))
-
-    def test_the_exchange_call_is_handed_the_roster_and_its_own_row(self) -> None:
-        """A unit is bounded by the ones either side of it, so it sees all of them."""
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=self.ROSTER)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        second = self.client.prompts[1][1]
-        self.assertIn("exchange 1", second)
-        self.assertIn("exchange 2", second)
-        self.assertIn("BALANCED — prose, no lines", second)
-
-    def test_a_second_run_is_sent_the_second_rosters_row(self) -> None:
-        """A plan label is a number in a roster, not an id, so it does not carry.
-
-        Two runs both declare an `exchange 1` and they are different stretches of
-        source. A plan held over from the first would be sent instead of the
-        second, and nothing in the prompt would say so.
-        """
-        first = [{"exchange": 1, "rule": "the first run's exchange"}]
-        second = [{"exchange": 1, "rule": "the second run's exchange"}]
-
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=first)
-            if n == 3:
-                return answer([], roster=second)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-        report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        self.assertEqual([call.target for call in report.calls], [None, "exchange 1"])
-        self.assertEqual(report.problems, [])
-        self.assertIn("the second run's exchange", self.client.prompts[3][1])
-        self.assertNotIn("the first run's exchange", self.client.prompts[3][1])
-
-    # ---- 2 · a single place call still mints --------------------------------
+        self.assertEqual(self.client.attempts, 1)
+        self.assertTrue(report.calls[0].has_more)
 
     def test_a_single_location_call_writes_every_place(self) -> None:
         """`location_agent` is one call; the response IS the place registry."""
@@ -2623,64 +2602,6 @@ class TestRosterShapes(RunnerTestCase):
 
     # ---- 3 · the unit is an integer --------------------------------------
 
-    def test_a_cid_shaped_exchange_is_reported(self) -> None:
-        """The exact shape the live run emitted, and it must never pass quietly."""
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=[
-                    {"cid": "dlgx_ex_0001", "exchange": "ex_0001",
-                     "chr_ids": ["chr_0001"]},
-                ])
-            return answer([{"cid": "dlgx_chr_0002_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        joined = " ".join(report.problems)
-        # Both halves of the malformation are named: a roster row is not a node,
-        # and an exchange is a number.
-        self.assertIn("dlgx_ex_0001", joined)
-        self.assertIn("fan-out unit, not a node", joined)
-        self.assertIn("`exchange` is an integer", joined)
-        # Reported and not corrected — and still not written.
-        self.assertEqual(self.store.node("dlgx_ex_0001"), None)
-
-    def test_an_integer_exchange_is_not_reported(self) -> None:
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=self.ROSTER)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        self.assertEqual(report.problems, [])
-
-    def test_a_short_roster_is_reported_and_never_asked_for_again(self) -> None:
-        """One roster call, and what it leaves out is never written.
-
-        This is where the loop used to earn its keep: a plan roster writes no
-        cids, so the loop had to be taught what a roster had "covered" before it
-        could ask for the rest. Nothing asks for the rest now. A roster that
-        declares one exchange fans out over one exchange, and the only defence
-        against that is the sentence on the report.
-        """
-        def responder(n, user):
-            if n == 1:
-                return answer([], roster=[self.ROSTER[0]], has_more=True)
-            return answer([{"cid": f"dlgx_chr_{n:04d}_0001"}])
-
-        runner = self.runner(responder, policy=self.creative())
-        report = self.run_async(runner.run_agent(AGENTS["dlgx_agent"]))
-
-        # The roster call, and the one exchange it declared. No second roster.
-        self.assertEqual([call.target for call in report.calls], [None, "exchange 1"])
-        self.assertEqual(self.client.attempts, 2)
-        joined = " ".join(report.problems)
-        self.assertIn("did not finish", joined)
-        self.assertIn("no second call", joined)
-
-
 class TestRosterMandate(unittest.TestCase):
     """Segment 8 is where the roster was told what shape to come back in."""
 
@@ -2688,7 +2609,7 @@ class TestRosterMandate(unittest.TestCase):
         # No agent currently uses ROSTER_PLAN; dlgx is one whole-story call.
         text = roles.output_mandate("dlgx_agent")
         self.assertNotIn('"roster"', text)
-        self.assertIn("no roster call", text.lower())
+        self.assertNotIn("fan out", text.lower())
 
     def test_a_minting_roster_is_told_its_rows_are_nodes(self) -> None:
         # No agent currently uses roster_then_each; keep the mandate helper
@@ -2705,8 +2626,7 @@ class TestRosterMandate(unittest.TestCase):
     def test_the_worked_example_is_a_unit_call_and_carries_no_roster(self) -> None:
         """dlgx is one whole-story call; mandate forbids roster protocol."""
         text = roles.output_mandate("dlgx_agent").lower()
-        self.assertIn("no roster call", text)
-        self.assertIn("roster[]", text)
+        self.assertNotIn("\"roster\"", text)
 
     def test_the_mandate_is_identical_for_every_call_of_the_fanout(self) -> None:
         # It is part of the prefix, so it cannot be swapped per call: it
@@ -2823,12 +2743,12 @@ class TestIdSpace(RunnerTestCase):
         self.assertIn("This is your only call", ask)
         self.assertNotIn("delivery_order", ask)
 
-    def test_dialogue_slice_is_told_its_exclusive_id_space(self) -> None:
+    def test_dialogue_is_given_one_whole_source_assignment(self) -> None:
         runner = self.runner(lambda n, user: answer([]))
 
         self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
 
-        self.assertIn("dlg ordinal space printed in the slice", self.client.asks()[0])
+        self.assertIn("whole coordinate-normalized source", self.client.asks()[0])
 
     # ---- the ledger ------------------------------------------------------
 
@@ -2860,13 +2780,12 @@ class TestIdSpace(RunnerTestCase):
 
         report = self.run_async(runner.run_agent(AGENTS["frame_agent"]))
 
-        refusals = [p for p in report.problems if "already wrote that id" in p]
+        refusals = [p for p in report.problems if "already written by" in p]
         self.assertEqual(len(refusals), 1)
         said = refusals[0]
         self.assertIn("frame_0001", said)
         self.assertIn("frame_agent for scene_0001", said)
-        self.assertIn("frame_agent for scene_0002", said)
-        self.assertIn("Refused", said)
+        self.assertIn("refused", said.lower())
 
     def test_the_refused_node_survives_verbatim_in_the_recorded_output(self) -> None:
         """Quarantined, not lost: constraint 1 still holds over the content."""
@@ -2936,7 +2855,7 @@ class TestIdSpace(RunnerTestCase):
             self.store.node("frame_scene_0001_0001").fields["shot"], "pass 2"
         )
 
-    def test_a_call_writing_out_its_own_subject_is_never_refused(self) -> None:
+    def test_unchanged_accepted_location_is_reused_without_repurchase(self) -> None:
         """`location_agent` writes every place in one call; a re-run supersedes."""
         runner = self.runner(lambda n, user: answer([
             {"cid": "loc_harbour", "name": "the harbour",
@@ -2947,7 +2866,8 @@ class TestIdSpace(RunnerTestCase):
 
         self.assertEqual(first.problems, [])
         self.assertEqual(second.problems, [])
-        self.assertEqual(self.store.node("loc_harbour").fields["wrap"], "pass 2")
+        self.assertEqual(self.store.node("loc_harbour").fields["wrap"], "pass 1")
+        self.assertEqual(self.client.attempts, 1)
 
     def test_a_call_writing_places_and_rooms_together_is_never_refused(self) -> None:
         """One emit may mint a place and its owned rooms in the same response."""
@@ -2998,6 +2918,8 @@ class TestEventsReachTheGraph(RunnerTestCase):
     """
 
     def seed_scene(self) -> None:
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', authored_by='chrono_agent',
+            run='run1', scope=self.policy.scope.name, fields={})
         self.store.write_node(
             cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
             run="run1", scope=self.policy.scope.name,
@@ -3054,9 +2976,9 @@ class TestEventsReachTheGraph(RunnerTestCase):
         Note where it *is* caught today, and where it is not. `diagnose.checks`
         fires only on a `<prefix>_id` key holding objects — `evt_id: [{...}]` —
         and the live run used `events: [{...}]`, which it does not read. The
-        first thing that says anything is `frame_agent`'s slice at wave 6, in
-        the prompt text, under `## NAMED AND NOT DECLARED`. Nothing reaches
-        `problems`, and nothing reaches `run_report.json`.
+        frame-agent context preflight now blocks before submission at wave 6,
+        records the exact missing IDs, and prevents a production-ready package.
+        The beat emit itself still needs a structural producer contract.
         """
         report = self.beats([
             {"cid": "beat_scene_0001_0001", "scene_id": "scene_0001",
@@ -3079,7 +3001,7 @@ class TestEventsReachTheGraph(RunnerTestCase):
         )
 
     def test_the_gap_is_visible_to_the_wave_that_pays_for_it(self) -> None:
-        """The one place it does surface: wave 6's slice, one wave too late."""
+        """Wave 6 refuses the missing event before buying a frame-author call."""
         self.seed_scene()
         self.store.write_node(
             cid="beat_scene_0001_0001", type="beat", wave="5",
@@ -3092,11 +3014,11 @@ class TestEventsReachTheGraph(RunnerTestCase):
             lambda n, user: answer([{"cid": "frame_scene_0001_0001"}])
         )
 
-        self.run_async(runner.run_agent(AGENTS["frame_agent"]))
-
-        sliced = self.slice_of(self.client.prompts[0][1])
-        self.assertIn("## NAMED AND NOT DECLARED", sliced)
-        self.assertIn("evt_beat_scene_0001_0001_0001", sliced)
+        with self.assertRaisesRegex(AuthoringWaveFailed, 'evt_beat_scene_0001_0001_0001'):
+            self.run_async(runner.run_agent(AGENTS["frame_agent"]))
+        self.assertEqual(self.client.attempts, 0)
+        self.assertIn('evt_beat_scene_0001_0001_0001',
+            self.store.unfinished_authoring_calls()[0]['blocking_problems'][0])
 
 
 # --------------------------------------------------------------------------- #

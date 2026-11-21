@@ -4158,6 +4158,11 @@ def _list_prices_for_model(model_id: str) -> dict[str, Any]:
             "price_note": "price table unavailable",
         }
 
+    if key in P._OPENAI_TABLE:
+        input_rate, cache_rate, output_rate = P._OPENAI_TABLE[key]
+        return {"price_input_per_1m": input_rate, "price_cached_per_1m": cache_rate,
+            "price_output_per_1m": output_rate,
+            "price_note": "OpenAI Standard list rates; cache writes and long context priced per call"}
     if key in getattr(P, "_GROK_TABLE", {}):
         si, sc, so, _li, _lc, _lo = P._GROK_TABLE[key]
         return {

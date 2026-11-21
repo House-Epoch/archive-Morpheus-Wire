@@ -70,7 +70,7 @@ def run_of(*pairs, known=(), rows: int = 0, prompts: Prompts | None = None) -> R
 
 
 def envelope(*nodes: dict) -> dict:
-    return {"nodes": list(nodes), "has_more": False}
+    return {"nodes": list(nodes)}
 
 
 def examples_run() -> Run:
@@ -262,12 +262,11 @@ class ScriptedClient:
                 break
         spec = AGENTS.get(agent)
         prefix = spec.namespaces[0] if spec and spec.namespaces else "unk_"
-        cid = f"{prefix}eval"
+        cid = f"{prefix}eval_{len(self.calls)}"
         self.calls.append(agent)
         return LlmResult(
             content=json.dumps({
                 "nodes": [{"cid": cid, "name": agent, "evidence": "(r0003-r0003)"}],
-                "has_more": False,
             }),
             model="fake-model",
             finish_reason="stop",
@@ -283,6 +282,9 @@ class ScriptedPool:
         self.client = client
         self.config = SimpleNamespace(max_concurrency=4, gate_waves=())
         self.retry = RetryPolicy(attempts=1, base_delay=0.0, max_delay=0.0)
+
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
 
     def for_model(self, model: str) -> ScriptedClient:
         return self.client

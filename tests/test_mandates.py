@@ -169,7 +169,7 @@ class EmitSliceReadsTheContract(unittest.TestCase):
 
     def test_the_slice_reaches_the_field_table(self) -> None:
         self.assertIn("sound", emit_names("sfx_agent"))
-        self.assertIn("video_acting_plan_v2", emit_names("video_acting_agent"))
+        self.assertIn("video_acting_plan_v2", emit_names("video_performance_agent"))
 
     def test_every_emit_opens_with_json_only_demand(self) -> None:
         needle = "Output only correct, syntax-parsable JSON of this demanded output"
@@ -290,30 +290,16 @@ class ExamplesExist(unittest.TestCase):
 
 class ExampleEnvelopes(unittest.TestCase):
     def test_no_worked_example_declares_an_unfinished_job(self) -> None:
-        """`has_more: false` in every example, because it is embedded verbatim.
-
-        The flag used to mean *ask me again*, and an example ending `true` was
-        showing a legal shape. There is no second call now: `true` records
-        against the run that the agent did not finish its job. An example is
-        introduced as *exactly the shape yours must arrive in* and waves 5 and 6
-        are the cheap model, so an example that carries the flag is four hundred
-        calls taught to report a fault they did not have.
-        """
         for agent in llm_agents():
             with self.subTest(agent=agent):
-                doc = load(agent)
-                self.assertIs(
-                    doc.get(HAS_MORE_KEY),
-                    False,
-                    f"{agent}'s worked example says it did not finish",
-                )
+                self.assertNotIn(HAS_MORE_KEY, load(agent))
 
     def test_node_examples_return_a_nodes_list(self) -> None:
         for agent in node_agents():
             with self.subTest(agent=agent):
                 doc = load(agent)
                 self.assertIsInstance(doc.get(NODES_KEY), list, NODES_KEY)
-                self.assertIsInstance(doc.get(HAS_MORE_KEY), bool, HAS_MORE_KEY)
+                self.assertNotIn(HAS_MORE_KEY, doc)
 
     def test_cast_example_teaches_complete_renderer_identity(self) -> None:
         nodes = load("cast_agent")[NODES_KEY]
@@ -351,7 +337,7 @@ class ExampleEnvelopes(unittest.TestCase):
         for agent in patch_agents():
             doc = load(agent)
             self.assertIsInstance(doc.get(PATCHES_KEY), list, agent)
-            self.assertIsInstance(doc.get(HAS_MORE_KEY), bool, agent)
+            self.assertNotIn(HAS_MORE_KEY, doc)
             for index, patch in enumerate(doc[PATCHES_KEY]):
                 with self.subTest(agent=agent, index=index):
                     self.assertIsInstance(patch.get(CID_KEY), str)
@@ -519,7 +505,7 @@ class OneBindingShapePerNodeFamily(unittest.TestCase):
         for agent in llm_agents():
             doc = load(agent)
             with self.subTest(agent=agent):
-                self.assertIn(HAS_MORE_KEY, doc)
+                self.assertNotIn(HAS_MORE_KEY, doc)
             for node in doc.get(NODES_KEY, []) + doc.get(PATCHES_KEY, []):
                 with self.subTest(agent=agent, cid=node.get(CID_KEY)):
                     self.assertNotIn(
@@ -657,9 +643,9 @@ class ExampleTags(unittest.TestCase):
                 if not tags:
                     continue
                 with self.subTest(agent=agent, cid=node[CID_KEY]):
-                    self.assertEqual(tags.get("wave"), spec.wave)
-                    self.assertEqual(tags.get("authored_by"), agent)
-                    self.assertEqual(tags.get("kind"), spec.kind)
+                    self.assertNotIn("wave", tags)
+                    self.assertNotIn("authored_by", tags)
+                    self.assertNotIn("kind", tags)
 
 
 class ExampleFieldsMatchTheRolePrompt(unittest.TestCase):

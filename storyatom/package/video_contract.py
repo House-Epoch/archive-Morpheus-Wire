@@ -8,6 +8,7 @@ prior-layer shape; they do not block packing or the provider call.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from typing import Any
 
@@ -16,10 +17,11 @@ from storyatom.package.scoped import scoped
 from storyatom.package.speech_tags import speech_tags_for_dialogue
 from storyatom.package.video_prompt import frames_for_container
 
-VIDEO_LAYER_FIELDS: dict[str, str] = {
-    "clip_planner_agent": "video_clip_plan_v2",
-    "video_acting_agent": "video_acting_plan_v2",
-    "video_motion_agent": "video_motion_plan_v2",
+VIDEO_LAYER_FIELDS: dict[str, tuple[str, ...]] = {
+    "clip_planner_agent": ("video_clip_plan_v2",),
+    # One performance call owns both the spoken ledger and the direction; the
+    # two value formats below are unchanged, which is what the consumer reads.
+    "video_performance_agent": ("video_acting_plan_v2", "video_motion_plan_v2"),
 }
 VIDEO_LAYER_FORMATS: dict[str, str] = {
     "video_clip_plan_v2": "storyatom.video_clip_plan.v2",
@@ -28,8 +30,7 @@ VIDEO_LAYER_FORMATS: dict[str, str] = {
 }
 VIDEO_LAYER_REQUIRES: dict[str, tuple[str, ...]] = {
     "clip_planner_agent": (),
-    "video_acting_agent": ("video_clip_plan_v2",),
-    "video_motion_agent": ("video_clip_plan_v2", "video_acting_plan_v2"),
+    "video_performance_agent": ("video_clip_plan_v2",),
 }
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 _REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
@@ -255,10 +256,10 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if not isinstance(frame_rows, list) or not frame_rows:
             problems.append(f"{clip_id or f'clips[{index}]'} has no authored frames[]")
             continue
-        if len(frame_rows) > 3:
+        if len(frame_rows) not in (1, 2):
             problems.append(
                 f"{clip_id or f'clips[{index}]'} frames[] has {len(frame_rows)} "
-                "frames; a clip may group 1–3 only"
+                "frames; a clip owns its opening frame and at most one terminal frame"
             )
 
         frame_ids: list[str] = []
@@ -352,8 +353,8 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
 
         primary = row.get("primary_duration_s")
         extension = row.get("extension_budget_s")
-        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 15:
-            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..15")
+        if not isinstance(primary, int) or isinstance(primary, bool) or not 2 <= primary <= 10:
+            problems.append(f"{clip_id}: primary_duration_s must be authored integer 2..10")
         if not isinstance(extension, int) or isinstance(extension, bool) or (extension != 0 and not 2 <= extension <= 15):
             problems.append(f"{clip_id}: extension_budget_s must be authored 0 or integer 2..15")
 
@@ -459,7 +460,7 @@ def effective_spoken_dialogue(view: Any, subject: str, frames: list[Any]) -> dic
     if container is not None:
         fields = dict(container.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-        values.extend(_chrono_dialogue_values(view, fields))
+        values.extend(_container_chrono_dialogue_values(view, fields))
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
@@ -515,13 +516,107 @@ def _ordered_dialogue_ids(values: list[Any]) -> list[str]:
     return out
 
 
+_CONTAINER_PREFIXES = ("scene_", "cut_", "page_")
+
+
+def _lane_ordered_chronology(view: Any) -> dict[str, list[str]]:
+    """Every ``chr_`` id per lane in authored ``lane_seq`` order."""
+    lanes: dict[str, list[tuple[int, str]]] = {}
+    for node in view.nodes(prefix="chr_"):
+        fields = dict(node.fields or {})
+        lane = _text(fields.get("lane"))
+        seq = fields.get("lane_seq")
+        if not lane or not isinstance(seq, int) or isinstance(seq, bool):
+            continue
+        lanes.setdefault(lane, []).append((seq, node.cid))
+    return {lane: [cid for _seq, cid in sorted(rows)] for lane, rows in lanes.items()}
+
+
+def _wrapped_chrono_ids(view: Any) -> set[str]:
+    """The ``chr_`` ids some delivery container cites, across every container."""
+    wrapped: set[str] = set()
+    for prefix in _CONTAINER_PREFIXES:
+        for node in view.nodes(prefix=prefix):
+            wrapped.update(_cited_chrono_ids(dict(node.fields or {})))
+    return wrapped
+
+
+def unwrapped_chrono_ids_in_span(view: Any, fields: dict[str, Any]) -> list[str]:
+    """Budget-orphaned ``chr_`` ids that fall inside this container's span.
+
+    A numeric frame budget lets ``scene_agent`` wrap only some of the
+    chronology; the unselected ``chr_`` stay unwrapped by design, and so does
+    every ``spk_`` the chronicle tagged on them. Wave 3's closure obligation
+    put each line on exactly one event; the delivery selection then dropped
+    the event and nobody carried the line. Live 2026-09-01 (a six-line pier
+    scene at a six-frame budget) shipped with two of six lines spoken.
+
+    The pictures are budgeted; the words are not. Carry each orphaned event's
+    speech to the container whose chronological span holds it: the run of
+    unwrapped events between this container's first and last cited ``chr_``
+    in a lane, plus the unwrapped run after its last citation up to the next
+    wrapped event, plus, for the first wrapping container in a lane, the run
+    before its first citation. Events another container cites are never
+    pulled in (that stays a citation walk), and events without a lane order
+    cannot be placed, so they stay out.
+    """
+    cited_here = set(_cited_chrono_ids(fields))
+    if not cited_here:
+        return []
+    wrapped = _wrapped_chrono_ids(view)
+    # Scene may have named what it carries. The authored list leads; the lane
+    # walk below only adds unwrapped events the scene did not name.
+    out: list[str] = [
+        cid for cid in _ids([fields.get("carried_chr_ids")], "chr_")
+        if cid not in wrapped and cid not in cited_here
+    ]
+    for ordered in _lane_ordered_chronology(view).values():
+        positions = [index for index, cid in enumerate(ordered) if cid in cited_here]
+        if not positions:
+            continue
+        first, last = min(positions), max(positions)
+        end = last
+        while end + 1 < len(ordered) and ordered[end + 1] not in wrapped:
+            end += 1
+        start = first
+        if not any(ordered[index] in wrapped for index in range(first)):
+            start = 0
+        out.extend(
+            cid for cid in ordered[start : end + 1]
+            if cid not in wrapped and cid not in cited_here and cid not in out
+        )
+    return out
+
+
+def _container_chrono_dialogue_values(view: Any, fields: dict[str, Any]) -> list[Any]:
+    """Speech of the cited events, plus orphaned speech in the span, in lane order."""
+    cited = _cited_chrono_ids(fields)
+    carried = unwrapped_chrono_ids_in_span(view, fields)
+    if not carried:
+        return _chrono_dialogue_values(view, fields)
+    order: dict[str, tuple[int, int]] = {}
+    for lane_index, ordered in enumerate(_lane_ordered_chronology(view).values()):
+        for index, cid in enumerate(ordered):
+            order.setdefault(cid, (lane_index, index))
+    wanted = list(cited) + [cid for cid in carried if cid not in cited]
+    wanted.sort(key=lambda cid: (cid not in order, order.get(cid, (0, 0)), cid))
+    out: list[Any] = []
+    for cid in wanted:
+        event = view.node(cid)
+        if event is None:
+            continue
+        event_fields = dict(event.fields or {})
+        out.extend((event_fields.get("dialogue"), event_fields.get("dialogue_ids")))
+    return out
+
+
 def _dialogue_value_lists(view: Any, subject: str, frames: list[Any]) -> list[Any]:
     values: list[Any] = []
     container = view.node(subject)
     if container is not None:
         fields = dict(container.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
-        values.extend(_chrono_dialogue_values(view, fields))
+        values.extend(_container_chrono_dialogue_values(view, fields))
     for frame in frames:
         fields = dict(frame.fields or {})
         values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
@@ -879,14 +974,369 @@ def video_agent_intake_problems(
     return problems
 
 
+_STAMP = re.compile(r"(\d+(?:\.\d+)?)\s*[\u2013\u2014-]\s*(\d+(?:\.\d+)?)\s*s\b")
+_CUT_VOCAB = re.compile(
+    r"\b(cut to|smash cut|jump cut|hard cut|match cut|dissolve to|wipe to|fade to black|cut:)",
+    re.IGNORECASE,
+)
+_BEARING_TOKEN = re.compile(r"\brad_\d+\b")
+
+
+def _direction_problems(
+    clip_id: str,
+    label: str,
+    direction: Any,
+    clock: float | int | None,
+    advisory: list[str] | None = None,
+) -> list[str]:
+    """One timestamped direction string, read back as provider prose.
+
+    Timing is **blocking**: a direction that starts late, ends off the clock
+    the Planner authored, or is missing cannot be timed against the acting
+    ledger, so the patch is refused. Graph ids, internal bearing tokens and cut
+    vocabulary are **advisory**: every role prompt forbids them and the provider
+    cannot resolve them, but the take is still playable, so they are recorded
+    in `advisory` (when given) and the patch stands. Morpheus passes this prose
+    to the provider verbatim, so an advisory note is a prompt-tuning signal, not
+    a repair.
+    """
+    if not isinstance(direction, str) or not direction.strip():
+        return [f"{clip_id}: {label} direction is missing"]
+    problems: list[str] = []
+    stamps = [(float(a), float(b)) for a, b in _STAMP.findall(direction)]
+    if not stamps:
+        problems.append(f"{clip_id}: {label} direction carries no `0.00-1.20s` timestamps")
+    else:
+        if abs(stamps[0][0]) > 0.005:
+            problems.append(
+                f"{clip_id}: {label} direction starts at {stamps[0][0]:.2f}s, not 0.00s"
+            )
+        for start, end in stamps:
+            if end <= start:
+                problems.append(f"{clip_id}: {label} stamp {start:.2f}–{end:.2f}s runs backwards")
+        last = max(end for _, end in stamps)
+        if clock is not None and abs(last - float(clock)) > 0.05:
+            problems.append(
+                f"{clip_id}: {label} direction ends at {last:.2f}s; the authored clock is {clock}s"
+            )
+    cids = sorted({cid for _, _, cid in canon.find_cids(direction)})
+    bearings = sorted(set(_BEARING_TOKEN.findall(direction)))
+    leaked = cids + bearings
+    soft = problems if advisory is None else advisory
+    if leaked:
+        soft.append(
+            f"{clip_id}: {label} direction names graph ids in provider prose: "
+            + ", ".join(leaked)
+        )
+    match = _CUT_VOCAB.search(direction)
+    if match:
+        soft.append(
+            f"{clip_id}: {label} direction uses cut vocabulary ({match.group(0)!r}); "
+            "a clip is one continuous take"
+        )
+    return problems
+
+
+def _motion_plan_problems(
+    motion: dict[str, Any],
+    clip_plan: dict[str, Any],
+    *,
+    advisory: list[str] | None = None,
+) -> list[str]:
+    """Prove Motion covers every Planner clip once, on the Planner's clocks.
+
+    Returns the blocking problems. Advisory findings (ids in prose, cut
+    vocabulary) go to `advisory` when a list is given and are otherwise folded
+    into the blocking list, which is what the standalone checker wants.
+    """
+    problems: list[str] = []
+    plan_rows = (
+        [row for row in clip_plan.get("clips") if isinstance(row, dict)]
+        if isinstance(clip_plan.get("clips"), list)
+        else []
+    )
+    clocks: dict[str, tuple[float | int | None, float | int | None]] = {}
+    for row in plan_rows:
+        clip_id = _text(row.get("clip_id"))
+        if clip_id:
+            clocks[clip_id] = (
+                _number(row.get("primary_duration_s")),
+                _number(row.get("extension_budget_s")),
+            )
+    rows = motion.get("clips")
+    if not isinstance(rows, list):
+        return ["video_motion_plan_v2.clips must be an authored JSON list"]
+    seen: Counter[str] = Counter()
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            problems.append(f"video_motion_plan_v2.clips[{index}] is not an object")
+            continue
+        clip_id = _text(row.get("clip_id"))
+        if not clip_id:
+            problems.append(f"video_motion_plan_v2.clips[{index}] has no authored string clip_id")
+            continue
+        seen[clip_id] += 1
+        if clip_id not in clocks:
+            problems.append(f"{clip_id} is not a clip the Planner emitted")
+            continue
+        primary_s, extension_s = clocks[clip_id]
+        primary = row.get("primary")
+        if not isinstance(primary, dict):
+            problems.append(f"{clip_id}: primary must be an authored object")
+        else:
+            problems.extend(
+                _direction_problems(clip_id, "primary", primary.get("direction"), primary_s, advisory)
+            )
+        extension = row.get("extension")
+        if extension_s and extension_s > 0:
+            if not isinstance(extension, dict):
+                problems.append(
+                    f"{clip_id}: Planner budgeted a {extension_s}s extension and Motion authored none"
+                )
+            else:
+                problems.extend(
+                    _direction_problems(
+                        clip_id, "extension", extension.get("direction"), extension_s, advisory
+                    )
+                )
+        elif isinstance(extension, dict) and _text(extension.get("direction")):
+            problems.append(f"{clip_id}: extension authored but the Planner budgeted no extension")
+    for clip_id in clocks:
+        if seen[clip_id] == 0:
+            problems.append(f"{clip_id}: Motion authored no row for this Planner clip")
+        elif seen[clip_id] > 1:
+            problems.append(f"{clip_id}: Motion authored {seen[clip_id]} rows; exactly one is the contract")
+    return problems
+
+
+def motion_plan_notes(motion: dict[str, Any], clip_plan: dict[str, Any]) -> list[str]:
+    """The advisory findings only: ids or cut vocabulary in provider prose."""
+    advisory: list[str] = []
+    _motion_plan_problems(motion, clip_plan, advisory=advisory)
+    return advisory
+
+
+_ACTING_PACE_FAST_WPS = 4.5
+_ACTING_PACE_SLOW_WPS = 0.9
+# The hard band a spoken span must sit in (words per second) for a line of
+# three words or more: natural on-camera speech is 2.0-3.2, and authored
+# pauses live in pause_before_s / reaction_after_s, not inside the span.
+# Live 2026-09-02 every line sat at 1.5-1.8 because spans were filled to
+# the clip.
+_ACTING_PACE_HARD_MIN_WPS = 2.0
+_ACTING_PACE_HARD_MAX_WPS = 3.2
+_ACTING_PACE_HARD_MIN_WORDS = 3
+_SPEECH_WORDS_PER_SECOND = 2.5
+_SPEECH_LINE_PAUSE_S = 0.6
+
+
+def acting_pace_problems(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Spans outside the hard pace band: refused, so the patch is re-authored."""
+    problems: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return problems
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if not dialogue_id or start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        words = len([part for part in texts.get(dialogue_id, "").split() if part])
+        if span <= 0 or words < _ACTING_PACE_HARD_MIN_WORDS:
+            continue
+        pace = words / span
+        if pace < _ACTING_PACE_HARD_MIN_WPS or pace > _ACTING_PACE_HARD_MAX_WPS:
+            natural = words / _SPEECH_WORDS_PER_SECOND
+            problems.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s; a spoken "
+                f"line sits between {_ACTING_PACE_HARD_MIN_WPS} and {_ACTING_PACE_HARD_MAX_WPS} w/s "
+                f"(about {natural:.1f}s for these words). Set end_s from the word count and "
+                "put the remaining time into reaction_after_s or silence"
+            )
+    return problems
+
+
+_PACE_REPAIR_STAMP = "pace_repaired_from_end_s"
+
+
+def acting_pace_repair(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Clamp an over-long spoken span to natural pace; the surplus becomes a pause.
+
+    The hard band above refuses a span that is too slow for its words, and the
+    problem text tells the author the arithmetic fix: set ``end_s`` from the
+    word count and put the remaining time into ``reaction_after_s``. Live
+    2026-09-04 ("The Orchid and the Florist") the model answered a five-word
+    line at 2.7 s (1.9 w/s) on every attempt; each answer was refused as
+    unreadable, the embedding runtime retried the wave twice and the video
+    job ended terminal on a 0.7 s pause. That fix is arithmetic, not a
+    judgment about content, so it is applied here before the band is checked:
+    ``end_s`` moves to ``start_s + words / 2.5``, the surplus is added to the
+    row's ``reaction_after_s``, and the original ``end_s`` stays on the row as
+    ``pace_repaired_from_end_s`` so nothing is replaced quietly. Too-fast spans
+    are left to the refusal: extending a span can collide with the next line.
+    """
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if not dialogue_id or start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        words = len([part for part in texts.get(dialogue_id, "").split() if part])
+        if span <= 0 or words < _ACTING_PACE_HARD_MIN_WORDS:
+            continue
+        pace = words / span
+        if pace >= _ACTING_PACE_HARD_MIN_WPS:
+            continue
+        natural = words / _SPEECH_WORDS_PER_SECOND
+        new_end = round(float(start) + natural, 2)
+        surplus = round(float(end) - new_end, 2)
+        if surplus <= 0:
+            continue
+        reaction = _number(row.get("reaction_after_s"))
+        row[_PACE_REPAIR_STAMP] = float(end)
+        row["end_s"] = new_end
+        row["reaction_after_s"] = round((float(reaction) if reaction is not None else 0.0) + surplus, 2)
+        notes.append(
+            f"{dialogue_id}: {words} words over {span:.1f}s was {pace:.1f} w/s; end_s clamped to "
+            f"{new_end:.1f}s ({_SPEECH_WORDS_PER_SECOND} w/s) and {surplus:.1f}s moved to reaction_after_s"
+        )
+    return notes
+
+
+def acting_pace_repair_notes(acting: dict[str, Any]) -> list[str]:
+    """The repairs :func:`acting_pace_repair` stamped on the rows, as notes."""
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict) or _PACE_REPAIR_STAMP not in row:
+            continue
+        original = _number(row.get(_PACE_REPAIR_STAMP))
+        end = _number(row.get("end_s"))
+        if original is None or end is None:
+            continue
+        notes.append(
+            f"{_text(row.get('dialogue_id'))}: end_s repaired from {float(original):.1f}s to "
+            f"{float(end):.1f}s; surplus moved to reaction_after_s"
+        )
+    return notes
+
+
+_ACTING_PACE_SLOW_MIN_WORDS = 3
+
+
+def acting_pace_notes(acting: dict[str, Any], texts: dict[str, str]) -> list[str]:
+    """Advisory pace findings: words-per-second implied by each ownership span.
+
+    A ``dialogue_ownership`` row's ``start_s``/``end_s`` is Acting's claim about
+    how long a line takes to speak. Read against the line's own word count that
+    claim can be checked for plausibility: too many words too fast cannot be
+    spoken, and a short line stretched far past a natural pace usually means
+    the span is wrong, not the delivery. Never a refusal — pace is a
+    prompt-tuning signal for Motion/Whisper, not a structural fault, so this
+    only ever returns notes.
+    """
+    notes: list[str] = []
+    rows = acting.get("dialogue_ownership")
+    if not isinstance(rows, list):
+        return notes
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dialogue_id = _text(row.get("dialogue_id"))
+        if not dialogue_id:
+            continue
+        start = _number(row.get("start_s"))
+        end = _number(row.get("end_s"))
+        if start is None or end is None:
+            continue
+        span = float(end) - float(start)
+        if span <= 0:
+            continue
+        text = texts.get(dialogue_id, "")
+        words = len([part for part in text.split() if part])
+        if words == 0:
+            continue
+        pace = words / span
+        if pace > _ACTING_PACE_FAST_WPS:
+            notes.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s — "
+                "too fast to be spoken"
+            )
+        elif words >= _ACTING_PACE_SLOW_MIN_WORDS and pace < _ACTING_PACE_SLOW_WPS:
+            notes.append(
+                f"{dialogue_id}: {words} words over {span:.1f}s is {pace:.1f} w/s — "
+                "slower than speech; check the span"
+            )
+    return notes
+
+
+def video_agent_emit_notes(
+    store: Any,
+    agent_name: str,
+    subject: str | None,
+    value: dict[str, Any],
+    scope: str | None = None,
+    field: str | None = None,
+) -> list[str]:
+    """Advisory findings on a Video layer emit that has already passed validation.
+
+    Recorded beside the call, never a reason to refuse the patch. `field` names
+    which owned field `value` is; it defaults to the agent's first field.
+    """
+    if field is None:
+        owned = VIDEO_LAYER_FIELDS.get(agent_name, ())
+        field = owned[0] if owned else None
+    if field not in {"video_motion_plan_v2", "video_acting_plan_v2"} or not subject:
+        return []
+    try:
+        view, frames, opener = canonical_video_context(store, subject, scope)
+    except Exception:  # noqa: BLE001 - validation already reported this
+        return []
+    if field == "video_motion_plan_v2":
+        opener_fields = dict(opener.fields or {}) if opener is not None else {}
+        clip_plan = opener_fields.get("video_clip_plan_v2")
+        if not isinstance(clip_plan, dict):
+            return []
+        return [f"{agent_name}: {note}" for note in motion_plan_notes(value, clip_plan)]
+    texts = {
+        row["dialogue_id"]: row["text"]
+        for row in effective_dialogue_rows(view, subject, frames)
+    }
+    return [
+        f"{agent_name}: {note}"
+        for note in acting_pace_repair_notes(value) + acting_pace_notes(value, texts)
+    ]
+
+
 def video_agent_emit_problems(
     store: Any,
     agent_name: str,
     subject: str | None,
     value: dict[str, Any],
     scope: str | None = None,
+    field: str | None = None,
 ) -> list[str]:
-    """Validate a candidate Video layer before it becomes predecessor state."""
+    """Validate a candidate Video layer before it becomes predecessor state.
+
+    `field` names which of the agent's owned fields this value is; it defaults
+    to the agent's first (only, for the planner) field.
+    """
+    if field is None:
+        owned = VIDEO_LAYER_FIELDS.get(agent_name, ())
+        field = owned[0] if owned else None
     if not subject:
         return [f"{agent_name}: layered video emit has no container subject"]
     try:
@@ -897,12 +1347,32 @@ def video_agent_emit_problems(
             f"{subject}: {type(exc).__name__}: {exc}"
         ]
 
-    if agent_name == "clip_planner_agent":
+    if field == "video_clip_plan_v2":
         return [
             f"{agent_name}: {problem}"
             for problem in _clip_plan_problems(value, frames)
         ]
-    if agent_name == "video_acting_agent":
+    if field == "video_acting_plan_v2":
+        opener_fields = dict(opener.fields or {}) if opener is not None else {}
+        clip_plan = opener_fields.get("video_clip_plan_v2")
+        if not isinstance(clip_plan, dict):
+            return [
+                f"{agent_name}: video_clip_plan_v2 is missing on the canonical opener"
+            ]
+        texts = {
+            row["dialogue_id"]: row["text"]
+            for row in effective_dialogue_rows(view, subject, frames)
+        }
+        # Timing is authored performance. Numerical span/clip constraints may
+        # reject it, but validation must never accelerate speech or move its
+        # duration into a reaction. Pace remains advisory in video_agent_notes.
+        return [
+            f"{agent_name}: {problem}"
+            for problem in (
+                _acting_plan_problems(value, clip_plan, view, subject, frames)
+            )
+        ]
+    if field == "video_motion_plan_v2":
         opener_fields = dict(opener.fields or {}) if opener is not None else {}
         clip_plan = opener_fields.get("video_clip_plan_v2")
         if not isinstance(clip_plan, dict):
@@ -911,15 +1381,19 @@ def video_agent_emit_problems(
             ]
         return [
             f"{agent_name}: {problem}"
-            for problem in _acting_plan_problems(
-                value, clip_plan, view, subject, frames
-            )
+            for problem in _motion_plan_problems(value, clip_plan, advisory=[])
         ]
     return []
 
 
 __all__ = [
     "VIDEO_LAYER_FIELDS",
+    "_motion_plan_problems",
+    "acting_pace_notes",
+    "acting_pace_repair",
+    "acting_pace_repair_notes",
+    "motion_plan_notes",
+    "video_agent_emit_notes",
     "VIDEO_LAYER_FORMATS",
     "VIDEO_LAYER_REQUIRES",
     "canonical_video_context",
@@ -932,3 +1406,215 @@ __all__ = [
     "video_agent_emit_problems",
     "video_agent_intake_problems",
 ]
+
+
+# --------------------------------------------------------------------------- #
+# Carried speech placement
+# --------------------------------------------------------------------------- #
+
+def _chrono_position_index(view: Any) -> dict[str, tuple[int, int]]:
+    """``chr_`` id -> (lane index, position in lane), from authored lane order."""
+    index: dict[str, tuple[int, int]] = {}
+    for lane_index, ordered in enumerate(_lane_ordered_chronology(view).values()):
+        for position, cid in enumerate(ordered):
+            index.setdefault(cid, (lane_index, position))
+    return index
+
+
+def _line_chrono_ids(view: Any) -> dict[str, str]:
+    """Speech id -> the ``chr_`` whose ``dialogue[]`` carries it (wave 3 closure)."""
+    out: dict[str, str] = {}
+    for node in view.nodes(prefix="chr_"):
+        fields = dict(node.fields or {})
+        for cid in _ids([fields.get("dialogue"), fields.get("dialogue_ids")], "spk_", "dlg_", "dlgx_"):
+            out.setdefault(cid, node.cid)
+    for node in view.nodes(prefix="dlgx_"):
+        chr_id = _text(dict(node.fields or {}).get("chr_id"))
+        if chr_id:
+            out.setdefault(node.cid, chr_id)
+    return out
+
+
+def _frame_chrono_ids(view: Any, frame: Any) -> list[str]:
+    """The ``chr_`` events a picture depicts: its own citation, or its beat's source events."""
+    fields = dict(getattr(frame, "fields", None) or {})
+    found = list(_cited_chrono_ids(fields))
+    phase = _text(fields.get("motion_phase"))
+    if phase.startswith("mov_chr_"):
+        found.append("chr_" + phase.split("mov_chr_", 1)[1].split("_", 1)[0])
+    evt_id = _text(fields.get("evt_id"))
+    event = view.node(evt_id) if evt_id else None
+    if event is not None:
+        event_fields = dict(event.fields or {})
+        found.extend(_cited_chrono_ids(event_fields))
+        for edge in event_fields.get("edges") or []:
+            if isinstance(edge, dict) and _text(edge.get("type")) == "belongs_to":
+                beat = view.node(_text(edge.get("to")))
+                if beat is not None:
+                    beat_fields = dict(beat.fields or {})
+                    found.extend(_ids([beat_fields.get("source_events"), beat_fields.get("chr_ids")], "chr_"))
+                    found.extend(_cited_chrono_ids(beat_fields))
+    seen: set[str] = set()
+    return [cid for cid in found if cid.startswith("chr_") and not (cid in seen or seen.add(cid))]
+
+
+# Mirrors video_v2.EXTENSION_MIN_S / EXTENSION_MAX_S (video_v2 imports this
+# module, so the bounds are restated here rather than imported).
+_CARRIED_EXTENSION_MIN_S = 2
+_CARRIED_EXTENSION_MAX_S = 15
+# A performed line at a natural pace, plus the breath between lines.
+_CARRIED_WORDS_PER_SECOND = 2.5
+_CARRIED_LINE_PAUSE_S = 0.6
+
+
+def _carried_speech_seconds(view: Any, cid: str) -> float:
+    node = view.node(cid)
+    fields = dict(node.fields or {}) if node is not None else {}
+    text = _text(fields.get("text")) or _text(fields.get("line"))
+    if not text:
+        parent = view.node(_text(fields.get("parent")))
+        text = _text(dict(parent.fields or {}).get("line")) if parent is not None else ""
+    words = len(text.split())
+    return words / _CARRIED_WORDS_PER_SECOND + _CARRIED_LINE_PAUSE_S
+
+
+def apply_speech_floor(view: Any, clip_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Raise each clip's clock to the time its speech takes.
+
+    ``speech_floor_s = ceil(sum(words / 2.5 + 0.6))`` over every row in the
+    clip's ``speech[]``. The primary grows first (to 10), then the extension
+    (to 15). A plan already at or above the floor is returned as is. Live
+    2026-09-02 a four-second clip carried 24 seconds of scheduled speech.
+    """
+    out: list[dict[str, Any]] = []
+    changed = False
+    for row in clip_rows:
+        if not isinstance(row, dict):
+            out.append(row)
+            continue
+        seconds = 0.0
+        for entry in row.get("speech") or []:
+            cid = _text(entry.get("dialogue_id")) if isinstance(entry, dict) else _text(entry)
+            if cid:
+                seconds += _carried_speech_seconds(view, cid)
+        floor = int(math.ceil(round(seconds, 3))) if seconds > 0 else 0
+        primary = row.get("primary_duration_s")
+        primary_s = int(primary) if isinstance(primary, int) and not isinstance(primary, bool) else 0
+        extension = row.get("extension_budget_s")
+        extension_s = int(extension) if isinstance(extension, int) and not isinstance(extension, bool) else 0
+        if floor <= primary_s + extension_s:
+            out.append(row)
+            continue
+        new_row = dict(row)
+        need = floor - primary_s - extension_s
+        raise_primary = min(need, max(0, 10 - primary_s))
+        new_primary = primary_s + raise_primary
+        need -= raise_primary
+        new_extension = extension_s
+        if need > 0:
+            new_extension = min(15, max(_CARRIED_EXTENSION_MIN_S, extension_s + need))
+        new_row["primary_duration_s"] = new_primary
+        new_row["extension_budget_s"] = new_extension
+        new_row["speech_floor_s"] = floor
+        changed = True
+        out.append(new_row)
+    return out if changed else clip_rows
+
+
+def complete_clip_speech(
+    view: Any,
+    subject: str,
+    frames: list[Any],
+    clip_rows: list[dict[str, Any]],
+    *,
+    grow_extension: bool = True,
+) -> list[dict[str, Any]]:
+    """Return the planner clips with every effective line placed in exactly one.
+
+    Clip Planner reads the pictures, and a picture only names the speech its
+    own event delivers, so the lines carried into this container from
+    unwrapped events (see :func:`unwrapped_chrono_ids_in_span`) reached
+    ``effective_dialogue`` but no ``speech[]``. Acting then honoured the clip
+    ledger and left them unowned, and the container failed intake for the
+    very lines the carry existed to save (live 2026-09-02, wave 10, 17 lines).
+
+    This is mechanical placement of a pointer the chronicle already wrote:
+    each missing line goes to the clip whose depicted moment is the latest one
+    at or before the line's own moment in lane order, or the first clip when
+    nothing precedes it. Rows are marked ``carried_from`` so the actors know
+    the line is spoken during that clip though no picture depicts its moment.
+    Existing rows are never moved, reordered or duplicated.
+
+    Clip Planner sized each clip before the carry, so the carried rows go to
+    the clip's extension segment and its ``extension_budget_s`` grows by the
+    time those words take at a natural pace (bounded to the provider's 2..15s
+    continuation window). A four-second clip that suddenly owns four lines
+    would otherwise ask the provider for the impossible and Whisper would
+    flag it (live 2026-09-02: twelve of eighteen clips).
+
+    The clock may only grow where Motion can still author against it, which
+    is the moment Clip Planner's plan is stored (before Acting and Motion
+    run). Package compilation passes ``grow_extension=False``: it places any
+    line an older plan left out so ownership stays complete, but never adds
+    an extension no Motion object describes.
+    """
+    speech_ids = list(effective_speech_tags(view, subject, frames))
+    if not speech_ids or not clip_rows:
+        return clip_rows
+    placed: set[str] = set()
+    for row in clip_rows:
+        for entry in row.get("speech") or []:
+            if isinstance(entry, dict):
+                placed.add(_text(entry.get("dialogue_id")))
+            elif isinstance(entry, str):
+                placed.add(entry.strip())
+    missing = [cid for cid in speech_ids if cid not in placed]
+    if not missing:
+        return clip_rows
+
+    positions = _chrono_position_index(view)
+    line_chr = _line_chrono_ids(view)
+    frames_by_id = {getattr(frame, "cid", ""): frame for frame in frames}
+
+    def clip_position(row: dict[str, Any]) -> tuple[int, int] | None:
+        best: tuple[int, int] | None = None
+        for entry in row.get("frames") or []:
+            frame_id = _text(entry.get("frame_id")) if isinstance(entry, dict) else _text(entry)
+            frame = frames_by_id.get(frame_id)
+            if frame is None:
+                continue
+            for chr_id in _frame_chrono_ids(view, frame):
+                position = positions.get(chr_id)
+                if position is not None and (best is None or position > best):
+                    best = position
+        return best
+
+    clip_positions = [clip_position(row) for row in clip_rows]
+    completed = [dict(row, speech=list(row.get("speech") or [])) for row in clip_rows]
+    added_seconds = [0.0 for _row in clip_rows]
+    for cid in missing:
+        line_position = positions.get(line_chr.get(cid, ""))
+        target = 0
+        if line_position is not None:
+            for index, position in enumerate(clip_positions):
+                if position is not None and position[0] == line_position[0] and position <= line_position:
+                    target = index
+        completed[target]["speech"].append(
+            {
+                "dialogue_id": cid,
+                "segment": "extension" if grow_extension else "primary",
+                "carried_from": line_chr.get(cid, ""),
+            }
+        )
+        added_seconds[target] += _carried_speech_seconds(view, cid)
+    for index, seconds in enumerate(added_seconds):
+        if seconds <= 0 or not grow_extension:
+            continue
+        current = completed[index].get("extension_budget_s")
+        current_s = int(current) if isinstance(current, int) and not isinstance(current, bool) else 0
+        raised = current_s + math.ceil(seconds)
+        completed[index]["extension_budget_s"] = max(
+            _CARRIED_EXTENSION_MIN_S, min(_CARRIED_EXTENSION_MAX_S, raised)
+        )
+        completed[index]["carried_speech_s"] = math.ceil(seconds)
+    return completed

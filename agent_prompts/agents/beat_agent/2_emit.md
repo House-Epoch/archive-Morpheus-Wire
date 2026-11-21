@@ -54,9 +54,7 @@ Featured-cast appearance tuple parts: `cast_id` = permanent person identity; `ag
 {
   "nodes": [
     {
-      "cid": "beat_scene_0012_0003",
-      "tags": {"wave": "5", "kind": "compose", "scope": "full-feature", "authored_by": "beat_agent"},
-      "scene_id": "scene_0012",
+      "cid": "beat_scene_0012_0003", "scene_id": "scene_0012",
       "delivery_order": 3,
       "intent": "The demand lands and Sett refuses it.",
       "source_events": ["chr_0031"],
@@ -71,9 +69,7 @@ Featured-cast appearance tuple parts: `cast_id` = permanent person identity; `ag
       ]
     },
     {
-      "cid": "evt_beat_scene_0012_0003_0001",
-      "tags": {"wave": "5", "kind": "compose", "scope": "full-feature", "authored_by": "beat_agent"},
-      "delivery_order": 1,
+      "cid": "evt_beat_scene_0012_0003_0001", "delivery_order": 1,
       "description": "Ren's hand settles on the closed ledger as he makes the demand.",
       "cast_age_state": [
         {"cast_id": "cast_ren", "age_id": "age_ren_adult", "state_id": "state_ren_walked_the_sea_wall", "condition_state_ids": []}
@@ -86,9 +82,7 @@ Featured-cast appearance tuple parts: `cast_id` = permanent person identity; `ag
       "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
     },
     {
-      "cid": "evt_beat_scene_0012_0003_0002",
-      "tags": {"wave": "5", "kind": "compose", "scope": "full-feature", "authored_by": "beat_agent"},
-      "delivery_order": 2,
+      "cid": "evt_beat_scene_0012_0003_0002", "delivery_order": 2,
       "description": "Sett's jaw sets as he refuses without looking up from the ledger.",
       "cast_age_state": [
         {"cast_id": "cast_sett", "age_id": "age_sett_adult", "state_id": "state_sett_counting_house_duty", "condition_state_ids": []}
@@ -101,7 +95,6 @@ Featured-cast appearance tuple parts: `cast_id` = permanent person identity; `ag
       "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

@@ -46,14 +46,7 @@ Agent: `cuts_agent`.
 {
   "nodes": [
     {
-      "cid": "cut_0003",
-      "tags": {
-        "wave": "4",
-        "kind": "compose",
-        "scope": "trailer",
-        "authored_by": "cuts_agent"
-      },
-      "movement": "escalation",
+      "cid": "cut_0003", "movement": "escalation",
       "order": 3,
       "sells": "what the ledger is worth to the people who want it back",
       "shot": [
@@ -84,7 +77,6 @@ Agent: `cuts_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

@@ -35,7 +35,7 @@ The roster is one object. A complete `cast_ren` beside a name-only `cast_sett` i
 
 Before you emit, walk the featured list once. Each `cast_` carries the same keys as the others: `branch`, `genotype`, `gender`, all three `color` channels, `station`, `description`, the four voice fields, and the full temperament set (`disposition` `under_pressure` `wants` `avoids` `moral_line` `humour` `tells` `contradiction`). Each featured person who appears has a top-level peer `age_` with `band`, `build`, `height`, `face`, `hair`, and `marks` written at the same depth — measurable facts, not a tag. Someone spoken about who never appears may have empty `ages[]`; everyone the camera can see may not.
 
-Do not spend the document on the first two names and taper. Compress wording before you omit a field. `has_more: false` is a lie if any featured body is thinner than the rest.
+Do not spend the document on the first two names and taper. Compress wording before you omit a field. Every featured body requires equally complete treatment.
 
 ### See the crowd as a demographic, not wallpaper
 

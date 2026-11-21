@@ -228,6 +228,7 @@ Wave 3's six lenses run **blind to each other**. That is not a compromise — in
 
 | Wave | Agents | Model | Why |
 |---|---|---|---|
+| 0.5 | expand_prompt | **OpenAI gpt-5.6-sol · high** | one optional prose-expansion call; this is the only agent-specific model and reasoning override |
 | 1 | aesthetic · visuals · cultures · species | **strong** | irreversible ground, cultural nuance. v1's qipao failure lived exactly here |
 | 2 | cast · location · prop | **strong** | declaration is permanent; an omission cannot be recovered downstream |
 | 2.5 | dialogue | **strong** *(test cheaper)* | high volume, but indirect-speech detection is the subtlest instruction in the system |

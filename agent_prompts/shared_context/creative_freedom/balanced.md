@@ -72,7 +72,7 @@ Avoid inventions that fundamentally contradict or redirect established:
 
 Existing well-written dialogue may remain untouched.
 
-Where dialogue is summarized, incomplete, or naturally missing, you may author fuller speech consistent with character, context, and established meaning.
+Where dialogue is summarized, reported, incomplete, or naturally missing, you **must** author the speech those moments imply, consistent with character, context, and established meaning. A reported saying is not a supplied line: the source recorded that someone spoke, not the words, and the piece is unplayable until they exist. Expect about one authored line per reported line; silence on a stretch where the source says someone spoke is a defect, not a finished state.
 
 Where story progression is thin, you may introduce reasonable connective development so the story feels authored rather than merely indexed.
 

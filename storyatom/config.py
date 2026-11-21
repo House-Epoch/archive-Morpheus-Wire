@@ -19,7 +19,7 @@ load_dotenv(WORKSPACE_ROOT / ".env")
 # cheap where it is constrained — and config says which model is currently
 # serving that tier. Retiring grok-4.3 for its successor is then one env var
 # rather than an edit to twenty-eight agent specs.
-MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "deepseek-v4")
+MODEL_TIERS: tuple[str, ...] = ("grok-4.3", "grok-4.6", "deepseek-v4", "openai-sol", "openai-astra")
 
 # Waves where stopping to look is worth the interruption (Architecture v1.5 §4).
 # Advisory only — nothing here turns a gate on; the run config does.
@@ -35,6 +35,16 @@ def _int(name: str, default: int) -> int:
     if raw is None or raw.strip() == "":
         return default
     return int(raw)
+
+
+def _float(name: str, default: float) -> float:
+    raw = _env(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = float(raw)
+    # A zero or negative deadline is not a shorter deadline, it is no deadline
+    # at all; refuse it the way `_int` refuses garbage, by keeping the default.
+    return value if value > 0 else default
 
 
 def _env(name: str, default: str = "", env: Mapping[str, str] | None = None) -> str:
@@ -97,9 +107,9 @@ class ProviderSettings:
     api_key_env: str
     base_url: str
     service_tier: str | None = None
-    # The output ceiling, per tier, because the two providers do not have the
-    # same one and a single constant has to be low enough for the smaller of
-    # them. It is here rather than in `agents.runner` for the same reason the
+    # The output ceiling, per tier, because providers do not have the same one
+    # and a single constant has to be low enough for the smallest of them. It is
+    # here rather than in `agents.runner` for the same reason the
     # model id is: the wave spec names a tier and config resolves what that tier
     # can actually do.
     #
@@ -162,6 +172,10 @@ class Config:
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-5.6-sol"
     openai_max_output_tokens: int = 128_000
+    # Per-attempt wall-clock deadline for the `openai-sol` tier. Sol reasoning
+    # calls routinely outlive the 180-second default transport window; the
+    # tier gets one continuous attempt this long before its recorded xAI lane.
+    openai_request_timeout: float = 540.0
 
     @property
     def max_upload_bytes(self) -> int:
@@ -208,7 +222,10 @@ class Config:
         """Tier name -> the concrete model id currently serving it."""
         return {
             "grok-4.3": self.xai_model,
+            "grok-4.6": "grok-4.6",
             "deepseek-v4": self.deepseek_model,
+            "openai-sol": self.openai_model,
+            "openai-astra": "gpt-6-astra",
         }
 
     def model_for(self, tier: str) -> str:
@@ -221,11 +238,11 @@ class Config:
         config cannot serve is a bug in the spec, and guessing which provider
         was meant is exactly the kind of repair this layer does not do.
         """
-        if tier == "grok-4.3":
+        if tier in ("grok-4.3", "grok-4.6"):
             return ProviderSettings(
                 tier=tier,
                 provider="xai",
-                model=self.xai_model,
+                model="grok-4.6" if tier == "grok-4.6" else self.xai_model,
                 api_key=self.xai_api_key,
                 api_key_env="XAI_API_KEY",
                 base_url=self.xai_base_url,
@@ -245,6 +262,16 @@ class Config:
                 api_key_env="DEEPSEEK_API",
                 base_url=self.deepseek_base_url,
                 max_output_tokens=self.deepseek_max_output_tokens,
+            )
+        if tier in ("openai-sol", "openai-astra"):
+            return ProviderSettings(
+                tier=tier,
+                provider="openai",
+                model="gpt-6-astra" if tier == "openai-astra" else self.openai_model,
+                api_key=self.openai_api,
+                api_key_env="OPENAI_API",
+                base_url=self.openai_base_url,
+                max_output_tokens=self.openai_max_output_tokens,
             )
         raise ValueError(
             f"Unknown model tier {tier!r}. A wave spec names one of: "
@@ -295,4 +322,5 @@ def load_config() -> Config:
         openai_base_url=_env("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
         openai_model=_env("OPENAI_MODEL", "gpt-5.6-sol"),
         openai_max_output_tokens=_int("OPENAI_MAX_OUTPUT_TOKENS", 128_000),
+        openai_request_timeout=_float("OPENAI_REQUEST_TIMEOUT_SECONDS", 540.0),
     )

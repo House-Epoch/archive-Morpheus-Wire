@@ -50,14 +50,38 @@ def _speech_tag_cid(parent_id: str, chunk_index: int) -> str:
         return f"spk_{parent_id}_{chunk_index:04d}"
 
 
+_CLAUSE_ENDINGS = (".", "!", "?", ";", ":", ",", "—", "…")
+_MIN_CLAUSE_CHUNK_WORDS = 4
+
+
 def chunk_spoken_text(text: str, *, max_words: int = MAX_SPEECH_TAG_WORDS) -> list[str]:
-    """Split *text* into word-bounded chunks of at most *max_words* each."""
+    """Split *text* into word-bounded chunks of at most *max_words* each.
+
+    Each chunk becomes one ``spk_`` that the chronology places on its own
+    event and the acting plan may schedule in its own clip, so a cut is a
+    place the performance can pause. Within the cap, prefer the last clause
+    boundary (sentence or comma punctuation) when that still leaves a chunk
+    of a few words; otherwise cut at the cap. A 35-word order that used to
+    end one chunk on "until the beam is on the" and start the next on
+    "reef." now breaks after "you do not stop," instead.
+    """
     words = str(text or "").split()
     if not words:
         return []
     if max_words < 1:
         raise ValueError("max_words must be at least 1")
-    return [" ".join(words[index : index + max_words]) for index in range(0, len(words), max_words)]
+    chunks: list[str] = []
+    index = 0
+    while index < len(words):
+        end = min(index + max_words, len(words))
+        if end < len(words):
+            for cut in range(end, index + _MIN_CLAUSE_CHUNK_WORDS - 1, -1):
+                if words[cut - 1].rstrip("\"'”’)").endswith(_CLAUSE_ENDINGS):
+                    end = cut
+                    break
+        chunks.append(" ".join(words[index:end]))
+        index = end
+    return chunks
 
 
 def is_performable_dialogue(fields: dict[str, Any]) -> bool:
@@ -89,21 +113,37 @@ def assemble_speech_tags(
     *,
     run: str = "package",
     parent_prefixes: tuple[str, ...] = ("dlg_",),
+    parent_ids: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Mint or supersede ``spk_`` nodes for performable ``dlg_`` lines only."""
     run_id = (run or "package").strip() or "package"
     written = 0
     parents = 0
+    retired: list[str] = []
+    existing_by_parent: dict[str, list[Any]] = {}
+    for child in store.nodes(prefix="spk_"):
+        parent = str(child.fields.get("parent") or child.fields.get("of") or "")
+        existing_by_parent.setdefault(parent, []).append(child)
 
     for prefix in parent_prefixes:
         for node in store.nodes(prefix=prefix):
-            fields = dict(node.fields or {})
-            if not is_performable_dialogue(fields):
+            if parent_ids is not None and node.cid not in parent_ids:
                 continue
-            parents += 1
+            fields = dict(node.fields or {})
+            performable = is_performable_dialogue(fields)
+            if performable:
+                parents += 1
             text = str(fields.get("text") or fields.get("line") or "").strip()
-            chunks = chunk_spoken_text(text)
+            chunks = chunk_spoken_text(text) if performable else []
             chunk_count = len(chunks)
+            expected = {_speech_tag_cid(node.cid, i) for i in range(1, chunk_count + 1)}
+            for child in existing_by_parent.get(node.cid, []):
+                if child.cid not in expected:
+                    from storyatom.store.stale import mark_stale
+                    mark_stale(store, child.cid, scope=None,
+                               reason="Speech child no longer derives from current Dialogue", run=run_id)
+                    if store.retire_speech_tag(child.cid, run=run_id):
+                        retired.append(child.cid)
             for chunk_index, chunk_text in enumerate(chunks, start=1):
                 cid = _speech_tag_cid(node.cid, chunk_index)
                 tag_fields: dict[str, Any] = {
@@ -120,6 +160,15 @@ def assemble_speech_tags(
                     }
                 )
                 tag_wave = _PARENT_WAVE.get(prefix, "2.5")
+                current = store.node(cid, scope=None)
+                if (current is not None and current.fields == tag_fields and not current.stale
+                        and any(edge.to_cid == node.cid and edge.type == "cites"
+                                for edge in store.edges_from(cid))):
+                    continue
+                if current is not None:
+                    from storyatom.store.stale import mark_stale
+                    mark_stale(store, cid, scope=None,
+                               reason="Speech child changed with current Dialogue", run=run_id)
                 store.write_node(
                     cid=cid,
                     type="speech_tag",
@@ -133,6 +182,13 @@ def assemble_speech_tags(
                         "authored_by": PACKAGE_AUTHOR,
                     },
                 )
+                # A field-only parent pointer is invisible to dependency walks.
+                # Preserve the copied-text dependency so a source edit marks
+                # this chunk and the chronology that schedules it as stale.
+                if not any(edge.to_cid == node.cid and edge.type == "cites"
+                           for edge in store.edges_from(cid)):
+                    store.write_edge(from_cid=cid, to_cid=node.cid, type="cites",
+                                     authored_by=PACKAGE_AUTHOR, run=run_id)
                 written += 1
 
     return {
@@ -140,4 +196,5 @@ def assemble_speech_tags(
         "parent_prefixes": list(parent_prefixes),
         "parents_processed": parents,
         "nodes_written": written,
+        "nodes_retired": retired,
     }

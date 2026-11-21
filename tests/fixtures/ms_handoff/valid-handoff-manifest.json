@@ -1,0 +1,118 @@
+{
+  "schema_version": "1.0.0",
+  "package_id": "package_fixture_v1",
+  "project_id": "project_fixture",
+  "story_revision": "story_v1",
+  "coverage_revision": "coverage_v1",
+  "look_revision": "look_v1",
+  "mode": "film",
+  "source": {
+    "artifact_id": "source_fixture",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "media_type": "text/plain",
+    "durable_uri": "storage://fixture-project/source_fixture"
+  },
+  "graph": {
+    "artifact_id": "graph_fixture",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "media_type": "application/json",
+    "durable_uri": "storage://fixture-project/graph_fixture"
+  },
+  "catalog": {
+    "artifact_id": "catalog_fixture",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "media_type": "application/json",
+    "durable_uri": "storage://fixture-project/catalog_fixture"
+  },
+  "visual_bible": {
+    "artifact_id": "look_fixture",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "media_type": "application/json",
+    "durable_uri": "storage://fixture-project/look_fixture"
+  },
+  "coverage_plan": {
+    "artifact_id": "coverage_fixture",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "media_type": "application/json",
+    "durable_uri": "storage://fixture-project/coverage_fixture"
+  },
+  "frame_intents": [
+    {
+      "schema_version": "1.0.0",
+      "frame_id": "frame_0002",
+      "scene_id": "scene_01",
+      "ordinal": 2,
+      "chr_ids": [
+        "chr_0002"
+      ],
+      "evt_ids": [
+        "evt_0002"
+      ],
+      "beat_ids": [
+        "beat_0001"
+      ],
+      "story_time": {
+        "lane_id": "lane_main",
+        "checkpoint_chr_id": "chr_0002",
+        "phase": "during"
+      },
+      "narrative_purpose": "Reveal Mara noticing the key while the guard remains unaware.",
+      "required_variant_ids": [
+        "variant_mara_coat",
+        "variant_key_brass"
+      ],
+      "eligible_variant_ids": [
+        "variant_mara_coat",
+        "variant_guard_uniform",
+        "variant_key_brass"
+      ],
+      "offscreen_entity_ids": [
+        "cast_guard"
+      ],
+      "dialogue_ids": [],
+      "required_actions": [
+        "Mara notices the brass key on the table."
+      ],
+      "constraints": [
+        "The key remains on the table until chr_0003."
+      ],
+      "look_snapshot_id": "look_scene_01_v1",
+      "locks": [
+        {
+          "pointer": "/story_time",
+          "source_id": "chr_0002",
+          "reason": "Do not reveal concealment yet."
+        }
+      ],
+      "allowed_changes": [
+        "shot_size",
+        "angle",
+        "lens_intent",
+        "camera_height",
+        "composition",
+        "focus",
+        "performance",
+        "reference_selection"
+      ],
+      "base_shot": {
+        "shot_size": "medium",
+        "angle": "Eye-level three-quarter view",
+        "lens_intent": "Natural perspective with shallow separation",
+        "camera_height": "At seated eye height",
+        "camera_axis": "Preserve Mara screen-left of the table",
+        "composition": "Mara and the table in a medium view; keep the key readable.",
+        "focus": "Mara eyes and recognizable key silhouette",
+        "action": "Mara notices the key, which remains on the table",
+        "performance": "Small eye movement and restrained recognition",
+        "motion_phase": "Recognition before reaching"
+      }
+    }
+  ],
+  "required_ids": [
+    "chr_0002",
+    "variant_mara_coat",
+    "variant_key_brass"
+  ],
+  "unresolved_required_ids": [],
+  "complete": true
+}

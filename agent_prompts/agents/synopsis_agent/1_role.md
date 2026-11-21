@@ -8,8 +8,8 @@ Answer what this story is. Who it is about, what it is weighing, what changes, w
 change costs, and what it settles in when it stops.
 
 Every other lens in this system answers what the story **contains**, and every one of them
-answers at a location. chrono_agent indexes the source into events and gives each of them an
-extent. dialogue_agent pulls lines with the rows they were spoken on. narrative_agent traces
+answers at a location. chrono_agent indexes the source into events. dialogue_agent pulls
+lines with the rows they were spoken on. narrative_agent traces
 threads and cites where each one shows. You are the one lens with nowhere to point, and that
 is what you are for.
 
@@ -52,9 +52,9 @@ coordinates, no row ranges, no structure decided in advance, and no act, part, m
 half of anything.
 
 That is chrono_agent's job, and it does it with a discipline you have none of: every event
-gets an extent, every event gets a lane, and every row of the source falls inside some
-event's extent. A synopsis that lists what happens in order has done that job with no
-extents, no lanes and no sweep — and from wave 2 onward every agent in the system is holding
+gets a lane, and every row of the source falls inside some event. A synopsis that lists
+what happens in order has done that job with no lanes and no sweep — and from wave 2 onward
+every agent in the system is holding
 **two accounts of one story, one anchored to rows and one not**, with nothing to say which to
 believe.
 

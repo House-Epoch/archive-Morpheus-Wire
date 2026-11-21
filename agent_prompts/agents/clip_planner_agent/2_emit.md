@@ -28,15 +28,15 @@ Mint nothing. Patch `video_{first approved frame cid}` — the mailbox for this 
 |------|-----|----------|
 | `clip_id` | yes | `clip_<container>_<nnnn>` |
 | `sequence` | yes | 1-based |
-| `frames[]` | yes | owned approved frames: `{frame_id, role, order}` -- consecutive; order restarts at 1; **1 to 3 frames only** |
+| `frames[]` | yes | the owned approved frame `{frame_id, role: opening_anchor, order: 1}`, plus at most one `{frame_id, role: terminal_anchor, order: 2}` when the next frame continues this picture (its `reuse` points here or up this chain) and the two frames carry one continuous exchange or action |
 | `references.required[]` | yes | intentional canonical image refs (may be empty only when no bound visual identity/place/prop requires one) |
 | `references.optional[]` | yes | intentional optional refs |
-| `primary_duration_s` | yes | feasible primary length |
+| `primary_duration_s` | yes | integer `2..10`; prefer `2` for quick visual beats |
 | `extension_budget_s` | yes | `0` unless overflow speech or the same continuous performance needs more time |
 | `speech[]` | yes | effective `spk_` / `dlgx_` ids this clip performs, delivery order |
 | `tail_state` | yes | object with usable terminal intent |
 
-`frames[]` rules: every `frame_id` is unique inside a clip and across the whole plan (each approved frame appears exactly once). Never list the same `frame_id` twice. A **one-frame clip** is a single row with `role: opening_anchor` only — do not invent a second terminal row for that same id. Multi-frame clips: first `opening_anchor`, last `terminal_anchor`, interiors `intermediate_anchor`.
+`frames[]` rules: every clip opens on one approved frame (`role: opening_anchor`, `order: 1`) and every approved frame appears in exactly one clip. A clip may also own the next approved frame as `role: terminal_anchor`, `order: 2` when that frame continues this picture and the same exchange or action. Preserve approved frame order exactly, never skip a frame, never list the same `frame_id` twice, never own more than two. `clip_count` equals the number of clips, at most the approved frame count.
 
 ### Each `speech[]` row
 
@@ -72,8 +72,7 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
             "clip_id": "clip_scene_0003_0001",
             "sequence": 1,
             "frames": [
-              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1},
-              {"frame_id": "frame_scene_0003_0002", "role": "terminal_anchor", "order": 2}
+              {"frame_id": "frame_scene_0003_0001", "role": "opening_anchor", "order": 1}
             ],
             "references": {
               "required": [
@@ -95,7 +94,7 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
             "clip_id": "clip_scene_0003_0002",
             "sequence": 2,
             "frames": [
-              {"frame_id": "frame_scene_0003_0003", "role": "opening_anchor", "order": 1}
+              {"frame_id": "frame_scene_0003_0002", "role": "opening_anchor", "order": 1}
             ],
             "references": {
               "required": [
@@ -112,7 +111,6 @@ Prefer `prop_state` for prop/mode appearance plates. Do not author `event_ids[]`
         ]
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

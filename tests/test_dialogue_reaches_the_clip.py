@@ -14,6 +14,7 @@ reproduces it:
 """
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -198,14 +199,25 @@ class QuotedSiblingDoesNotCoverAReportTests(unittest.TestCase):
         self.assertIn("quoted sibling does not cover", text)
         self.assertIn("`pass: none` on an exchange that still holds a reported", text)
 
-    def test_roster_example_fills_the_mixed_stretch(self) -> None:
-        # The worked roster used to show only quotes→none and empty→fill.
-        # The live miss was quotes + indirect on one chr_. example_document
-        # embeds only the first fence (the line call); the roster fence lives
-        # in emit and is what the roster call actually copies.
+    def test_worked_example_fills_the_mixed_stretch(self) -> None:
+        """The roster stage was removed: wave 3.2 is one whole-story call, so
+        there is no `source_state` / `pass` verdict left to assert. The guard
+        now lives on the single-call worked example, which has to show the
+        live miss itself: a `dlgx_` that writes the words for a reported
+        `dlg_` sitting beside a quoted one, and says why the quote did not
+        cover it.
+        """
         text = self._emit()
-        self.assertIn('"source_state": "quotes"', text)
-        self.assertIn('"pass": "fill"', text)
+        raw = default_prompts().example_document("dlgx_agent")
+        self.assertIsNotNone(raw)
+        doc = json.loads(raw or "")
+        fills = [
+            node
+            for node in doc["nodes"]
+            if str(node.get("rewords", "")).startswith("dlg_")
+            and any(word in str(node.get("warrant", "")) for word in ("indirect", "reported"))
+        ]
+        self.assertTrue(fills, "no dlgx_ in the worked example fills a reported dlg_")
         self.assertIn("does not make the report playable", text)
 
     def test_balanced_overlay_does_not_read_any_dlg_as_supplied_lines(self) -> None:

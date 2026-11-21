@@ -16,7 +16,7 @@ from storyatom.agents.runner import (
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import LlmResult
 from storyatom.package.speech_tags import assemble_speech_tags
-from storyatom.package.video_contract import video_agent_intake_problems
+from storyatom.package.video_contract import VIDEO_LAYER_REQUIRES, video_agent_intake_problems
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
@@ -76,24 +76,38 @@ class VideoV2IntakeTests(unittest.TestCase):
         return {
             "format": "storyatom.video_clip_plan.v2",
             "container_id": "scene_0001",
-            "clip_count": 1,
+            "clip_count": 2,
             "clips": [{
                 "clip_id": "clip_scene_0001_0001",
                 "sequence": 1,
                 "frames": [
                     {"frame_id": self.frames[0], "role": "opening_anchor", "order": 1},
-                    {"frame_id": self.frames[1], "role": "terminal_anchor", "order": 2},
                 ],
                 "references": {
                     "required": [
                         {"reference_id": self.frames[0], "role": "opening_anchor", "required": True},
-                        {"reference_id": self.frames[1], "role": "terminal_anchor", "required": True},
                     ],
                     "optional": [],
                 },
-                "event_ids": ["evt_0001", "evt_0002"],
+                "event_ids": ["evt_0001"],
                 "movement_ids": [],
                 "primary_duration_s": 6,
+                "extension_budget_s": 0,
+            }, {
+                "clip_id": "clip_scene_0001_0002",
+                "sequence": 2,
+                "frames": [
+                    {"frame_id": self.frames[1], "role": "opening_anchor", "order": 1},
+                ],
+                "references": {
+                    "required": [
+                        {"reference_id": self.frames[1], "role": "opening_anchor", "required": True},
+                    ],
+                    "optional": [],
+                },
+                "event_ids": ["evt_0002"],
+                "movement_ids": [],
+                "primary_duration_s": 2,
                 "extension_budget_s": 0,
             }],
         }
@@ -168,7 +182,11 @@ class VideoV2IntakeTests(unittest.TestCase):
             "container_id": "scene_0001",
             "clips": [{
                 "clip_id": "clip_scene_0001_0001",
-                "primary": {"direction": "Hold, then travel to the terminal anchor.", "timeline": []},
+                "primary": {"direction": "0.00–6.00s Hold on the opening mark, then settle into the tail state.", "timeline": []},
+                "extension": None,
+            }, {
+                "clip_id": "clip_scene_0001_0002",
+                "primary": {"direction": "0.00–2.00s Land the second frame as its own quick beat.", "timeline": []},
                 "extension": None,
             }],
         }
@@ -213,18 +231,16 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertEqual((mailbox.fields or {}).get("picture"), frame_id)
         self.assertIn(frame_id, packed)
 
-    def test_acting_is_called_without_clip_planner_emit(self) -> None:
+    def test_performance_is_called_without_clip_planner_emit(self) -> None:
         opener = f"video_{self.frames[0]}"
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_acting_plan_v2",
-                "value": self._acting_plan(),
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"], payload=self._payload(), client=client,
+            spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
         self.assertEqual(client.calls, 1)
@@ -232,7 +248,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertIn(self.frames[0], client.user)
         self.assertNotEqual(result.usage.get("finish_reason"), "preflight_blocked")
 
-    def test_acting_receives_closed_effective_dialogue_and_budget_ledger(self) -> None:
+    def test_performance_receives_closed_effective_dialogue_and_budget_ledger(self) -> None:
         self._seed_reworded_dialogue()
         assemble_speech_tags(self.store)
         opener = f"video_{self.frames[0]}"
@@ -254,16 +270,14 @@ class VideoV2IntakeTests(unittest.TestCase):
             "delivery": "quietly",
         }]
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_acting_plan_v2",
-                "value": acting,
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
 
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"],
+            spec=AGENTS["video_performance_agent"],
             payload=self._payload(),
             client=client,
             store=self.store,
@@ -295,7 +309,14 @@ class VideoV2IntakeTests(unittest.TestCase):
             list(self.frames),
         )
 
-    def test_invalid_acting_emit_is_refused_in_its_own_wave(self) -> None:
+    def test_invalid_acting_field_refuses_the_whole_performance_emit(self) -> None:
+        """A fault in either owned field refuses the whole merged emit.
+
+        The performance agent patches `video_acting_plan_v2` and
+        `video_motion_plan_v2` together on the same opener. Even though the
+        motion half here is well-formed, an invalid acting half must fail the
+        batch atomically: zero writes, not a half-stored layer.
+        """
         self._seed_reworded_dialogue()
         assemble_speech_tags(self.store)
         opener = f"video_{self.frames[0]}"
@@ -328,16 +349,14 @@ class VideoV2IntakeTests(unittest.TestCase):
             },
         ]
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_acting_plan_v2",
-                "value": acting,
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
 
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"],
+            spec=AGENTS["video_performance_agent"],
             payload=self._payload(),
             client=client,
             store=self.store,
@@ -352,6 +371,7 @@ class VideoV2IntakeTests(unittest.TestCase):
         stored = self.store.node(opener)
         assert stored is not None
         self.assertNotIn("video_acting_plan_v2", stored.fields or {})
+        self.assertNotIn("video_motion_plan_v2", stored.fields or {})
 
     def test_overlong_dialogue_timing_does_not_refuse_the_acting_emit(self) -> None:
         self._seed_reworded_dialogue()
@@ -376,17 +396,16 @@ class VideoV2IntakeTests(unittest.TestCase):
                 "delivery": "outside the six-second guide",
             },
         ]
+        motion = self._motion_plan()
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_acting_plan_v2",
-                "value": acting,
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": acting},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": motion},
+            ],
         })
 
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"],
+            spec=AGENTS["video_performance_agent"],
             payload=self._payload(),
             client=client,
             store=self.store,
@@ -402,20 +421,33 @@ class VideoV2IntakeTests(unittest.TestCase):
             (stored.fields or {}).get("video_acting_plan_v2"),
             acting,
         )
+        self.assertEqual(
+            (stored.fields or {}).get("video_motion_plan_v2"),
+            motion,
+        )
 
-    def test_motion_is_called_without_acting_emit(self) -> None:
+    def test_performance_agent_requires_only_the_clip_plan(self) -> None:
+        """Merged wave 10 has no predecessor performance emit to depend on.
+
+        Previously this test showed Motion could be called without a
+        preceding Acting emit (they were two separate calls at waves 10/11).
+        Now one call authors both fields, so that ordering no longer exists;
+        what remains true is that the only hard intake requirement is the
+        wave-9 clip plan.
+        """
+        self.assertEqual(
+            VIDEO_LAYER_REQUIRES["video_performance_agent"], ("video_clip_plan_v2",)
+        )
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(opener, "video_clip_plan_v2", self._clip_plan(), author="clip_planner_agent", run="r")
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_motion_plan_v2",
-                "value": self._motion_plan(),
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_motion_agent"], payload=self._payload(), client=client,
+            spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
         self.assertEqual(client.calls, 1)
@@ -432,7 +464,7 @@ class VideoV2IntakeTests(unittest.TestCase):
             author="clip_planner_agent", run="r",
         )
         problems = video_agent_intake_problems(
-            self.store, "video_acting_agent", "scene_0001"
+            self.store, "video_performance_agent", "scene_0001"
         )
         self.assertFalse(any("event_ids" in item for item in problems))
 
@@ -518,7 +550,7 @@ class VideoV2IntakeTests(unittest.TestCase):
             text.index(f"frame `{self.frames[0]}`"),
         )
         graph_text = _video_graph_context(
-            self.store, "scene_0001", None, "base", "video_motion_agent"
+            self.store, "scene_0001", None, "base", "video_performance_agent"
         )
         self.assertIn("complete, clip-planner ordered", graph_text)
         self.assertLess(
@@ -528,13 +560,12 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertIn("frame_scene_9999_0001", text)
         self.assertIn("ignored", text)
 
-    def test_only_planner_and_motion_receive_rendered_pixels(self) -> None:
+    def test_all_video_agents_receive_rendered_storyboard_pixels(self) -> None:
         first, second = self._write_manifest()
         opener = f"video_{self.frames[0]}"
 
         planner_client = _CapturingClient({
             "patches": [{"cid": opener, "field": "video_clip_plan_v2", "value": self._clip_plan()}],
-            "has_more": False,
         })
         planner = asyncio.run(call_agent(
             spec=AGENTS["clip_planner_agent"], payload=self._payload(), client=planner_client,
@@ -543,29 +574,20 @@ class VideoV2IntakeTests(unittest.TestCase):
         self.assertFalse(planner.problems)
         self.assertEqual([path for path, _mime in planner_client.images], [first, second])
 
-        acting_client = _CapturingClient({
-            "patches": [{"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()}],
-            "has_more": False,
+        performance_client = _CapturingClient({
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
-        acting = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"], payload=self._payload(), client=acting_client,
+        performance = asyncio.run(call_agent(
+            spec=AGENTS["video_performance_agent"], payload=self._payload(), client=performance_client,
             store=self.store, run="r", subject="scene_0001",
         ))
-        self.assertFalse(acting.problems)
-        self.assertIsNone(acting_client.images)
+        self.assertFalse(performance.problems)
+        self.assertEqual([path for path, _mime in performance_client.images], [first, second])
 
-        motion_client = _CapturingClient({
-            "patches": [{"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()}],
-            "has_more": False,
-        })
-        motion = asyncio.run(call_agent(
-            spec=AGENTS["video_motion_agent"], payload=self._payload(), client=motion_client,
-            store=self.store, run="r", subject="scene_0001",
-        ))
-        self.assertFalse(motion.problems)
-        self.assertEqual([path for path, _mime in motion_client.images], [first, second])
-
-    def test_motion_receives_numbered_scene_grid_when_published(self) -> None:
+    def test_performance_receives_numbered_scene_grid_when_published(self) -> None:
         first, second = self._write_manifest()
         grid = self.root / "video_context" / "scene_0001_grid.jpg"
         grid.write_bytes(b"grid")
@@ -586,39 +608,35 @@ class VideoV2IntakeTests(unittest.TestCase):
             opener, "video_clip_plan_v2", self._clip_plan(),
             author="clip_planner_agent", run="r",
         )
-        self.store.patch_field(
-            opener, "video_acting_plan_v2", self._acting_plan(),
-            author="video_acting_agent", run="r",
-        )
-        motion_client = _CapturingClient({
-            "patches": [{"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()}],
-            "has_more": False,
+        performance_client = _CapturingClient({
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
-        motion = asyncio.run(call_agent(
-            spec=AGENTS["video_motion_agent"], payload=self._payload(), client=motion_client,
+        performance = asyncio.run(call_agent(
+            spec=AGENTS["video_performance_agent"], payload=self._payload(), client=performance_client,
             store=self.store, run="r", subject="scene_0001",
         ))
-        self.assertFalse(motion.problems)
-        self.assertEqual([path for path, _mime in motion_client.images], [grid])
-        self.assertIn("NUMBERED SCENE GRID", motion_client.user)
-        self.assertIn(f"cell 1: frame `{self.frames[0]}`", motion_client.user)
+        self.assertFalse(performance.problems)
+        self.assertEqual([path for path, _mime in performance_client.images], [grid])
+        self.assertIn("STORYBOARD PDF PAGE", performance_client.user)
+        self.assertIn(f"cell 1: frame `{self.frames[0]}`", performance_client.user)
         self.assertEqual(first.is_file() and second.is_file(), True)
 
-    def test_predecessor_container_mismatch_still_calls_acting(self) -> None:
+    def test_predecessor_container_mismatch_still_calls_performance(self) -> None:
         opener = f"video_{self.frames[0]}"
         wrong = self._clip_plan()
         wrong["container_id"] = "scene_0002"
         self.store.patch_field(opener, "video_clip_plan_v2", wrong, author="clip_planner_agent", run="r")
         client = _CapturingClient({
-            "patches": [{
-                "cid": opener,
-                "field": "video_acting_plan_v2",
-                "value": self._acting_plan(),
-            }],
-            "has_more": False,
+            "patches": [
+                {"cid": opener, "field": "video_acting_plan_v2", "value": self._acting_plan()},
+                {"cid": opener, "field": "video_motion_plan_v2", "value": self._motion_plan()},
+            ],
         })
         result = asyncio.run(call_agent(
-            spec=AGENTS["video_acting_agent"], payload=self._payload(), client=client,
+            spec=AGENTS["video_performance_agent"], payload=self._payload(), client=client,
             store=self.store, run="r", subject="scene_0001",
         ))
         self.assertEqual(client.calls, 1)

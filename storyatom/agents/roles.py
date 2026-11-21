@@ -117,7 +117,7 @@ TAGS_KEY = "tags"
 ROSTER_KEY = "roster"
 _JOIN = "\n\n"
 _LAYERED_VIDEO_PATCHERS = frozenset(
-    {"clip_planner_agent", "video_acting_agent", "video_motion_agent"}
+    {"clip_planner_agent", "video_performance_agent"}
 )
 _SCOPE_PACK = {
     "comic": "comic",
@@ -255,8 +255,8 @@ class PromptSet:
         """Segment 8: the JSON envelope plus this agent's ``2_emit.md``.
 
         That file is the emit contract — field tables, mint/patch rules, worked
-        example. The generated envelope is only the shared shape (one JSON
-        object, ``cid``, ``has_more``). What the agent fills is decided above.
+        example. The generated envelope is the shared shape (one JSON object
+        and ``cid``). What the agent fills is decided above.
         """
         body = _mandate_body(agent)
         emit = _read(self.emit_path(agent))
@@ -399,6 +399,19 @@ def _mandate_body(agent: str) -> str:
         )
     if spec.emits == PATCHES:
         return _patch_mandate(spec)
+    if agent == 'viewer_agent':
+        return '''# OUTPUT — your emit contract
+Return exactly one JSON object with format="viewer.inline_delta.v1" and nodes[].
+Author semantic strings directly in state edits, disclosures and tension. No text table or text indices.
+No prose outside JSON, edges or metadata.
+Each event row requires `cid`, spelled exactly that; `vw_id` is not its identity
+key. A row without the exact matching CID is not written, and an incomplete
+chronology is refused as a whole.
+The emit contract below defines a lossless wire encoding: the runtime copies
+your exact text and applies your explicit state edits. It derives chr_id and
+fixed execution tags; it never invents knowledge, silently truncates prose,
+or fixes references. All chronology events remain in
+one call and every matching vw_ CID must appear in authoritative story order.''' + '\n\n' + _EXISTING_IDENTITY
     return _node_mandate(spec)
 
 
@@ -406,7 +419,9 @@ _VERBATIM = (
     "Everything you return is stored exactly as you wrote it. No code corrects an "
     "id, coerces a shape, fills a default, dedupes a list or re-asks because an "
     "answer looked wrong. A key nobody named below is kept verbatim; a key that is "
-    "missing stays missing."
+    "missing stays missing. Execution metadata and deterministic relationships "
+    "explicitly named as runtime-owned in your emit contract are the exceptions; "
+    "do not author or duplicate those fields."
 )
 
 
@@ -446,6 +461,7 @@ request for deterministic code to normalize or discard authored data.
 def _node_mandate(spec: AgentSpec) -> str:
     minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
     wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
+    envelope_keys = f'  "{NODES_KEY}": [ … ],\n  "{EDGES_KEY}": [ … ]'
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -460,9 +476,7 @@ failed answer.
 
 ```json
 {{
-  "{NODES_KEY}": [ … ],
-  "{EDGES_KEY}": [ … ],
-  "{HAS_MORE_KEY}": false
+{envelope_keys}
 }}
 ```
 
@@ -487,7 +501,7 @@ re-asks you, and nothing repairs it.
 |---|---|
 | `{CID_KEY}` | **required.** The id you mint, in {minted}. |
 | `{BODY_KEY}` | optional prose. |
-| `{TAGS_KEY}` | optional tags object. |
+| `{TAGS_KEY}` | optional semantic tags; wave, kind, scope, and authored_by are runtime-owned. |
 | `{EDGES_KEY}` | optional edge list. |
 | anything else | **yours.** Stored exactly as written. |
 
@@ -498,11 +512,6 @@ Mint only in {minted}.
 ```json
 {{"from": "<cid>", "to": "<cid>", "type": "cites", "evidence": "why", "span": [412, 428]}}
 ```
-
-## `{HAS_MORE_KEY}`
-
-**This is your only call.** It must be a JSON boolean. `false` says you finished.
-`true` records that you did not finish; no second call is made.
 {_roster_mandate(spec)}"""
 
 
@@ -524,8 +533,7 @@ A roster row is planning data, not a graph node. It goes under `{ROSTER_KEY}`:
 ```json
 {{
   "{ROSTER_KEY}": [ {{ "{unit}": 1, … }}, {{ "{unit}": 2, … }} ],
-  "{NODES_KEY}": [],
-  "{HAS_MORE_KEY}": false
+  "{NODES_KEY}": []
 }}
 ```
 
@@ -535,9 +543,7 @@ recorded for fan-out planning and never stored as graph truth.
 
 
 def _patch_target_prefixes(spec: AgentSpec) -> tuple[str, ...]:
-    if spec.name in _LAYERED_VIDEO_PATCHERS:
-        return ("video_",)
-    return PATCH_TARGETS
+    return spec.patch_targets
 
 
 def _patch_target_labels(spec: AgentSpec) -> str:
@@ -546,13 +552,22 @@ def _patch_target_labels(spec: AgentSpec) -> str:
 
 def _layered_video_patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
-    field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
+    names = list(spec.patch_fields) or ["<your_field>"]
+    rows = ",\n".join(
+        "    {\n"
+        f'      "{CID_KEY}": "video_{{first approved picture cid}}",\n'
+        f'      "field": "{name}",\n'
+        '      "value": { "...": "the complete authored object required by your emit contract" }\n'
+        "    }"
+        for name in names
+    )
+    one_or_each = "one patch" if len(names) == 1 else f"one patch per field ({len(names)} patches)"
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
 shared prefix is source, prior-agent registries, and job labels — not a
-contract. This is how you must express your answer. Layered Video v2: one
-patch on the canonical opening `video_` leaf.
+contract. This is how you must express your answer. Layered Video v2:
+{one_or_each} on the canonical opening `video_` leaf.
 
 **This is the only allowed output.** Return **one** JSON object and nothing else:
 no markdown fence, no commentary, no preface, no trailer, no second object.
@@ -566,13 +581,8 @@ sibling `video_` leaf.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{
-      "{CID_KEY}": "video_{{first approved picture cid}}",
-      "field": "{field}",
-      "value": {{ "...": "the complete authored object required by your emit contract" }}
-    }}
-  ],
-  "{HAS_MORE_KEY}": false
+{rows}
+  ]
 }}
 ```
 
@@ -582,8 +592,8 @@ Emit **only** this patch envelope and the value fields your emit contract names.
 
 {_EXISTING_IDENTITY}
 
-`cid` and `field` are required. `field` is one of {fields} and nothing else.
-There is one patch for this layer because the complete container is one
+`cid` and `field` are required. `field` is one of {fields} and nothing else,
+and each of those fields is patched exactly once. The complete container is one
 scene-wide directing decision. Author every value yourself. Nothing downstream
 fills a missing key, moves a line, invents motion, renumbers a clip, or changes
 an authored value.
@@ -599,6 +609,8 @@ def _patch_mandate(spec: AgentSpec) -> str:
 
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
     targets = _patch_target_labels(spec)
+    example_target = "xtr_existing_body" if spec.name == "presence_agent" else "frame_scene_0012_0003"
+    example_field = spec.patch_fields[0]
     return f"""# OUTPUT — your emit contract
 
 This segment is the **contract for this call**. It is special to you. The
@@ -616,9 +628,8 @@ You patch fields on nodes that already exist. You mint nothing.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{"{CID_KEY}": "frame_scene_0012_0003", "field": "position", "value": …}}
-  ],
-  "{HAS_MORE_KEY}": false
+    {{"{CID_KEY}": "{example_target}", "field": "{example_field}", "value": …}}
+  ]
 }}
 ```
 

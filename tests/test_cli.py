@@ -63,14 +63,14 @@ class _FakeClient:
         temperature: float = 0.65,
         max_tokens: int = 8192,
         images: Any = None,
+        reasoning_effort: str | None = None,
     ) -> LlmResult:
         self.calls.append((system, user))
         agent = _agent_named_in(user)
-        cid = f"{_prefix_for(agent)}{len(self.calls):04d}" if agent else "unknown_0001"
+        cid = f"{_prefix_for(agent) if agent else 'unknown_'}{len(self.calls):04d}"
         body = json.dumps(
             {
                 "nodes": [{"cid": cid, "name": cid, "body": f"written by {agent}"}],
-                "has_more": False,
             }
         )
         return LlmResult(
@@ -90,6 +90,9 @@ class _FakePool:
         self.retry = RetryPolicy(attempts=1)
         self.clients: dict[str, _FakeClient] = {}
         self.calls: list[tuple[str, str]] = []
+
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
 
     def for_model(self, model: str) -> _FakeClient:
         if model not in self.clients:
@@ -145,6 +148,7 @@ class _SandboxCase(unittest.TestCase):
         self.source.write_text(SOURCE, encoding="utf-8")
         root = Path(__file__).resolve().parent.parent
         self.cfg = Config(
+            openai_api="test-key",
             xai_api_key="test-key",
             xai_base_url="https://example.invalid/v1",
             xai_model="grok-4.3",
@@ -406,6 +410,67 @@ class RunTest(_SandboxCase):
         self.assertEqual(usage["totals"]["input_tokens"], 1000 * 5)
         self.assertIn("aesthetic_agent", usage["by_role"])
 
+    def test_running_the_same_wave_twice_does_not_double_count_the_ledger(self) -> None:
+        """A resumed run reruns the whole wave it stopped in — not a top-up.
+
+        `run --waves 7 8 9` after a wave-6 failure reruns every agent in the
+        waves it is given, including any that already reached the ledger during
+        the failed attempt. `_record_usage` keys each call by the artifact path
+        `_write_artifacts` filed it under, so a second run of wave "1" against
+        the same project must land on the same five keys and add nothing.
+        """
+        self.project = self.intake()
+        self._run(["1"])
+        first = self.project.read_json(P.USAGE)
+
+        self._run(["1"])
+        second = self.project.read_json(P.USAGE)
+
+        self.assertEqual(second["totals"]["calls"], first["totals"]["calls"])
+        self.assertEqual(
+            second["totals"]["total_cost_usd"], first["totals"]["total_cost_usd"]
+        )
+        self.assertEqual(len(second["calls"]), len(first["calls"]))
+
+    def test_cmd_usage_rebuilds_from_artifacts_when_the_ledger_has_no_calls(self) -> None:
+        """The defect this suite exists to catch: a real run, an empty ledger.
+
+        Every call this run made wrote its own `agents/wave_*/**/*.usage.json`
+        (`_write_artifacts`) whether or not `usage.json` ever recorded it —
+        that per-call file is the audit trail `cmd_usage` falls back to. The
+        empty ledger written over the real one here stands in for what a run
+        that raised before `run_waves`' `finally` fix used to leave behind.
+        """
+        from storyatom.usage.calculator import build_usage_report
+
+        self.project = self.intake()
+        self._run(["1"])
+        original = self.project.read_json(P.USAGE)
+        self.project.write_json(P.USAGE, build_usage_report([]))
+        self.assertEqual(self.project.read_json(P.USAGE)["totals"]["calls"], 0)
+
+        self.out.truncate(0)
+        self.out.seek(0)
+        exit_code = cli.cmd_usage(
+            self.cfg,
+            _Args(
+                project_id=self.project.project_id,
+                recompute=False,
+                by_wave=False,
+                json=False,
+            ),
+        )
+        self.assertEqual(exit_code, 0)
+        printed = self.out.getvalue()
+        self.assertIn("rebuilt from 5 per-call artifacts", printed)
+        self.assertIn("agents/wave_*/**/*.usage.json", printed)
+
+        usage = self.project.read_json(P.USAGE)
+        self.assertEqual(usage["totals"]["calls"], 5)
+        self.assertEqual(
+            usage["totals"]["total_cost_usd"], original["totals"]["total_cost_usd"]
+        )
+
     def test_the_run_leaves_a_prompt_and_an_output_per_call(self) -> None:
         self.project = self.intake()
         self._run(["1"])
@@ -458,17 +523,18 @@ class RunTest(_SandboxCase):
 
 @dataclass
 class _NamelessClient:
-    """Answers with a node object that carries no `cid`.
+    """Answers with a stored naming diagnostic, or a refused nameless node.
 
-    `agents.runner` reports that and writes nothing, which gives this suite one
-    real problem per call in the agent's own words rather than a string a test
-    invented. `fail_for` turns one agent into a 400 — not retryable, so it comes
+    Each gives one real problem per call. Refused writes now stop a wave, so
+    later-wave failure tests use the advisory variant. `fail_for` turns one
+    agent into a 400 — not retryable, so it comes
     out of the wave as a raise, which is the shape the live `PrefixMismatch` had.
     """
 
     tier: str
     calls: list[tuple[str, str]]
     fail_for: str = ""
+    reject_writes: bool = False
 
     async def chat_json(
         self,
@@ -478,13 +544,15 @@ class _NamelessClient:
         temperature: float = 0.65,
         max_tokens: int = 8192,
         images: Any = None,
+        reasoning_effort: str | None = None,
     ) -> LlmResult:
         self.calls.append((system, user))
         if self.fail_for and _agent_named_in(user) == self.fail_for:
             raise LlmError("that request was malformed", status_code=400, provider="fake")
         return LlmResult(
             content=json.dumps(
-                {"nodes": [{"note": "declared without an id"}], "has_more": False}
+                {"nodes": [{'note': 'declared without an id'}] if self.reject_writes
+                 else [{'cid': f'aes_Bad{len(self.calls)}'}]}
             ),
             model=f"fake-{self.tier}",
             finish_reason="stop",
@@ -496,14 +564,15 @@ class _NamelessClient:
 
 
 class _NamelessPool(_FakePool):
-    def __init__(self, config: Config, fail_for: str = "") -> None:
+    def __init__(self, config: Config, fail_for: str = "", reject_writes: bool = False) -> None:
         super().__init__(config)
         self.fail_for = fail_for
+        self.reject_writes = reject_writes
 
     def for_model(self, model: str) -> Any:
         if model not in self.clients:
             self.clients[model] = _NamelessClient(
-                tier=model, calls=self.calls, fail_for=self.fail_for
+                tier=model, calls=self.calls, fail_for=self.fail_for, reject_writes=self.reject_writes
             )
         return self.clients[model]
 
@@ -548,6 +617,40 @@ class RunDiagnosticsTest(_SandboxCase):
         status = self.project.read_json(P.STATUS)
         self.assertEqual(status.get("error"), "")
 
+    def test_retry_running_status_names_current_wave_instead_of_previous_completion(self) -> None:
+        self.project.update_status(status='completed', phase='8', progress_pct=100,
+                                   stopped_at='8', problems=17)
+        original = self.project.update_status
+        running = []
+
+        def capture(**values):
+            result = original(**values)
+            if values.get('status') == 'running':
+                running.append(self.project.read_json(P.STATUS))
+            return result
+
+        self.project.update_status = capture
+        self._run(['1'])
+        self.assertTrue(running)
+        self.assertTrue(all(row['phase']=='1' and row['progress_pct']<100 for row in running))
+        self.assertTrue(all(row.get('stopped_at')=='' and row.get('problems')==0 for row in running))
+
+    def test_success_terminal_write_clears_error_restored_mid_run(self) -> None:
+        original = self.project.update_status
+
+        def restore_error_after_running(**values):
+            result = original(**values)
+            if values.get("status") == "running":
+                result = original(error="rehydrated old failure")
+            return result
+
+        self.project.update_status = restore_error_after_running
+        self._run(["1"])
+
+        status = self.project.read_json(P.STATUS)
+        self.assertEqual(status["status"], "completed")
+        self.assertEqual(status.get("error"), "")
+
     def test_the_status_count_agrees_with_the_detail_it_points_at(self) -> None:
         self._run(["1"])
 
@@ -572,7 +675,7 @@ class RunDiagnosticsTest(_SandboxCase):
         wave_one = next(w for w in document["waves"] if w["wave"] == "1")
         recorded = [p for agent in wave_one["agents"] for p in agent["problems"]]
         self.assertEqual(len(recorded), 5)
-        self.assertTrue(all("no usable cid" in problem for problem in recorded))
+        self.assertTrue(all("lowercase ASCII" in problem for problem in recorded))
 
         # The siblings of the call that raised kept theirs too. `_parallel` stops
         # the run on the first exception, and everything the other wave-2 agents
@@ -589,6 +692,23 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertGreaterEqual(status["problems"], 4)
         self.assertEqual(status["problems_detail"], P.RUN_REPORT)
 
+    def test_a_run_that_raises_still_leaves_its_calls_on_the_ledger(self) -> None:
+        """Defect: a run that dies mid-wave used to leave `usage.json` untouched.
+
+        `_record_usage` used to run only on `run_waves`' success path, so a
+        wave-2 failure here left wave 1's five calls — priced, on disk in their
+        own `agents/wave_1/**/*.usage.json`, and in `run_report.json` — nowhere
+        in the invoice. It is recorded from a `finally` now, keyed by the
+        artifact path each call wrote so the retry this failure demands does
+        not double-bill them on top.
+        """
+        with self.assertRaises(LlmError):
+            self._run(["1", "2"], fail_for="cast_agent")
+
+        usage = self.project.read_json(P.USAGE)
+        self.assertGreaterEqual(usage["totals"]["calls"], 5)
+        self.assertEqual(usage["by_wave"]["1"]["calls"], 5)
+
     def test_every_call_leaves_its_own_problems_beside_its_output(self) -> None:
         self._run(["1"])
 
@@ -599,7 +719,7 @@ class RunDiagnosticsTest(_SandboxCase):
         self.assertEqual(stored["agent"], "aesthetic_agent")
         self.assertEqual(stored["output"], "main.output.json")
         self.assertEqual(len(stored["problems"]), 1)
-        self.assertIn("no usable cid", stored["problems"][0])
+        self.assertIn("lowercase ASCII", stored["problems"][0])
         # And it is the same sentence the run report carries for that call.
         agent = next(
             a
@@ -637,8 +757,21 @@ class RunDiagnosticsTest(_SandboxCase):
             f"{count} problems were recorded before the run stopped", printed
         )
         self.assertIn(P.RUN_REPORT, printed)
-        self.assertIn("no usable cid", printed)
+        self.assertIn("lowercase ASCII", printed)
         self.assertIn("aesthetic_agent", printed)
+
+    def test_refused_writes_exit_two_preserve_usage_and_never_report_success(self) -> None:
+        from unittest.mock import patch
+        with patch('storyatom.llm.client.ClientPool',
+                   side_effect=lambda config, **kwargs: _NamelessPool(config, reject_writes=True)):
+            code = cli.cmd_run(self.cfg, _Args(project_id=self.project.project_id, waves=['1', '2'],
+                gate=['none'], freedom=None, scope=None, verbose=False))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.project.read_json(P.STATUS)['status'], 'failed')
+        self.assertEqual([wave['wave'] for wave in self._detail()['waves']], ['1'])
+        self.assertEqual(self.project.read_json(P.USAGE)['totals']['calls'], 5)
+        self.assertTrue(all(call['blocking_problems'] for agent in self._detail()['waves'][0]['agents']
+                            for call in agent['by_call']))
 
 
 # --------------------------------------------------------------------------- #
@@ -691,6 +824,34 @@ class AskApplyTest(_SandboxCase):
             node = store.node("cast_ren")
             self.assertEqual(node.fields["build"], "stocky")
             self.assertIn("build", node.locked)
+        finally:
+            store.close()
+
+    def test_ask_round_trip_preserves_scoped_identity(self) -> None:
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            store.write_node(
+                cid="scene_0001", type="scene", wave="5", authored_by="scene_agent",
+                run="seed", scope="feature-length", fields={"name": "Feature scene"},
+            )
+        finally:
+            store.close()
+
+        self._ask("scene_0001 name", field="name", value="Revised feature scene")
+        stored = self.project.read_json(P.ask("ask_0001"))
+        self.assertEqual(stored["patches"][0]["scope"], "feature-length")
+
+        code = cli.cmd_apply(
+            self.cfg,
+            _Args(project_id=self.project.project_id, patchset="ask_0001", by="nik"),
+        )
+        self.assertEqual(code, 0)
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            self.assertEqual(
+                store.node("scene_0001", scope="feature-length").fields["name"],
+                "Revised feature scene",
+            )
         finally:
             store.close()
 

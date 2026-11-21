@@ -10,6 +10,21 @@ Story Atom agents are semantic specialists. Each agent is responsible for unders
 
 Role and thinking prompts should not restate the emit contract unless a representation detail changes the meaning of the task itself.
 
+## The emit is the structured output demand
+
+Every `2_emit.md` is a JSON-only demand, in this fixed shape, so the runner and the mandate can read it mechanically:
+
+1. `# OUTPUT ONLY` followed by the sentence *Output only correct, syntax-parsable JSON of this demanded output. No other text or response.*
+2. `## What you emit` with the line **Agent: `<name>`.**
+3. `## Naming and tags` — mint only the named namespaces; copy existing ids byte-for-byte.
+4. `## You mint` or `## You patch`, matching the roster's `emits`.
+5. `## Structure` — the field tables; `###` subsections are allowed.
+6. **## A worked answer — `<name>`** as the last section, holding exactly one ```json fence: a real, complete answer in the agent's declared envelope. Ordinary agents use `nodes[]`/`edges[]` or `patches[]`; versioned compact formats retain their exact declared envelope.
+
+`storyatom/agents/roles.py` seats the whole file as segment 8 and lifts the fenced example from under the worked-answer heading. `scripts/check_emit_syntax.py` (and `tests/test_emit_syntax.py`) enforce this shape.
+
+Each enabled global semantic agent owns one complete response over its full assigned context. Streaming that response is transport, not multiple semantic passes. An incomplete or truncated response is retained as failed execution evidence, not published as completed authorship and not an instruction to continue. Later scene/frame/video fan-out remains a separate consumer capability, not a way to partition global semantic authorship.
+
 ## Story judgment
 
 Treat established upstream graph truth as canon. Use it naturally rather than repeatedly defending against hypothetical mistakes.

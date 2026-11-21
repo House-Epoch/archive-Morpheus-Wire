@@ -25,20 +25,20 @@ Agent: `states_agent`.
 | `kind` | yes | `wardrobe` (base) · `condition` (overlay) |
 | `name` | yes | occasion/condition name |
 | `wardrobe` | cond | four slots + provenance; required on wardrobe kind |
-| `dress_source` | yes | `stated` · `cultural` · `factional` |
+| `dress_source` | yes | `stated` (source explicitly describes the clothing/absence) · `cultural` (cited `cul_` register) · `factional` (cited `fac_` attire) · `inferred` (minimal clothed adaptation when none of those supplies an outfit) |
 | `condition` | no | surface only (wet/torn/mud/blood on cloth); never body/mood |
 | `cause` | yes | prose **plus** `chr_` ids that produced the change |
 | `applies[]` | yes | `chr_` ids covered -- one lane; wardrobe bases non-overlapping per cast/chr |
 | `lane` | yes | `lane_` id of those applies |
-| `carried[]` | yes | `prop_` ids on person (may be empty) |
-| `first_shown` | cond | first source evidence coord; omit when cultural/factional with no page desc |
+| `carried[]` | yes | exact declared `prop_` ids on person (may be empty); never invent an ID for an undeclared source object |
+| `first_shown` | cond | first source coordinate **that explicitly describes this wardrobe** when `dress_source=stated`; omit for inferred dress and for cultural/factional dress with no source description. A coordinate showing the person but saying nothing about dress is not wardrobe evidence. |
 | `edges[]` | yes | `belongs_to` cast; `cites` culture/faction when used; `applies_over` each `applies[]` chr |
 
 ### `wardrobe` object
 
 | Slot | Contents |
 |------|----------|
-| `headware` / `top` / `bottoms` / `footware` | made garments (cut/material/fastening/wear) or concrete absence (*bare head*); never bare `none` |
+| `headware` / `top` / `bottoms` / `footware` | made garments (cut/material/fastening/wear) or a concrete, supported absence (*bare head*, *bare feet*). `top` and `bottoms` must name garments for a provider-ready wardrobe state. Source silence never means `bare`, `none`, or unclothed. If the source explicitly requires exposed upper/lower body, do not invent clothing; that appearance is unsupported by this provider-ready wardrobe contract and must surface as a blocking contract failure. |
 | `culture_id` | when dress is a `cul_` register |
 | `faction_id` | when dress is `fac_` attire |
 | `register` | everyday · working · formal · mourning |
@@ -54,6 +54,10 @@ Agent: `states_agent`.
 
 Every featured `(chr_, cast_)` in the working set must resolve to exactly one wardrobe-base `state_` on that lane. Condition overlays may overlap bases.
 
+### Missing wardrobe in the source
+
+For a source that only says a person lights a lantern at a worktable, one `wardrobe` state may cover every unchanged `chr_`. Use ordinary setting-consistent upper and lower garments and footwear, `dress_source: "inferred"`, and omit `first_shown`. Do not emit a new state for the lantern being lit or for changing room light: those are prop/lighting events, not changes to the person's appearance. Never emit `top: "bare"`, `bottoms: "bare"`, or `footware: "bare"` to fill an unspecified slot. `stated` requires clothing words in the cited source, not merely a nearby appearance.
+
 ## A worked answer — `states_agent`
 
 ```json
@@ -61,7 +65,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
   "nodes": [
     {
       "cid": "state_ren_harbourmaster_walked_the_sea_wall",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "cultural"},
+      "tags": {"dress_source": "cultural"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "in the rain after the squall",
@@ -90,7 +94,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
     },
     {
       "cid": "state_ren_harbourmaster_after_the_all_night_count",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "stated"},
+      "tags": {"dress_source": "stated"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "after the all-night count",
@@ -117,7 +121,6 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

@@ -28,8 +28,64 @@ class SpeechTagChunkingTests(unittest.TestCase):
     def test_short_line_produces_one_tag(self) -> None:
         self.assertEqual(chunk_spoken_text("We need to move."), ["We need to move."])
 
+    def test_a_long_line_breaks_at_a_clause_not_mid_phrase(self) -> None:
+        # Live 2026-09-01: a 35-word order chunked to "... until the beam is on
+        # the" / "reef.", and each chunk sat on its own chrono event.
+        text = (
+            "Ilyas, when I say turn, you turn the housing and you do not stop, "
+            "whatever you hear, whatever I say, you keep turning until the beam is on the reef."
+        )
+        chunks = chunk_spoken_text(text, max_words=MAX_SPEECH_TAG_WORDS)
+        self.assertEqual(
+            chunks,
+            [
+                "Ilyas, when I say turn, you turn the housing and you do not stop,",
+                "whatever you hear, whatever I say,",
+                "you keep turning until the beam is on the reef.",
+            ],
+        )
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk.split()), MAX_SPEECH_TAG_WORDS)
+
+    def test_a_clause_cut_never_leaves_a_fragment_shorter_than_a_breath(self) -> None:
+        # A comma right after the second word is not a place to pause a
+        # sixteen-word delivery; the cap wins.
+        text = "No, no " + " ".join(f"w{i}" for i in range(1, 15))
+        chunks = chunk_spoken_text(text, max_words=MAX_SPEECH_TAG_WORDS)
+        self.assertEqual(len(chunks[0].split()), 15)
+
 
 class SpeechTagAssemblyTests(unittest.TestCase):
+    def test_selected_rebuild_keeps_unrelated_paid_chunks_unchanged(self):
+        for cid in ('dlg_0001', 'dlg_0002'):
+            self.store.write_node(cid=cid, type='dlg', wave='2.5',
+                authored_by='dialogue_agent', run='paid',
+                fields={'line':'Wait here.', 'speaker':'cast_mara', 'mode':'quoted'})
+        assemble_speech_tags(self.store)
+        untouched = self.store.node('spk_dlg_0002_0001')
+        self.store.patch_field('dlg_0001', 'line', 'Come here.', author='agent:dialogue_agent', run='repair')
+        result = assemble_speech_tags(self.store, parent_ids=frozenset({'dlg_0001'}))
+        self.assertEqual(result['parents_processed'], 1)
+        self.assertEqual(self.store.node('spk_dlg_0001_0001').fields['text'], 'Come here.')
+        self.assertEqual(self.store.node('spk_dlg_0002_0001'), untouched)
+
+    def test_source_dependency_is_idempotent_and_reaches_scoped_chronology(self):
+        from storyatom.store.stale import mark_stale
+        self.store.write_node(cid='dlg_0001', type='dlg', wave='2.5',
+            authored_by='dialogue_agent', run='paid',
+            fields={'line':'Wait here.', 'speaker':'cast_mara', 'mode':'quoted'})
+        assemble_speech_tags(self.store)
+        assemble_speech_tags(self.store)
+        edges = self.store.edges_from('spk_dlg_0001_0001')
+        self.assertEqual([(e.to_cid, e.type) for e in edges], [('dlg_0001', 'cites')])
+        self.store.write_node(cid='chr_0001', type='chr', wave='3', scope='feature-length',
+            authored_by='chrono_agent', run='paid', fields={'dialogue':['spk_dlg_0001_0001']})
+        self.store.write_edge(from_cid='chr_0001', to_cid='spk_dlg_0001_0001',
+            type='delivers', authored_by='chrono_agent', run='paid')
+        marked = mark_stale(self.store, 'dlg_0001', scope=None, reason='Source changed', run='repair')
+        self.assertIn('spk_dlg_0001_0001', marked)
+        self.assertIn('chr_0001', marked)
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -31,6 +31,13 @@ from storyatom.graph.derive import (
     is_derived,
     materialise,
 )
+from storyatom.graph.chrono import (
+    AmbiguousChronoOrder,
+    TemporalFault,
+    coverage_matrix,
+    ordered_chrono_events,
+    temporal_grounding_problems,
+)
 from storyatom.graph.derive import pointers_for
 from storyatom.graph.navigate import (
     IN,
@@ -80,6 +87,8 @@ __all__ = [
     "BY_ID",
     "CONTAINER_PREFIXES",
     "DERIVED",
+    "AmbiguousChronoOrder",
+    "TemporalFault",
     "DUPLICATE_POSITION",
     "DUPLICATE_TITLE",
     "IN",
@@ -106,6 +115,7 @@ __all__ = [
     "around",
     "attachment",
     "child_prefixes",
+    "coverage_matrix",
     "declared_edges",
     "declared_ids",
     "derived_by",
@@ -115,9 +125,11 @@ __all__ = [
     "is_derived",
     "materialise",
     "naming",
+    "ordered_chrono_events",
     "ordering",
     "pointers_for",
     "review",
+    "temporal_grounding_problems",
     "scopes_with_containers",
     "spine",
     "tier_prefixes",

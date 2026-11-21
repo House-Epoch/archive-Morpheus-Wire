@@ -130,7 +130,7 @@ A between-setting the story actually crosses is its own `loc_`, with the wrap it
 
 COVERAGE MUST MINT
 
-This agent is one call and `has_more` is false. Coverage may not mention a story-used setting or a traversed stretch of ground unless that place is minted in the same emit. Spoken-only places that nobody travels may be named as spoken-only without a node.
+This agent returns one complete response. Coverage may not mention a story-used setting or a traversed stretch of ground unless that place is minted in the same emit. Spoken-only places that nobody travels may be named as spoken-only without a node.
 
 Do not focus only on major settings.
 

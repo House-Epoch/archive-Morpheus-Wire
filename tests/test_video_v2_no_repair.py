@@ -42,8 +42,8 @@ def test_wrong_acting_speaker_is_reported_but_not_replaced() -> None:
                 },
             )
             store.write_node(
-                cid=f"video_{frame_id}", type="video", wave="11",
-                authored_by="video_motion_agent", run="r",
+                cid=f"video_{frame_id}", type="video", wave="10",
+                authored_by="video_performance_agent", run="r",
                 fields={
                     "video_clip_plan_v2": {
                         "format": "storyatom.video_clip_plan.v2",

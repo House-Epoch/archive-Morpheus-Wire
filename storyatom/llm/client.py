@@ -34,11 +34,49 @@ from storyatom.config import MODEL_TIERS, Config
 PROVIDERS_REJECTING_IMAGES: frozenset[str] = frozenset({"deepseek"})
 
 # Chrono is the only agent that may leave the wave-spec tier: OpenAI Sol first,
-# then a recorded Grok 4.6 xhigh call if that API does not return an answer.
+# then a recorded Grok 4.6 call if that API does not return an answer.
 # Other agents still fail closed on their named provider.
+#
+# The fallback runs at xAI's documented production default, `high`. `xhigh`
+# could not finish a feature-length index inside the nine-minute window, but
+# `low` under-answers it: live 2026-09-04 (Morpheus Wire, "The Orchid and the
+# Florist", an 8,000-word source) Sol timed out at 540 s, grok-4.6 low spent
+# 378 reasoning tokens, wrote five `chr_` events for the whole story with
+# `has_more: true`, and left 100+ speech tags placed on no happening. The
+# outline shipped as a five-moment film. High is the level that reads the
+# whole source before it answers.
 CHRONO_OPENAI_EFFORT = "medium"
 CHRONO_FALLBACK_MODEL = "grok-4.6"
-CHRONO_FALLBACK_EFFORT = "xhigh"
+CHRONO_FALLBACK_EFFORT = "high"
+# Chrono authors the whole chronological index in one large reasoning call.
+# Three short transport attempts repeatedly discard legitimate provider work at
+# the 180-second boundary.  Give each provider lane one bounded, continuous
+# window instead; the OpenAI -> xAI tree still finishes inside the embedding
+# worker's 1,206-second subprocess lease.
+CHRONO_REQUEST_TIMEOUT_SECONDS = 540.0
+CHRONO_SINGLE_LANE_TIMEOUT_SECONDS = 1_100.0
+
+# The `openai-sol` wave-spec tier (today: expand_prompt_agent at effort high)
+# is the same shape of call as Chrono: one large reasoning answer that Sol
+# routinely takes longer than 180 seconds to produce. Live 2026-09-04 the tier
+# went through the default 3 x 180 s tree, discarded three legitimate
+# in-flight answers, and the whole outline job died as a bare ``TimeoutError``
+# with no second provider ever asked. Give the tier one continuous window and
+# the same recorded Grok lane Chrono has; the OpenAI -> xAI tree still ends
+# inside the embedding worker's 1,206-second subprocess lease
+# (540 + 3 x 180 + backoff < 1,100).
+SOL_REQUEST_TIMEOUT_SECONDS = 540.0
+SOL_FALLBACK_MODEL = CHRONO_FALLBACK_MODEL
+
+# Keep the transport's complete retry tree comfortably inside the embedding
+# pipeline's durable execution window. Chrono may traverse two sequential
+# provider lanes (OpenAI, then xAI), so a single request cannot be allowed to
+# consume most of the parent's checkpoint lease by itself.
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 180.0
+GLOBAL_VIEWER_TIMEOUT_SECONDS = 1800.0
+DEFAULT_RETRY_ATTEMPTS = 3
+MAX_SEQUENTIAL_PROVIDER_LANES = 2
+MAX_DEFAULT_TRANSPORT_TREE_SECONDS = 1_200.0
 
 
 @dataclass
@@ -105,7 +143,7 @@ class OpenAICompatClient:
         base_url: str,
         model: str,
         provider: str,
-        timeout: float = 600.0,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         # xAI: stable conversation id improves prompt-cache hit rate (x-grok-conv-id)
         conv_id: str | None = None,
         # xAI service tier request hint: standard | priority (batch is async API)
@@ -220,6 +258,12 @@ class OpenAICompatClient:
             "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.provider == "xai" and self.service_tier in {"standard", "priority"}:
+            # Persisting the configured lane on the client/usage record is not
+            # enough: xAI selects priority only when this request field is
+            # present.  Keep the transport and the later billing evidence in
+            # agreement.
+            body["service_tier"] = self.service_tier
         # DeepSeek: prefer non-thinking for structured JSON agents unless overridden
         if self.provider == "deepseek":
             body["thinking"] = {"type": "disabled"}
@@ -243,16 +287,20 @@ class OpenAICompatClient:
 
         url = f"{self.base_url}/chat/completions"
         client = self._http_client()
-        resp = await client.post(url, headers=headers, json=body)
-        if resp.status_code >= 400:
-            detail = (resp.text or "")[:800]
-            raise LlmError(
-                f"{self.provider} HTTP {resp.status_code}: {detail}",
-                status_code=resp.status_code,
-                provider=self.provider,
-                body=detail,
-            )
-        data = resp.json()
+        from storyatom.llm.submissions import current_submission, deliver
+        if current_submission() is not None:
+            data = await deliver(self, body, headers, url)
+        else:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code >= 400:
+                detail = (resp.text or "")[:800]
+                raise LlmError(
+                    f"{self.provider} HTTP {resp.status_code}: {detail}",
+                    status_code=resp.status_code,
+                    provider=self.provider,
+                    body=detail,
+                )
+            data = resp.json()
 
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -286,7 +334,7 @@ class OpenAICompatClient:
 class RetryPolicy:
     """Exponential backoff with a cap. Transport faults only — see `_is_retryable`."""
 
-    attempts: int = 4
+    attempts: int = DEFAULT_RETRY_ATTEMPTS
     base_delay: float = 1.0
     max_delay: float = 30.0
 
@@ -296,6 +344,25 @@ class RetryPolicy:
 
 
 DEFAULT_RETRY = RetryPolicy()
+
+
+def transport_tree_budget_seconds(
+    *,
+    timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    provider_lanes: int = 1,
+) -> float:
+    """Return the deterministic worst-case transport duration for a call tree."""
+    attempts = max(1, retry.attempts)
+    lanes = max(1, provider_lanes)
+    backoff = sum(retry.delay_for(attempt) for attempt in range(1, attempts))
+    return lanes * ((max(0.0, timeout) * attempts) + backoff)
+
+
+if transport_tree_budget_seconds(
+    provider_lanes=MAX_SEQUENTIAL_PROVIDER_LANES
+) > MAX_DEFAULT_TRANSPORT_TREE_SECONDS:
+    raise RuntimeError("default LLM transport tree exceeds its recovery budget")
 
 
 def _is_retryable(err: BaseException) -> bool:
@@ -315,7 +382,7 @@ def _is_retryable(err: BaseException) -> bool:
         return err.is_retryable_transport
     # httpx.TransportError covers timeouts, connection errors, protocol errors
     # and proxy errors — every failure where no HTTP response came back at all.
-    return isinstance(err, httpx.TransportError)
+    return isinstance(err, (httpx.TransportError, TimeoutError))
 
 
 async def chat_json_with_retry(
@@ -335,14 +402,25 @@ async def chat_json_with_retry(
     attempts = max(1, retry.attempts)
     for attempt in range(1, attempts + 1):
         try:
-            return await client.chat_json(
-                system,
-                user,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                images=images,
-                reasoning_effort=reasoning_effort,
+            # httpx's scalar timeout bounds individual socket operations. A
+            # peer that keeps making partial progress can therefore remain
+            # inside that transport indefinitely. The outer deadline makes an
+            # attempt a real wall-clock unit in the recovery tree.
+            deadline = float(
+                getattr(client, "timeout", DEFAULT_REQUEST_TIMEOUT_SECONDS)
             )
+            from storyatom.llm.submissions import current_submission, PERSISTENCE_MARGIN_SECONDS
+            if current_submission() is not None:
+                deadline += 2 * PERSISTENCE_MARGIN_SECONDS
+            async with asyncio.timeout(max(0.001, deadline)):
+                call_kwargs: dict[str, Any] = {
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "images": images,
+                }
+                if reasoning_effort is not None:
+                    call_kwargs["reasoning_effort"] = reasoning_effort
+                return await client.chat_json(system, user, **call_kwargs)
         except Exception as err:
             if attempt == attempts or not _is_retryable(err):
                 raise
@@ -352,28 +430,41 @@ async def chat_json_with_retry(
     raise LlmError("chat_json_with_retry exhausted its attempts without a result")
 
 
-def _stamp_fallback(result: LlmResult, *, reason: str) -> LlmResult:
+def _stamp_fallback(
+    result: LlmResult,
+    *,
+    reason: str,
+    model: str = CHRONO_FALLBACK_MODEL,
+    effort: str | None = CHRONO_FALLBACK_EFFORT,
+) -> LlmResult:
     raw = dict(result.usage_raw or {})
     raw["fallback_from"] = "openai"
     raw["fallback_reason"] = reason[:400]
-    raw["fallback_model"] = CHRONO_FALLBACK_MODEL
-    raw["fallback_effort"] = CHRONO_FALLBACK_EFFORT
+    raw["fallback_model"] = model
+    raw["fallback_effort"] = effort
     return replace(result, usage_raw=raw)
 
 
-async def chat_json_chrono(
+async def _openai_lane_with_xai_fallback(
     pool: "ClientPool",
     system: str,
     user: str,
     *,
-    temperature: float = 0.65,
-    max_tokens: int | None = None,
-    images: list[tuple[Path, str]] | None = None,
-    retry: RetryPolicy = DEFAULT_RETRY,
+    lane: str,
+    openai_effort: str | None,
+    openai_timeout: float,
+    openai_retry: RetryPolicy,
+    fallback_model: str,
+    fallback_effort: str | None,
+    fallback_timeout: float,
+    fallback_retry: RetryPolicy,
+    temperature: float,
+    max_tokens: int | None,
+    images: list[tuple[Path, str]] | None,
 ) -> LlmResult:
-    """Chrono: OpenAI Sol medium, then Grok 4.6 xhigh if that API fails.
+    """OpenAI first, then a recorded xAI call if that *call* did not succeed.
 
-    Fallback is for a failed *call* — missing key, HTTP error, transport, or
+    Fallback is for a failed call — missing key, HTTP error, transport, or
     payment/quota refusal (402 Payment Required, insufficient balance, OpenAI
     `insufficient_quota`) — not for a well-formed answer the author later
     dislikes. A successful OpenAI parse lives; a 400/401/402/403-billing/429
@@ -390,6 +481,7 @@ async def chat_json_chrono(
             api_key=openai_key,
             base_url=getattr(cfg, "openai_base_url", "https://api.openai.com/v1"),
             max_output_tokens=int(getattr(cfg, "openai_max_output_tokens", 128_000)),
+            timeout=openai_timeout,
         )
         try:
             return await chat_json_with_retry(
@@ -399,28 +491,39 @@ async def chat_json_chrono(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 images=images,
-                reasoning_effort=CHRONO_OPENAI_EFFORT,
-                retry=retry,
+                reasoning_effort=openai_effort,
+                retry=openai_retry,
             )
-        except (LlmError, httpx.TransportError) as err:
-            fallback_reason = str(err)
+        # ``chat_json_with_retry`` wraps every attempt in ``asyncio.timeout``.
+        # When that wall-clock deadline wins it raises the built-in
+        # ``TimeoutError`` rather than an httpx timeout.  Treat it exactly like
+        # the socket-level transport failures above so the lane traverses its
+        # declared provider tree instead of aborting the wave before xAI.
+        except (LlmError, httpx.TransportError, TimeoutError) as err:
+            fallback_reason = str(err) or type(err).__name__
     else:
         fallback_reason = "OPENAI_API is not set"
 
     if not (cfg.xai_api_key or "").strip():
         raise LlmError(
-            "chrono_agent OpenAI call was not successful "
+            f"{lane} OpenAI call was not successful "
             f"({fallback_reason}) and XAI_API_KEY is not set, so the "
-            f"{CHRONO_FALLBACK_MODEL} {CHRONO_FALLBACK_EFFORT} fallback "
+            f"{fallback_model} {fallback_effort} fallback "
             "cannot run.",
             provider="xai",
         )
     fallback = pool.explicit_client(
         provider="xai",
-        model=CHRONO_FALLBACK_MODEL,
+        model=fallback_model,
         api_key=cfg.xai_api_key,
         base_url=cfg.xai_base_url,
         max_output_tokens=cfg.xai_max_output_tokens,
+        # These lanes use an explicit provider client rather than the ordinary
+        # tier resolver.  Carry the configured service lane across that seam;
+        # otherwise STORYATOM_XAI_SERVICE_TIER=priority affects every xAI
+        # agent except the long-running calls that need it most.
+        service_tier=getattr(cfg, "xai_service_tier", "standard"),
+        timeout=fallback_timeout,
     )
     result = await chat_json_with_retry(
         fallback,
@@ -429,10 +532,110 @@ async def chat_json_chrono(
         temperature=temperature,
         max_tokens=max_tokens,
         images=images,
-        reasoning_effort=CHRONO_FALLBACK_EFFORT,
-        retry=retry,
+        reasoning_effort=fallback_effort,
+        retry=fallback_retry,
     )
-    return _stamp_fallback(result, reason=fallback_reason)
+    return _stamp_fallback(
+        result, reason=fallback_reason, model=fallback_model, effort=fallback_effort
+    )
+
+
+async def chat_json_chrono(
+    pool: "ClientPool",
+    system: str,
+    user: str,
+    *,
+    temperature: float = 0.65,
+    max_tokens: int | None = None,
+    images: list[tuple[Path, str]] | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+) -> LlmResult:
+    """Chrono: OpenAI Sol medium, then Grok 4.6 high if that API fails."""
+    cfg = pool.config
+    chrono_retry = replace(retry, attempts=1)
+    openai_key = (getattr(cfg, "openai_api", None) or "").strip()
+    # When OpenAI is unavailable there is only one provider lane. Give that
+    # lane nearly the whole embedding lease instead of preserving time for a
+    # fallback that cannot run. xAI documents high as the default production
+    # reasoning level; xhigh is explicitly its maximum-latency mode and proved
+    # unable to finish this feature-length index inside a nine-minute window.
+    lane_timeout = (
+        CHRONO_REQUEST_TIMEOUT_SECONDS
+        if openai_key
+        else CHRONO_SINGLE_LANE_TIMEOUT_SECONDS
+    )
+    return await _openai_lane_with_xai_fallback(
+        pool,
+        system,
+        user,
+        lane="chrono_agent",
+        openai_effort=CHRONO_OPENAI_EFFORT,
+        openai_timeout=CHRONO_REQUEST_TIMEOUT_SECONDS,
+        openai_retry=chrono_retry,
+        fallback_model=CHRONO_FALLBACK_MODEL,
+        fallback_effort=CHRONO_FALLBACK_EFFORT,
+        fallback_timeout=lane_timeout,
+        fallback_retry=chrono_retry,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        images=images,
+    )
+
+
+def sol_request_timeout_seconds(config: Any) -> float:
+    """The per-attempt deadline for the `openai-sol` tier, from config.
+
+    Falls back to the module default when the config predates the field or
+    carries a non-positive value, so a stale or hand-built Config can never
+    reintroduce the 180-second cut.
+    """
+    try:
+        value = float(getattr(config, "openai_request_timeout", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        value = 0.0
+    return value if value > 0 else SOL_REQUEST_TIMEOUT_SECONDS
+
+
+async def chat_json_sol_tier(
+    pool: "ClientPool",
+    system: str,
+    user: str,
+    *,
+    reasoning_effort: str | None,
+    temperature: float = 0.65,
+    max_tokens: int | None = None,
+    images: list[tuple[Path, str]] | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    lane: str = "openai-sol",
+) -> LlmResult:
+    """The `openai-sol` tier: one continuous Sol attempt, then a recorded Grok call.
+
+    Sol keeps the wave spec's reasoning effort; the xAI lane runs the same
+    effort on ``SOL_FALLBACK_MODEL`` under the ordinary transport retry so a
+    transient socket fault on the second provider does not end the wave.
+    """
+    openai_key = (getattr(pool.config, "openai_api", None) or "").strip()
+    fallback_timeout = (
+        DEFAULT_REQUEST_TIMEOUT_SECONDS
+        if openai_key
+        else CHRONO_SINGLE_LANE_TIMEOUT_SECONDS
+    )
+    return await _openai_lane_with_xai_fallback(
+        pool,
+        system,
+        user,
+        lane=lane,
+        openai_effort=reasoning_effort,
+        openai_timeout=sol_request_timeout_seconds(pool.config),
+        openai_retry=replace(retry, attempts=1),
+        fallback_model=SOL_FALLBACK_MODEL,
+        fallback_effort=reasoning_effort,
+        fallback_timeout=fallback_timeout,
+        fallback_retry=retry,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        images=images,
+    )
 
 
 class ClientPool:
@@ -491,9 +694,10 @@ class ClientPool:
         base_url: str,
         max_output_tokens: int,
         service_tier: str | None = None,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> OpenAICompatClient:
         """A client for a concrete provider+model, outside the wave-spec tier map."""
-        cache_key = f"{provider}:{model}"
+        cache_key = f"{provider}:{model}:{float(timeout):g}"
         cached = self._clients.get(cache_key)
         if cached is not None:
             return cached
@@ -505,9 +709,18 @@ class ClientPool:
             conv_id=self.conv_id,
             service_tier=service_tier,
             max_output_tokens=max_output_tokens,
+            timeout=timeout,
         )
         self._clients[cache_key] = client
         return client
+
+    def for_agent(self, spec) -> OpenAICompatClient:
+        client = self.for_model(spec.model)
+        if spec.name != 'viewer_agent':
+            return client
+        return self.explicit_client(provider=client.provider, model=client.model,
+            api_key=client.api_key, base_url=client.base_url, max_output_tokens=client.max_output_tokens,
+            service_tier=client.service_tier, timeout=GLOBAL_VIEWER_TIMEOUT_SECONDS)
 
     def for_model(self, model: str) -> OpenAICompatClient:
         cached = self._clients.get(model)
@@ -541,6 +754,14 @@ class ClientPool:
             conv_id=self.conv_id,
             service_tier=settings.service_tier,
             max_output_tokens=settings.max_output_tokens,
+            # The Sol tier is bounded by its own continuous window even when a
+            # caller reaches the tier client directly instead of through
+            # `chat_json_sol_tier`; every other tier keeps the default.
+            timeout=(
+                sol_request_timeout_seconds(self.config)
+                if settings.provider == "openai"
+                else DEFAULT_REQUEST_TIMEOUT_SECONDS
+            ),
         )
         self._clients[model] = client
         return client

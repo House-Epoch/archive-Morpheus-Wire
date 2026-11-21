@@ -146,6 +146,9 @@ class ScriptedPool:
         self.retry = RetryPolicy(attempts=2, base_delay=0.0, max_delay=0.0)
         self.tiers: list[str] = []
 
+    def for_agent(self, spec):
+        return self.for_model(spec.model)
+
     def for_model(self, model: str) -> ScriptedClient:
         self.tiers.append(model)
         return self.client
@@ -402,9 +405,24 @@ class Script:
         }])
 
     def viewer_agent(self, target):
-        return envelope([{
-            "cid": "vw_0001", "knows": "the door is real before either of them says so",
-        }])
+        from storyatom.waves.spec import viewer_assigned_cids
+
+        assigned = viewer_assigned_cids(["chr_0001", "chr_0002", "chr_0003"], target)
+        holds: list[str] = []
+        nodes = []
+        for cid in assigned:
+            holds = [*holds, f"the audience has {cid}"]
+            nodes.append({
+                "cid": "vw_" + cid.removeprefix("chr_"),
+                "chr_id": cid,
+                "holds": list(holds),
+                "disclosed": [],
+                "withheld": [],
+                "asymmetry": [],
+                "tension": "waiting",
+                "delivery": "restatement",
+            })
+        return envelope(nodes)
 
     def movement_action_agent(self, target):
         return envelope([{

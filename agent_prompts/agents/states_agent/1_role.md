@@ -41,7 +41,7 @@ If yes, it is probably Cast/Age truth. If the event, occasion, or recent action 
 
 Every wardrobe base should be concrete enough to generate consistently: garment type, cut, material, fastening, wear, and meaningful styling. Use source-stated clothing first; otherwise draw faithfully from culture/faction/world design when the story requires a dressed appearance.
 
-Do not leave a visible featured person without a wardrobe base just because the source never described clothing. Under BALANCED/CREATIVE, infer a world-consistent base from occasion and established design truth. That is continuity authorship, not a generic fallback.
+Source silence about clothing is **unknown clothing, not absence of clothing**. Never turn an unmentioned top, bottoms, or footwear into `bare`, `none`, `naked`, or an undressed person. Do not mark invented clothing or absence as `stated` merely because the character appears in a source row. Use a cited culture/faction register when available. Otherwise author one minimal, ordinary, clothed outfit appropriate to the established setting and occasion and mark it `inferred`; this is the renderer's explicit adaptation choice, not a source fact. Reuse that wardrobe base through unchanged appearances. A source-stated removal or exposed body must be explicit in the source and is not inferred from an action, location, lighting, or the absence of a wardrobe description.
 
 Do not invent a lookbook. Distinct states exist because the story visibly changes the appearance, not because several outfits would be attractive.
 

@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://storyatom.local/schemas/pages.schema.json",
   "title": "Story Atom page_agent output",
-  "description": "Canonical page_agent output uses nodes[] with cid plus has_more. A deprecated pages[]/id compatibility shape remains optional for older readers only. Tiling is authored Page truth and is never reconstructed from panel count.",
+  "description": "Canonical page_agent output uses nodes[] with cid. A deprecated pages[]/id compatibility shape remains optional for older readers only. Tiling is authored Page truth and is never reconstructed from panel count.",
   "type": "object",
-  "required": ["nodes", "has_more"],
+  "required": ["nodes"],
   "properties": {
     "nodes": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["cid", "number", "tiling", "panel_budget"],
+        "required": ["cid", "number", "recto_verso", "tiling", "panel_budget", "spread"],
         "properties": {
           "cid": {"type": "string", "pattern": "^page_"},
           "number": {"type": "integer", "minimum": 1},
@@ -50,7 +50,6 @@
         }
       }
     },
-    "edges": {"type": "array"},
-    "has_more": {"type": "boolean"}
+    "edges": {"type": "array"}
   }
 }

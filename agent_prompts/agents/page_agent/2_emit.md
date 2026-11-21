@@ -23,17 +23,40 @@ Agent: `page_agent`.
 | `events[]` | yes | `chr_` ids on this page, reading order |
 | `turn_hook` | yes | what the final panel withholds |
 | `turn_payoff` | yes | what the next page opens on |
-| `tiling` | yes | one of the ten template names (name only) |
-| `panel_budget` | yes | exact panel count the tiling supplies (<=7) |
+| `tiling` | yes | exactly one canonical template name from the table below |
+| `panel_budget` | yes | the integer panel count paired with that exact template name |
 | `balloon_budget` | yes | always integer `200` |
 | `lettering_chars` | yes | sum of claimed line/text lengths; must be <= 200 |
 | `dialogue[]` | yes | `spk_` / `dlgx_` ids claimed with the bagged `chr_` |
 | `movements[]` | yes | `mov_` ids on this page |
 | `disclosure` | yes | `vw_` reference |
 | `spread` | yes | boolean -- half of a double-page spread |
-| `edges[]` | no | `cites` to bagged `chr_` with evidence/span |
+| `edges[]` | no | `cites` to bagged `chr_` with evidence and `span: [first_row, last_row]`; both span entries are JSON integers from the current source grid |
+
+The complete `tiling` vocabulary is closed. Copy the name exactly; never
+invent a synonym such as `six_panel` or infer the name from the panel count.
+
+| `tiling` | `panel_budget` |
+|---|---:|
+| `spread` | 1 |
+| `splash` | 1 |
+| `two_stack` | 2 |
+| `three_tier` | 3 |
+| `feature_pair` | 3 |
+| `four_grid` | 4 |
+| `feature_row` | 4 |
+| `five_beat` | 5 |
+| `six_grid` | 6 |
+| `seven_beat` | 7 |
 
 `dialogue[]` is the effective lettering set. If `dlgx_.rewords` names a source `spk_`, include only the `dlgx_`.
+The source is provenance: never claim or count both as separate balloons.
+
+For a source-backed `cites` edge, copy the row numbers from the supplied grid
+as integers: `"span": [1, 2]`. The grid prints labels such as `r0001` so a
+reader can locate the words, but those labels are not the JSON type of either
+span entry. Do not put row-label strings in an array, cite rows outside the
+current grid, or add a span to a journey that has no source location.
 
 ## A worked answer — `page_agent`
 
@@ -41,14 +64,7 @@ Agent: `page_agent`.
 {
   "nodes": [
     {
-      "cid": "page_0021",
-      "tags": {
-        "wave": "4",
-        "kind": "compose",
-        "scope": "comic",
-        "authored_by": "page_agent"
-      },
-      "number": 21,
+      "cid": "page_0021", "number": 21,
       "recto_verso": "recto",
       "events": ["chr_0031", "chr_0032"],
       "turn_hook": "Sett's face turned away; the door already open; his answer not on the page.",
@@ -67,7 +83,6 @@ Agent: `page_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

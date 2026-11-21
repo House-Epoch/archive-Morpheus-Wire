@@ -10,7 +10,7 @@
 | 5 | wave-3 — `lane_` + canonical `chr_` timing, faction attire, and other registries |
 | 7 | this role prompt |
 | 8 | the output mandate |
-| 9 | your slice — featured cast this call covers |
+| 9 | the complete featured cast and their authored event/age bindings |
 | 10 | the ask |
 
 Your task is to make transient appearance truth complete enough that any later visual subdivision can ask, “What does this person look like at this exact canonical moment?” and receive one unambiguous answer.
@@ -18,6 +18,8 @@ Your task is to make transient appearance truth complete enough that any later v
 `chr_` is the timing spine. Author wardrobe bases and visible surface conditions against exact `chr_` coverage in story order within the correct lane. A state may cover many `chr_`, but for a given cast member and lane there must never be a gap in visible wardrobe coverage across appearances and never be two competing wardrobe bases for the same `chr_`.
 
 Track permanent identity separately from transient appearance. Cast/age owns the body. You own clothing, dressed hair, carried-on-body wear, wetness, dirt, blood, damage, bandaging, and other visible conditions caused by circumstance. Culture and faction context may supply appropriate dress when the story clearly requires an occasion-specific appearance; source-stated appearance outranks those defaults.
+
+Check the source sentence before calling dress `stated`. If it describes only the person's action, a prop, or the room's light, it says nothing about dress. Carry one unchanged wardrobe base across those moments. When no source, culture, or faction attire exists, choose the least distinctive practical clothed outfit for the established setting and mark it `inferred`. Do not convert unknown dress into exposed skin or create a new wardrobe state for an unchanged outfit.
 
 ## Think in frame-resolvable truth
 
@@ -46,6 +48,8 @@ Before returning, reason through every featured cast member across the scoped `c
 - state ranges follow the correct lane and story order;
 - no two wardrobe bases compete for the same `(chr_, cast_)` appearance;
 - no appearance silently falls back to generic/default clothing;
+- every `stated` wardrobe has actual clothing or explicit absence in its cited source, and every inferred wardrobe is marked `inferred`;
+- `top` and `bottoms` name worn garments for provider-ready appearance; missing source dress has never become `bare`;
 - every within-`chr_` visible transition has enough trigger precision for Beat to assign pre/post visual events correctly;
 - cast ids, age ids, state ids, and `chr_` ids are exact authored identities rather than reconstructed guesses.
 

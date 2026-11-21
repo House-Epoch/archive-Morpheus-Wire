@@ -36,7 +36,7 @@ Agent: `location_agent`.
 | `account_of` | no | `{expression, first_seen}` for places only in someone's telling -- never a `cast_` id |
 | `object_of` | no | named movable object + coordinate when place is its interior -- never a `prop_` id |
 | `variants[]` | no | permanent base-state changes with non-overlapping `span` |
-| `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` |
+| `edges[]` | yes* | **mandatory on every `subloc_`:** exactly one `belongs_to` -> parent `loc_` or `subloc_` |
 
 \*Wraps are mandatory when scale/flags require them: settlement/building exteriors use `orbital`; room / open ground use `radial`; entered building with no minted rooms uses both; vehicles use both. Never compass north. Never emit JSON `null`.
 
@@ -44,7 +44,7 @@ Agent: `location_agent`.
 
 | Key | Req | Contents |
 |------|-----|----------|
-| `coverage` | this call | one statement of the sweep. Every story-used setting and every traversed between-setting named here **must** be a minted `loc_` / `subloc_` in this same emit (`has_more: false`). Spoken-only never-traveled places may be named as spoken-only without minting. No deferred "follow-on" place. |
+| `coverage` | this call | one statement of the sweep. Every story-used setting and every traversed between-setting named here **must** be a minted `loc_` / `subloc_` in this same emit. Spoken-only never-traveled places may be named as spoken-only without minting. No deferred "follow-on" place. |
 
 ## A worked answer — `location_agent`
 
@@ -52,14 +52,7 @@ Agent: `location_agent`.
 {
   "nodes": [
     {
-      "cid": "loc_harbour",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "location_agent"
-      },
-      "name": "the harbour",
+      "cid": "loc_harbour", "name": "the harbour",
       "aliases": [
         {"expression": "the harbour", "first_seen": "r0006"},
         {"expression": "the quay", "first_seen": "r0011"}
@@ -83,14 +76,7 @@ Agent: `location_agent`.
       "variants": []
     },
     {
-      "cid": "subloc_harbour_countinghouse",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "location_agent"
-      },
-      "name": "the counting house",
+      "cid": "subloc_harbour_countinghouse", "name": "the counting house",
       "aliases": [
         {"expression": "the counting house", "first_seen": "r0413"},
         {"expression": "the office", "first_seen": "r0421"}
@@ -115,14 +101,7 @@ Agent: `location_agent`.
       "edges": [{"to": "loc_harbour", "type": "belongs_to"}]
     },
     {
-      "cid": "loc_harbour_coast_road",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "location_agent"
-      },
-      "name": "the coast road",
+      "cid": "loc_harbour_coast_road", "name": "the coast road",
       "aliases": [
         {"expression": "the coast road", "first_seen": "r0024"},
         {"expression": "the road to the headland", "first_seen": "r0024"}
@@ -146,14 +125,7 @@ Agent: `location_agent`.
       "variants": []
     },
     {
-      "cid": "loc_tavern",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "location_agent"
-      },
-      "name": "the quay tavern",
+      "cid": "loc_tavern", "name": "the quay tavern",
       "aliases": [
         {"expression": "the tavern", "first_seen": "r0018"},
         {"expression": "the quay tavern", "first_seen": "r0018"}
@@ -187,7 +159,6 @@ Agent: `location_agent`.
     }
   ],
   "edges": [],
-  "has_more": false,
   "coverage": "Swept full source and minted: loc_harbour + subloc_harbour_countinghouse; loc_harbour_coast_road as the traversed ground between quay and headland; loc_tavern as one entered building with both wraps and no rooms. Spoken-only upriver town never traveled, not minted."
 }
 ```
