@@ -1,0 +1,11 @@
+{
+  "name": "prometheus-director",
+  "command": "python",
+  "args": [
+    "C:/Users/Nikoles/Documents/Prompt God/mcp_servers/prometheus_director/server.py"
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": "${ANTHROPIC_API_KEY}"
+  }
+}
+

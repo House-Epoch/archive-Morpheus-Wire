@@ -1,0 +1,8168 @@
+{
+  "confirmed": [
+    {
+      "name": "Is",
+      "mentionCount": 6,
+      "type": "character",
+      "confidence": 0.95,
+      "reasoning": "Has dialogue (3) + action verbs (2)",
+      "scores": {
+        "dialogue": 3,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": -1,
+        "total": 2
+      }
+    },
+    {
+      "name": "Wayne Industries",
+      "mentionCount": 6,
+      "type": "faction",
+      "confidence": 0.9,
+      "reasoning": "Name contains organization keyword",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "League of Shadows",
+      "mentionCount": 4,
+      "type": "faction",
+      "confidence": 0.9,
+      "reasoning": "Name contains organization keyword",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "Wayne Tower",
+      "mentionCount": 8,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (4), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 4,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": 4
+      }
+    },
+    {
+      "name": "The Homeless Man",
+      "mentionCount": 4,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (4), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 4,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Mandarin",
+      "mentionCount": 4,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (4), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 4,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 2
+      }
+    },
+    {
+      "name": "Jessica",
+      "mentionCount": 4,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "Scarecrow",
+      "mentionCount": 4,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "Applied Sciences",
+      "mentionCount": 3,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 3
+      }
+    },
+    {
+      "name": "The Driver",
+      "mentionCount": 3,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (4), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 4,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 4
+      }
+    },
+    {
+      "name": "Wayne Manor",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Name contains location keyword",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "Urdu",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "The Ninjas",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "The Ninja",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Wayne Station",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Name contains location keyword",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": 0
+      }
+    },
+    {
+      "name": "Cut",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.85,
+      "reasoning": "Has significant dialogue presence",
+      "scores": {
+        "dialogue": 3,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": -1,
+        "total": -1
+      }
+    },
+    {
+      "name": "Rachel\nand Gordon",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 3,
+        "formatting": 2,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "The Cop",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 3
+      }
+    },
+    {
+      "name": "The Train",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.85,
+      "reasoning": "Frequently preceded by prepositions (3), no dialogue",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 3,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "Bruce",
+      "mentionCount": 130,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Al Ghul",
+      "mentionCount": 29,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Thomas",
+      "mentionCount": 26,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Looks",
+      "mentionCount": 20,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Ninja",
+      "mentionCount": 18,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Batmobile",
+      "mentionCount": 17,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Turns",
+      "mentionCount": 10,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Judge Phelan",
+      "mentionCount": 10,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Has title prefix indicating a person",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "Master Wayne",
+      "mentionCount": 8,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Has title prefix indicating a person",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "Cops",
+      "mentionCount": 7,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Cop Cars",
+      "mentionCount": 7,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Bruce Wayne",
+      "mentionCount": 6,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Master Bruce",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Has title prefix indicating a person",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -2
+      }
+    },
+    {
+      "name": "Tell",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Someone",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Look",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Homeless Man",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Blondes",
+      "mentionCount": 5,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Opens",
+      "mentionCount": 4,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Nods",
+      "mentionCount": 4,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Tears",
+      "mentionCount": 3,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Staring",
+      "mentionCount": 3,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Gets",
+      "mentionCount": 3,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Open",
+      "mentionCount": 3,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Father",
+      "mentionCount": 3,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Knocks",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Picks",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Good",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Young",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Night",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": 1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Guess",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Commissioner Loeb",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Has title prefix indicating a person",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -1
+      }
+    },
+    {
+      "name": "Rain",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Councilor",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    },
+    {
+      "name": "Didn",
+      "mentionCount": 2,
+      "type": "character",
+      "confidence": 0.8,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    }
+  ],
+  "ambiguous": [
+    {
+      "name": "Batman",
+      "mentionCount": 158,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Rachel",
+      "mentionCount": 151,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Ducard",
+      "mentionCount": 89,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Alfred",
+      "mentionCount": 87,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Falcone",
+      "mentionCount": 60,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Gotham",
+      "mentionCount": 37,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Earle",
+      "mentionCount": 35,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Flass",
+      "mentionCount": 34,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "The Batmobile",
+      "mentionCount": 29,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Chill",
+      "mentionCount": 19,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "The Man",
+      "mentionCount": 11,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Come",
+      "mentionCount": 8,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Martha",
+      "mentionCount": 7,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "The Thugs",
+      "mentionCount": 7,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Finch",
+      "mentionCount": 6,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Close",
+      "mentionCount": 5,
+      "type": "uncertain",
+      "confidence": 0.4,
+      "reasoning": "Mixed signals (total score: 3)",
+      "scores": {
+        "dialogue": 1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 3
+      }
+    },
+    {
+      "name": "Take",
+      "mentionCount": 4,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Arkham",
+      "mentionCount": 4,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "Have",
+      "mentionCount": 3,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Face",
+      "mentionCount": 3,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Make",
+      "mentionCount": 3,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Keep",
+      "mentionCount": 3,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Dust",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Drink",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Strong",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Everything",
+      "mentionCount": 2,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Great",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": -1,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -2
+      }
+    },
+    {
+      "name": "Street Person",
+      "mentionCount": 2,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": -1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 2,
+        "total": -1
+      }
+    },
+    {
+      "name": "Singapore",
+      "mentionCount": 2,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "People",
+      "mentionCount": 2,
+      "type": "uncertain",
+      "confidence": 0.4,
+      "reasoning": "Mixed signals (total score: 2)",
+      "scores": {
+        "dialogue": -1,
+        "verb": 3,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 2
+      }
+    },
+    {
+      "name": "Trust",
+      "mentionCount": 2,
+      "type": "uncertain",
+      "confidence": 0.3,
+      "reasoning": "Insufficient signals for confident classification",
+      "scores": {
+        "dialogue": -1,
+        "verb": 2,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": 1
+      }
+    },
+    {
+      "name": "Rest",
+      "mentionCount": 2,
+      "type": "location",
+      "confidence": 0.6,
+      "reasoning": "Some preposition signals, no character signals",
+      "scores": {
+        "dialogue": -1,
+        "verb": 0,
+        "preposition": 1,
+        "formatting": -1,
+        "connection": -2,
+        "structure": 0,
+        "total": -1
+      }
+    }
+  ],
+  "noise": [
+    {
+      "name": "Young Bruce",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Second Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Man",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Cop",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Jumpy Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "The First Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Driver",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Third Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Old Man",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "The\nEnormous Man",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Child",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "The Old Man",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "The Second Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "First Thug",
+      "reasoning": "Generic descriptor or stage direction label"
+    },
+    {
+      "name": "Wayne",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Gordon",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Crane",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Ninjas",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Narrows",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Phelan",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Nothing",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Pulls",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Loeb",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Thinking",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Bats",
+      "reasoning": "Negative signals — likely noise (total: -2)"
+    },
+    {
+      "name": "Thugs",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Cops",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Will",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Leans",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Smiles",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Bouncer",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Tables",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Chopper",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Emitter",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Hands",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Wayne and Ducard",
+      "reasoning": "Negative signals — likely noise (total: -6)"
+    },
+    {
+      "name": "Starts",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Takes",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The\nBusinessman",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Businessman",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Boss",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Draws",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Assistant",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Sorry",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Moving",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Precisely",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "The Tumbler",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Judge",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Maybe",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Happy Birthday",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Backup",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Inmates",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Stay",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Guests",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Technician",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Sunlight",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Light",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "English",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "European",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Wait",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Holds",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Death",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Mefistofle",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Theatricality",
+      "reasoning": "Negative signals — likely noise (total: -2)"
+    },
+    {
+      "name": "Eyes",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Wayne",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Considering",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Gently",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Watching",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Stares",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Everyone",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Officer",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Puts",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Motions",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "As Gotham",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Something",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "The Rolls",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Dumbstruck",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Miss Dodson",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Shall",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Sure",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Yeah",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Leverage",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Rachel Dodson",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Ladies",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Base",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Nope",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Damn",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Approaches",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Nice",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Thanks",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "The Prison Official",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Bugati",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Gestures",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Dock Employee",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Sergeant",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Lehmann",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Stops",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Shrugs",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Shadow",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Asylum",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Breath",
+      "reasoning": "Negative signals — likely noise (total: -2)"
+    },
+    {
+      "name": "Hits",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Cloak",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Lucius Fox",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Standing",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Swat",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Technician",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    },
+    {
+      "name": "Rioters",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Lunatics",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Points",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    }
+  ],
+  "partials": [
+    {
+      "name": "Ra",
+      "reasoning": "Very short name (2 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Fox",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Mr",
+      "reasoning": "Very short name (2 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Yes",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Are",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Don",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Dad",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Get",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Can",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Sir",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "God",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Dr",
+      "reasoning": "Very short name (2 chars), no connections, no dialogue — likely fragment"
+    },
+    {
+      "name": "Hey",
+      "reasoning": "Very short name (3 chars), no connections, no dialogue — likely fragment"
+    }
+  ],
+  "confirmedAliases": [
+    {
+      "canonical": "Rachel",
+      "aliases": [
+        "Rachel\nand Gordon"
+      ],
+      "confidence": 0.7,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: rachel"
+        }
+      ]
+    },
+    {
+      "canonical": "Bruce",
+      "aliases": [
+        "Bruce Wayne",
+        "Master Bruce"
+      ],
+      "confidence": 0.79,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: bruce"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 2.9% of sentences"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: bruce"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 2.1% of sentences"
+        }
+      ]
+    },
+    {
+      "canonical": "Ninja",
+      "aliases": [
+        "The Ninja"
+      ],
+      "confidence": 0.7,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: ninja"
+        }
+      ]
+    },
+    {
+      "canonical": "The Man",
+      "aliases": [
+        "Homeless Man",
+        "The Homeless Man"
+      ],
+      "confidence": 0.79,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: man"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 0.0% of sentences"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.7,
+          "detail": "Shared components: man"
+        }
+      ]
+    }
+  ],
+  "aliasCandidates": [
+    {
+      "canonical": "The Batmobile",
+      "aliases": [
+        "Batmobile"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"Batmobile\" is a fragment of \"The Batmobile\""
+        }
+      ]
+    },
+    {
+      "canonical": "Looks",
+      "aliases": [
+        "Look"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"Look\" is a fragment of \"Looks\""
+        }
+      ]
+    },
+    {
+      "canonical": "Wayne Tower",
+      "aliases": [
+        "Master Wayne",
+        "Wayne Industries",
+        "Wayne Manor",
+        "Wayne Station"
+      ],
+      "confidence": 0.54,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 0.0% of sentences"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 0.0% of sentences"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        }
+      ]
+    },
+    {
+      "canonical": "Master Wayne",
+      "aliases": [
+        "Wayne Industries",
+        "Wayne Manor",
+        "Wayne Station"
+      ],
+      "confidence": 0.54,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "never-copresent",
+          "strength": 0.4,
+          "detail": "Co-present in only 0.0% of sentences"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        }
+      ]
+    },
+    {
+      "canonical": "Cop Cars",
+      "aliases": [
+        "The Cop"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"The Cop\" is a fragment of \"Cop Cars\""
+        }
+      ]
+    },
+    {
+      "canonical": "Wayne Industries",
+      "aliases": [
+        "Wayne Manor",
+        "Wayne Station",
+        "Dust"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        },
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"Dust\" is a fragment of \"Wayne Industries\""
+        }
+      ]
+    },
+    {
+      "canonical": "Opens",
+      "aliases": [
+        "Open"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"Open\" is a fragment of \"Opens\""
+        }
+      ]
+    },
+    {
+      "canonical": "Wayne Manor",
+      "aliases": [
+        "Wayne Station"
+      ],
+      "confidence": 0.35,
+      "signals": [
+        {
+          "type": "name-component",
+          "strength": 0.35,
+          "detail": "Shared components: wayne"
+        }
+      ]
+    },
+    {
+      "canonical": "The Train",
+      "aliases": [
+        "Rain"
+      ],
+      "confidence": 0.6,
+      "signals": [
+        {
+          "type": "fragment",
+          "strength": 0.6,
+          "detail": "\"Rain\" is a fragment of \"The Train\""
+        }
+      ]
+    }
+  ],
+  "scenes": {
+    "method": "markers",
+    "stats": {
+      "totalScenes": 324,
+      "avgEntitiesPerScene": 12.9,
+      "avgSceneLength": 495
+    },
+    "scenes": [
+      {
+        "index": 0,
+        "title": "EXT. GARDENS, WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 882,
+        "endOffset": 1646,
+        "entityCount": 22,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Mr",
+          "Are",
+          "Is",
+          "Master Bruce",
+          "Man"
+        ]
+      },
+      {
+        "index": 1,
+        "title": "EXT. DISUSED KITCHEN GARDEN, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 1646,
+        "endOffset": 1934,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Is",
+          "Can",
+          "Man",
+          "Wayne Manor",
+          "Young"
+        ]
+      },
+      {
+        "index": 2,
+        "title": "INT. OLD WELL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 1934,
+        "endOffset": 2050,
+        "entityCount": 4,
+        "topEntities": [
+          "Bruce",
+          "Young Bruce",
+          "Dr",
+          "Young"
+        ]
+      },
+      {
+        "index": 3,
+        "title": "EXT. KITCHEN GARDEN, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 2050,
+        "endOffset": 2147,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 4,
+        "title": "INT. OLD WELL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 2147,
+        "endOffset": 2237,
+        "entityCount": 4,
+        "topEntities": [
+          "Bruce",
+          "Young Bruce",
+          "Is",
+          "Young"
+        ]
+      },
+      {
+        "index": 5,
+        "title": "EXT. KITCHEN GARDEN, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 2237,
+        "endOffset": 2346,
+        "entityCount": 7,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Alfred",
+          "Ra",
+          "Is",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 6,
+        "title": "INT. OLD WELL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 2346,
+        "endOffset": 2714,
+        "entityCount": 8,
+        "topEntities": [
+          "Bruce",
+          "Young Bruce",
+          "Yes",
+          "Are",
+          "Bats",
+          "Open",
+          "Eyes",
+          "Young"
+        ]
+      },
+      {
+        "index": 7,
+        "title": "INT. BHUTANESE JAIL - MORNING",
+        "source": "marker",
+        "startOffset": 2714,
+        "endOffset": 3017,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Yes",
+          "Are",
+          "Bruce Wayne",
+          "Is",
+          "Man",
+          "Dr",
+          "Face",
+          "Staring"
+        ]
+      },
+      {
+        "index": 8,
+        "title": "EXT. PRISON COURTYARD - LATER",
+        "source": "marker",
+        "startOffset": 3017,
+        "endOffset": 4317,
+        "entityCount": 22,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Turns",
+          "Yes",
+          "Are",
+          "Is",
+          "Don",
+          "Can",
+          "Will",
+          "Man"
+        ]
+      },
+      {
+        "index": 9,
+        "title": "INT. SOLITARY, BHUTANESE JAIL - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 4317,
+        "endOffset": 6340,
+        "entityCount": 32,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Al Ghul",
+          "Mr",
+          "Looks",
+          "The Man",
+          "Yes",
+          "Come",
+          "Are"
+        ]
+      },
+      {
+        "index": 10,
+        "title": "INT. BOTTOM OF THE OLD WELL -- DAY (WAYNE'S MEMORY)",
+        "source": "marker",
+        "startOffset": 6340,
+        "endOffset": 6597,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Young Bruce",
+          "Thomas",
+          "Looks",
+          "Is",
+          "Look",
+          "Father",
+          "Young"
+        ]
+      },
+      {
+        "index": 11,
+        "title": "EXT. GARDENS, WAYNE MANOR - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 6597,
+        "endOffset": 6971,
+        "entityCount": 18,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Alfred",
+          "Ra",
+          "Thomas",
+          "Master Wayne",
+          "Is",
+          "Will",
+          "Man",
+          "Sir"
+        ]
+      },
+      {
+        "index": 12,
+        "title": "INT. HALL, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 6971,
+        "endOffset": 7202,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Thomas",
+          "Martha",
+          "Is",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 13,
+        "title": "INT. BRUCE'S BEDROOM, WAYNE MANOR - LATER",
+        "source": "marker",
+        "startOffset": 7202,
+        "endOffset": 7691,
+        "entityCount": 20,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Young Bruce",
+          "Looks",
+          "Are",
+          "Nothing",
+          "Pulls",
+          "Is",
+          "Master Bruce"
+        ]
+      },
+      {
+        "index": 14,
+        "title": "EXT. HIMALAYAN FOOTHILLS - DAY",
+        "source": "marker",
+        "startOffset": 7691,
+        "endOffset": 7830,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Picks",
+          "Approaches"
+        ]
+      },
+      {
+        "index": 15,
+        "title": "EXT. TINY HAMLET, HIMALAYAS - DAY",
+        "source": "marker",
+        "startOffset": 7830,
+        "endOffset": 8280,
+        "entityCount": 13,
+        "topEntities": [
+          "Wayne",
+          "Looks",
+          "Turns",
+          "Look",
+          "Will",
+          "Man",
+          "Staring",
+          "Old Man",
+          "Child",
+          "Hey"
+        ]
+      },
+      {
+        "index": 16,
+        "title": "EXT. MOUNTAIN - DAY",
+        "source": "marker",
+        "startOffset": 8280,
+        "endOffset": 8506,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Is",
+          "Dr",
+          "Face",
+          "Cut"
+        ]
+      },
+      {
+        "index": 17,
+        "title": "EXT. HIMALAYAN FORTIFIED MONASTERY - DAY",
+        "source": "marker",
+        "startOffset": 8506,
+        "endOffset": 8914,
+        "entityCount": 7,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Nothing",
+          "Is",
+          "Open",
+          "Knocks",
+          "Stops"
+        ]
+      },
+      {
+        "index": 18,
+        "title": "INT. GREAT HALL, MONASTERY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 8914,
+        "endOffset": 11646,
+        "entityCount": 41,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ducard",
+          "Crane",
+          "Ra",
+          "Young Bruce",
+          "Al Ghul",
+          "Looks",
+          "Ninja",
+          "Turns"
+        ]
+      },
+      {
+        "index": 19,
+        "title": "INT. BRUCE'S BEDROOM, WAYNE MANOR -- DAWN (WAYNE'S MEMORY)",
+        "source": "marker",
+        "startOffset": 11646,
+        "endOffset": 12504,
+        "entityCount": 27,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Thomas",
+          "Looks",
+          "Are",
+          "Pulls",
+          "Is",
+          "Tell"
+        ]
+      },
+      {
+        "index": 20,
+        "title": "INT. ELEVATED TRAIN (MONORAIL) - EVENING",
+        "source": "marker",
+        "startOffset": 12504,
+        "endOffset": 13221,
+        "entityCount": 21,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Gotham",
+          "Thomas",
+          "Wayne Tower",
+          "Are",
+          "Martha",
+          "Is"
+        ]
+      },
+      {
+        "index": 21,
+        "title": "EXT. GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 13221,
+        "endOffset": 13358,
+        "entityCount": 7,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Gotham",
+          "Turns",
+          "Wayne Tower",
+          "Base",
+          "Rain"
+        ]
+      },
+      {
+        "index": 22,
+        "title": "INT. CONCOURSE, WAYNE STATION - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 13358,
+        "endOffset": 13565,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Looks",
+          "Wayne Tower",
+          "Are",
+          "Is",
+          "Look",
+          "Young"
+        ]
+      },
+      {
+        "index": 23,
+        "title": "INT. GOTHAM OPERA HOUSE - LATER",
+        "source": "marker",
+        "startOffset": 13565,
+        "endOffset": 14318,
+        "entityCount": 24,
+        "topEntities": [
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Gotham",
+          "Thomas",
+          "Looks",
+          "Are",
+          "Martha",
+          "Is",
+          "Dad"
+        ]
+      },
+      {
+        "index": 24,
+        "title": "EXT. SIDE ALLEY, GOTHAM OPERA HOUSE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 14318,
+        "endOffset": 16463,
+        "entityCount": 30,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Gotham",
+          "Thomas",
+          "Looks",
+          "The Man",
+          "Turns",
+          "Yes"
+        ]
+      },
+      {
+        "index": 25,
+        "title": "INT. POLICE STATION - NIGHT",
+        "source": "marker",
+        "startOffset": 16463,
+        "endOffset": 17362,
+        "entityCount": 27,
+        "topEntities": [
+          "Bruce",
+          "Gordon",
+          "Ra",
+          "Young Bruce",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Are",
+          "Cops",
+          "Is"
+        ]
+      },
+      {
+        "index": 26,
+        "title": "EXT. GROUNDS, WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 17362,
+        "endOffset": 17735,
+        "entityCount": 17,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Young Bruce",
+          "Earle",
+          "Looks",
+          "Is",
+          "Look",
+          "Man"
+        ]
+      },
+      {
+        "index": 27,
+        "title": "EXT. WAYNE MANOR - LATER",
+        "source": "marker",
+        "startOffset": 17735,
+        "endOffset": 17926,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Looks",
+          "Turns",
+          "Look",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 28,
+        "title": "INT. BRUCE'S BEDROOM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 17926,
+        "endOffset": 19045,
+        "entityCount": 24,
+        "topEntities": [
+          "Bruce",
+          "Ducard",
+          "Alfred",
+          "Young Bruce",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Are",
+          "Nothing",
+          "Is"
+        ]
+      },
+      {
+        "index": 29,
+        "title": "INT. PASSAGEWAY, MONASTERY - DAY",
+        "source": "marker",
+        "startOffset": 19045,
+        "endOffset": 19215,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Look",
+          "Opens",
+          "Open"
+        ]
+      },
+      {
+        "index": 30,
+        "title": "INT. DOJO, MONASTERY - DAY",
+        "source": "marker",
+        "startOffset": 19215,
+        "endOffset": 19887,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Ninja",
+          "Ninjas",
+          "Are",
+          "Is",
+          "Can",
+          "Man",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 31,
+        "title": "EXT. FROZEN LAKE, HIMALAYAS - DAY",
+        "source": "marker",
+        "startOffset": 19887,
+        "endOffset": 22613,
+        "entityCount": 31,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "The Man",
+          "Come",
+          "Are",
+          "Nothing",
+          "Is"
+        ]
+      },
+      {
+        "index": 32,
+        "title": "EXT. SHORE, FROZEN LAKE - EVENING",
+        "source": "marker",
+        "startOffset": 22613,
+        "endOffset": 23089,
+        "entityCount": 11,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Looks",
+          "Are",
+          "Is",
+          "Don",
+          "Look",
+          "Man",
+          "Take",
+          "Nods"
+        ]
+      },
+      {
+        "index": 33,
+        "title": "INT. WAYNE STATION PLATFORM -- DAY (WAYNE'S MEMORY)",
+        "source": "marker",
+        "startOffset": 23089,
+        "endOffset": 23507,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ducard",
+          "Alfred",
+          "Ra",
+          "Earle",
+          "Mr",
+          "Are",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 34,
+        "title": "INT. CONCOURSE, WAYNE STATION - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 23507,
+        "endOffset": 23834,
+        "entityCount": 11,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Earle",
+          "Mr",
+          "Looks",
+          "Is",
+          "Look",
+          "Father"
+        ]
+      },
+      {
+        "index": 35,
+        "title": "INT. ROLLS ROYCE - LATER",
+        "source": "marker",
+        "startOffset": 23834,
+        "endOffset": 24237,
+        "entityCount": 11,
+        "topEntities": [
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Is",
+          "Don",
+          "Look",
+          "Will",
+          "Smiles",
+          "Hey"
+        ]
+      },
+      {
+        "index": 36,
+        "title": "EXT. WAYNE MANOR - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 24237,
+        "endOffset": 24384,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Are",
+          "Pulls",
+          "Is",
+          "Man",
+          "Dr",
+          "Wayne Manor",
+          "Stares"
+        ]
+      },
+      {
+        "index": 37,
+        "title": "INT. WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 24384,
+        "endOffset": 25961,
+        "entityCount": 33,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Master Wayne",
+          "Are",
+          "Is"
+        ]
+      },
+      {
+        "index": 38,
+        "title": "INT. BRUCE'S BEDROOM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 25961,
+        "endOffset": 26393,
+        "entityCount": 20,
+        "topEntities": [
+          "Bruce",
+          "Ra",
+          "Young Bruce",
+          "Thomas",
+          "Looks",
+          "The Man",
+          "Are",
+          "Is",
+          "Dad",
+          "Look"
+        ]
+      },
+      {
+        "index": 39,
+        "title": "EXT. GATES, WAYNE MANOR - MORNING",
+        "source": "marker",
+        "startOffset": 26393,
+        "endOffset": 26544,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Look",
+          "Can",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 40,
+        "title": "INT. BRUCE'S BEDROOM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 26544,
+        "endOffset": 26638,
+        "entityCount": 6,
+        "topEntities": [
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Turns",
+          "Is",
+          "Dr"
+        ]
+      },
+      {
+        "index": 41,
+        "title": "EXT. GATES, WAYNE MANOR - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 26638,
+        "endOffset": 27505,
+        "entityCount": 25,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Chill",
+          "Turns",
+          "Come",
+          "Are"
+        ]
+      },
+      {
+        "index": 42,
+        "title": "INT. /EXT. RACHEL'S CAR ON FREEWAY, GOTHAM - MORNING",
+        "source": "marker",
+        "startOffset": 27505,
+        "endOffset": 27654,
+        "entityCount": 6,
+        "topEntities": [
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Gotham",
+          "Are",
+          "Stares"
+        ]
+      },
+      {
+        "index": 43,
+        "title": "INT. RACHEL'S CAR - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 27654,
+        "endOffset": 28174,
+        "entityCount": 21,
+        "topEntities": [
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Are",
+          "Pulls",
+          "Is",
+          "Look",
+          "Get",
+          "Can"
+        ]
+      },
+      {
+        "index": 44,
+        "title": "INT. COURTHOUSE - DAY",
+        "source": "marker",
+        "startOffset": 28174,
+        "endOffset": 28952,
+        "entityCount": 20,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Mr",
+          "Chill",
+          "Yes",
+          "Is",
+          "Finch",
+          "Look"
+        ]
+      },
+      {
+        "index": 45,
+        "title": "EXT. PARKING LOT, COURTHOUSE - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 28952,
+        "endOffset": 30211,
+        "entityCount": 26,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Chill",
+          "Come",
+          "Are",
+          "Cops",
+          "Bruce Wayne"
+        ]
+      },
+      {
+        "index": 46,
+        "title": "INT. RACHEL'S CAR - EVENING",
+        "source": "marker",
+        "startOffset": 30211,
+        "endOffset": 31171,
+        "entityCount": 19,
+        "topEntities": [
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Chill",
+          "Turns",
+          "Are",
+          "Nothing",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 47,
+        "title": "EXT. FREEWAY, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 31171,
+        "endOffset": 31265,
+        "entityCount": 3,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Gotham"
+        ]
+      },
+      {
+        "index": 48,
+        "title": "INT. /EXT. RACHEL'S CAR ON SURFACE STREETS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 31265,
+        "endOffset": 32829,
+        "entityCount": 36,
+        "topEntities": [
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Gotham",
+          "Looks",
+          "Chill",
+          "Turns",
+          "Yes",
+          "Are"
+        ]
+      },
+      {
+        "index": 49,
+        "title": "EXT. DOCK AREA, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 32829,
+        "endOffset": 33189,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Gotham",
+          "Thomas",
+          "Chill",
+          "Turns",
+          "Are",
+          "Is"
+        ]
+      },
+      {
+        "index": 50,
+        "title": "EXT. BASEMENT CLUB, FACING DOCKS - LATER",
+        "source": "marker",
+        "startOffset": 33189,
+        "endOffset": 33554,
+        "entityCount": 13,
+        "topEntities": [
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Are",
+          "Pulls",
+          "Is",
+          "Look",
+          "Get",
+          "The Bouncer"
+        ]
+      },
+      {
+        "index": 51,
+        "title": "EXT. BASEMENT CLUB, FACING DOCKS - LATER",
+        "source": "marker",
+        "startOffset": 33554,
+        "endOffset": 36478,
+        "entityCount": 48,
+        "topEntities": [
+          "Bruce",
+          "Ducard",
+          "Ra",
+          "Falcone",
+          "Gotham",
+          "Mr",
+          "Looks",
+          "The Man",
+          "Turns",
+          "Thug"
+        ]
+      },
+      {
+        "index": 52,
+        "title": "EXT. HIMALAYAN MONASTERY - DAY",
+        "source": "marker",
+        "startOffset": 36478,
+        "endOffset": 37297,
+        "entityCount": 13,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ducard",
+          "Ra",
+          "Ninja",
+          "Bruce Wayne",
+          "Is",
+          "Look",
+          "Can",
+          "Nods"
+        ]
+      },
+      {
+        "index": 53,
+        "title": "EXT. CROWDED MARKET, AFRICAN PORT TOWN -- EVENING (MEMORY)",
+        "source": "marker",
+        "startOffset": 37297,
+        "endOffset": 37542,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Is",
+          "Can",
+          "Man",
+          "Picks"
+        ]
+      },
+      {
+        "index": 54,
+        "title": "EXT. ALLEY, AFRICAN PORT TOWN - LATER",
+        "source": "marker",
+        "startOffset": 37542,
+        "endOffset": 37878,
+        "entityCount": 14,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Are",
+          "Is",
+          "Look",
+          "Can",
+          "Man",
+          "Dr"
+        ]
+      },
+      {
+        "index": 55,
+        "title": "INT. TRAIN STATION, LONDON - DAY",
+        "source": "marker",
+        "startOffset": 37878,
+        "endOffset": 38628,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Is",
+          "Don",
+          "Man",
+          "Nods",
+          "Hands",
+          "The\nBusinessman",
+          "Businessman"
+        ]
+      },
+      {
+        "index": 56,
+        "title": "INT. WAREHOUSE, UNDER THE ARCHES, EASTERN EUROPE - NIGHT",
+        "source": "marker",
+        "startOffset": 38628,
+        "endOffset": 38899,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Are",
+          "Is",
+          "Open",
+          "Young",
+          "Night",
+          "Something"
+        ]
+      },
+      {
+        "index": 57,
+        "title": "INT. SMOKE-FILLED BACKROOM, SHANGHAI - NIGHT",
+        "source": "marker",
+        "startOffset": 38899,
+        "endOffset": 39152,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Dr",
+          "Boss",
+          "Night",
+          "Drink"
+        ]
+      },
+      {
+        "index": 58,
+        "title": "INT. WAREHOUSE, SHANGHAI - DAY",
+        "source": "marker",
+        "startOffset": 39152,
+        "endOffset": 39667,
+        "entityCount": 17,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Are",
+          "Cops",
+          "Is",
+          "Look"
+        ]
+      },
+      {
+        "index": 59,
+        "title": "INT. SAME - LATER",
+        "source": "marker",
+        "startOffset": 39667,
+        "endOffset": 40361,
+        "entityCount": 20,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Looks",
+          "Are",
+          "Cops",
+          "Is",
+          "Wayne Industries",
+          "Tell",
+          "Look",
+          "Close"
+        ]
+      },
+      {
+        "index": 60,
+        "title": "EXT. WALL, HIMALAYAN MONASTERY - DAWN",
+        "source": "marker",
+        "startOffset": 40361,
+        "endOffset": 40761,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Turns",
+          "Yes",
+          "Are",
+          "Pulls",
+          "Is",
+          "Close",
+          "Dr"
+        ]
+      },
+      {
+        "index": 61,
+        "title": "INT. THRONE ROOM - NIGHT",
+        "source": "marker",
+        "startOffset": 40761,
+        "endOffset": 45880,
+        "entityCount": 57,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ducard",
+          "Ra",
+          "Young Bruce",
+          "Gotham",
+          "Al Ghul",
+          "Thomas",
+          "Looks",
+          "Chill"
+        ]
+      },
+      {
+        "index": 62,
+        "title": "EXT. MOUNTAINS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 45880,
+        "endOffset": 46622,
+        "entityCount": 11,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Ra",
+          "Looks",
+          "Pulls",
+          "Is",
+          "Look",
+          "Close",
+          "Dr",
+          "Wayne and Ducard"
+        ]
+      },
+      {
+        "index": 63,
+        "title": "EXT. TINY HAMLET, HIMALAYAS - DAY",
+        "source": "marker",
+        "startOffset": 46622,
+        "endOffset": 46692,
+        "entityCount": 2,
+        "topEntities": [
+          "Wayne",
+          "Ducard"
+        ]
+      },
+      {
+        "index": 64,
+        "title": "INT. SHERPA'S HUT - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 46692,
+        "endOffset": 47158,
+        "entityCount": 21,
+        "topEntities": [
+          "Wayne",
+          "Ducard",
+          "Looks",
+          "Turns",
+          "Are",
+          "Is",
+          "Tell",
+          "Look",
+          "Get",
+          "Will"
+        ]
+      },
+      {
+        "index": 65,
+        "title": "INT. CLIMBER'S BAR, BHUTAN - DAY",
+        "source": "marker",
+        "startOffset": 47158,
+        "endOffset": 47302,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Are",
+          "Stares",
+          "Everyone"
+        ]
+      },
+      {
+        "index": 66,
+        "title": "INT. SAME - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 47302,
+        "endOffset": 48005,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Yes",
+          "Master Wayne",
+          "Are",
+          "Man",
+          "Smiles",
+          "Sir",
+          "Nods"
+        ]
+      },
+      {
+        "index": 67,
+        "title": "INT. PRIVATE JET - DAWN",
+        "source": "marker",
+        "startOffset": 48005,
+        "endOffset": 48771,
+        "entityCount": 24,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Yes",
+          "Are",
+          "Is",
+          "Look",
+          "Close"
+        ]
+      },
+      {
+        "index": 68,
+        "title": "EXT. GOTHAM -- SUNRISE",
+        "source": "marker",
+        "startOffset": 48771,
+        "endOffset": 48896,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Gotham",
+          "Is",
+          "Moving",
+          "Light"
+        ]
+      },
+      {
+        "index": 69,
+        "title": "INT. LIBRARY, WAYNE MANOR - NIGHT",
+        "source": "marker",
+        "startOffset": 48896,
+        "endOffset": 49047,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Close",
+          "Man",
+          "Dr",
+          "Draws",
+          "Wayne Manor",
+          "Night",
+          "Something"
+        ]
+      },
+      {
+        "index": 70,
+        "title": "INT. KITCHEN, WAYNE MANOR - EVENING",
+        "source": "marker",
+        "startOffset": 49047,
+        "endOffset": 49584,
+        "entityCount": 19,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Earle",
+          "Looks",
+          "Are",
+          "Bruce Wayne",
+          "Is",
+          "Wayne Industries"
+        ]
+      },
+      {
+        "index": 71,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 49584,
+        "endOffset": 49690,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Is",
+          "Man",
+          "Moving",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 72,
+        "title": "INT. MAIN HALL, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 49690,
+        "endOffset": 49999,
+        "entityCount": 11,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Turns",
+          "Are",
+          "Man",
+          "Sir",
+          "Wayne Manor",
+          "Hey",
+          "Stares",
+          "Shadow"
+        ]
+      },
+      {
+        "index": 73,
+        "title": "EXT. GROUNDS, WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 49999,
+        "endOffset": 50136,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 74,
+        "title": "INT. GREENHOUSE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 50136,
+        "endOffset": 50340,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Ra",
+          "Is",
+          "Tables",
+          "Cut"
+        ]
+      },
+      {
+        "index": 75,
+        "title": "INT. DISUSED WELL SHAFT - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 50340,
+        "endOffset": 50693,
+        "entityCount": 6,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Turns",
+          "Are",
+          "Is",
+          "Light"
+        ]
+      },
+      {
+        "index": 76,
+        "title": "INT. CAVERNS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 50693,
+        "endOffset": 51549,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Turns",
+          "Are",
+          "Pulls",
+          "Is",
+          "Bats",
+          "Starts",
+          "Face",
+          "Light"
+        ]
+      },
+      {
+        "index": 77,
+        "title": "INT. /EXT. ROLLS ROYCE ON GOTHAM STREETS - MORNING",
+        "source": "marker",
+        "startOffset": 51549,
+        "endOffset": 51655,
+        "entityCount": 4,
+        "topEntities": [
+          "Wayne",
+          "Gotham",
+          "Are",
+          "Stares"
+        ]
+      },
+      {
+        "index": 78,
+        "title": "EXT. WAYNE PLAZA - LATER",
+        "source": "marker",
+        "startOffset": 51655,
+        "endOffset": 51913,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Pulls",
+          "Is",
+          "Get",
+          "Close",
+          "Staring",
+          "Gets",
+          "Father",
+          "Hey"
+        ]
+      },
+      {
+        "index": 79,
+        "title": "INT. BOARD ROOM, WAYNE TOWER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 51913,
+        "endOffset": 52281,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Earle",
+          "Judge Phelan",
+          "Wayne Tower",
+          "Phelan",
+          "Are",
+          "Is",
+          "Wayne Industries",
+          "Man"
+        ]
+      },
+      {
+        "index": 80,
+        "title": "INT. OUTER OFFICE, WAYNE TOWER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 52281,
+        "endOffset": 52576,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Turns",
+          "Yes",
+          "Wayne Tower",
+          "Is",
+          "Get",
+          "Can",
+          "Smiles",
+          "Sir",
+          "The Assistant"
+        ]
+      },
+      {
+        "index": 81,
+        "title": "INT. BOARD ROOM, WAYNE TOWER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 52576,
+        "endOffset": 53811,
+        "entityCount": 36,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Fox",
+          "Earle",
+          "Mr",
+          "Looks",
+          "Judge Phelan",
+          "Wayne Tower",
+          "Come",
+          "Phelan"
+        ]
+      },
+      {
+        "index": 82,
+        "title": "INT. STAIRCASE, DISTRICT ATTORNEY'S OFFICE - DAY",
+        "source": "marker",
+        "startOffset": 53811,
+        "endOffset": 54118,
+        "entityCount": 10,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Falcone",
+          "Mr",
+          "Chill",
+          "Yes",
+          "Is",
+          "Finch",
+          "Hey",
+          "Miss Dodson"
+        ]
+      },
+      {
+        "index": 83,
+        "title": "EXT. PARKING LOT, COURTHOUSE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 54118,
+        "endOffset": 54637,
+        "entityCount": 14,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Falcone",
+          "Turns",
+          "Judge Phelan",
+          "Phelan",
+          "Is",
+          "Finch",
+          "Look",
+          "Take"
+        ]
+      },
+      {
+        "index": 84,
+        "title": "INT. ROLLS ROYCE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 54637,
+        "endOffset": 54846,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Alfred",
+          "Ra",
+          "Pulls",
+          "Is",
+          "Sir",
+          "Shall",
+          "Rest",
+          "Standing"
+        ]
+      },
+      {
+        "index": 85,
+        "title": "INT. APPLIED SCIENCES DIVISION - DAY",
+        "source": "marker",
+        "startOffset": 54846,
+        "endOffset": 56753,
+        "entityCount": 29,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Fox",
+          "Gotham",
+          "Earle",
+          "Mr",
+          "Looks",
+          "Turns",
+          "Wayne Tower",
+          "Are"
+        ]
+      },
+      {
+        "index": 86,
+        "title": "INT. CAVERNS BENEATH WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 56753,
+        "endOffset": 58387,
+        "entityCount": 22,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Come",
+          "Is",
+          "Look",
+          "Get",
+          "Bats",
+          "Can"
+        ]
+      },
+      {
+        "index": 87,
+        "title": "INT. UNMARKED POLICE SEDAN - EVENING",
+        "source": "marker",
+        "startOffset": 58387,
+        "endOffset": 59108,
+        "entityCount": 22,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Flass",
+          "Looks",
+          "Yes",
+          "Are",
+          "Nothing",
+          "Is",
+          "Don",
+          "Look"
+        ]
+      },
+      {
+        "index": 88,
+        "title": "EXT. ROOFTOPS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 59108,
+        "endOffset": 59380,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Gotham",
+          "Ninja",
+          "Pulls",
+          "Is",
+          "Hands",
+          "Moving",
+          "Watching",
+          "Shadow"
+        ]
+      },
+      {
+        "index": 89,
+        "title": "EXT. POLICE STATION - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 59380,
+        "endOffset": 59475,
+        "entityCount": 3,
+        "topEntities": [
+          "Gordon",
+          "Flass",
+          "Don"
+        ]
+      },
+      {
+        "index": 90,
+        "title": "INT. GORDON'S OFFICE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 59475,
+        "endOffset": 60554,
+        "entityCount": 32,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Turns",
+          "Judge Phelan",
+          "Narrows",
+          "Yes"
+        ]
+      },
+      {
+        "index": 91,
+        "title": "INT. BULLPEN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 60554,
+        "endOffset": 60690,
+        "entityCount": 6,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Is",
+          "Don",
+          "Dr",
+          "Hits"
+        ]
+      },
+      {
+        "index": 92,
+        "title": "EXT. ROOFTOP - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 60690,
+        "endOffset": 61219,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Gordon",
+          "Ra",
+          "Turns",
+          "Is",
+          "Don",
+          "Dr",
+          "Open",
+          "Shadow"
+        ]
+      },
+      {
+        "index": 93,
+        "title": "INT. EARLE'S OFFICE, WAYNE TOWER - DAY",
+        "source": "marker",
+        "startOffset": 61219,
+        "endOffset": 61970,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Earle",
+          "Wayne Tower",
+          "Come",
+          "Nothing",
+          "Is",
+          "Get",
+          "Can",
+          "Will"
+        ]
+      },
+      {
+        "index": 94,
+        "title": "EXT. ROOFTOP, WAYNE TOWER - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 61970,
+        "endOffset": 63779,
+        "entityCount": 39,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Fox",
+          "Gotham",
+          "Earle",
+          "Mr",
+          "Turns",
+          "Wayne Tower",
+          "Are"
+        ]
+      },
+      {
+        "index": 95,
+        "title": "EXT. FALCONE'S BASEMENT CLUB, DOCK AREA - NIGHT",
+        "source": "marker",
+        "startOffset": 63779,
+        "endOffset": 64558,
+        "entityCount": 27,
+        "topEntities": [
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Turns",
+          "Judge Phelan",
+          "Come",
+          "Phelan",
+          "Are",
+          "Is",
+          "Get"
+        ]
+      },
+      {
+        "index": 96,
+        "title": "INT. BAT CAVE - DAY",
+        "source": "marker",
+        "startOffset": 64558,
+        "endOffset": 64691,
+        "entityCount": 4,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Starts",
+          "Rest"
+        ]
+      },
+      {
+        "index": 97,
+        "title": "INT. SAME - LATER",
+        "source": "marker",
+        "startOffset": 64691,
+        "endOffset": 65236,
+        "entityCount": 16,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Are",
+          "Is",
+          "Look",
+          "Get",
+          "Man",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 98,
+        "title": "INT. APPLIED SCIENCES DIVISION - MORNING",
+        "source": "marker",
+        "startOffset": 65236,
+        "endOffset": 66559,
+        "entityCount": 30,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Fox",
+          "Mr",
+          "Looks",
+          "Come",
+          "Pulls",
+          "Is",
+          "Don",
+          "Tell"
+        ]
+      },
+      {
+        "index": 99,
+        "title": "INT. LOADING DOCK, APPLIED SCIENCES DIVISION - LATER",
+        "source": "marker",
+        "startOffset": 66559,
+        "endOffset": 67629,
+        "entityCount": 19,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Fox",
+          "Come",
+          "Is",
+          "Look",
+          "Thinking",
+          "Can",
+          "Man",
+          "Hands"
+        ]
+      },
+      {
+        "index": 100,
+        "title": "INT. TUMBLER ON TEST TRACK - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 67629,
+        "endOffset": 68552,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Fox",
+          "Is",
+          "Dr",
+          "Tears",
+          "The Tumbler",
+          "Damn"
+        ]
+      },
+      {
+        "index": 101,
+        "title": "INT. TUMBLER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 68552,
+        "endOffset": 68727,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Fox",
+          "Turns",
+          "Come",
+          "Light"
+        ]
+      },
+      {
+        "index": 102,
+        "title": "INT. BAT CAVE - DAY",
+        "source": "marker",
+        "startOffset": 68727,
+        "endOffset": 68870,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Take",
+          "Takes",
+          "Cut"
+        ]
+      },
+      {
+        "index": 103,
+        "title": "INT. SAME - LATER",
+        "source": "marker",
+        "startOffset": 68870,
+        "endOffset": 69203,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Is",
+          "Picks"
+        ]
+      },
+      {
+        "index": 104,
+        "title": "INT. BAT CAVE - LATER",
+        "source": "marker",
+        "startOffset": 69203,
+        "endOffset": 69834,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Are",
+          "Is",
+          "Look",
+          "Close",
+          "Will",
+          "Sir"
+        ]
+      },
+      {
+        "index": 105,
+        "title": "INT. SAME - LATER",
+        "source": "marker",
+        "startOffset": 69834,
+        "endOffset": 70413,
+        "entityCount": 14,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Master Wayne",
+          "Are",
+          "Is",
+          "Bats",
+          "Man",
+          "Dr",
+          "Light"
+        ]
+      },
+      {
+        "index": 106,
+        "title": "INT. FALCONE'S CLUB, DOCK AREA - NIGHT",
+        "source": "marker",
+        "startOffset": 70413,
+        "endOffset": 70846,
+        "entityCount": 19,
+        "topEntities": [
+          "Falcone",
+          "Looks",
+          "Turns",
+          "Judge Phelan",
+          "Phelan",
+          "Are",
+          "Is",
+          "Look",
+          "Get",
+          "Leans"
+        ]
+      },
+      {
+        "index": 107,
+        "title": "EXT. DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 70846,
+        "endOffset": 71357,
+        "entityCount": 15,
+        "topEntities": [
+          "Flass",
+          "Thug",
+          "Are",
+          "The Thugs",
+          "Pulls",
+          "Is",
+          "Thugs",
+          "Opens",
+          "Have",
+          "Hands"
+        ]
+      },
+      {
+        "index": 108,
+        "title": "INT. OFFICE, DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 71357,
+        "endOffset": 71941,
+        "entityCount": 13,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Flass",
+          "Are",
+          "Is",
+          "Tell",
+          "Leans",
+          "Man",
+          "Light"
+        ]
+      },
+      {
+        "index": 109,
+        "title": "EXT. FALCONE'S CLUB, DOCK AREA - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 71941,
+        "endOffset": 72143,
+        "entityCount": 12,
+        "topEntities": [
+          "Falcone",
+          "Judge Phelan",
+          "Phelan",
+          "Are",
+          "Man",
+          "Dr",
+          "The Driver",
+          "Judge",
+          "Driver",
+          "Wait"
+        ]
+      },
+      {
+        "index": 110,
+        "title": "EXT. ALLEY, DOCK AREA - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 72143,
+        "endOffset": 72207,
+        "entityCount": 1,
+        "topEntities": [
+          "Are"
+        ]
+      },
+      {
+        "index": 111,
+        "title": "INT. LIMO - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 72207,
+        "endOffset": 72645,
+        "entityCount": 13,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Yes",
+          "Phelan",
+          "Is",
+          "Look",
+          "Close",
+          "Man",
+          "Dr",
+          "The Driver"
+        ]
+      },
+      {
+        "index": 112,
+        "title": "EXT. ALLEY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 72645,
+        "endOffset": 72842,
+        "entityCount": 8,
+        "topEntities": [
+          "Ra",
+          "Looks",
+          "Is",
+          "Look",
+          "Homeless Man",
+          "Man",
+          "The Homeless Man",
+          "Cloak"
+        ]
+      },
+      {
+        "index": 113,
+        "title": "INT. LIMO - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 72842,
+        "endOffset": 73113,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Yes",
+          "Phelan",
+          "Are",
+          "Is",
+          "Man",
+          "Have",
+          "Eyes"
+        ]
+      },
+      {
+        "index": 114,
+        "title": "EXT. ALLEY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 73113,
+        "endOffset": 73480,
+        "entityCount": 16,
+        "topEntities": [
+          "Batman",
+          "Looks",
+          "Turns",
+          "Are",
+          "Is",
+          "Look",
+          "Homeless Man",
+          "Man",
+          "The Homeless Man",
+          "Open"
+        ]
+      },
+      {
+        "index": 115,
+        "title": "INT. OFFICE, DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 73480,
+        "endOffset": 73907,
+        "entityCount": 12,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Gotham",
+          "Mr",
+          "Looks",
+          "Are",
+          "Is",
+          "Don",
+          "Look"
+        ]
+      },
+      {
+        "index": 116,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 73907,
+        "endOffset": 74490,
+        "entityCount": 18,
+        "topEntities": [
+          "Ra",
+          "Turns",
+          "Thug",
+          "Come",
+          "Are",
+          "Is",
+          "Second Thug",
+          "Dr",
+          "Hands",
+          "The First Thug"
+        ]
+      },
+      {
+        "index": 117,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 74490,
+        "endOffset": 74759,
+        "entityCount": 4,
+        "topEntities": [
+          "Thug",
+          "The Thugs",
+          "Thugs",
+          "Open"
+        ]
+      },
+      {
+        "index": 118,
+        "title": "INT. OFFICE, DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 74759,
+        "endOffset": 74979,
+        "entityCount": 7,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Flass",
+          "Is",
+          "Can",
+          "Hands"
+        ]
+      },
+      {
+        "index": 119,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 74979,
+        "endOffset": 75824,
+        "entityCount": 13,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Looks",
+          "Thug",
+          "Is",
+          "Look",
+          "Second Thug",
+          "Close",
+          "Dr",
+          "Staring"
+        ]
+      },
+      {
+        "index": 120,
+        "title": "EXT. TRUCK OUTSIDE THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 75824,
+        "endOffset": 75900,
+        "entityCount": 2,
+        "topEntities": [
+          "Thug",
+          "Thugs"
+        ]
+      },
+      {
+        "index": 121,
+        "title": "INT. OFFICE, DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 75900,
+        "endOffset": 75983,
+        "entityCount": 4,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Flass"
+        ]
+      },
+      {
+        "index": 122,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 75983,
+        "endOffset": 76056,
+        "entityCount": 4,
+        "topEntities": [
+          "Ra",
+          "Thug",
+          "Thugs",
+          "Dr"
+        ]
+      },
+      {
+        "index": 123,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 76056,
+        "endOffset": 76644,
+        "entityCount": 14,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Flass",
+          "Thug",
+          "Is",
+          "Thugs",
+          "Man",
+          "Opens",
+          "Jumpy Thug",
+          "Nods"
+        ]
+      },
+      {
+        "index": 124,
+        "title": "INT. OFFICE, DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 76644,
+        "endOffset": 76827,
+        "entityCount": 5,
+        "topEntities": [
+          "Falcone",
+          "Flass",
+          "Looks",
+          "Pulls",
+          "Look"
+        ]
+      },
+      {
+        "index": 125,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 76827,
+        "endOffset": 77228,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Looks",
+          "Thug",
+          "Are",
+          "Is",
+          "Look",
+          "Man",
+          "Jumpy Thug",
+          "Face",
+          "Moving"
+        ]
+      },
+      {
+        "index": 126,
+        "title": "EXT. OUTSIDE THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 77228,
+        "endOffset": 77379,
+        "entityCount": 6,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Flass",
+          "Is",
+          "Night",
+          "Cut"
+        ]
+      },
+      {
+        "index": 127,
+        "title": "EXT. THE STACKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 77379,
+        "endOffset": 78457,
+        "entityCount": 16,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Falcone",
+          "Turns",
+          "Thug",
+          "Are",
+          "Pulls",
+          "Is",
+          "Thugs",
+          "Man"
+        ]
+      },
+      {
+        "index": 128,
+        "title": "INT. BEDROOM, RACHEL'S APARTMENT - LATER",
+        "source": "marker",
+        "startOffset": 78457,
+        "endOffset": 79283,
+        "entityCount": 21,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Yes",
+          "Phelan",
+          "Are",
+          "Pulls",
+          "Is",
+          "Someone",
+          "Get"
+        ]
+      },
+      {
+        "index": 129,
+        "title": "EXT. DOCKS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 79283,
+        "endOffset": 80379,
+        "entityCount": 28,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Thug",
+          "Are",
+          "Cops",
+          "The Thugs",
+          "Is"
+        ]
+      },
+      {
+        "index": 130,
+        "title": "INT. FINCH'S OFFICE - MORNING",
+        "source": "marker",
+        "startOffset": 80379,
+        "endOffset": 80943,
+        "entityCount": 17,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Falcone",
+          "Judge Phelan",
+          "Phelan",
+          "Is",
+          "Finch",
+          "Get",
+          "Man",
+          "Dr"
+        ]
+      },
+      {
+        "index": 131,
+        "title": "INT. BULLPEN, POLICE HEADQUARTERS - MORNING",
+        "source": "marker",
+        "startOffset": 80943,
+        "endOffset": 81659,
+        "entityCount": 18,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Are",
+          "Is",
+          "Loeb",
+          "Don",
+          "Get",
+          "God",
+          "Take",
+          "Nods"
+        ]
+      },
+      {
+        "index": 132,
+        "title": "INT. MASTER BEDROOM, WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 81659,
+        "endOffset": 82985,
+        "entityCount": 25,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Master Wayne",
+          "Are",
+          "Bruce Wayne",
+          "Is",
+          "Someone"
+        ]
+      },
+      {
+        "index": 133,
+        "title": "INT. COUNTY JAIL, RECEIVING - DAY",
+        "source": "marker",
+        "startOffset": 82985,
+        "endOffset": 83358,
+        "entityCount": 9,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Is",
+          "Look",
+          "Dr",
+          "Sorry",
+          "Hey",
+          "Thanks",
+          "Cut"
+        ]
+      },
+      {
+        "index": 134,
+        "title": "INT. INTERVIEW ROOM, COUNTY JAIL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 83358,
+        "endOffset": 85729,
+        "entityCount": 35,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Yes",
+          "Are",
+          "Cops",
+          "Pulls",
+          "Is",
+          "Don"
+        ]
+      },
+      {
+        "index": 135,
+        "title": "INT. CORRIDOR OUTSIDE INTERVIEW ROOM - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 85729,
+        "endOffset": 86098,
+        "entityCount": 10,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Is",
+          "Get",
+          "Can",
+          "Leans",
+          "Nods",
+          "Arkham",
+          "Judge",
+          "The Prison Official"
+        ]
+      },
+      {
+        "index": 136,
+        "title": "EXT. ARCTIC OCEAN - DAY",
+        "source": "marker",
+        "startOffset": 86098,
+        "endOffset": 86402,
+        "entityCount": 6,
+        "topEntities": [
+          "Is",
+          "Look",
+          "Man",
+          "Cop",
+          "Take",
+          "Light"
+        ]
+      },
+      {
+        "index": 137,
+        "title": "INT. EARLE'S OFFICE, WAYNE INDUSTRIES -- AFTERNOON",
+        "source": "marker",
+        "startOffset": 86402,
+        "endOffset": 86772,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Earle",
+          "Is",
+          "Wayne Industries",
+          "Emitter",
+          "Have",
+          "Dust",
+          "Night",
+          "Cut"
+        ]
+      },
+      {
+        "index": 138,
+        "title": "EXT. AIRBASE -- MORNING (FLASHBACK)",
+        "source": "marker",
+        "startOffset": 86772,
+        "endOffset": 87254,
+        "entityCount": 10,
+        "topEntities": [
+          "Ra",
+          "Are",
+          "Is",
+          "Don",
+          "Dr",
+          "Starts",
+          "Dust",
+          "Wait",
+          "Base",
+          "Cut"
+        ]
+      },
+      {
+        "index": 139,
+        "title": "INT. EARLE'S OFFICE, WAYNE INDUSTRIES - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 87254,
+        "endOffset": 87487,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Earle",
+          "Looks",
+          "Is",
+          "Wayne Industries",
+          "Someone",
+          "Look",
+          "Dust",
+          "Cut"
+        ]
+      },
+      {
+        "index": 140,
+        "title": "EXT. HOTEL RESTAURANT, DOWNTOWN GOTHAM - EVENING",
+        "source": "marker",
+        "startOffset": 87487,
+        "endOffset": 87774,
+        "entityCount": 13,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Pulls",
+          "Look",
+          "Blondes",
+          "Dr",
+          "The Driver",
+          "Driver"
+        ]
+      },
+      {
+        "index": 141,
+        "title": "EXT. HOTEL RESTAURANT - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 87774,
+        "endOffset": 87949,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Earle",
+          "Is",
+          "Blondes",
+          "Tables",
+          "Guests",
+          "Rest"
+        ]
+      },
+      {
+        "index": 142,
+        "title": "EXT. SAME - LATER",
+        "source": "marker",
+        "startOffset": 87949,
+        "endOffset": 89411,
+        "entityCount": 35,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Falcone",
+          "Earle",
+          "Mr",
+          "Turns",
+          "Come",
+          "Are",
+          "Cops"
+        ]
+      },
+      {
+        "index": 143,
+        "title": "EXT. HOTEL - LATER",
+        "source": "marker",
+        "startOffset": 89411,
+        "endOffset": 90408,
+        "entityCount": 26,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Come",
+          "Are",
+          "Pulls"
+        ]
+      },
+      {
+        "index": 144,
+        "title": "INT. GORDON'S APARTMENT - EVENING",
+        "source": "marker",
+        "startOffset": 90408,
+        "endOffset": 90553,
+        "entityCount": 6,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Is",
+          "Don",
+          "Get",
+          "Picks"
+        ]
+      },
+      {
+        "index": 145,
+        "title": "EXT. BACK ALLEY, GORDON'S APARTMENT - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 90553,
+        "endOffset": 92151,
+        "entityCount": 31,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Ra",
+          "Falcone",
+          "Flass",
+          "Looks",
+          "Come",
+          "Are",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 146,
+        "title": "EXT. CARGO SHIP, DOCKS - NIGHT",
+        "source": "marker",
+        "startOffset": 92151,
+        "endOffset": 92877,
+        "entityCount": 18,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Looks",
+          "Is",
+          "Wayne Industries",
+          "Look",
+          "Can",
+          "Dr",
+          "Open",
+          "Light"
+        ]
+      },
+      {
+        "index": 147,
+        "title": "EXT. FALAFEL STAND, SURFACE STREET - NIGHT",
+        "source": "marker",
+        "startOffset": 92877,
+        "endOffset": 93780,
+        "entityCount": 20,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Falcone",
+          "Flass",
+          "Narrows",
+          "Cops",
+          "Pulls",
+          "Is",
+          "Don",
+          "Can"
+        ]
+      },
+      {
+        "index": 148,
+        "title": "EXT. THE NARROWS - NIGHT",
+        "source": "marker",
+        "startOffset": 93780,
+        "endOffset": 94094,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Narrows",
+          "Are",
+          "Is",
+          "Look",
+          "Man",
+          "Make",
+          "Night"
+        ]
+      },
+      {
+        "index": 149,
+        "title": "EXT. WAREHOUSE, SHANGHAI - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 94094,
+        "endOffset": 95926,
+        "entityCount": 34,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Crane",
+          "Ra",
+          "Al Ghul",
+          "Looks",
+          "Turns",
+          "Thug",
+          "Yes",
+          "Come"
+        ]
+      },
+      {
+        "index": 150,
+        "title": "EXT. WAREHOUSE, THE NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 95926,
+        "endOffset": 96975,
+        "entityCount": 25,
+        "topEntities": [
+          "Batman",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Young Bruce",
+          "Gotham",
+          "Narrows",
+          "Are",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 151,
+        "title": "INT. ROLLS - LATER",
+        "source": "marker",
+        "startOffset": 96975,
+        "endOffset": 97458,
+        "entityCount": 19,
+        "topEntities": [
+          "Batman",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Young Bruce",
+          "Looks",
+          "Turns",
+          "Are",
+          "Is",
+          "Dad"
+        ]
+      },
+      {
+        "index": 152,
+        "title": "INT. MASTER BEDROOM, WAYNE MANOR - MORNING",
+        "source": "marker",
+        "startOffset": 97458,
+        "endOffset": 98177,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Is",
+          "Man",
+          "Sir",
+          "Dr",
+          "Hands",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 153,
+        "title": "INT. APPLIED SCIENCES DIVISION - DAY",
+        "source": "marker",
+        "startOffset": 98177,
+        "endOffset": 99068,
+        "entityCount": 18,
+        "topEntities": [
+          "Wayne",
+          "Fox",
+          "Mr",
+          "Looks",
+          "Turns",
+          "Are",
+          "Is",
+          "Wayne Industries",
+          "Tell",
+          "Look"
+        ]
+      },
+      {
+        "index": 154,
+        "title": "INT. D.A.'S OFFICE -- AFTERNOON",
+        "source": "marker",
+        "startOffset": 99068,
+        "endOffset": 101902,
+        "entityCount": 62,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Bruce",
+          "Gordon",
+          "Alfred",
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Gotham",
+          "Mr"
+        ]
+      },
+      {
+        "index": 155,
+        "title": "INT. MAIN HALL, WAYNE MANOR - LATER",
+        "source": "marker",
+        "startOffset": 101902,
+        "endOffset": 102225,
+        "entityCount": 12,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Turns",
+          "Master Wayne",
+          "Tell",
+          "Will",
+          "Man",
+          "Tables",
+          "Keep"
+        ]
+      },
+      {
+        "index": 156,
+        "title": "INT. STUDY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 102225,
+        "endOffset": 102337,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Open",
+          "Hits"
+        ]
+      },
+      {
+        "index": 157,
+        "title": "INT. STONE STAIRCASE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 102337,
+        "endOffset": 102593,
+        "entityCount": 4,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Pulls",
+          "Wait"
+        ]
+      },
+      {
+        "index": 158,
+        "title": "INT. BATCAVE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 102593,
+        "endOffset": 102806,
+        "entityCount": 9,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Yes",
+          "Opens",
+          "Staring",
+          "Open",
+          "Eyes",
+          "Great",
+          "Hits"
+        ]
+      },
+      {
+        "index": 159,
+        "title": "EXT. ARKHAM ASYLUM, THE NARROWS - EVENING",
+        "source": "marker",
+        "startOffset": 102806,
+        "endOffset": 102896,
+        "entityCount": 5,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Narrows",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 160,
+        "title": "INT. CRANE'S OFFICE, ARKHAM ASYLUM - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 102896,
+        "endOffset": 103358,
+        "entityCount": 13,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Yes",
+          "Nothing",
+          "Is",
+          "Look",
+          "Man",
+          "Arkham",
+          "Have"
+        ]
+      },
+      {
+        "index": 161,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 103358,
+        "endOffset": 103498,
+        "entityCount": 7,
+        "topEntities": [
+          "Batman",
+          "Crane",
+          "Ra",
+          "Is",
+          "Man",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 162,
+        "title": "INT. CRANE'S OFFICE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 103498,
+        "endOffset": 103839,
+        "entityCount": 9,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Nothing",
+          "Is",
+          "Look",
+          "Smiles",
+          "Miss Dodson"
+        ]
+      },
+      {
+        "index": 163,
+        "title": "INT. CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 103839,
+        "endOffset": 104374,
+        "entityCount": 15,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Are",
+          "Is",
+          "Look",
+          "Man",
+          "Arkham",
+          "Scarecrow"
+        ]
+      },
+      {
+        "index": 164,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 104374,
+        "endOffset": 104575,
+        "entityCount": 6,
+        "topEntities": [
+          "Batman",
+          "Crane",
+          "Ra",
+          "Man",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 165,
+        "title": "INT. CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 104575,
+        "endOffset": 105247,
+        "entityCount": 20,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Falcone",
+          "Looks",
+          "Turns",
+          "Are",
+          "Is",
+          "Look",
+          "Can"
+        ]
+      },
+      {
+        "index": 166,
+        "title": "INT. ELEVATOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 105247,
+        "endOffset": 105529,
+        "entityCount": 11,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Turns",
+          "Is",
+          "Man",
+          "Dr",
+          "Open",
+          "Night",
+          "Puts"
+        ]
+      },
+      {
+        "index": 167,
+        "title": "INT. DESERTED WING, SUB-LEVEL ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 105529,
+        "endOffset": 105704,
+        "entityCount": 7,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Is",
+          "Dr",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 168,
+        "title": "INT. ABANDONED REFECTORY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 105704,
+        "endOffset": 106110,
+        "entityCount": 14,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Turns",
+          "Thug",
+          "Is",
+          "Don",
+          "Look",
+          "Thugs",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 169,
+        "title": "INT. DERELICT CORRIDOR, DISUSED WING - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 106110,
+        "endOffset": 106192,
+        "entityCount": 3,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Is"
+        ]
+      },
+      {
+        "index": 170,
+        "title": "INT. ELEVATOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 106192,
+        "endOffset": 106567,
+        "entityCount": 12,
+        "topEntities": [
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Looks",
+          "Are",
+          "Nothing",
+          "Is",
+          "Look",
+          "Opens",
+          "Face"
+        ]
+      },
+      {
+        "index": 171,
+        "title": "INT. ABANDONED REFECTORY, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 106567,
+        "endOffset": 107700,
+        "entityCount": 36,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Thug",
+          "Come",
+          "Are",
+          "Cops"
+        ]
+      },
+      {
+        "index": 172,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 107700,
+        "endOffset": 107840,
+        "entityCount": 4,
+        "topEntities": [
+          "Batman",
+          "Man",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 173,
+        "title": "INT. ABANDONED REFECTORY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 107840,
+        "endOffset": 109905,
+        "entityCount": 37,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Crane",
+          "Ra",
+          "Al Ghul",
+          "Looks",
+          "Turns",
+          "Thug",
+          "Yes",
+          "Are"
+        ]
+      },
+      {
+        "index": 174,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 109905,
+        "endOffset": 110472,
+        "entityCount": 22,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Ra",
+          "Flass",
+          "Turns",
+          "Cops",
+          "Is",
+          "Don",
+          "Man",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 175,
+        "title": "INT. DERELICT CORRIDOR, DISUSED WING - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 110472,
+        "endOffset": 110574,
+        "entityCount": 6,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Is",
+          "Man",
+          "Cloak"
+        ]
+      },
+      {
+        "index": 176,
+        "title": "INT. LOBBY, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 110574,
+        "endOffset": 110727,
+        "entityCount": 9,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Yes",
+          "Don",
+          "Dr",
+          "Arkham",
+          "Make",
+          "Eyes",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 177,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 110727,
+        "endOffset": 110816,
+        "entityCount": 4,
+        "topEntities": [
+          "Ra",
+          "Arkham",
+          "Asylum",
+          "Swat"
+        ]
+      },
+      {
+        "index": 178,
+        "title": "INT. CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 110816,
+        "endOffset": 110919,
+        "entityCount": 5,
+        "topEntities": [
+          "Gordon",
+          "Is",
+          "Don",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 179,
+        "title": "INT. LOBBY, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 110919,
+        "endOffset": 111024,
+        "entityCount": 5,
+        "topEntities": [
+          "Can",
+          "Arkham",
+          "Light",
+          "Asylum",
+          "Swat"
+        ]
+      },
+      {
+        "index": 180,
+        "title": "INT. STAIRWELL, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 111024,
+        "endOffset": 112084,
+        "entityCount": 25,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Turns",
+          "Come",
+          "Are",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 181,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112084,
+        "endOffset": 112231,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "Flass",
+          "Looks",
+          "Is",
+          "Look",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 182,
+        "title": "INT. STAIRWELL, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112231,
+        "endOffset": 112644,
+        "entityCount": 14,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Narrows",
+          "Is",
+          "Don",
+          "Someone",
+          "Get",
+          "Will"
+        ]
+      },
+      {
+        "index": 183,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112644,
+        "endOffset": 112794,
+        "entityCount": 6,
+        "topEntities": [
+          "Flass",
+          "Cops",
+          "Bats",
+          "Cop",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 184,
+        "title": "INT. CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112794,
+        "endOffset": 112892,
+        "entityCount": 3,
+        "topEntities": [
+          "Bats",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 185,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112892,
+        "endOffset": 112979,
+        "entityCount": 6,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Don",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 186,
+        "title": "INT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 112979,
+        "endOffset": 113356,
+        "entityCount": 10,
+        "topEntities": [
+          "Batman",
+          "Pulls",
+          "Is",
+          "Bats",
+          "Leans",
+          "Man",
+          "Dr",
+          "Arkham",
+          "Asylum",
+          "Swat"
+        ]
+      },
+      {
+        "index": 187,
+        "title": "INT. CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 113356,
+        "endOffset": 113667,
+        "entityCount": 15,
+        "topEntities": [
+          "Batman",
+          "Turns",
+          "Are",
+          "Pulls",
+          "Is",
+          "Bats",
+          "Man",
+          "Opens",
+          "Arkham",
+          "Moving"
+        ]
+      },
+      {
+        "index": 188,
+        "title": "INT. CELL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 113667,
+        "endOffset": 113937,
+        "entityCount": 7,
+        "topEntities": [
+          "Batman",
+          "Turns",
+          "Is",
+          "Tell",
+          "Man",
+          "Open",
+          "Inmates"
+        ]
+      },
+      {
+        "index": 189,
+        "title": "EXT. SIDE STREET - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 113937,
+        "endOffset": 114567,
+        "entityCount": 20,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "The Batmobile",
+          "Looks",
+          "Batmobile",
+          "Come",
+          "Are",
+          "Is"
+        ]
+      },
+      {
+        "index": 190,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 114567,
+        "endOffset": 114713,
+        "entityCount": 9,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Pulls",
+          "Man",
+          "Cop",
+          "Dr",
+          "Hits"
+        ]
+      },
+      {
+        "index": 191,
+        "title": "EXT. ALLEY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 114713,
+        "endOffset": 114779,
+        "entityCount": 4,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 192,
+        "title": "INT. COP CAR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 114779,
+        "endOffset": 114846,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Cops",
+          "The Cops",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 193,
+        "title": "EXT. ALLEY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 114846,
+        "endOffset": 115029,
+        "entityCount": 5,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Is",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 194,
+        "title": "EXT. SURFACE STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 115029,
+        "endOffset": 115130,
+        "entityCount": 6,
+        "topEntities": [
+          "Ra",
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Tears",
+          "Face"
+        ]
+      },
+      {
+        "index": 195,
+        "title": "INT. CRUSHED COP CAR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 115130,
+        "endOffset": 115382,
+        "entityCount": 10,
+        "topEntities": [
+          "Ra",
+          "Turns",
+          "Are",
+          "Cops",
+          "Is",
+          "The Cops",
+          "Cop",
+          "Make",
+          "Shrugs",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 196,
+        "title": "EXT. SURFACE STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 115382,
+        "endOffset": 115487,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Face"
+        ]
+      },
+      {
+        "index": 197,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 115487,
+        "endOffset": 115808,
+        "entityCount": 14,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Looks",
+          "Batmobile",
+          "Yes",
+          "Is",
+          "Look",
+          "Man",
+          "Staring"
+        ]
+      },
+      {
+        "index": 198,
+        "title": "EXT. SURFACE STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 115808,
+        "endOffset": 116019,
+        "entityCount": 9,
+        "topEntities": [
+          "Ra",
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Cop",
+          "Sir",
+          "Face",
+          "Light"
+        ]
+      },
+      {
+        "index": 199,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 116019,
+        "endOffset": 116109,
+        "entityCount": 7,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Cops",
+          "The Cops",
+          "Man",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 200,
+        "title": "EXT. SURFACE STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 116109,
+        "endOffset": 116434,
+        "entityCount": 10,
+        "topEntities": [
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Cop",
+          "Dr",
+          "Face",
+          "Light",
+          "Hey",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 201,
+        "title": "INT. CRUISER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 116434,
+        "endOffset": 116630,
+        "entityCount": 11,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Looks",
+          "Batmobile",
+          "Yes",
+          "Is",
+          "Tell",
+          "Look",
+          "Cop",
+          "Eyes"
+        ]
+      },
+      {
+        "index": 202,
+        "title": "EXT. SURFACE STREETS, GOTHAM",
+        "source": "marker",
+        "startOffset": 116630,
+        "endOffset": 116757,
+        "entityCount": 8,
+        "topEntities": [
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Come",
+          "Is",
+          "Chopper",
+          "Face",
+          "Light"
+        ]
+      },
+      {
+        "index": 203,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 116757,
+        "endOffset": 117045,
+        "entityCount": 10,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Yes",
+          "Is",
+          "Close",
+          "Man",
+          "Eyes",
+          "Breath"
+        ]
+      },
+      {
+        "index": 204,
+        "title": "EXT. STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117045,
+        "endOffset": 117139,
+        "entityCount": 3,
+        "topEntities": [
+          "Gotham",
+          "Cop Cars",
+          "Cop"
+        ]
+      },
+      {
+        "index": 205,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117139,
+        "endOffset": 117330,
+        "entityCount": 4,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Come",
+          "Man"
+        ]
+      },
+      {
+        "index": 206,
+        "title": "EXT. SURFACE STREETS, GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117330,
+        "endOffset": 117489,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Face"
+        ]
+      },
+      {
+        "index": 207,
+        "title": "INT. PARKING GARAGE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117489,
+        "endOffset": 117632,
+        "entityCount": 3,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile"
+        ]
+      },
+      {
+        "index": 208,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117632,
+        "endOffset": 117749,
+        "entityCount": 6,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Man",
+          "Cut"
+        ]
+      },
+      {
+        "index": 209,
+        "title": "INT. PARKING GARAGE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117749,
+        "endOffset": 117842,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Cop"
+        ]
+      },
+      {
+        "index": 210,
+        "title": "EXT. ROOF, PARKING GARAGE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 117842,
+        "endOffset": 118153,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Is",
+          "Cop",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 211,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 118153,
+        "endOffset": 118558,
+        "entityCount": 13,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Looks",
+          "Batmobile",
+          "Is",
+          "Look",
+          "Man",
+          "Cop",
+          "Dr"
+        ]
+      },
+      {
+        "index": 212,
+        "title": "EXT. ROOF, PARKING GARAGE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 118558,
+        "endOffset": 118914,
+        "entityCount": 9,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Are",
+          "Cops",
+          "The Cops",
+          "Can",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 213,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 118914,
+        "endOffset": 118986,
+        "entityCount": 6,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Man",
+          "Hits"
+        ]
+      },
+      {
+        "index": 214,
+        "title": "EXT. ROOF, PARKING GARAGE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 118986,
+        "endOffset": 119143,
+        "entityCount": 1,
+        "topEntities": [
+          "Ra"
+        ]
+      },
+      {
+        "index": 215,
+        "title": "EXT. ROOFTOPS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119143,
+        "endOffset": 119339,
+        "entityCount": 9,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Are",
+          "Cops",
+          "The Cops",
+          "Cop",
+          "Open",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 216,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119339,
+        "endOffset": 119415,
+        "entityCount": 4,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Man",
+          "Hits"
+        ]
+      },
+      {
+        "index": 217,
+        "title": "EXT. ROOFTOPS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119415,
+        "endOffset": 119556,
+        "entityCount": 4,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Turns",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 218,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119556,
+        "endOffset": 119688,
+        "entityCount": 4,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Is",
+          "Man"
+        ]
+      },
+      {
+        "index": 219,
+        "title": "EXT. STREETS BELOW - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119688,
+        "endOffset": 119944,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Cop",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 220,
+        "title": "EXT. ROOFTOPS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 119944,
+        "endOffset": 120088,
+        "entityCount": 3,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile"
+        ]
+      },
+      {
+        "index": 221,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120088,
+        "endOffset": 120227,
+        "entityCount": 5,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Is",
+          "Man",
+          "Cop"
+        ]
+      },
+      {
+        "index": 222,
+        "title": "EXT. ROOFTOPS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120227,
+        "endOffset": 120542,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Dr",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 223,
+        "title": "EXT. SURFACE STREETS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120542,
+        "endOffset": 120652,
+        "entityCount": 6,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Is",
+          "Cop",
+          "Face"
+        ]
+      },
+      {
+        "index": 224,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120652,
+        "endOffset": 120839,
+        "entityCount": 5,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Batmobile",
+          "Is",
+          "Man"
+        ]
+      },
+      {
+        "index": 225,
+        "title": "EXT. FREEWAY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120839,
+        "endOffset": 120983,
+        "entityCount": 12,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Are",
+          "Cop Cars",
+          "Get",
+          "Cop",
+          "Chopper",
+          "Gets",
+          "Stay"
+        ]
+      },
+      {
+        "index": 226,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 120983,
+        "endOffset": 121123,
+        "entityCount": 5,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Man",
+          "Dr",
+          "Light"
+        ]
+      },
+      {
+        "index": 227,
+        "title": "EXT. FREEWAY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121123,
+        "endOffset": 121253,
+        "entityCount": 6,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Is",
+          "Dr",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 228,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121253,
+        "endOffset": 121393,
+        "entityCount": 6,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Yes",
+          "Eyes",
+          "Breath"
+        ]
+      },
+      {
+        "index": 229,
+        "title": "EXT. FREEWAY HEADING OUT OF GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121393,
+        "endOffset": 121617,
+        "entityCount": 12,
+        "topEntities": [
+          "Ra",
+          "Gotham",
+          "The Batmobile",
+          "Batmobile",
+          "Are",
+          "Cop Cars",
+          "Is",
+          "Cop",
+          "Dr",
+          "Light"
+        ]
+      },
+      {
+        "index": 230,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121617,
+        "endOffset": 121769,
+        "entityCount": 13,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Yes",
+          "Are",
+          "Is",
+          "Man",
+          "Stay",
+          "Eyes"
+        ]
+      },
+      {
+        "index": 231,
+        "title": "INT. COP CAR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121769,
+        "endOffset": 121945,
+        "entityCount": 5,
+        "topEntities": [
+          "Turns",
+          "Is",
+          "Look",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 232,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 121945,
+        "endOffset": 122108,
+        "entityCount": 5,
+        "topEntities": [
+          "Batman",
+          "Batmobile",
+          "Man",
+          "Light",
+          "Hits"
+        ]
+      },
+      {
+        "index": 233,
+        "title": "EXT. FREEWAY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 122108,
+        "endOffset": 122199,
+        "entityCount": 4,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Cop"
+        ]
+      },
+      {
+        "index": 234,
+        "title": "INT. COP CAR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 122199,
+        "endOffset": 122335,
+        "entityCount": 7,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Is",
+          "Cop",
+          "Hands",
+          "Face",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 235,
+        "title": "EXT. FREEWAY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 122335,
+        "endOffset": 122598,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Cop",
+          "The Cop"
+        ]
+      },
+      {
+        "index": 236,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 122598,
+        "endOffset": 122837,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Yes",
+          "Is",
+          "Man",
+          "Light",
+          "Eyes",
+          "Night"
+        ]
+      },
+      {
+        "index": 237,
+        "title": "EXT. SMALL TURNOFF - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 122837,
+        "endOffset": 123047,
+        "entityCount": 5,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Cop Cars",
+          "Cop",
+          "Chopper"
+        ]
+      },
+      {
+        "index": 238,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123047,
+        "endOffset": 123385,
+        "entityCount": 11,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "The Batmobile",
+          "Looks",
+          "Batmobile",
+          "Yes",
+          "Is",
+          "Look",
+          "Man"
+        ]
+      },
+      {
+        "index": 239,
+        "title": "EXT. WOODED PATH - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123385,
+        "endOffset": 123526,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Look",
+          "Face"
+        ]
+      },
+      {
+        "index": 240,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123526,
+        "endOffset": 123616,
+        "entityCount": 5,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Batmobile",
+          "Face",
+          "Hey"
+        ]
+      },
+      {
+        "index": 241,
+        "title": "INT. CAVERNS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123616,
+        "endOffset": 123877,
+        "entityCount": 3,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile"
+        ]
+      },
+      {
+        "index": 242,
+        "title": "INT. BATMOBILE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123877,
+        "endOffset": 123945,
+        "entityCount": 3,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Batmobile"
+        ]
+      },
+      {
+        "index": 243,
+        "title": "INT. BATCAVE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 123945,
+        "endOffset": 124622,
+        "entityCount": 16,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Fox",
+          "The Batmobile",
+          "Batmobile",
+          "Is",
+          "Can",
+          "Man",
+          "Opens"
+        ]
+      },
+      {
+        "index": 244,
+        "title": "INT. ABANDONED REFECTORY, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 124622,
+        "endOffset": 125159,
+        "entityCount": 22,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Yes",
+          "Cops",
+          "Is",
+          "Don",
+          "Look",
+          "Man"
+        ]
+      },
+      {
+        "index": 245,
+        "title": "INT. DERELICT BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 125159,
+        "endOffset": 125637,
+        "entityCount": 12,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Don",
+          "Look",
+          "Get",
+          "Cop",
+          "Dr",
+          "Arkham",
+          "Hey"
+        ]
+      },
+      {
+        "index": 246,
+        "title": "INT. BATCAVE - LATER",
+        "source": "marker",
+        "startOffset": 125637,
+        "endOffset": 127686,
+        "entityCount": 40,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Rachel",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Gotham",
+          "Al Ghul",
+          "Looks",
+          "Yes"
+        ]
+      },
+      {
+        "index": 247,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 127686,
+        "endOffset": 127866,
+        "entityCount": 7,
+        "topEntities": [
+          "Gordon",
+          "Is",
+          "Don",
+          "Someone",
+          "Arkham",
+          "Maybe",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 248,
+        "title": "INT. CONTROL ROOM, WATER BOARD - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 127866,
+        "endOffset": 128143,
+        "entityCount": 4,
+        "topEntities": [
+          "Gordon",
+          "Gotham",
+          "Don",
+          "Technician"
+        ]
+      },
+      {
+        "index": 249,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 128143,
+        "endOffset": 128532,
+        "entityCount": 17,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Don",
+          "Look",
+          "Thinking",
+          "Cop",
+          "Dr",
+          "Arkham"
+        ]
+      },
+      {
+        "index": 250,
+        "title": "INT. STUDY, WAYNE MANOR - EVENING",
+        "source": "marker",
+        "startOffset": 128532,
+        "endOffset": 129069,
+        "entityCount": 23,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Alfred",
+          "Ra",
+          "Fox",
+          "Yes",
+          "Is",
+          "Tell",
+          "Can",
+          "Man"
+        ]
+      },
+      {
+        "index": 251,
+        "title": "INT. MAIN HALL, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 129069,
+        "endOffset": 129342,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Fox",
+          "Is",
+          "Look",
+          "Man",
+          "Dr",
+          "Tables",
+          "Happy Birthday",
+          "Guests",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 252,
+        "title": "EXT. SIDE ENTRANCE, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 129342,
+        "endOffset": 129726,
+        "entityCount": 14,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Alfred",
+          "Ra",
+          "Looks",
+          "Are",
+          "Look",
+          "Get",
+          "Man",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 253,
+        "title": "INT. MAIN HALL, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 129726,
+        "endOffset": 131124,
+        "entityCount": 32,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Fox",
+          "Earle",
+          "Mr",
+          "Turns",
+          "Come",
+          "Are",
+          "Is"
+        ]
+      },
+      {
+        "index": 254,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 131124,
+        "endOffset": 131406,
+        "entityCount": 13,
+        "topEntities": [
+          "Gordon",
+          "Turns",
+          "Are",
+          "Cops",
+          "Is",
+          "Don",
+          "Get",
+          "Cop",
+          "Arkham",
+          "Emitter"
+        ]
+      },
+      {
+        "index": 255,
+        "title": "INT. BEDROOM, RACHEL'S APARTMENT - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 131406,
+        "endOffset": 131614,
+        "entityCount": 3,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Dr"
+        ]
+      },
+      {
+        "index": 256,
+        "title": "INT. MAIN HALL, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 131614,
+        "endOffset": 133503,
+        "entityCount": 32,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ducard",
+          "Crane",
+          "Ra",
+          "Gotham",
+          "Al Ghul",
+          "Mr",
+          "Looks",
+          "Turns"
+        ]
+      },
+      {
+        "index": 257,
+        "title": "EXT. BRIDGE TO THE NARROWS/ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 133503,
+        "endOffset": 133872,
+        "entityCount": 10,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Gotham",
+          "Narrows",
+          "Are",
+          "Cop Cars",
+          "Is",
+          "Cop",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 258,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 133872,
+        "endOffset": 135240,
+        "entityCount": 21,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Gotham",
+          "Al Ghul",
+          "Looks",
+          "The Man",
+          "Are",
+          "Is",
+          "Don"
+        ]
+      },
+      {
+        "index": 259,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 135240,
+        "endOffset": 135663,
+        "entityCount": 13,
+        "topEntities": [
+          "Ninja",
+          "Turns",
+          "Are",
+          "Is",
+          "Don",
+          "Nods",
+          "Arkham",
+          "Emitter",
+          "Starts",
+          "Moving"
+        ]
+      },
+      {
+        "index": 260,
+        "title": "INT. MONORAIL STATION - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 135663,
+        "endOffset": 135858,
+        "entityCount": 8,
+        "topEntities": [
+          "Ra",
+          "Is",
+          "Get",
+          "Dr",
+          "Driver",
+          "Rain",
+          "Hits",
+          "The Train"
+        ]
+      },
+      {
+        "index": 261,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 135858,
+        "endOffset": 137413,
+        "entityCount": 26,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Ra",
+          "Gotham",
+          "Al Ghul",
+          "Looks",
+          "Ninja",
+          "Yes",
+          "Are",
+          "Pulls"
+        ]
+      },
+      {
+        "index": 262,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 137413,
+        "endOffset": 137647,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Turns",
+          "Are",
+          "Is",
+          "Don",
+          "Man",
+          "Nods"
+        ]
+      },
+      {
+        "index": 263,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 137647,
+        "endOffset": 137830,
+        "entityCount": 6,
+        "topEntities": [
+          "Ninja",
+          "Arkham",
+          "The Ninja",
+          "Asylum",
+          "Hits",
+          "Swat"
+        ]
+      },
+      {
+        "index": 264,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 137830,
+        "endOffset": 137954,
+        "entityCount": 11,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Cops",
+          "Don",
+          "The Cops",
+          "Cop",
+          "Arkham",
+          "Wait",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 265,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 137954,
+        "endOffset": 138351,
+        "entityCount": 16,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Ninja",
+          "Turns",
+          "Are",
+          "Is",
+          "Don",
+          "Opens",
+          "Dr",
+          "Arkham"
+        ]
+      },
+      {
+        "index": 266,
+        "title": "EXT. ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 138351,
+        "endOffset": 138497,
+        "entityCount": 8,
+        "topEntities": [
+          "Ra",
+          "Cops",
+          "Is",
+          "Man",
+          "Cop",
+          "Dr",
+          "Arkham",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 267,
+        "title": "INT. WATER BOARD CONTROL ROOM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 138497,
+        "endOffset": 138804,
+        "entityCount": 6,
+        "topEntities": [
+          "Narrows",
+          "The Technician",
+          "Sure",
+          "Yeah",
+          "Technician",
+          "Points"
+        ]
+      },
+      {
+        "index": 268,
+        "title": "EXT. BRIDGE TO ARKHAM/NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 138804,
+        "endOffset": 138902,
+        "entityCount": 6,
+        "topEntities": [
+          "Narrows",
+          "Are",
+          "Cops",
+          "Is",
+          "Cop",
+          "Arkham"
+        ]
+      },
+      {
+        "index": 269,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 138902,
+        "endOffset": 139729,
+        "entityCount": 17,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Al Ghul",
+          "Looks",
+          "Turns",
+          "Is",
+          "Look",
+          "Can",
+          "Man",
+          "Dr"
+        ]
+      },
+      {
+        "index": 270,
+        "title": "EXT. FRONT DOOR, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 139729,
+        "endOffset": 140085,
+        "entityCount": 18,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Al Ghul",
+          "Ninja",
+          "Narrows",
+          "Come",
+          "Is",
+          "Man",
+          "Cop",
+          "Emitter"
+        ]
+      },
+      {
+        "index": 271,
+        "title": "INT. MONORAIL TRACK ABOVE FOGBOUND NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 140085,
+        "endOffset": 140260,
+        "entityCount": 12,
+        "topEntities": [
+          "Ra",
+          "Looks",
+          "Narrows",
+          "Pulls",
+          "Is",
+          "Look",
+          "Dr",
+          "Arkham",
+          "Driver",
+          "Rain"
+        ]
+      },
+      {
+        "index": 272,
+        "title": "INT. BATH HOUSE, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 140260,
+        "endOffset": 140734,
+        "entityCount": 16,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Are",
+          "Is",
+          "Don",
+          "Look",
+          "Can",
+          "Dr"
+        ]
+      },
+      {
+        "index": 273,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 140734,
+        "endOffset": 140835,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Ra",
+          "Is",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 274,
+        "title": "EXT. SIDE DOOR, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 140835,
+        "endOffset": 141125,
+        "entityCount": 11,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Looks",
+          "Ninja",
+          "Is",
+          "Look",
+          "Man",
+          "Staring",
+          "Wayne Manor",
+          "The Ninja"
+        ]
+      },
+      {
+        "index": 275,
+        "title": "INT. LIBRARY, WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141125,
+        "endOffset": 141535,
+        "entityCount": 14,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Yes",
+          "Master Wayne",
+          "Are",
+          "Is",
+          "Can",
+          "Man",
+          "Sir"
+        ]
+      },
+      {
+        "index": 276,
+        "title": "INT. STUDY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141535,
+        "endOffset": 141645,
+        "entityCount": 2,
+        "topEntities": [
+          "Wayne",
+          "Alfred"
+        ]
+      },
+      {
+        "index": 277,
+        "title": "INT. WROUGHT IRON SPIRAL STAIRCASE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141645,
+        "endOffset": 141731,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra"
+        ]
+      },
+      {
+        "index": 278,
+        "title": "EXT. WAYNE MANOR - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141731,
+        "endOffset": 141791,
+        "entityCount": 3,
+        "topEntities": [
+          "Wayne",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 279,
+        "title": "INT. WROUGHT IRON SPIRAL STAIRCASE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141791,
+        "endOffset": 141962,
+        "entityCount": 4,
+        "topEntities": [
+          "Alfred",
+          "Ra",
+          "Dr",
+          "Hey"
+        ]
+      },
+      {
+        "index": 280,
+        "title": "INT. BATCAVE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 141962,
+        "endOffset": 142904,
+        "entityCount": 29,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Yes",
+          "Are",
+          "Is",
+          "Don",
+          "Look"
+        ]
+      },
+      {
+        "index": 281,
+        "title": "EXT. THE FOGBOUND NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 142904,
+        "endOffset": 143046,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "Ninja",
+          "Ninjas",
+          "Narrows",
+          "Is",
+          "Emitter",
+          "Rain"
+        ]
+      },
+      {
+        "index": 282,
+        "title": "EXT. THE NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 143046,
+        "endOffset": 143356,
+        "entityCount": 16,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Narrows",
+          "Yes",
+          "Come",
+          "Are",
+          "Cops",
+          "Pulls",
+          "Is"
+        ]
+      },
+      {
+        "index": 283,
+        "title": "EXT. BRIDE TO ARKHAM/NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 143356,
+        "endOffset": 143544,
+        "entityCount": 7,
+        "topEntities": [
+          "Narrows",
+          "Is",
+          "Loeb",
+          "Get",
+          "God",
+          "Arkham",
+          "Staring"
+        ]
+      },
+      {
+        "index": 284,
+        "title": "EXT. THE NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 143544,
+        "endOffset": 143745,
+        "entityCount": 15,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Ninja",
+          "Ninjas",
+          "Narrows",
+          "Is",
+          "Don",
+          "Look"
+        ]
+      },
+      {
+        "index": 285,
+        "title": "INT. FOGBOUND ARKHAM ASYLUM - EVENING",
+        "source": "marker",
+        "startOffset": 143745,
+        "endOffset": 143895,
+        "entityCount": 7,
+        "topEntities": [
+          "Looks",
+          "Turns",
+          "Is",
+          "Look",
+          "Arkham",
+          "Open",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 286,
+        "title": "INT. MIST-FILLED CORRIDOR, ARKHAM ASYLUM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 143895,
+        "endOffset": 144112,
+        "entityCount": 8,
+        "topEntities": [
+          "Crane",
+          "Ra",
+          "Are",
+          "Is",
+          "Arkham",
+          "Scarecrow",
+          "Inmates",
+          "Asylum"
+        ]
+      },
+      {
+        "index": 287,
+        "title": "INT. THE BATCAVE - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 144112,
+        "endOffset": 144381,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "Close",
+          "Bats",
+          "Hands",
+          "Face",
+          "Strong",
+          "Cloak"
+        ]
+      },
+      {
+        "index": 288,
+        "title": "EXT. WATERFALL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 144381,
+        "endOffset": 144533,
+        "entityCount": 3,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Moving"
+        ]
+      },
+      {
+        "index": 289,
+        "title": "INT. HELICOPTER ABOVE FOGBOUND NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 144533,
+        "endOffset": 144645,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "Al Ghul",
+          "Narrows",
+          "Cop",
+          "Puts"
+        ]
+      },
+      {
+        "index": 290,
+        "title": "EXT. FOGBOUND NARROWS - NIGHT",
+        "source": "marker",
+        "startOffset": 144645,
+        "endOffset": 145016,
+        "entityCount": 14,
+        "topEntities": [
+          "Rachel",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Turns",
+          "Narrows",
+          "Are",
+          "Is",
+          "Don",
+          "Man"
+        ]
+      },
+      {
+        "index": 291,
+        "title": "EXT. BRIDGE TO ARKHAM/NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 145016,
+        "endOffset": 145284,
+        "entityCount": 13,
+        "topEntities": [
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Narrows",
+          "Cops",
+          "Is",
+          "Loeb",
+          "Don",
+          "Cop",
+          "Arkham"
+        ]
+      },
+      {
+        "index": 292,
+        "title": "EXT. ALLEY, FOGBOUND NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 145284,
+        "endOffset": 145490,
+        "entityCount": 5,
+        "topEntities": [
+          "The Batmobile",
+          "Batmobile",
+          "Narrows",
+          "Is",
+          "Dr"
+        ]
+      },
+      {
+        "index": 293,
+        "title": "EXT. COURTYARD, FOGBOUND NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 145490,
+        "endOffset": 146338,
+        "entityCount": 25,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "The Batmobile",
+          "Batmobile",
+          "Turns",
+          "Narrows",
+          "Yes"
+        ]
+      },
+      {
+        "index": 294,
+        "title": "EXT. ROOFTOP - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 146338,
+        "endOffset": 147020,
+        "entityCount": 20,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Rachel",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Turns",
+          "Narrows",
+          "Wayne Tower",
+          "Are"
+        ]
+      },
+      {
+        "index": 295,
+        "title": "INT. MONORAIL TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 147020,
+        "endOffset": 147218,
+        "entityCount": 10,
+        "topEntities": [
+          "Ra",
+          "Al Ghul",
+          "Ninja",
+          "Ninjas",
+          "Dr",
+          "Emitter",
+          "The Driver",
+          "Driver",
+          "Rain",
+          "The Train"
+        ]
+      },
+      {
+        "index": 296,
+        "title": "EXT. THE NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 147218,
+        "endOffset": 147422,
+        "entityCount": 10,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Narrows",
+          "Don",
+          "Look",
+          "Man",
+          "Starts",
+          "Rain",
+          "The Train"
+        ]
+      },
+      {
+        "index": 297,
+        "title": "INT. CONTROL ROOM, WATER BOARD - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 147422,
+        "endOffset": 147620,
+        "entityCount": 7,
+        "topEntities": [
+          "Looks",
+          "Look",
+          "Moving",
+          "The Technician",
+          "Light",
+          "Sure",
+          "Technician"
+        ]
+      },
+      {
+        "index": 298,
+        "title": "EXT. ROOFTOP - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 147620,
+        "endOffset": 148111,
+        "entityCount": 19,
+        "topEntities": [
+          "Batman",
+          "Rachel",
+          "Bruce",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Yes",
+          "Are",
+          "Is",
+          "Tell"
+        ]
+      },
+      {
+        "index": 299,
+        "title": "EXT. OVER GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 148111,
+        "endOffset": 148444,
+        "entityCount": 11,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Yes",
+          "Is",
+          "Man",
+          "Moving",
+          "Eyes",
+          "Rain",
+          "Cloak"
+        ]
+      },
+      {
+        "index": 300,
+        "title": "INT. MONORAIL TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 148444,
+        "endOffset": 148538,
+        "entityCount": 5,
+        "topEntities": [
+          "Ra",
+          "Pulls",
+          "Is",
+          "Watching",
+          "Rain"
+        ]
+      },
+      {
+        "index": 301,
+        "title": "INT. SEDAN ON THE BRIDGE TO THE NARROWS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 148538,
+        "endOffset": 148731,
+        "entityCount": 11,
+        "topEntities": [
+          "Gordon",
+          "Ra",
+          "Flass",
+          "Narrows",
+          "Is",
+          "Don",
+          "Opens",
+          "Dr",
+          "The Driver",
+          "Driver"
+        ]
+      },
+      {
+        "index": 302,
+        "title": "EXT. GOTHAM - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 148731,
+        "endOffset": 148923,
+        "entityCount": 7,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Man",
+          "Cut",
+          "Rain",
+          "The Train"
+        ]
+      },
+      {
+        "index": 303,
+        "title": "INT. CONTROL ROOM, WATER BOARD - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 148923,
+        "endOffset": 149300,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Looks",
+          "Wayne Tower",
+          "Are",
+          "Is",
+          "Look",
+          "Close",
+          "Moving",
+          "Open",
+          "The Technician"
+        ]
+      },
+      {
+        "index": 304,
+        "title": "EXT. MONORAIL TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 149300,
+        "endOffset": 149621,
+        "entityCount": 10,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Is",
+          "Get",
+          "Man",
+          "Dr",
+          "Gets",
+          "Rain",
+          "Cloak",
+          "The Train"
+        ]
+      },
+      {
+        "index": 305,
+        "title": "INT. TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 149621,
+        "endOffset": 149739,
+        "entityCount": 7,
+        "topEntities": [
+          "Ra",
+          "Ninja",
+          "Ninjas",
+          "Is",
+          "Nods",
+          "Hey",
+          "Rain"
+        ]
+      },
+      {
+        "index": 306,
+        "title": "EXT. TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 149739,
+        "endOffset": 149938,
+        "entityCount": 8,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Is",
+          "Can",
+          "Man",
+          "Rain",
+          "The Train"
+        ]
+      },
+      {
+        "index": 307,
+        "title": "INT. TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 149938,
+        "endOffset": 150167,
+        "entityCount": 10,
+        "topEntities": [
+          "Ra",
+          "Ninja",
+          "Ninjas",
+          "Nothing",
+          "Is",
+          "The Ninjas",
+          "The Ninja",
+          "Rain",
+          "Shadow",
+          "The Train"
+        ]
+      },
+      {
+        "index": 308,
+        "title": "EXT. SURFACE STREETS BELOW THE MONORAIL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 150167,
+        "endOffset": 150849,
+        "entityCount": 14,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Al Ghul",
+          "Ninja",
+          "Ninjas",
+          "Is",
+          "Look",
+          "Man",
+          "Dr",
+          "Face"
+        ]
+      },
+      {
+        "index": 309,
+        "title": "EXT. STREET BELOW THE MONORAIL - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 150849,
+        "endOffset": 151705,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Ra",
+          "Looks",
+          "Ninja",
+          "Is",
+          "Don",
+          "Look",
+          "Man",
+          "Open"
+        ]
+      },
+      {
+        "index": 310,
+        "title": "INT. TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 151705,
+        "endOffset": 152175,
+        "entityCount": 12,
+        "topEntities": [
+          "Batman",
+          "Ra",
+          "Al Ghul",
+          "Ninja",
+          "Turns",
+          "Is",
+          "Can",
+          "Man",
+          "Dr",
+          "Hands"
+        ]
+      },
+      {
+        "index": 311,
+        "title": "INT. CONTROL ROOM, WATER BOARD - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 152175,
+        "endOffset": 152507,
+        "entityCount": 5,
+        "topEntities": [
+          "Close",
+          "The Technician",
+          "Light",
+          "Sure",
+          "Technician"
+        ]
+      },
+      {
+        "index": 312,
+        "title": "EXT. MONORAIL TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 152507,
+        "endOffset": 153937,
+        "entityCount": 21,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Ra",
+          "Gotham",
+          "Al Ghul",
+          "Looks",
+          "Wayne Tower",
+          "Is",
+          "Don",
+          "Look"
+        ]
+      },
+      {
+        "index": 313,
+        "title": "INT. CONTROL ROOM, WATER BOARD, WAYNE TOWER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 153937,
+        "endOffset": 154095,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Yes",
+          "Wayne Tower",
+          "Is",
+          "Close",
+          "Eyes",
+          "Sure",
+          "Technician"
+        ]
+      },
+      {
+        "index": 314,
+        "title": "EXT. TRAIN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 154095,
+        "endOffset": 155432,
+        "entityCount": 19,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Ra",
+          "Al Ghul",
+          "Looks",
+          "Yes",
+          "Are",
+          "Is",
+          "Look",
+          "Leans"
+        ]
+      },
+      {
+        "index": 315,
+        "title": "INT. CONTROL ROOM, WATER BOARD, WAYNE TOWER - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 155432,
+        "endOffset": 155563,
+        "entityCount": 8,
+        "topEntities": [
+          "Wayne",
+          "Wayne Tower",
+          "Opens",
+          "Starts",
+          "Open",
+          "The Technician",
+          "Breath",
+          "Technician"
+        ]
+      },
+      {
+        "index": 316,
+        "title": "EXT. WAYNE PLAZA - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 155563,
+        "endOffset": 155754,
+        "entityCount": 7,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Ra",
+          "Al Ghul",
+          "Is",
+          "Man",
+          "Staring"
+        ]
+      },
+      {
+        "index": 317,
+        "title": "EXT. WAYNE PLAZA -- MORNING, DAYS LATER",
+        "source": "marker",
+        "startOffset": 155754,
+        "endOffset": 156278,
+        "entityCount": 17,
+        "topEntities": [
+          "Wayne",
+          "Fox",
+          "Earle",
+          "Turns",
+          "Are",
+          "Is",
+          "Wayne Industries",
+          "Look",
+          "Get",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 318,
+        "title": "INT. ROLLS - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 156278,
+        "endOffset": 156865,
+        "entityCount": 15,
+        "topEntities": [
+          "Wayne",
+          "Bruce",
+          "Alfred",
+          "Earle",
+          "Are",
+          "Pulls",
+          "Is",
+          "Wayne Industries",
+          "Look",
+          "Smiles"
+        ]
+      },
+      {
+        "index": 319,
+        "title": "EXT. GROUNDS, SMOKING RUINS OF WAYNE MANOR - DAY",
+        "source": "marker",
+        "startOffset": 156865,
+        "endOffset": 156976,
+        "entityCount": 5,
+        "topEntities": [
+          "Wayne",
+          "Alfred",
+          "Is",
+          "Man",
+          "Wayne Manor"
+        ]
+      },
+      {
+        "index": 320,
+        "title": "INT. ORANGERY - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 156976,
+        "endOffset": 157113,
+        "entityCount": 3,
+        "topEntities": [
+          "Rachel",
+          "Ra",
+          "Picks"
+        ]
+      },
+      {
+        "index": 321,
+        "title": "EXT. DISUSED KITCHEN GARDEN - CONTINUOUS",
+        "source": "marker",
+        "startOffset": 157113,
+        "endOffset": 157644,
+        "entityCount": 10,
+        "topEntities": [
+          "Wayne",
+          "Rachel",
+          "Ra",
+          "Looks",
+          "Turns",
+          "Is",
+          "Look",
+          "Picks",
+          "Child",
+          "Approaches"
+        ]
+      },
+      {
+        "index": 322,
+        "title": "EXT. SMOKING RUINS OF WAYNE MANOR - MOMENTS LATER",
+        "source": "marker",
+        "startOffset": 157644,
+        "endOffset": 159298,
+        "entityCount": 37,
+        "topEntities": [
+          "Wayne",
+          "Batman",
+          "Rachel",
+          "Bruce",
+          "Alfred",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Chill",
+          "Turns"
+        ]
+      },
+      {
+        "index": 323,
+        "title": "EXT. ROOF, POLICE STATION - NIGHT",
+        "source": "marker",
+        "startOffset": 159298,
+        "endOffset": 161296,
+        "entityCount": 40,
+        "topEntities": [
+          "Batman",
+          "Gordon",
+          "Crane",
+          "Ra",
+          "Gotham",
+          "Looks",
+          "Turns",
+          "Narrows",
+          "Are",
+          "Cops"
+        ]
+      }
+    ]
+  },
+  "batches": [
+    {
+      "id": 0,
+      "reason": "Type group: character",
+      "entities": [
+        "Is",
+        "Cut",
+        "Bruce",
+        "Al Ghul",
+        "Thomas",
+        "Looks",
+        "Ninja",
+        "Turns",
+        "Judge Phelan",
+        "Cops",
+        "Cop Cars",
+        "Bruce Wayne",
+        "Master Bruce",
+        "The Ninja",
+        "Look",
+        "The Cop"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 1,
+      "reason": "Type group: character",
+      "entities": [
+        "Tell",
+        "Someone",
+        "Blondes",
+        "Opens",
+        "Nods",
+        "Tears",
+        "Staring",
+        "Gets",
+        "Open",
+        "Father",
+        "Knocks",
+        "Picks",
+        "Good"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 2,
+      "reason": "Type group: character",
+      "entities": [
+        "Young",
+        "Night",
+        "Guess",
+        "Commissioner Loeb",
+        "Councilor",
+        "Didn"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 3,
+      "reason": "Type group: faction",
+      "entities": [
+        "League of Shadows"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 4,
+      "reason": "Type group: location",
+      "entities": [
+        "Wayne Tower",
+        "Mandarin",
+        "Jessica",
+        "Scarecrow",
+        "Applied Sciences",
+        "The Driver",
+        "Wayne Manor",
+        "Urdu",
+        "The Ninjas",
+        "Wayne Station",
+        "The Train",
+        "Master Wayne",
+        "Wayne Industries",
+        "Dust",
+        "Rain"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 5,
+      "reason": "Type group: location",
+      "entities": [
+        "Batman",
+        "Rachel",
+        "Flass",
+        "Chill",
+        "The Man",
+        "Come",
+        "The Thugs",
+        "Finch",
+        "Take",
+        "Face",
+        "Make",
+        "Keep",
+        "Drink",
+        "Strong",
+        "Rachel\nand Gordon",
+        "Homeless Man",
+        "The Homeless Man"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 6,
+      "reason": "Type group: location",
+      "entities": [
+        "Great",
+        "Rest"
+      ],
+      "neighborContext": []
+    },
+    {
+      "id": 7,
+      "reason": "Type group: uncertain",
+      "entities": [
+        "Ducard",
+        "Alfred",
+        "Falcone",
+        "Gotham",
+        "Earle",
+        "The Batmobile",
+        "Martha",
+        "Close",
+        "Arkham",
+        "Have",
+        "Everything",
+        "Street Person",
+        "Singapore",
+        "People",
+        "Trust",
+        "Batmobile"
+      ],
+      "neighborContext": []
+    }
+  ],
+  "stats": {
+    "totalCandidates": 211,
+    "confirmed": 54,
+    "ambiguous": 32,
+    "noise": 112,
+    "partials": 13,
+    "confirmedAliases": 4,
+    "aliasCandidates": 9,
+    "scenes": 324,
+    "batches": 8
+  }
+}

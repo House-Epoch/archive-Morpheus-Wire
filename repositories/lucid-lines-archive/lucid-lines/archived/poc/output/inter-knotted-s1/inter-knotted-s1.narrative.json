@@ -1,0 +1,14 @@
+{
+  "tensionPoints": 20,
+  "anchors": 28,
+  "sceneBeats": 10,
+  "characterArcs": 15,
+  "storyRoles": 20,
+  "conflictPairs": 0,
+  "thematicThreads": 5,
+  "emotionalThroughline": 20,
+  "pacingRhythm": 20,
+  "narrativeProfile": 11,
+  "durationMs": 94991,
+  "errors": []
+}

@@ -1,0 +1,72 @@
+# Lucid Lines AI - Model Configurations
+
+llm_models:
+  qwen_local:
+    type: local
+    model: qwen2.5-7b
+    use_cases:
+      - entity_extraction
+      - embedding
+      - summarization
+    max_tokens: 4096
+    temperature: 0.3
+
+  claude_opus:
+    type: api
+    provider: anthropic
+    model: claude-opus-4-5-20251101
+    use_cases:
+      - story_writing
+      - complex_narrative
+    max_tokens: 8192
+    temperature: 0.7
+
+  gemini_flash:
+    type: api
+    provider: google
+    model: gemini-2.0-flash
+    use_cases:
+      - narrative_outline
+      - plot_inference
+      - frame_division
+    max_tokens: 4096
+    temperature: 0.5
+
+  gemini_pro:
+    type: api
+    provider: google
+    model: gemini-2.0-flash
+    use_cases:
+      - video_prompts
+      - motion_description
+      - image_analysis
+    max_tokens: 4096
+    temperature: 0.5
+
+image_models:
+  nano_banana_pro:
+    provider: replicate
+    model_id: fofr/pulid
+    use_cases:
+      - scene_generation
+      - storyboard
+    supports_reference: true
+
+  seedream:
+    provider: replicate
+    model_id: bytedance/seedream-3.0
+    use_cases:
+      - high_quality
+      - hero_shots
+    supports_reference: true
+    requires_blank_input: true
+    blank_input_spec:
+      resolution: "2560x1440"
+      aspect: "16:9"
+      size_param: matchinput
+
+defaults:
+  context_budget: 2000
+  max_retries: 3
+  timeout_seconds: 120
+

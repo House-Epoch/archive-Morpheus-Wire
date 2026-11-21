@@ -1,0 +1,354 @@
+{
+  "formatVersion": "4.0.0",
+  "projectName": "LucidLines AI",
+  "description": "Graph-Driven Story Context Engine. Transforms raw scripts into structured story intelligence through entity graph analysis, narrative computation, and reactive dirty tracking. The graph decides what matters — not blind LLM discovery.",
+  "createdAt": "2026-03-03T14:07:58.302Z",
+  "updatedAt": "2026-03-04T23:30:00.000Z",
+  "revision": 9,
+  "pocStatus": "complete",
+  "architecture": {
+    "pipeline": {
+      "summary": "DISCOVER → RESOLVE → GRAPH (source/canon) → WORLD SYNTHESIS → ENRICH PROFILE → NARRATIVE ENGINE → REACT (dirty tracking)",
+      "stages": {
+        "discover": "Vocabulary scan of raw script. Finds entity candidates from word frequency, proper nouns, dialogue attribution. Produces: clean script, entity roster, CAPS-tagged script. Free (no LLM).",
+        "resolve": "Type-score candidates (6-dimension programmatic), alias-detect (4-signal graph neighbor overlap), LLM verify types + aliases. Free + $.",
+        "graph": "Modal graph engine — source (bootstrap) or canon (living). Self-sufficient: computes co-occurrences from text proximity (400-char window), reads dialogue edges. Algorithms: PageRank, betweenness centrality, Louvain communities, temporal positioning, scene co-presence, 5-factor importance composite.",
+        "world_synthesis": "Populate world_params from entity patterns + graph evidence + story text. 25 template fields. Runs BEFORE Enrich Profile for context.",
+        "enrich_profile": "Populate ALL entity fields in one parallel pass. Rubric-bound prompts. Full context stack: world_params + graph signals + story text + roster. 50 concurrent API calls.",
+        "narrative": "10-step programmatic story intelligence: tension curve, anchors, scene beats, character arcs, story roles, conflict pairs, thematic threads, emotional throughline, pacing rhythm, narrative profile. Weighted emotion lexicon, text-based pacing detection, entity dedup with word-boundary matching.",
+        "react": "DirtySet-based change detection. 5 change categories (entity/relationship/script/structure/profile). Selective recomputation — only re-runs engines that need updating. Hash-based state snapshots."
+      }
+    },
+    "graphEngine": {
+      "design": "Single runGraphEngine(db, scriptText, mode) function. Self-sufficient — computes its own co-occurrences and dialogue edges before building the graph. No dependency on external extract pipeline.",
+      "edgeSources": "3 types: co_occurrence (text proximity, 400-char window, min 2), dialogue (speaker-addressee exchanges), relationship (character/faction if available)",
+      "algorithms": "PageRank, betweenness centrality, degree centrality, Louvain communities, temporal positioning, scene co-presence, 5-factor importance composite (PageRank + connections + temporal + typeWeight + semantic)",
+      "modes": {
+        "source": "Bootstrap from raw ingested text + resolved entities. Run-once, disposable.",
+        "canon": "Living graph from authored project body. Dirty tracking applies here."
+      }
+    },
+    "narrativeEngine": {
+      "design": "10-step programmatic pipeline. Primarily computes from existing graph data. LLM calls used sparingly for classification. Weighted emotion lexicon (hostile 2.0x, tense 1.8x, warm 1.0x). Text-based pacing detection (action verbs + dialogue density). Entity stopword filtering (130+ words). Entity dedup with word-boundary substring matching.",
+      "outputs": "tension_curve, narrative_anchors, scene_beats, character_arcs, story_roles, conflict_pairs, thematic_threads, emotional_throughline, pacing_rhythm, narrative_profile"
+    },
+    "reactivity": {
+      "design": "DirtySet with 4 boolean flags: graph, temporal, narrative, narrativeLLM. Change detection via hash comparison (script text, entity count, relationship count, structure hash) + change_ledger table. Selective recomputation skips clean engines.",
+      "categories": {
+        "1": "Entity changes (add/remove/rename) → full recomputation",
+        "2": "Relationship changes → graph + narrative",
+        "3": "Script text changed → temporal + narrative",
+        "4": "Structure changes → temporal + narrative",
+        "5": "Profile/world edits → narrative LLM passes only"
+      }
+    },
+    "knowledgeStates": {
+      "potential": "Auto-generated, graph-inferred, ≤100 chars. What patterns and evidence suggest. Not confirmed.",
+      "exposed": "User-initialized, confirmed prose, unlimited length. Reviewed and approved content."
+    }
+  },
+  "phases": [
+    {
+      "id": "phase_p0",
+      "title": "Foundation — Scaffold, Ingestion & Core Infrastructure",
+      "description": "CLI scaffold, Grok API wrapper, Zod schemas, script parser, chunker, manifest, budget packer, test judge. Validated on 3 test scripts.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M1",
+          "name": "Project Scaffold & API Wrapper",
+          "description": "TypeScript CLI (commander), Grok API wrapper (openai SDK), Zod entity schemas, dotenv config",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "npx tsx src/index.ts --help works. API test passes. All entity schemas validate.",
+          "lastUpdated": "2026-03-03T15:00:00.000Z"
+        },
+        {
+          "id": "M2",
+          "name": "Script Ingestion & Chunking",
+          "description": "Parse .md/.txt/.pdf, smart chunker with scene-boundary-aware segmentation, token counting",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 test scripts parsed. PDF via pdf-parse. Chunks respect scene boundaries.",
+          "lastUpdated": "2026-03-03T16:00:00.000Z"
+        },
+        {
+          "id": "M3",
+          "name": "7-Phase Trickle-Down Extraction (Legacy)",
+          "description": "Sequential LLM extraction: WorldParams → Locations → Factions → Characters → Props → Narratives → Structure. Superseded by Discover+Resolve+Enrich pipeline but kept as bootstrap fallback.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Batman Begins: 32 entities. Inter/Knotted: 19 entities. Pitch: 3 entities.",
+          "lastUpdated": "2026-03-03T18:00:00.000Z"
+        },
+        {
+          "id": "M4",
+          "name": "Manifest & Budget Packer",
+          "description": "Entity manifest with token tiers, priority waterfall packer for context window management",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Packs correctly at 8K/32K/200K context windows. P1 entities never cut.",
+          "lastUpdated": "2026-03-03T19:00:00.000Z"
+        },
+        {
+          "id": "M5",
+          "name": "Test Suite & LLM Judge",
+          "description": "LLM-based quality judgment on extracted World Bibles",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 scripts produce accurate output. User passed judgment.",
+          "lastUpdated": "2026-03-03T20:00:00.000Z"
+        },
+        {
+          "id": "M10",
+          "name": "Centralized Patterns",
+          "description": "src/patterns.ts — 8 pattern categories, single source of truth for all regex patterns across modules",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All modules import from patterns.ts. No duplicate regex definitions.",
+          "lastUpdated": "2026-03-04T03:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p1",
+      "title": "Entity Pipeline — Discover → Resolve",
+      "description": "Entity discovery from vocabulary scan, resolution via type-scoring + alias detection + LLM verification.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M7",
+          "name": "Discover Pipeline",
+          "description": "Vocabulary scan → entity candidates. Script linter, proper noun detection, dialogue attribution, LLM variant verification. Produces: clean script, entity roster, CAPS-tagged script.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'discover'. Inter/Knotted: produces clean script, roster with 66 candidates, CAPS-tagged output. Verified on 3 test scripts.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M8",
+          "name": "Resolve Pipeline",
+          "description": "Type-scoring (6-dimension programmatic), alias detection (4-signal graph neighbor overlap), scene detection (Jaccard similarity), batch grouping, LLM type verification.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'resolve'. Type scores differentiate character/location/faction/prop. Alias detection catches name variants. Verified on 3 test scripts.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p2",
+      "title": "Graph Engine & Story Intelligence",
+      "description": "Modal graph engine (source/canon), self-sufficient edge computation, 8 graph algorithms, narrative engine with 10-step story intelligence pipeline, reactive dirty tracking.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M6",
+          "name": "Graph Engine (Modal — Source/Canon)",
+          "description": "Single runGraphEngine() with modal execution. Self-sufficient: computes co-occurrences from text proximity (400-char window, min 2), reads dialogue edges (speaker-addressee). Algorithms: PageRank, betweenness centrality, degree centrality, Louvain communities, temporal positioning, scene co-presence, 5-factor importance composite. Both modes store identical data structures.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Inter/Knotted canon run: 733 edges (708 co-occurrence + 25 dialogue), 66 nodes. PageRank: Is=0.215, Lyra=0.117, Petey=0.067. 2 communities detected. Importance: Is=0.890, Lyra=0.721, Petey=0.633. 47 temporal positions, scene co-presence working.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M19",
+          "name": "Narrative Engine",
+          "description": "10-step programmatic story intelligence: tension curve, narrative anchors, scene beats, character arcs, story roles, conflict pairs, thematic threads, emotional throughline, pacing rhythm, narrative profile. Weighted emotion lexicon (hostile 2.0x, tense 1.8x, warm 1.0x). Text-based pacing detection. Entity stopword filtering (130+ words). Entity dedup with word-boundary matching.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Inter/Knotted: 20 tension points, 28 anchors, 10 scene beats, 15 character arcs (Lyra growth 0.9, Petey transformation 0.7), 20 story roles, 5 thematic threads, 20 emotional throughline points (4 hostile, 5 tense, 4 warm, 3 playful), 20 pacing rhythm points (1 fast, 10 moderate, 8 slow), 11 narrative profiles. Duration: ~95s.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M16",
+          "name": "Canon Graph + React Command",
+          "description": "Canon mode fully operational via 'react' CLI command. DirtySet-based change detection with 5 categories (entity/relationship/script/structure/profile). Hash-based state snapshots. Selective recomputation — only re-runs dirty engines. Supports --full flag for forced recomputation.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'react'. First run: full computation (no prior state). Second run: detects no changes, skips all engines. --full flag: forces full recomputation. Change ledger integration working.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M12",
+          "name": "DB Schema Extension",
+          "description": "SQLite schema: graph_signals, temporal_positions, scene_copresence, dialogue_stats, dialogue_edges, entity_co_occurrences, entity_profiles, emotion_edges, entity_actions, reference_chains, change_ledger, computation_state. Insert/query helpers.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All tables created via IF NOT EXISTS. Insert and query helpers compile and work.",
+          "lastUpdated": "2026-03-04T09:00:00.000Z"
+        },
+        {
+          "id": "M15",
+          "name": "Schema-Driven Entity Template System",
+          "description": "entity_registry for confirmed entities. knowledge_state (empty→potential→concrete→exposed), graph_phase (source/canon). Template init creates typed empty fields per entity.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'template-init'. Batman Begins: 32 entities, 337 fields in 67ms. Idempotent.",
+          "lastUpdated": "2026-03-04T20:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p3",
+      "title": "World Synthesis & Enrich Profile",
+      "description": "World parameter population and rubric-bound parallel field enrichment. Both implemented and tested but not yet wired into a single end-to-end command.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M9",
+          "name": "World Synthesis",
+          "description": "Populate world_params from entity patterns + graph evidence + story text. 25 template fields (principles, tech level, governance, geography, calendar, customs, civics, etc.). Concurrent LLM calls.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'world-synthesis'. Inter/Knotted: all 25 fields populated. Cost: ~$0.01-0.03.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M13",
+          "name": "Enrich Profile",
+          "description": "Parallel field population for all entity types. Rubric-bound specialized prompts. Wave-based execution (Wave 1 foundational → Wave 2 derived). Full context stack: world_params + graph signals + story text + roster. 50 concurrent API requests via Grok 4-1-Fast.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "CLI command 'profile'. Batman Begins: 32 entities, 337 fields, 128.8s at 50 concurrent. Cost: ~$0.02.",
+          "lastUpdated": "2026-03-04T23:30:00.000Z"
+        },
+        {
+          "id": "M18",
+          "name": "Graph-Driven Entity Recognition",
+          "description": "Achieved via architecture. Discover uses vocabulary, Resolve uses graph signals for type-scoring, Enrich Profile uses full graph context. The graph decides what matters.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Pipeline is graph-driven end-to-end. No blind LLM discovery remains.",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_support",
+      "title": "Supporting Infrastructure",
+      "description": "Local LLM fallback, enrichment modules, centralized patterns.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M11",
+          "name": "Local LLM Foundation (Legacy)",
+          "description": "@huggingface/transformers v3.8.1 integration. Marked legacy — Grok API is active provider.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "local-test CLI command. Model loads, generates, classifies.",
+          "lastUpdated": "2026-03-04T08:00:00.000Z"
+        },
+        {
+          "id": "M14",
+          "name": "Enrichment Modules",
+          "description": "emotion-tagger.ts (7-label), verb-extractor.ts (SVO triples), reference-resolver.ts (pronoun resolution).",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 modules compile clean. TypeScript strict mode.",
+          "lastUpdated": "2026-03-04T12:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "roster": [
+    { "id": "quora", "symbol": "\ud83d\udc9c", "name": "QUORA", "role": "User Bridge" },
+    { "id": "maestro", "symbol": "\ud83d\udd34", "name": "MAESTRO", "role": "General Manager" },
+    { "id": "0kode", "symbol": "\ud83d\udfe2", "name": "0K0DE", "role": "Program Lead" },
+    { "id": "muse", "symbol": "\ud83d\udfe1", "name": "MUSE", "role": "Ideation Lead" },
+    { "id": "forge", "symbol": "\ud83d\udd35", "name": "FORGE", "role": "Architect/POC" },
+    { "id": "probe", "symbol": "\ud83d\udfe0", "name": "PROBE", "role": "QA" },
+    { "id": "warden", "symbol": "\u26aa", "name": "WARDEN", "role": "Security/Keys/Env" },
+    { "id": "pixe", "symbol": "\ud83d\udfe3", "name": "Pixly", "role": "Designer/Brand" },
+    { "id": "lex", "symbol": "\u26ab", "name": "LEX", "role": "Legal/Research" },
+    { "id": "chante", "symbol": "\ud83d\udcc8", "name": "CHANTE", "role": "Market Manager" }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "date": "2026-03-04",
+      "decision": "Profile pipeline uses Grok 4-1-Fast API with 50 concurrent requests instead of local Qwen 0.5B.",
+      "rationale": "Speed: 128.8s for 32 entities (337 fields) vs ~34min local. Cost: ~$0.02 per script. Negligible."
+    },
+    {
+      "id": "D2",
+      "date": "2026-03-04",
+      "decision": "Two-state knowledge model (Potential/Exposed) + two-phase graph (Source/Canon).",
+      "rationale": "Graph is the context engine. Potential labels are disposable suggestions. Exposed is user truth. Canon graph re-runs same algorithms on reviewed content with dirty tracking."
+    },
+    {
+      "id": "D3",
+      "date": "2026-03-04",
+      "decision": "Pipeline restructure: Discover → Resolve → Graph → World Synthesis → Enrich Profile → Narrative → React. Merged old wash/audit/polish/extract/profile into clear phases.",
+      "rationale": "Old naming was muddy with overlapping responsibilities. New pipeline has distinct verbs with clear data flow. Graph-driven throughout."
+    },
+    {
+      "id": "D4",
+      "date": "2026-03-04",
+      "decision": "Graph engine made self-sufficient — computes co-occurrences from script text (400-char window proximity) and reads dialogue edges. No dependency on extract pipeline running first.",
+      "rationale": "Root cause of 0 edges: graph builder read from tables (entity_co_occurrences, character_relationships, faction_relationships) that only existed if the old extract pipeline ran. Made the graph engine compute its own edges from available data (script text + entity_registry + dialogue_edges)."
+    },
+    {
+      "id": "D5",
+      "date": "2026-03-04",
+      "decision": "Narrative engine uses weighted emotion lexicon and text-based pacing detection instead of DB-based methods.",
+      "rationale": "Original emotion detection counted all emotions equally — warm dominated because warm words appear in all prose. Weighted lexicon: hostile 2.0x, tense 1.8x, warm 1.0x produces differentiated throughlines. Original pacing read from empty DB tables. Text-based detection (action verbs + dialogue lines) works without upstream dependencies."
+    }
+  ],
+  "knownLimitations": [
+    "Noise entities (Lore, Core, Tone) leak into story roles — needs more stopwords or upstream entity filtering",
+    "Bogus entity names (e.g. 'Dr. Watanabe Watanabe') from upstream extraction — not a graph/narrative bug",
+    "0 conflict pairs — requires emotion_edges table populated from dialogue emotion tagging (not yet wired)",
+    "No single end-to-end command — each pipeline stage runs via separate CLI command",
+    "CAPS-normalization not implemented in resolve stage",
+    "Some old 'wash' naming references remain in discover code"
+  ],
+  "cliCommands": {
+    "pipeline": [
+      "discover <scriptFile> — Clean + roster (entity discovery)",
+      "resolve <scriptFile> — Type-score + alias + LLM verify",
+      "graph <dbFile> <scriptFile> — Source graph analysis",
+      "world-synthesis <dbFile> <scriptFile> — World params population",
+      "template-init <dbFile> — Register entities + create fields",
+      "profile <dbFile> <scriptFile> — Parallel field enrichment",
+      "narrative <dbFile> <scriptFile> — Story intelligence",
+      "react <dbFile> <scriptFile> — Dirty tracking + selective recompute"
+    ],
+    "legacy": [
+      "extract <file> — Old 7-phase extraction",
+      "ingest <file> — Parse script into segments",
+      "judge <dbFile> — LLM quality judgment",
+      "browse <dbFile> — Database explorer"
+    ],
+    "utility": [
+      "lint <scriptFile> — Script linter only",
+      "lint-verify <scriptFile> — Verify linter suggestions",
+      "test [dir] — Batch test on directory",
+      "local-test — Local LLM test",
+      "api-test — Grok API test"
+    ]
+  },
+  "verifiedResults": {
+    "script": "Inter/Knotted S1 (sci-fi pilot script)",
+    "graph": {
+      "nodes": 66,
+      "edges": 733,
+      "edgeBreakdown": "708 co-occurrence + 25 dialogue",
+      "pagerank": "Is=0.215, Lyra=0.117, Petey=0.067 (differentiated)",
+      "communities": 2,
+      "importance": "Is=0.890, Lyra=0.721, Petey=0.633 (5-factor composite)"
+    },
+    "narrative": {
+      "tensionPoints": 20,
+      "anchors": 28,
+      "sceneBeats": 10,
+      "characterArcs": 15,
+      "storyRoles": 20,
+      "conflictPairs": 0,
+      "thematicThreads": 5,
+      "emotionalThroughline": "4 hostile, 5 tense, 4 warm, 3 playful, 1 fearful, 1 reverent (differentiated)",
+      "pacingRhythm": "1 fast, 10 moderate, 8 slow (differentiated)"
+    },
+    "duration": "~95s full pipeline"
+  }
+}

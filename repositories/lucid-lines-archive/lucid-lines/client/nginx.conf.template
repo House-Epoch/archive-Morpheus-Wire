@@ -1,0 +1,29 @@
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Browser calls /api/* (same-origin SPA). Strip the /api prefix and forward
+    # to the backend. API_URL must be a full origin with no trailing slash, e.g.:
+    #   https://lucid-lines-api-production.up.railway.app
+    # Prefer the public Railway URL over *.railway.internal — private IPs change
+    # on every API redeploy and nginx would otherwise cache a dead upstream.
+    location /api/ {
+        proxy_pass ${API_URL}/;
+        proxy_http_version 1.1;
+        # $proxy_host is the host from proxy_pass (API), not the browser Host
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        proxy_connect_timeout 15s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+
+    # SPA fallback — serve index.html for all non-file routes
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

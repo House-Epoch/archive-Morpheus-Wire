@@ -1,0 +1,206 @@
+# app/core/context_engine.py
+
+from typing import Dict, Any, List, Optional
+from uuid import UUID
+
+from app.db.repositories.entity_repo import EntityRepository
+from app.db.repositories.field_repo import FieldRepository
+from app.models.entity import Entity
+from app.models.project import WorldConfig
+from app.schemas.dependencies import get_derivation_sources
+
+
+class ContextEngine:
+    """
+    Compiles context for AI operations.
+    - Micro context for fast proposals
+    - Full context for synthesis
+    - Upstream context for inference
+    """
+
+    MAX_GUIDANCE_HISTORY = 3
+    MAX_CONTEXT_TOKENS = 500  # For fast layer
+
+    def __init__(
+        self,
+        entity_repo: EntityRepository,
+        field_repo: FieldRepository
+    ):
+        self.entity_repo = entity_repo
+        self.field_repo = field_repo
+
+    async def compile_for_proposals(
+        self,
+        entity: Entity,
+        world_config: WorldConfig
+    ) -> Dict[str, Any]:
+        """
+        Build minimal context for fast proposal generation.
+        Target: <500 tokens
+        """
+        return {
+            "world": self._compress_world(world_config),
+            "entity": {
+                "tag": entity.tag,
+                "name": entity.name,
+                "category": entity.category_prefix,
+                "extraction_source": entity.extraction_source
+            }
+        }
+
+    async def compile_for_synthesis(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        selected_data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """
+        Build full context for deep synthesis pass.
+        Can be larger (~2000 tokens).
+        """
+        return {
+            "world": world_config.model_dump(),
+            "entity": {
+                "tag": entity.tag,
+                "name": entity.name,
+                "category": entity.category_prefix
+            },
+            "selected": selected_data,
+            "validation_rules": self._get_validation_rules(entity.category_prefix)
+        }
+
+    async def compile_for_inference(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        tab_number: int,
+        field_path: str
+    ) -> Dict[str, Any]:
+        """
+        Build context for field inference using dependency graph.
+        """
+        # Get upstream sources from derivation rules
+        sources = get_derivation_sources(
+            entity.category_prefix, tab_number, field_path
+        )
+
+        # Collect upstream values
+        upstream_context = {}
+        for source in sources:
+            if source["category"] == entity.category_prefix:
+                # Same entity - get field value
+                value = await self.field_repo.get_field_value(
+                    entity.id, source["tab"], source["field"]
+                )
+                if value:
+                    upstream_context[f"{source['tab']}.{source['field']}"] = {
+                        "value": value,
+                        "weight": source["weight"]
+                    }
+            else:
+                # Cross-entity reference - get via reference field
+                ref_value = await self._resolve_cross_entity(
+                    entity, source
+                )
+                if ref_value:
+                    upstream_context[f"{source['category']}.{source['field']}"] = {
+                        "value": ref_value,
+                        "weight": source["weight"]
+                    }
+
+        return {
+            "world": self._compress_world(world_config),
+            "entity": {
+                "tag": entity.tag,
+                "name": entity.name,
+                "foundation": entity.foundation_data
+            },
+            "target_field": f"{tab_number}.{field_path}",
+            "upstream": upstream_context
+        }
+
+    async def compile_rolling_context(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        completed_tabs: List[int]
+    ) -> Dict[str, Any]:
+        """
+        Build rolling context from previously inferred sections.
+        """
+        rolling = {}
+
+        for tab in completed_tabs:
+            tab_data = await self.field_repo.get_tab_values(entity.id, tab)
+            rolling[f"tab_{tab}"] = tab_data
+
+        return {
+            "world": self._compress_world(world_config),
+            "entity": {
+                "tag": entity.tag,
+                "foundation": entity.foundation_data
+            },
+            "completed_sections": rolling
+        }
+
+    def _compress_world(self, world_config: WorldConfig) -> Dict[str, Any]:
+        """Compress world config to ~150 tokens."""
+        return {
+            "era": world_config.era,
+            "style": world_config.visual_style,
+            "tone": world_config.tone,
+            "setting": world_config.setting
+        }
+
+    def _get_validation_rules(self, category_prefix: str) -> List[str]:
+        """Get validation rules for synthesis."""
+        rules = [
+            "Ensure consistency with all provided context",
+            "Validate period authenticity (no anachronisms)",
+            "Expand shorthand into full prose"
+        ]
+
+        if category_prefix == "CHAR_":
+            rules.append("Speech patterns must match age and background")
+            rules.append("Decision heuristics must align with core tension")
+
+        return rules
+
+    async def _resolve_cross_entity(
+        self,
+        entity: Entity,
+        source: Dict[str, Any]
+    ) -> Optional[str]:
+        """Resolve cross-entity reference value."""
+        # Find the reference field that points to source category
+        # e.g., species field points to SPECIES_ entity
+        via_field = source.get("via")
+        if not via_field:
+            return None
+
+        # Get the reference tag
+        ref_tag = await self.field_repo.get_field_value(
+            entity.id,
+            1,  # Usually in foundation/identity tab
+            via_field
+        )
+
+        if not ref_tag:
+            return None
+
+        # Get the referenced entity
+        ref_entity = await self.entity_repo.get_by_tag(
+            entity.project_id, ref_tag
+        )
+
+        if not ref_entity:
+            return None
+
+        # Get the requested field from referenced entity
+        return await self.field_repo.get_field_value(
+            ref_entity.id,
+            source["tab"],
+            source["field"]
+        )
+
+        

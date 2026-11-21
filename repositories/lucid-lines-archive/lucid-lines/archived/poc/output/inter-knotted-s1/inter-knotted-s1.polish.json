@@ -1,0 +1,675 @@
+{
+  "entities": [
+    {
+      "name": "Lyron",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 31,
+      "fields": {
+        "role": "Captain and commander of Lyran ship, father of Lyra",
+        "key_trait": "firm and unyielding",
+        "motivation": "connect Earth to jump network, complete duties",
+        "arc_hint": "softens toward daughter's pleas",
+        "speech_style": "firm, professional, commanding",
+        "appearance_hint": "unknown",
+        "species": "Lyran",
+        "faction_affiliation": "Magla Coalition",
+        "first_impression": "arrives ahead of armada with tech and materials",
+        "fears": "unknown"
+      },
+      "aliases": [
+        "Lyron Alsire",
+        "Captain Lyron",
+        "Commander Lyron Alsire"
+      ],
+      "relationships": [
+        {
+          "target": "Lyra",
+          "type": "parent",
+          "description": "father"
+        },
+        {
+          "target": "Ssiwo",
+          "type": "commander-subordinate",
+          "description": "commands pilot"
+        },
+        {
+          "target": "Masles",
+          "type": "commander-subordinate",
+          "description": "commands security officer"
+        },
+        {
+          "target": "Petey",
+          "type": "approves companion",
+          "description": "allows to join crew"
+        }
+      ]
+    },
+    {
+      "name": "Ssiwo",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 19,
+      "fields": {
+        "role": "pilot of Lyran ship",
+        "key_trait": "calm and professional",
+        "motivation": "complete mission to Earth",
+        "arc_hint": "static",
+        "speech_style": "calm, melodic, professional",
+        "appearance_hint": "multiple hands, multifaceted eyes",
+        "species": "Nmeemba",
+        "faction_affiliation": "Magla Coalition"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Lyron",
+          "type": "subordinate",
+          "description": "pilot under commander"
+        },
+        {
+          "target": "Lyra",
+          "type": "mentor",
+          "description": "teaches piloting basics"
+        },
+        {
+          "target": "Masles",
+          "type": "crew",
+          "description": "fellow crew member"
+        }
+      ]
+    },
+    {
+      "name": "Lyra",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 258,
+      "fields": {
+        "role": "protagonist, daughter of Lyron, first contact ambassador",
+        "key_trait": "adventurous and impulsive",
+        "motivation": "reach Earth, escape confinement, form connections",
+        "arc_hint": "grows from anxious to determined, adapts to Earth",
+        "speech_style": "emotional, pleading, transparent",
+        "appearance_hint": "golden fur, large ears, tail",
+        "species": "Lyran",
+        "faction_affiliation": "Magla Coalition",
+        "first_impression": "anxious in ship quarters",
+        "fears": "confinement and space",
+        "relationship_style": "warm and transparent",
+        "conflict_role": "central to first contact and romance"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Lyron",
+          "type": "child",
+          "description": "daughter"
+        },
+        {
+          "target": "Petey",
+          "type": "love interest",
+          "description": "romantic partner"
+        },
+        {
+          "target": "Ssiwo",
+          "type": "mentee",
+          "description": "learns piloting"
+        },
+        {
+          "target": "Masles",
+          "type": "protected",
+          "description": "under security watch"
+        },
+        {
+          "target": "Dr. Watanabe",
+          "type": "contact",
+          "description": "welcomed by"
+        }
+      ]
+    },
+    {
+      "name": "Petey",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 143,
+      "fields": {
+        "role": "protagonist, Earth tailor, Lyra's love interest",
+        "key_trait": "patient and dedicated",
+        "motivation": "help Lyra, pursue romance",
+        "arc_hint": "grows into whistleblower role",
+        "speech_style": "soft, firm, polite",
+        "appearance_hint": "wears glasses",
+        "species": "human",
+        "first_impression": "gifted tailor recommended for Lyra",
+        "fears": "unknown",
+        "relationship_style": "warm and precise",
+        "conflict_role": "rescues Lyra, exposes antagonists"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Lyra",
+          "type": "love interest",
+          "description": "romantic partner and tailor"
+        },
+        {
+          "target": "Lyron",
+          "type": "approved",
+          "description": "invited to join by father"
+        },
+        {
+          "target": "Masles",
+          "type": "ally",
+          "description": "coordinates rescue"
+        }
+      ]
+    },
+    {
+      "name": "Earth",
+      "confirmedType": "location",
+      "typeCorrection": {
+        "from": "character",
+        "to": "location",
+        "reason": "planet and setting; referred to as destination, orbit, homeworld, not acting sentient being"
+      },
+      "confidence": 1,
+      "mentionCount": 67,
+      "fields": {
+        "description": "planet joining Magla Coalition"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Lyron",
+          "type": "destination",
+          "description": "mission target"
+        },
+        {
+          "target": "Lyra",
+          "type": "destination",
+          "description": "escapes to"
+        },
+        {
+          "target": "Dr. Watanabe",
+          "type": "native",
+          "description": "Earth scientist"
+        },
+        {
+          "target": "Petey",
+          "type": "native",
+          "description": "Earth-born"
+        }
+      ]
+    },
+    {
+      "name": "Masles",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 26,
+      "fields": {
+        "role": "security officer/bodyguard on Lyran ship",
+        "key_trait": "composed and protective",
+        "motivation": "protect Lyra and crew",
+        "arc_hint": "static",
+        "speech_style": "grim, direct",
+        "appearance_hint": "tall, black fur, grey skin",
+        "species": "Lyran",
+        "faction_affiliation": "Magla Coalition",
+        "first_impression": "enters flight deck"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Lyron",
+          "type": "subordinate",
+          "description": "security under commander"
+        },
+        {
+          "target": "Lyra",
+          "type": "bodyguard",
+          "description": "protects and advises"
+        },
+        {
+          "target": "Ssiwo",
+          "type": "crew",
+          "description": "fellow crew"
+        },
+        {
+          "target": "Petey",
+          "type": "ally",
+          "description": "rescue partner"
+        }
+      ]
+    },
+    {
+      "name": "Lyran",
+      "confirmedType": "faction",
+      "typeCorrection": {
+        "from": "character",
+        "to": "faction",
+        "reason": "refers to species/people group (Lyran female, Lyran architecture, Lyrans as hybrids); not individual"
+      },
+      "confidence": 0.9,
+      "mentionCount": 15,
+      "fields": {
+        "description": "species in Magla Coalition, plains runners"
+      },
+      "aliases": [
+        "Female Lyran"
+      ],
+      "relationships": [
+        {
+          "target": "Lyra",
+          "type": "member",
+          "description": "Lyran female"
+        },
+        {
+          "target": "Lyron",
+          "type": "member",
+          "description": "Lyran commander"
+        },
+        {
+          "target": "Masles",
+          "type": "member",
+          "description": "female Lyran"
+        },
+        {
+          "target": "Magla Coalition",
+          "type": "affiliate",
+          "description": "part of coalition"
+        }
+      ]
+    },
+    {
+      "name": "Dr. Watanabe",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 13,
+      "fields": {
+        "role": "scientist, first contact broker for Earth",
+        "key_trait": "scientific and calm",
+        "motivation": "establish alien communication",
+        "arc_hint": "static",
+        "speech_style": "precise, measured, formal",
+        "appearance_hint": "white lab coat, thick glasses",
+        "species": "human",
+        "faction_affiliation": "Saber Industries"
+      },
+      "aliases": [
+        "Watanabe",
+        "Dr. Wanatabe",
+        "Dr. Watanabe Watanabe"
+      ],
+      "relationships": [
+        {
+          "target": "Lyra",
+          "type": "welcomer",
+          "description": "greets and aids arrival"
+        },
+        {
+          "target": "Lyron",
+          "type": "contact",
+          "description": "negotiates with"
+        },
+        {
+          "target": "Earth",
+          "type": "representative",
+          "description": "Earth's first contact"
+        }
+      ]
+    },
+    {
+      "name": "Magla Coalition",
+      "confirmedType": "faction",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 7,
+      "fields": {
+        "faction_type": "intergalactic alliance",
+        "goal": "integrate new civilizations via relays and jump networks",
+        "leader": "unknown",
+        "structure": "hierarchical",
+        "key_members": "Captain Lyron",
+        "territory": "galaxy-wide jump networks"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Lucy",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Evidence describes Lucy as Hitoshi's daughter with personality traits (manipulative, controlling), actions (obsessed with Lyra, jealous, fires Petey), and relationships (controls Lyra's schedule)."
+      },
+      "confidence": 1,
+      "mentionCount": 53,
+      "fields": {
+        "role": "main antagonist",
+        "description": "Hitoshi Saber's indulged daughter, obsessive over Lyra",
+        "personality": "manipulative, controlling, jealous"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Saber",
+          "type": "daughter_of",
+          "description": "Hitoshi Saber's daughter"
+        },
+        {
+          "target": "Suzu",
+          "type": "former_obsession",
+          "description": "previously obsessed with Suzu Li Huan"
+        },
+        {
+          "target": "Hitoshi",
+          "type": "daughter_of",
+          "description": "daughter of Hitoshi Saber"
+        }
+      ]
+    },
+    {
+      "name": "Niagara Falls",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 4,
+      "fields": {
+        "location_type": "landscape/waterfall",
+        "atmosphere": "bustling construction site",
+        "significance": "site of relay point construction using hydro-power",
+        "visual_summary": "waterfall with relay transmitters",
+        "inhabitants": "construction workers, Captain Lyron",
+        "state_changes": "static",
+        "connections": "connects to jump network",
+        "time_context": "early story, post-first contact"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Saber",
+          "type": "construction_site_for",
+          "description": "Saber Industries relay project"
+        }
+      ]
+    },
+    {
+      "name": "Hokkaid",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 4,
+      "fields": {
+        "location_type": "region/island",
+        "atmosphere": "mountainous, technological",
+        "significance": "home of Saber Industries, Lyra relocated here",
+        "visual_summary": "mountains with observatories",
+        "inhabitants": "Dr. Watanabe, Saber Industries staff",
+        "state_changes": "static",
+        "connections": "to Tokyo via shuttle",
+        "time_context": "Lyra's arrival phase"
+      },
+      "aliases": [
+        "Hokkaidō"
+      ],
+      "relationships": [
+        {
+          "target": "Saber",
+          "type": "headquarters",
+          "description": "home of Saber Industries"
+        }
+      ]
+    },
+    {
+      "name": "Tokyo",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 3,
+      "fields": {
+        "location_type": "city",
+        "atmosphere": "urban, media bustling",
+        "significance": "site of press conference and delegation hosting",
+        "visual_summary": "international convention center",
+        "inhabitants": "media, diplomats",
+        "state_changes": "static"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Suzu",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Pop idol Suzu Li Huan; has relationships (strained friendship with Lucy, fondness for Petey), actions (seeks help, dates)."
+      },
+      "confidence": 1,
+      "mentionCount": 23,
+      "fields": {
+        "role": "supporting character",
+        "description": "pop idol, former obsession of Lucy",
+        "personality": "relieved by freedom, seeks reliable help"
+      },
+      "aliases": [
+        "Suzu Li Huan"
+      ],
+      "relationships": [
+        {
+          "target": "Lucy",
+          "type": "strained_friendship",
+          "description": "former 'best friendship', adverse"
+        },
+        {
+          "target": "Saber",
+          "type": "punished_at_compound",
+          "description": "punished at Sabers' hidden compound"
+        }
+      ]
+    },
+    {
+      "name": "Hitoshi",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Hitoshi Saber, trillionaire head of Saber Industries; actions (sabotages rivals, encourages Lucy, frames Guillian)."
+      },
+      "confidence": 1,
+      "mentionCount": 14,
+      "fields": {
+        "role": "antagonist",
+        "description": "eccentric trillionaire, head of Saber Industries",
+        "personality": "manipulative, indulgent to Lucy"
+      },
+      "aliases": [
+        "Saber",
+        "Hitoshi Saber",
+        "Hitoshi Industries"
+      ],
+      "relationships": [
+        {
+          "target": "Lucy",
+          "type": "father_of",
+          "description": "father of Lucy"
+        },
+        {
+          "target": "Saber",
+          "type": "leader_of",
+          "description": "leads Saber Industries"
+        }
+      ]
+    },
+    {
+      "name": "Aqua Topia",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 5,
+      "fields": {
+        "location_type": "sustainable city",
+        "atmosphere": "serene, aquatic",
+        "significance": "Guillian's passion project, site of opening and sabotage",
+        "visual_summary": "blends aquatic wildlife and art",
+        "inhabitants": "marine species, Guillian",
+        "state_changes": "sabotaged with illegal evidence causing deaths"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Saber",
+          "type": "targeted_by",
+          "description": "framed by Hitoshi Saber"
+        }
+      ]
+    },
+    {
+      "name": "Himawri",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 18,
+      "fields": {
+        "role": "supporting pop idol",
+        "key_trait": "vulnerable when ignored",
+        "motivation": "gain attention and orders custom dress",
+        "arc_hint": "static",
+        "species": "human",
+        "faction_affiliation": "unknown"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Japan",
+          "type": "located_in",
+          "description": "attends conference"
+        }
+      ]
+    },
+    {
+      "name": "Guillian",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 12,
+      "fields": {
+        "role": "supporting eco-activist/biologist and suitor",
+        "key_trait": "visionary",
+        "motivation": "pursue Lyra romantically, build Aqua Topia",
+        "arc_hint": "framed then exonerated",
+        "species": "human",
+        "faction_affiliation": "unknown"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Japan",
+          "type": "located_in",
+          "description": "hosts charity event"
+        }
+      ]
+    },
+    {
+      "name": "Japan",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 3,
+      "fields": {
+        "location_type": "country",
+        "atmosphere": "picturesque town, bustling streets",
+        "significance": "Lyra's landing site, first contact",
+        "visual_summary": "quiet side streets, markets"
+      },
+      "aliases": [],
+      "relationships": []
+    }
+  ],
+  "aliasVerdicts": [
+    {
+      "canonical": "Dr. Watanabe",
+      "alias": "Watanabe",
+      "confirmed": true,
+      "reason": "shared context in evidence as same person; fragment shorthand"
+    },
+    {
+      "canonical": "Dr. Watanabe",
+      "alias": "Dr. Wanatabe",
+      "confirmed": true,
+      "reason": "misspelling in evidence; identical role and actions"
+    },
+    {
+      "canonical": "Magla Coalition",
+      "alias": "Magla",
+      "confirmed": false,
+      "reason": "Magla is distinct founding species; Coalition is alliance born from Magla breeding with others. Used separately in lore."
+    },
+    {
+      "canonical": "Hitoshi",
+      "alias": "Saber",
+      "confirmed": true,
+      "reason": "Used interchangeably: 'Hitoshi Saber', 'Lucy asks Saber', 'Hitoshi works'; same person referenced in family and action contexts."
+    },
+    {
+      "canonical": "Episode",
+      "alias": "Is",
+      "confirmed": false,
+      "reason": "Both discards; parsing fragments, not entities or aliases."
+    },
+    {
+      "canonical": "Japanese",
+      "alias": "Japan",
+      "confirmed": false,
+      "reason": "Japanese is adjective discard; Japan is location; not same entity."
+    }
+  ],
+  "typeCorrections": [
+    {
+      "name": "Earth",
+      "from": "character",
+      "to": "location",
+      "reason": "planet and setting; referred to as destination, orbit, homeworld, not acting sentient being"
+    },
+    {
+      "name": "Lyran",
+      "from": "character",
+      "to": "faction",
+      "reason": "refers to species/people group (Lyran female, Lyran architecture, Lyrans as hybrids); not individual"
+    },
+    {
+      "name": "Lucy",
+      "from": "location",
+      "to": "character",
+      "reason": "Evidence describes Lucy as Hitoshi's daughter with personality traits (manipulative, controlling), actions (obsessed with Lyra, jealous, fires Petey), and relationships (controls Lyra's schedule)."
+    },
+    {
+      "name": "Suzu",
+      "from": "location",
+      "to": "character",
+      "reason": "Pop idol Suzu Li Huan; has relationships (strained friendship with Lucy, fondness for Petey), actions (seeks help, dates)."
+    },
+    {
+      "name": "Hitoshi",
+      "from": "location",
+      "to": "character",
+      "reason": "Hitoshi Saber, trillionaire head of Saber Industries; actions (sabotages rivals, encourages Lucy, frames Guillian)."
+    }
+  ],
+  "stats": {
+    "batchesProcessed": 8,
+    "entitiesPolished": 19,
+    "aliasesMerged": 3,
+    "aliasesRejected": 3,
+    "typeCorrections": 5,
+    "totalTokens": 93651,
+    "estimatedCost": 0.9365100000000001
+  }
+}

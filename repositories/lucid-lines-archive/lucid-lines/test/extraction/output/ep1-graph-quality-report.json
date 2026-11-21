@@ -1,0 +1,646 @@
+{
+  "source": "ep1.txt",
+  "format": "prose",
+  "sceneCount": 7,
+  "pipeline": {
+    "fastEntityCount": 26,
+    "resolveConfirmed": 23,
+    "gatedEntityCount": 17,
+    "rawGraphNodes": 43,
+    "rawGraphEdges": 409,
+    "projectedGraphEdges": 102
+  },
+  "entityQuality": {
+    "precision": 0.6470588235294118,
+    "recall": 1,
+    "f1": 0.7857142857142858,
+    "foundGt": [
+      "Lyra",
+      "Petey",
+      "Earth",
+      "Watanabe",
+      "Lyron",
+      "Masles",
+      "Ssiwo",
+      "Starlight Weaver",
+      "Magla Coalition",
+      "Tokyo",
+      "Japan"
+    ],
+    "missedGt": [],
+    "falsePositives": [
+      "DIVER (character, m=3)",
+      "Hokkaid (character, m=3)",
+      "Octopus (character, m=3)",
+      "Nmeemba (character, m=2)",
+      "Observatory (location, m=2)",
+      "Pants (character, m=2)"
+    ],
+    "truePositives": [
+      "Lyra → Lyra (character)",
+      "Petey → Petey (character)",
+      "Earth → Earth (location)",
+      "Dr. Watanabe → Watanabe (character)",
+      "Commander Lyron Alsire → Lyron (character)",
+      "Masles → Masles (character)",
+      "Ssiwo → Ssiwo (character)",
+      "Starlight Weaver → Starlight Weaver (location)",
+      "The Magla Coalition → Magla Coalition (faction)",
+      "Tokyo → Tokyo (location)",
+      "Japan → Japan (location)"
+    ],
+    "noiseLeaked": [],
+    "characterRecall": 1,
+    "locationRecall": 1,
+    "factionRecall": 1,
+    "typeAccuracy": 1,
+    "typeChecks": [
+      {
+        "name": "Lyra",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Petey",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Lyron",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Masles",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Ssiwo",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Watanabe",
+        "expected": "character",
+        "actual": "character",
+        "ok": true
+      },
+      {
+        "name": "Earth",
+        "expected": "location",
+        "actual": "location",
+        "ok": true
+      },
+      {
+        "name": "Japan",
+        "expected": "location",
+        "actual": "location",
+        "ok": true
+      },
+      {
+        "name": "Tokyo",
+        "expected": "location",
+        "actual": "location",
+        "ok": true
+      },
+      {
+        "name": "Starlight Weaver",
+        "expected": "location",
+        "actual": "location",
+        "ok": true
+      },
+      {
+        "name": "Magla Coalition",
+        "expected": "faction",
+        "actual": "faction",
+        "ok": true
+      }
+    ],
+    "characters": {
+      "found": [
+        "Lyra",
+        "Petey",
+        "Lyron",
+        "Masles",
+        "Ssiwo",
+        "Watanabe"
+      ],
+      "missed": [],
+      "matchedAs": {
+        "Lyra": "Lyra",
+        "Petey": "Petey",
+        "Lyron": "Commander Lyron Alsire",
+        "Masles": "Masles",
+        "Ssiwo": "Ssiwo",
+        "Watanabe": "Dr. Watanabe"
+      }
+    },
+    "locations": {
+      "found": [
+        "Earth",
+        "Japan",
+        "Tokyo",
+        "Starlight Weaver"
+      ],
+      "missed": [],
+      "matchedAs": {
+        "Earth": "Earth",
+        "Japan": "Japan",
+        "Tokyo": "Tokyo",
+        "Starlight Weaver": "Starlight Weaver"
+      }
+    },
+    "factions": {
+      "found": [
+        "Magla Coalition"
+      ],
+      "missed": [],
+      "matchedAs": {
+        "Magla Coalition": "The Magla Coalition"
+      }
+    }
+  },
+  "graphQuality": {
+    "expectedEdgeRecall": 1,
+    "endpointPrecision": 0.46078431372549017,
+    "edgeF1": 0.6308724832214765,
+    "expectedEdgeHits": [
+      "Lyra ↔ Lyron",
+      "Lyra ↔ Masles",
+      "Lyra ↔ Ssiwo",
+      "Lyron ↔ Masles",
+      "Lyron ↔ Ssiwo",
+      "Masles ↔ Ssiwo",
+      "Petey ↔ Watanabe",
+      "Lyra ↔ Earth",
+      "Lyron ↔ Earth",
+      "Watanabe ↔ Earth",
+      "Petey ↔ Earth",
+      "Lyra ↔ Starlight Weaver",
+      "Lyron ↔ Starlight Weaver"
+    ],
+    "expectedEdgeMisses": [],
+    "edgesWithNonGtEndpoint": [
+      "Dr. Watanabe ↔ DIVER (w=3)",
+      "Earth ↔ DIVER (w=3)",
+      "DIVER ↔ Japan (w=3)",
+      "Dr. Watanabe ↔ Hokkaid (w=2)",
+      "The Magla Coalition ↔ Hokkaid (w=2)",
+      "The Magla Coalition ↔ DIVER (w=2)",
+      "Hokkaid ↔ Earth (w=2)",
+      "Hokkaid ↔ Petey (w=2)",
+      "Hokkaid ↔ DIVER (w=2)",
+      "Hokkaid ↔ Japan (w=2)",
+      "Petey ↔ DIVER (w=2)",
+      "Lyra ↔ Nmeemba (w=2)",
+      "Commander Lyron Alsire ↔ Nmeemba (w=2)",
+      "Earth ↔ Nmeemba (w=2)",
+      "Starlight Weaver ↔ Nmeemba (w=2)",
+      "Ssiwo ↔ Nmeemba (w=2)",
+      "Masles ↔ Nmeemba (w=2)",
+      "Lyra ↔ DIVER (w=2)",
+      "DIVER ↔ Tokyo (w=2)",
+      "Dr. Watanabe ↔ Observatory (w=1)",
+      "Observatory ↔ The Magla Coalition (w=1)",
+      "Observatory ↔ Hokkaid (w=1)",
+      "Observatory ↔ Earth (w=1)",
+      "Observatory ↔ Petey (w=1)",
+      "Observatory ↔ DIVER (w=1)",
+      "Observatory ↔ Japan (w=1)",
+      "Commander Lyron Alsire ↔ DIVER (w=1)",
+      "Masles ↔ DIVER (w=1)",
+      "Dr. Watanabe ↔ Nmeemba (w=1)",
+      "Ssiwo ↔ DIVER (w=1)"
+    ],
+    "topProjectedEdges": [
+      {
+        "a": "Dr. Watanabe",
+        "b": "Earth",
+        "weight": 4,
+        "scenes": [
+          1,
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "Japan",
+        "weight": 4,
+        "scenes": [
+          1,
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Earth",
+        "b": "Japan",
+        "weight": 4,
+        "scenes": [
+          1,
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Lyra",
+        "b": "Earth",
+        "weight": 4,
+        "scenes": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "Petey",
+        "weight": 3,
+        "scenes": [
+          1,
+          2,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "DIVER",
+        "weight": 3,
+        "scenes": [
+          1,
+          5,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "Earth",
+        "b": "Petey",
+        "weight": 3,
+        "scenes": [
+          1,
+          2,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Earth",
+        "b": "DIVER",
+        "weight": 3,
+        "scenes": [
+          1,
+          5,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "Petey",
+        "b": "Japan",
+        "weight": 3,
+        "scenes": [
+          1,
+          2,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "DIVER",
+        "b": "Japan",
+        "weight": 3,
+        "scenes": [
+          1,
+          5,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "Tokyo",
+        "weight": 3,
+        "scenes": [
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Earth",
+        "b": "Tokyo",
+        "weight": 3,
+        "scenes": [
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Japan",
+        "b": "Tokyo",
+        "weight": 3,
+        "scenes": [
+          2,
+          5,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Lyra",
+        "b": "Commander Lyron Alsire",
+        "weight": 3,
+        "scenes": [
+          3,
+          4,
+          5
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Earth",
+        "b": "Commander Lyron Alsire",
+        "weight": 3,
+        "scenes": [
+          3,
+          4,
+          5
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "The Magla Coalition",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Dr. Watanabe",
+        "b": "Hokkaid",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "The Magla Coalition",
+        "b": "Hokkaid",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "The Magla Coalition",
+        "b": "Earth",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "The Magla Coalition",
+        "b": "Petey",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "The Magla Coalition",
+        "b": "DIVER",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "The Magla Coalition",
+        "b": "Japan",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": true
+      },
+      {
+        "a": "Hokkaid",
+        "b": "Earth",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "Hokkaid",
+        "b": "Petey",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      },
+      {
+        "a": "Hokkaid",
+        "b": "DIVER",
+        "weight": 2,
+        "scenes": [
+          1,
+          6
+        ],
+        "bothGt": false
+      }
+    ],
+    "rawNoiseNodeRate": 0.3023255813953488,
+    "rawNoiseSample": [
+      "Nations",
+      "LOOK",
+      "Tanaka",
+      "Armada",
+      "Better",
+      "Someone",
+      "Frances",
+      "arched windows of his tailor shop",
+      "rough the void of space like a school",
+      "flight deck",
+      "t the monotonous drone of the ship",
+      "artificial light of the ship",
+      "Scene 7"
+    ]
+  },
+  "gatedSeeds": [
+    {
+      "name": "Lyra",
+      "entityType": "character",
+      "mentionCount": 139,
+      "confidence": 0.9,
+      "aliases": []
+    },
+    {
+      "name": "Petey",
+      "entityType": "character",
+      "mentionCount": 68,
+      "confidence": 0.9,
+      "aliases": []
+    },
+    {
+      "name": "Earth",
+      "entityType": "location",
+      "mentionCount": 45,
+      "confidence": 0.94,
+      "aliases": []
+    },
+    {
+      "name": "Dr. Watanabe",
+      "entityType": "character",
+      "mentionCount": 38,
+      "confidence": 0.9,
+      "aliases": [
+        "Watanabe",
+        "Watanabe Watanabe",
+        "Dr. Watanabe Watanabe"
+      ]
+    },
+    {
+      "name": "Commander Lyron Alsire",
+      "entityType": "character",
+      "mentionCount": 30,
+      "confidence": 0.9,
+      "aliases": [
+        "Lyron",
+        "Alsire",
+        "Commander Alsire"
+      ]
+    },
+    {
+      "name": "Masles",
+      "entityType": "character",
+      "mentionCount": 12,
+      "confidence": 0.9,
+      "aliases": []
+    },
+    {
+      "name": "Ssiwo",
+      "entityType": "character",
+      "mentionCount": 11,
+      "confidence": 0.9,
+      "aliases": []
+    },
+    {
+      "name": "Starlight Weaver",
+      "entityType": "location",
+      "mentionCount": 10,
+      "confidence": 0.85,
+      "aliases": [
+        "Weaver",
+        "Starlight"
+      ]
+    },
+    {
+      "name": "The Magla Coalition",
+      "entityType": "faction",
+      "mentionCount": 6,
+      "confidence": 0.92,
+      "aliases": [
+        "Magla"
+      ]
+    },
+    {
+      "name": "DIVER",
+      "entityType": "character",
+      "mentionCount": 3,
+      "confidence": 0.78,
+      "aliases": []
+    },
+    {
+      "name": "Hokkaid",
+      "entityType": "character",
+      "mentionCount": 3,
+      "confidence": 0.8,
+      "aliases": []
+    },
+    {
+      "name": "Octopus",
+      "entityType": "character",
+      "mentionCount": 3,
+      "confidence": 0.78,
+      "aliases": []
+    },
+    {
+      "name": "Tokyo",
+      "entityType": "location",
+      "mentionCount": 3,
+      "confidence": 0.94,
+      "aliases": []
+    },
+    {
+      "name": "Japan",
+      "entityType": "location",
+      "mentionCount": 2,
+      "confidence": 0.94,
+      "aliases": []
+    },
+    {
+      "name": "Nmeemba",
+      "entityType": "character",
+      "mentionCount": 2,
+      "confidence": 0.9,
+      "aliases": []
+    },
+    {
+      "name": "Observatory",
+      "entityType": "location",
+      "mentionCount": 2,
+      "confidence": 0.85,
+      "aliases": []
+    },
+    {
+      "name": "Pants",
+      "entityType": "character",
+      "mentionCount": 2,
+      "confidence": 0.6,
+      "aliases": []
+    }
+  ],
+  "overall": {
+    "score": 87
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc:*)",
+      "Bash(./node_modules/.bin/tsc --noEmit)",
+      "Bash(node node_modules/typescript/bin/tsc --noEmit)",
+      "Bash(npm run:*)",
+      "Bash(npm ls:*)",
+      "Bash(npm install:*)",
+      "Bash(npx drizzle-kit:*)",
+      "Bash(railway status:*)",
+      "Bash(supabase projects:*)",
+      "Bash(railway vars:*)",
+      "Bash(railway service:*)",
+      "Bash(railway --help)",
+      "Bash(railway logs:*)",
+      "Bash(railway deployment:*)",
+      "Bash(supabase link:*)",
+      "Bash(supabase auth:*)",
+      "Bash(supabase --help)",
+      "Bash(gh repo:*)",
+      "Bash(supabase inspect:*)",
+      "Read(//c/Users/thriv/Documents/Lucid Lines/lucid-lines/$APPDATA/supabase/**)",
+      "Read(//c/Users/thriv/Documents/Lucid Lines/lucid-lines/$HOME/.supabase/**)",
+      "Bash(supabase login:*)",
+      "Bash(echo $SUPABASE_ACCESS_TOKEN)",
+      "Bash(curl -k -s -X POST -H \"apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxobGlpd2dta3NkeWdud2hyamZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY5ODA4MTIsImV4cCI6MjA4MjU1NjgxMn0.aWwtL24pgNsspn4I9-2QTezLGAmA-rllKPxeyqY4B2M\" -H \"Content-Type: application/json\" -d '{\"\"email\"\":\"\"test-deploy-check@example.com\"\",\"\"password\"\":\"\"testpass123456\"\"}' \"https://lhliiwgmksdygnwhrjft.supabase.co/auth/v1/signup\")",
+      "Bash(railway open:*)",
+      "Bash(railway deployments:*)",
+      "Bash(railway variables:*)",
+      "Bash(railway help:*)",
+      "Bash(railway deploy:*)",
+      "Bash(npm view:*)"
+    ]
+  }
+}

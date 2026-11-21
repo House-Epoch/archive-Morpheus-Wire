@@ -1,0 +1,1094 @@
+{
+  "roster": [
+    {
+      "name": "Lyra",
+      "mentionCount": 258,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "258 mentions, 1 form(s)"
+    },
+    {
+      "name": "Petey",
+      "mentionCount": 143,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "143 mentions, 1 form(s)"
+    },
+    {
+      "name": "Knotted",
+      "mentionCount": 78,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "78 mentions, 1 form(s)"
+    },
+    {
+      "name": "Inter",
+      "mentionCount": 78,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "78 mentions, 1 form(s)"
+    },
+    {
+      "name": "Earth",
+      "mentionCount": 67,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "67 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lucy",
+      "mentionCount": 53,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "53 mentions, 1 form(s)"
+    },
+    {
+      "name": "Season",
+      "mentionCount": 48,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "48 mentions, 1 form(s)"
+    },
+    {
+      "name": "Episode",
+      "mentionCount": 43,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "43 mentions, 1 form(s)"
+    },
+    {
+      "name": "Outline",
+      "mentionCount": 32,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "32 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lyron",
+      "mentionCount": 31,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "31 mentions, 1 form(s)"
+    },
+    {
+      "name": "Masles",
+      "mentionCount": 26,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "26 mentions, 1 form(s)"
+    },
+    {
+      "name": "Suzu",
+      "mentionCount": 23,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "23 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ssiwo",
+      "mentionCount": 19,
+      "confidence": 0.9799999999999999,
+      "type": "character",
+      "evidence": "19 mentions, 1 form(s)"
+    },
+    {
+      "name": "Himawri",
+      "mentionCount": 18,
+      "confidence": 0.9599999999999999,
+      "type": "character",
+      "evidence": "18 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lyran",
+      "mentionCount": 15,
+      "confidence": 0.9,
+      "type": "character",
+      "evidence": "15 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hitoshi",
+      "mentionCount": 14,
+      "confidence": 0.88,
+      "type": "character",
+      "evidence": "14 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr. Watanabe",
+      "mentionCount": 13,
+      "confidence": 0.86,
+      "type": "character",
+      "evidence": "13 mentions, 1 form(s)"
+    },
+    {
+      "name": "Guillian",
+      "mentionCount": 12,
+      "confidence": 0.84,
+      "type": "character",
+      "evidence": "12 mentions, 1 form(s)"
+    },
+    {
+      "name": "Saber",
+      "mentionCount": 10,
+      "confidence": 0.7999999999999999,
+      "type": "location",
+      "evidence": "10 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sabre",
+      "mentionCount": 9,
+      "confidence": 0.7799999999999999,
+      "type": "character",
+      "evidence": "9 mentions, 1 form(s)"
+    },
+    {
+      "name": "Japanese",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thank",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wanatabe",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Magla Coalition",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "faction",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sabers",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Saber Industries",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "faction",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Don",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Aqua Topia",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Are",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Is",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Niagara Falls",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "location",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hitoshi Saber",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "location",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hokkaid",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "First",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Chapter",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nmeemba",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dad",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Come",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Day",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Can",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Yes",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lyron Alsire",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Magla",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Japan",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Suzu Li Huan",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Watanabe",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tokyo",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nothing",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wait",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Six",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Halfway",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Red",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Slowly",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Show",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Being",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Magla",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sabre and Lucy",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hitoshi Industries",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "faction",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tech",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Highest",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Unsure",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Fish",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Kenji",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Noticing",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Great",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Relay",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "May",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Fear",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Use",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Repair",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Outline\r\nInter",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr. Wanatabe of Saber Industries",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "faction",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Captain Lyron",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr. Wanatabe",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "location",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Next",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Guillian Wanismo",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "As Petey",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "With Lyra",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "With Guillian",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Together",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr. Watanabe Watanabe",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tonight",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thirty",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Aliens",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Deep",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Commander Lyron Alsire",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Starlight Weaver",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Look",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Better",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Quick",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Though",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Pants",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Someone",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hello",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Something",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Shoulders",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Octopus",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Space",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "New",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Notes",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Im",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Married",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Definitely",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Children",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Absolutely",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dress",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Darling",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Governments Unite",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Planetary",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Magna",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Fleet",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "faction",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Son",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Great Lyre",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Officer of Security Masles",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lyrons",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Trinciprocal Generators",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Police",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lore",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Great Birth",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Physical",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Human",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Chosen",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Female Lyran",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Personality",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Practical",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Psychology\r\nWants",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Needs",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Fears",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Surface",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Core",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Outline\r\n\r\nStrengths",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Reads",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Public",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Mid",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ears",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hands",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Bid",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Attention",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Warm",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Growth Track",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Finale",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Conflict",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wardrobe",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Prop Grammar",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Scene Tiles",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Pick",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Work",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Post",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tone",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Consent",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Courage",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Investigates",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "location",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ep",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    }
+  ],
+  "blockList": [],
+  "mergeList": [],
+  "stats": {
+    "totalCandidates": 154,
+    "byType": {
+      "character": 144,
+      "location": 5,
+      "faction": 5
+    },
+    "totalTokens": 0,
+    "estimatedCost": 0
+  }
+}

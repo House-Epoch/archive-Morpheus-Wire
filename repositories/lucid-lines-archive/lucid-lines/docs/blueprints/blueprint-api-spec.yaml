@@ -1,0 +1,1041 @@
+openapi: 3.1.0
+info:
+  title: Lucid Lines AI API
+  version: 0.1.0
+  description: |
+    Backend API for the Lucid Lines AI narrative composition platform.
+    Stack: Fastify + TypeScript + Drizzle ORM + PostgreSQL + BullMQ.
+    All endpoints return `{ success: true, data: <payload> }` on success
+    or `{ success: false, error: "<message>" }` on failure.
+    Authentication uses JWT Bearer tokens issued by /auth endpoints.
+
+servers:
+  - url: /api
+    description: Proxied via Vite dev server or production reverse proxy
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+
+    # ─── Auth ────────────────────────────────────────────────────────────────
+
+    AuthResult:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          type: object
+          required: [id, name, email]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+            email: { type: string, format: email }
+
+    # ─── Project ──────────────────────────────────────────────────────────────
+
+    ProjectType:
+      type: string
+      enum: [series, feature, short_film, comic_book, novel, book]
+
+    ProjectStatus:
+      type: string
+      enum: [bootstrap, active, archived]
+
+    Project:
+      type: object
+      required: [id, name, projectType, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        projectType: { $ref: '#/components/schemas/ProjectType' }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        mediaStyle: { type: string, nullable: true }
+        coverImageUrl: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CreateProjectBody:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        projectType: { $ref: '#/components/schemas/ProjectType' }
+        pitchText: { type: string, description: "Plain-text pitch — used as initial source if no file" }
+        fileContent: { type: string, description: "Raw script text from file upload" }
+        fileName: { type: string }
+
+    CreateProjectResult:
+      type: object
+      required: [project]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        source:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+        job: { $ref: '#/components/schemas/Job' }
+
+    # ─── Source (Script) ──────────────────────────────────────────────────────
+
+    ScriptFormat:
+      type: string
+      enum: [screenplay, markdown_script, prose, document, lore]
+
+    Source:
+      type: object
+      required: [id, projectId, name, format, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        name: { type: string }
+        filePath: { type: string, nullable: true }
+        format: { $ref: '#/components/schemas/ScriptFormat' }
+        rawText: { type: string, nullable: true }
+        tokenCount: { type: integer, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SourceVersion:
+      type: object
+      required: [id, sourceId, versionNumber, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        sourceId: { type: string, format: uuid }
+        versionNumber: { type: integer }
+        contentPreview: { type: string, description: "First ~200 chars of version snapshot" }
+        diff: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    UpdateSourceResult:
+      type: object
+      properties:
+        source: { $ref: '#/components/schemas/Source' }
+        parseResult:
+          type: object
+          properties:
+            sceneCount: { type: integer }
+            entities: { type: array, items: { type: string } }
+            beats:
+              type: array
+              items:
+                type: object
+                properties:
+                  index: { type: integer }
+                  sceneNumber: { type: integer }
+                  heading: { type: string }
+                  characters: { type: array, items: { type: string } }
+
+    # ─── Point (PointGraph) ──────────────────────────────────────────────────
+
+    PointClass:
+      type: string
+      enum: [coarse, grain]
+
+    ScopePoint:
+      type: object
+      required: [id, pointClass, ordinal]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        summary: { type: string, nullable: true }
+        prose: { type: string, nullable: true }
+        ordinal: { type: integer }
+        coarseLevel: { type: integer, nullable: true, description: "3=CP3, 2=CP2, 1=CP1" }
+        grainLevel: { type: integer, nullable: true, description: "1=GP1 scene, 2=GP2 beat, 3=GP3 frame" }
+        parentId: { type: string, format: uuid, nullable: true }
+        pointClass: { $ref: '#/components/schemas/PointClass' }
+        pointType: { type: string, nullable: true }
+        breadcrumb: { type: string, nullable: true }
+
+    PointDetail:
+      allOf:
+        - $ref: '#/components/schemas/ScopePoint'
+        - type: object
+          properties:
+            characters:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  entityType: { type: string }
+            glyphs:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  label: { type: string }
+                  glyphType: { type: string }
+            frameComponents:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  componentType: { type: string, enum: [dialogue, action, signals] }
+                  content: { type: string }
+                  speaker: { type: string, nullable: true }
+                  ordinal: { type: integer }
+
+    # ─── Chronograph ─────────────────────────────────────────────────────────
+
+    ChronographResponse:
+      type: object
+      required: [threadTracks, pointCount]
+      properties:
+        threadTracks:
+          type: array
+          items:
+            type: object
+            required: [threadId, threadName, color, dataPoints]
+            properties:
+              threadId: { type: string, format: uuid }
+              threadName: { type: string }
+              color: { type: string, description: "Hex color string e.g. #7c3aed" }
+              threadType: { type: string, nullable: true }
+              description: { type: string, nullable: true }
+              dataPoints:
+                type: array
+                items:
+                  type: object
+                  required: [pointId, position, intensity, title]
+                  properties:
+                    pointId: { type: string, format: uuid }
+                    position: { type: number, description: "Integer=scene, decimal=beat" }
+                    intensity: { type: number, minimum: 0, maximum: 1.5 }
+                    title: { type: string }
+        pointCount: { type: integer }
+
+    # ─── Entity ───────────────────────────────────────────────────────────────
+
+    EntityType:
+      type: string
+      enum: [character, location, faction, prop, world]
+
+    Entity:
+      type: object
+      required: [id, sourceId, name, entityType, mentionCount]
+      properties:
+        id: { type: string, format: uuid }
+        sourceId: { type: string, format: uuid }
+        name: { type: string }
+        entityType: { $ref: '#/components/schemas/EntityType' }
+        mentionCount: { type: integer }
+        confidence: { type: number, nullable: true }
+        isNoise: { type: boolean }
+        fields: { type: object, additionalProperties: { type: string } }
+        images:
+          type: array
+          items: { $ref: '#/components/schemas/EntityImage' }
+
+    EntityImage:
+      type: object
+      required: [id, entityId, imageUrl, imageType, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        entityId: { type: string, format: uuid }
+        imageUrl: { type: string }
+        imageType: { type: string, enum: [profile, reference] }
+        createdAt: { type: string, format: date-time }
+
+    ExtractedEntity:
+      type: object
+      required: [id, name, entityType]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        entityType: { $ref: '#/components/schemas/EntityType' }
+        mentionCount: { type: integer, nullable: true }
+        confidence: { type: number, nullable: true }
+
+    EntityEdit:
+      type: object
+      required: [name, entityType, action]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        entityType: { $ref: '#/components/schemas/EntityType' }
+        action: { type: string, enum: [keep, remove, add, merge] }
+        mergeIntoId: { type: string, format: uuid, description: "Target entity ID when action=merge" }
+
+    # ─── World Context ────────────────────────────────────────────────────────
+
+    WorldContext:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sourceId: { type: string, format: uuid }
+        era: { type: string, nullable: true }
+        culture: { type: string, nullable: true }
+        clothingNorms: { type: string, nullable: true }
+        architectureStyle: { type: string, nullable: true }
+        colorPalette: { type: string, nullable: true }
+        lightingStyle: { type: string, nullable: true }
+        mood: { type: string, nullable: true }
+        technologyLevel: { type: string, nullable: true }
+        technologyItems: { type: string, nullable: true }
+        infrastructure: { type: string, nullable: true }
+        biome: { type: string, nullable: true }
+        climate: { type: string, nullable: true }
+        floraDesc: { type: string, nullable: true }
+        naturalMood: { type: string, nullable: true }
+        timeDistribution: { type: object, nullable: true }
+
+    # ─── Job ─────────────────────────────────────────────────────────────────
+
+    JobStatus:
+      type: string
+      enum: [pending, running, completed, failed, awaiting_confirmation]
+
+    Job:
+      type: object
+      required: [id, status, progress]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        jobType: { type: string }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        stage: { type: string, nullable: true }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        result: { type: object, nullable: true }
+        error: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    GenerateImageResult:
+      type: object
+      required: [imageUrl, prompt, glyphCount]
+      properties:
+        imageUrl: { type: string }
+        prompt: { type: string }
+        glyphCount: { type: integer }
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Auth
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '409':
+          description: Email already exists
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and receive JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '401':
+          description: Invalid credentials
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Projects
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List all projects for the authenticated user
+      responses:
+        '200':
+          description: Project list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Project' }
+
+    post:
+      tags: [Projects]
+      summary: Create a new project (with optional source and auto-bootstrap)
+      description: |
+        Creates the project, auto-creates a source from pitchText/fileContent,
+        and enqueues a bootstrap job. Returns all three resources.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProjectBody' }
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateProjectResult' }
+
+  /projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+
+    get:
+      tags: [Projects]
+      summary: Get a single project
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+
+    patch:
+      tags: [Projects]
+      summary: Update project metadata (projectType, mediaStyle, etc.)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectType: { $ref: '#/components/schemas/ProjectType' }
+                mediaStyle: { type: string }
+                name: { type: string }
+                description: { type: string }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+
+    delete:
+      tags: [Projects]
+      summary: Delete project and all associated data
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deletedId: { type: string, format: uuid }
+
+  /projects/{projectId}/generate-cover:
+    post:
+      tags: [Projects, Generation]
+      summary: Generate a cover image for the project using glyph-enriched prompt
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerateImageResult' }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Sources (Scripts)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /projects/{projectId}/sources:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+
+    get:
+      tags: [Sources]
+      summary: List sources for a project
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Source' }
+
+    post:
+      tags: [Sources]
+      summary: Create a new source (script upload)
+      description: |
+        Adds a new source document to a project. Does not trigger bootstrap automatically —
+        call POST /sources/{id}/bootstrap to start extraction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, format, rawText]
+              properties:
+                name: { type: string }
+                format: { $ref: '#/components/schemas/ScriptFormat' }
+                rawText: { type: string }
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Source' }
+
+  /sources/{sourceId}:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+
+    put:
+      tags: [Sources]
+      summary: Update source content (auto-save from Writer View)
+      description: |
+        Saves updated prose and runs lightweight scene parsing (beat highlights,
+        entity mentions). Creates a version snapshot. Does NOT run full pipeline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rawText]
+              properties:
+                rawText: { type: string }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpdateSourceResult' }
+
+  /sources/{sourceId}/bootstrap:
+    post:
+      tags: [Sources, Pipeline]
+      summary: Trigger full bootstrap extraction pipeline for a source
+      description: |
+        Enqueues a bootstrap job that runs the full 8-stage pipeline:
+        scene parsing → entity extraction → entity enrichment → graph building →
+        world context → narrative threading → point generation → chronograph population.
+        Returns the Job record immediately; poll GET /jobs/{id} for progress.
+        At entity extraction completion, job transitions to awaiting_confirmation status —
+        client must POST /jobs/{id}/confirm-entities to proceed.
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Bootstrap job enqueued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+
+  /sources/{sourceId}/rerun:
+    post:
+      tags: [Sources, Pipeline]
+      summary: Selectively re-run specific pipeline stages
+      description: |
+        Re-runs one or more pipeline stages on an existing source.
+        Use `force: true` to overwrite existing data.
+        Stages: extract | enrich | points | world | threads | glyphs | images | all
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stages]
+              properties:
+                stages:
+                  type: array
+                  items:
+                    type: string
+                    enum: [extract, enrich, points, world, threads, glyphs, images, all]
+                force:
+                  type: boolean
+                  default: false
+      responses:
+        '202':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+
+  /sources/{sourceId}/versions:
+    get:
+      tags: [Sources]
+      summary: Get version history for a source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SourceVersion' }
+
+  /sources/{sourceId}/revert/{versionId}:
+    post:
+      tags: [Sources]
+      summary: Revert a source to a previous version
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { $ref: '#/components/schemas/Source' }
+                  revertedTo: { type: integer }
+
+  /sources/{sourceId}/analyze-image:
+    post:
+      tags: [Sources]
+      summary: Analyze an uploaded image and extract narrative context
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis: { type: object }
+                  entities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        entityType: { type: string }
+                  fileName: { type: string }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Points (PointGraph)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /sources/{sourceId}/points:
+    get:
+      tags: [Points]
+      summary: Get points for a source, with optional scope filtering
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: pointClass
+          in: query
+          schema: { $ref: '#/components/schemas/PointClass' }
+        - name: coarseLevel
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3 }
+          description: "Filter coarse points: 3=CP3, 2=CP2, 1=CP1"
+        - name: grainLevel
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3 }
+          description: "Filter grain points: 1=scene, 2=beat, 3=frame"
+        - name: parentId
+          in: query
+          schema: { type: string, format: uuid }
+          description: "Return only direct children of this point"
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ScopePoint' }
+
+  /sources/{sourceId}/points/hierarchy:
+    get:
+      tags: [Points]
+      summary: Get full point tree for a source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ScopePoint' }
+
+  /points/{pointId}:
+    get:
+      tags: [Points]
+      summary: Get a single point with full relational details
+      parameters:
+        - name: pointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PointDetail' }
+
+  /points/{pointId}/generate-frame:
+    post:
+      tags: [Points, Generation]
+      summary: Generate a scene frame image for a point
+      parameters:
+        - name: pointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sceneIndex: { type: integer, default: 0 }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerateImageResult' }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Chronograph
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /sources/{sourceId}/chronograph:
+    get:
+      tags: [Chronograph]
+      summary: Get narrative thread data for Chronograph visualization
+      description: |
+        Returns all narrative threads with their plot points mapped to numeric
+        x-axis positions. Integer positions = scene boundaries;
+        decimal positions = beat sub-positions within a scene.
+        Thread colors are deterministically assigned at thread creation time.
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChronographResponse' }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Entities
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /sources/{sourceId}/entities:
+    get:
+      tags: [Entities]
+      summary: List all entities for a source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Entity' }
+
+  /sources/{sourceId}/world:
+    get:
+      tags: [Entities]
+      summary: Get world context for a source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorldContext' }
+
+  /entities/{entityId}:
+    get:
+      tags: [Entities]
+      summary: Get a single entity with all enriched fields
+      parameters:
+        - name: entityId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entity' }
+
+  /entities/{entityId}/images:
+    get:
+      tags: [Entities]
+      summary: List all images for an entity
+      parameters:
+        - name: entityId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EntityImage' }
+
+    post:
+      tags: [Entities]
+      summary: Upload an image for an entity
+      parameters:
+        - name: entityId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                imageType: { type: string, enum: [profile, reference], default: reference }
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityImage' }
+
+  /entities/{entityId}/generate-portrait:
+    post:
+      tags: [Entities, Generation]
+      summary: Generate an AI portrait for an entity using its glyph chain
+      parameters:
+        - name: entityId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerateImageResult' }
+
+  /images/{imageId}:
+    delete:
+      tags: [Entities]
+      summary: Delete an entity image
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deletedId: { type: string, format: uuid }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Jobs
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      summary: Get job status and progress
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+
+  /jobs/{jobId}/entities:
+    get:
+      tags: [Jobs]
+      summary: Get extracted entities pending user confirmation
+      description: |
+        Only valid when job.status = 'awaiting_confirmation'.
+        Returns extracted entity candidates the user must review before enrichment proceeds.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ExtractedEntity' }
+
+  /jobs/{jobId}/confirm-entities:
+    post:
+      tags: [Jobs]
+      summary: Confirm entity roster and resume pipeline
+      description: |
+        Submits entity edit decisions (keep/remove/add/merge) and resumes the
+        bootstrap pipeline from the enrichment stage.
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed]
+              properties:
+                confirmed:
+                  type: array
+                  items: { $ref: '#/components/schemas/EntityEdit' }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  confirmed: { type: integer }
+                  jobId: { type: string, format: uuid }
+
+  /jobs/{jobId}/logs:
+    get:
+      tags: [Jobs]
+      summary: Get structured pipeline log entries for a job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    timestamp: { type: string, format: date-time }
+                    jobId: { type: string, format: uuid }
+                    stage: { type: string }
+                    level: { type: string, enum: [info, warn, error, debug] }
+                    message: { type: string }
+                    durationMs: { type: integer, nullable: true }
+                    data: { type: object, nullable: true }
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Debug (dev only)
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  /debug/pipeline:
+    get:
+      tags: [Debug]
+      summary: Get recent pipeline logs across all jobs (dev panel)
+      security: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }

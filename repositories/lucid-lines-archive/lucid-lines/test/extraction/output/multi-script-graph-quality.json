@@ -1,0 +1,403 @@
+{
+  "average": 87,
+  "results": [
+    {
+      "id": "meridian-fountain",
+      "skipped": false,
+      "file": "master-seed-test.fountain",
+      "format": "screenplay",
+      "sceneCount": 7,
+      "chars": 9035,
+      "pipeline": {
+        "fast": 21,
+        "resolveConfirmed": 13,
+        "gated": 11,
+        "rawGraphNodes": 30,
+        "projectedEdges": 43,
+        "storyThreads": 6,
+        "charArcs": 7
+      },
+      "quality": {
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578948,
+        "charRecall": "5/5",
+        "charMissed": [],
+        "locRecall": "3/3",
+        "locMissed": [],
+        "facRecall": "n/a",
+        "facMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.5666666666666667,
+        "falsePositives": [
+          "KEY (prop)",
+          "RESONANCE (prop)",
+          "LATTICE (character)"
+        ],
+        "gatedSample": [
+          "NANA OSEI [character]",
+          "ELENA VASQUEZ [character]",
+          "MERIDIAN STATION [location]",
+          "ROOK [character]",
+          "AUGUST KESSLER [character]",
+          "YUKI TANAKA [character]",
+          "UNDERDECK [location]",
+          "KEY [prop]",
+          "RESONANCE [prop]",
+          "SOUTHERN [character]",
+          "LATTICE [character]"
+        ],
+        "topEdges": [
+          "MERIDIAN STATION↔ROOK (w=4)",
+          "NANA OSEI↔MERIDIAN STATION (w=4)",
+          "ELENA VASQUEZ↔MERIDIAN STATION (w=3)",
+          "MERIDIAN STATION↔YUKI TANAKA (w=3)",
+          "NANA OSEI↔ROOK (w=3)",
+          "NANA OSEI↔KEY (w=3)",
+          "NANA OSEI↔RESONANCE (w=3)",
+          "MERIDIAN STATION↔KEY (w=3)"
+        ],
+        "storyThreadLabels": [
+          "KEY",
+          "RESONANCE",
+          "NANA OSEI / ROOK",
+          "AUGUST KESSLER / ELENA VASQUEZ",
+          "ELENA VASQUEZ / LATTICE",
+          "ELENA VASQUEZ / SOUTHERN"
+        ],
+        "overall": 94
+      }
+    },
+    {
+      "id": "night-bus-fountain",
+      "skipped": false,
+      "file": "short-night-bus.fountain",
+      "format": "screenplay",
+      "sceneCount": 2,
+      "chars": 1641,
+      "pipeline": {
+        "fast": 7,
+        "resolveConfirmed": 7,
+        "gated": 7,
+        "rawGraphNodes": 14,
+        "projectedEdges": 11,
+        "storyThreads": 1,
+        "charArcs": 4
+      },
+      "quality": {
+        "precision": 0.8571428571428571,
+        "recall": 1,
+        "f1": 0.923076923076923,
+        "charRecall": "4/4",
+        "charMissed": [],
+        "locRecall": "2/2",
+        "locMissed": [],
+        "facRecall": "n/a",
+        "facMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.35714285714285715,
+        "falsePositives": [
+          "CITY BUS (location)"
+        ],
+        "gatedSample": [
+          "MAYA CHEN [character]",
+          "JORDAN REEVES [character]",
+          "SAMIRA HOLT [character]",
+          "ALVAREZ [character]",
+          "CITY BUS [location]",
+          "Harbor Station [location]",
+          "PIKE STREET [location]"
+        ],
+        "topEdges": [
+          "MAYA CHEN↔JORDAN REEVES (w=2)",
+          "MAYA CHEN↔ALVAREZ (w=1)",
+          "MAYA CHEN↔CITY BUS (w=1)",
+          "JORDAN REEVES↔ALVAREZ (w=1)",
+          "JORDAN REEVES↔CITY BUS (w=1)",
+          "ALVAREZ↔CITY BUS (w=1)",
+          "MAYA CHEN↔SAMIRA HOLT (w=1)",
+          "MAYA CHEN↔PIKE STREET (w=1)"
+        ],
+        "storyThreadLabels": [
+          "JORDAN REEVES / MAYA CHEN"
+        ],
+        "overall": 95
+      }
+    },
+    {
+      "id": "flower-courtesan-pitch",
+      "skipped": false,
+      "file": "pitch-flower-courtesan.md",
+      "format": "document",
+      "sceneCount": 6,
+      "chars": 4471,
+      "pipeline": {
+        "fast": 11,
+        "resolveConfirmed": 7,
+        "gated": 7,
+        "rawGraphNodes": 30,
+        "projectedEdges": 18,
+        "storyThreads": 6,
+        "charArcs": 5
+      },
+      "quality": {
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "charRecall": "5/5",
+        "charMissed": [],
+        "locRecall": "2/2",
+        "locMissed": [],
+        "facRecall": "n/a",
+        "facMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.6,
+        "falsePositives": [],
+        "gatedSample": [
+          "Mei [character]",
+          "Lu Xian Brothel [location]",
+          "Lin [character]",
+          "Min Zhu [character]",
+          "Madame Chou [character]",
+          "Lin's Flower Shop [location]",
+          "Zhao [character]"
+        ],
+        "topEdges": [
+          "Mei↔Lin (w=4)",
+          "Mei↔Lu Xian Brothel (w=3)",
+          "Lu Xian Brothel↔Lin (w=3)",
+          "Mei↔Min Zhu (w=2)",
+          "Mei↔Madame Chou (w=2)",
+          "Mei↔Zhao (w=2)",
+          "Lu Xian Brothel↔Min Zhu (w=2)",
+          "Lu Xian Brothel↔Madame Chou (w=2)"
+        ],
+        "storyThreadLabels": [
+          "Lu Xian Brothel",
+          "Lin / Mei",
+          "Lin / Madame Chou",
+          "Lin / Min Zhu",
+          "Lin / Zhao",
+          "Madame Chou / Mei"
+        ],
+        "overall": 100
+      }
+    },
+    {
+      "id": "inter-knotted-ep1",
+      "skipped": false,
+      "file": "ep1.txt",
+      "format": "prose",
+      "sceneCount": 7,
+      "chars": 93875,
+      "pipeline": {
+        "fast": 26,
+        "resolveConfirmed": 18,
+        "gated": 12,
+        "rawGraphNodes": 43,
+        "projectedEdges": 54,
+        "storyThreads": 6,
+        "charArcs": 7
+      },
+      "quality": {
+        "precision": 0.8333333333333334,
+        "recall": 1,
+        "f1": 0.9090909090909091,
+        "charRecall": "6/6",
+        "charMissed": [],
+        "locRecall": "3/3",
+        "locMissed": [],
+        "facRecall": "1/1",
+        "facMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.6046511627906976,
+        "falsePositives": [
+          "Starlight Weaver (location)",
+          "Hokkaid (location)"
+        ],
+        "gatedSample": [
+          "Lyra [character]",
+          "Petey [character]",
+          "Earth [location]",
+          "Dr. Watanabe [character]",
+          "Commander Lyron Alsire [character]",
+          "Masles [character]",
+          "Ssiwo [character]",
+          "Starlight Weaver [location]",
+          "The Magla Coalition [faction]",
+          "Hokkaid [location]",
+          "Tokyo [character]",
+          "Japan [location]"
+        ],
+        "topEdges": [
+          "Earth↔Dr. Watanabe (w=4)",
+          "Earth↔Japan (w=4)",
+          "Dr. Watanabe↔Japan (w=4)",
+          "Lyra↔Earth (w=4)",
+          "Petey↔Earth (w=3)",
+          "Petey↔Dr. Watanabe (w=3)",
+          "Petey↔Japan (w=3)",
+          "Earth↔Tokyo (w=3)"
+        ],
+        "storyThreadLabels": [
+          "Earth",
+          "Japan",
+          "Commander Lyron Alsire / Lyra",
+          "Dr. Watanabe / Petey",
+          "Dr. Watanabe / Tokyo",
+          "The Magla Coalition"
+        ],
+        "overall": 96
+      }
+    },
+    {
+      "id": "inter-knotted-ep3-short",
+      "skipped": false,
+      "file": "Ep3.txt",
+      "format": "prose",
+      "sceneCount": 1,
+      "chars": 5496,
+      "pipeline": {
+        "fast": 8,
+        "resolveConfirmed": 6,
+        "gated": 6,
+        "rawGraphNodes": 8,
+        "projectedEdges": 15,
+        "storyThreads": 0,
+        "charArcs": 5
+      },
+      "quality": {
+        "precision": 0.8333333333333334,
+        "recall": 0.8333333333333334,
+        "f1": 0.8333333333333334,
+        "charRecall": "5/6",
+        "charMissed": [
+          "Wanatabe"
+        ],
+        "locRecall": "n/a",
+        "locMissed": [],
+        "facRecall": "n/a",
+        "facMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.375,
+        "falsePositives": [
+          "Sabre (character)"
+        ],
+        "gatedSample": [
+          "Lyra [character]",
+          "Petey [character]",
+          "Lucy [character]",
+          "Himawri [character]",
+          "Sabre [character]",
+          "Saber [location]"
+        ],
+        "topEdges": [
+          "Lyra↔Petey (w=1)",
+          "Lyra↔Lucy (w=1)",
+          "Lyra↔Himawri (w=1)",
+          "Lyra↔Sabre (w=1)",
+          "Lyra↔Saber (w=1)",
+          "Petey↔Lucy (w=1)",
+          "Petey↔Himawri (w=1)",
+          "Petey↔Sabre (w=1)"
+        ],
+        "storyThreadLabels": [],
+        "overall": 88
+      }
+    },
+    {
+      "id": "power-rangers-rough",
+      "skipped": false,
+      "file": "rough draft.txt",
+      "format": "prose",
+      "sceneCount": 6,
+      "chars": 64703,
+      "pipeline": {
+        "fast": 24,
+        "resolveConfirmed": 23,
+        "gated": 21,
+        "rawGraphNodes": 46,
+        "projectedEdges": 190,
+        "storyThreads": 6,
+        "charArcs": 18
+      },
+      "quality": {
+        "precision": 0.09523809523809523,
+        "recall": 0.5,
+        "f1": 0.16,
+        "charRecall": "2/4",
+        "charMissed": [
+          "Zane",
+          "Alex"
+        ],
+        "locRecall": "n/a",
+        "locMissed": [],
+        "facRecall": "n/a",
+        "facMissed": [],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "rawNoiseRate": 0.9347826086956522,
+        "falsePositives": [
+          "Yellow Ranger (character)",
+          "Red Ranger (character)",
+          "Pink Ranger (character)",
+          "Blue Ranger (character)",
+          "Black Ranger (character)",
+          "Power Rangers (character)",
+          "White Ranger (character)",
+          "Green Ranger (character)",
+          "Mighty Morphin (character)",
+          "Zords (character)",
+          "Alignment (character)",
+          "Gregory (location)"
+        ],
+        "gatedSample": [
+          "Yellow Ranger [character]",
+          "Red Ranger [character]",
+          "Rita [character]",
+          "Pink Ranger [character]",
+          "Blue Ranger [character]",
+          "Black Ranger [character]",
+          "Power Rangers [character]",
+          "White Ranger [character]",
+          "Tommy [character]",
+          "Green Ranger [character]",
+          "Mighty Morphin [character]",
+          "Zords [character]",
+          "Alignment [character]",
+          "Gregory [location]"
+        ],
+        "topEdges": [
+          "Yellow Ranger↔Power Rangers (w=6)",
+          "Yellow Ranger↔Red Ranger (w=4)",
+          "Yellow Ranger↔Rita (w=4)",
+          "Yellow Ranger↔Pink Ranger (w=4)",
+          "Yellow Ranger↔Blue Ranger (w=4)",
+          "Yellow Ranger↔Black Ranger (w=4)",
+          "Yellow Ranger↔Tommy (w=4)",
+          "Red Ranger↔Rita (w=4)"
+        ],
+        "storyThreadLabels": [
+          "Power Rangers / Yellow Ranger",
+          "Black Ranger / Blue Ranger",
+          "Black Ranger / Pink Ranger",
+          "Black Ranger / Power Rangers",
+          "Black Ranger / Red Ranger",
+          "Black Ranger / Rita"
+        ],
+        "overall": 49
+      }
+    }
+  ]
+}

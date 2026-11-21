@@ -1,0 +1,326 @@
+{
+  "poc": "point-graph-extraction",
+  "date": "2026-03-12",
+  "agent": "0kode",
+  "summary": {
+    "tier1_pass_rate": "3/3",
+    "tier2_pass_rate": "3/3",
+    "tier3_pass_rate": "3/3",
+    "overall_location_coverage": "2430/2430 (100.0%)",
+    "files_processed": 3
+  },
+  "results": [
+    {
+      "file": "batman-begins.pdf",
+      "path": "/home/nikoles16/Documents/Lucid Lines AI/Test Scripts/scripts/batman-begins.pdf",
+      "tier1": {
+        "status": "PASS",
+        "error": null,
+        "elapsed_s": 2.08
+      },
+      "tier2": {
+        "total_points": 2209,
+        "valid_locations": 2209,
+        "invalid_locations": 0,
+        "percent_valid": 100.0,
+        "passes": true
+      },
+      "tier3": {
+        "has_episodes": true,
+        "has_scenes": true,
+        "has_beats": true,
+        "beat_types_found": [
+          "action",
+          "dialogue"
+        ],
+        "dialogue_present": true,
+        "avg_beats_per_scene": 5.8,
+        "score": "5/5",
+        "verdict": "PASS"
+      },
+      "hierarchy_summary": {
+        "format": "screenplay",
+        "top_tier": "Feature",
+        "episodes": 1,
+        "total_scenes": 324,
+        "total_beats": 1885
+      },
+      "sample_points": [
+        {
+          "scene_id": "SC0001",
+          "title": "EXT. GARDENS, WAYNE MANOR -- DAY",
+          "type": "EXT",
+          "source": {
+            "file": "batman-begins.pdf",
+            "page": 2,
+            "line_number": null,
+            "char_offset": 683
+          },
+          "beat_count": 5,
+          "beats": [
+            {
+              "beat_id": "B0001",
+              "title": "B A T M A N B E G I N S dialogue",
+              "type": "dialogue",
+              "speaker": "B A T M A N B E G I N S",
+              "word_count": 138,
+              "source": {
+                "file": "batman-begins.pdf",
+                "page": 2,
+                "line_number": null,
+                "char_offset": 778
+              }
+            },
+            {
+              "beat_id": "B0002",
+              "title": "YOUNG BRUCE dialogue",
+              "type": "dialogue",
+              "speaker": "YOUNG BRUCE",
+              "word_count": 41,
+              "source": {
+                "file": "batman-begins.pdf",
+                "page": 2,
+                "line_number": null,
+                "char_offset": 1029
+              }
+            }
+          ]
+        },
+        {
+          "scene_id": "SC0002",
+          "title": "EXT. DISUSED KITCHEN GARDEN, WAYNE MANOR -- CONTINUOUS",
+          "type": "EXT",
+          "source": {
+            "file": "batman-begins.pdf",
+            "page": 2,
+            "line_number": null,
+            "char_offset": 1446
+          },
+          "beat_count": 4,
+          "beats": [
+            {
+              "beat_id": "B0006",
+              "title": "Young Bruce crouches in the mouth of a DISUSED WELL, peering",
+              "type": "action",
+              "speaker": null,
+              "word_count": 11,
+              "source": {
+                "file": "batman-begins.pdf",
+                "page": 2,
+                "line_number": null,
+                "char_offset": 1501
+              }
+            },
+            {
+              "beat_id": "B0007",
+              "title": "over the stone wall at Rachel, who searches for him.",
+              "type": "action",
+              "speaker": null,
+              "word_count": 10,
+              "source": {
+                "file": "batman-begins.pdf",
+                "page": 2,
+                "line_number": null,
+                "char_offset": 1562
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "inter-knotted-s1.txt",
+      "path": "/home/nikoles16/Documents/Lucid Lines AI/Test Scripts/scripts/inter-knotted-s1.txt",
+      "tier1": {
+        "status": "PASS",
+        "error": null,
+        "elapsed_s": 0.0
+      },
+      "tier2": {
+        "total_points": 185,
+        "valid_locations": 185,
+        "invalid_locations": 0,
+        "percent_valid": 100.0,
+        "passes": true
+      },
+      "tier3": {
+        "has_episodes": true,
+        "has_scenes": true,
+        "has_beats": true,
+        "beat_types_found": [
+          "paragraph"
+        ],
+        "dialogue_present": true,
+        "avg_beats_per_scene": 17.5,
+        "score": "5/5",
+        "verdict": "PASS"
+      },
+      "hierarchy_summary": {
+        "format": "outline",
+        "top_tier": "Series",
+        "episodes": 10,
+        "total_scenes": 10,
+        "total_beats": 175
+      },
+      "sample_points": [
+        {
+          "scene_id": "SC0001",
+          "title": "Season 1 Outline",
+          "type": "EPISODE",
+          "source": {
+            "file": "inter-knotted-s1.txt",
+            "page": null,
+            "line_number": 0,
+            "char_offset": 0
+          },
+          "beat_count": 1,
+          "beats": [
+            {
+              "beat_id": "B0001",
+              "title": "Inter/Knotted \u2013 Season 1 Outline Inter/Knotted is a love sto",
+              "type": "paragraph",
+              "speaker": null,
+              "word_count": 99,
+              "source": {
+                "file": "inter-knotted-s1.txt",
+                "page": null,
+                "line_number": 1,
+                "char_offset": 18
+              }
+            }
+          ]
+        },
+        {
+          "scene_id": "SC0002",
+          "title": "Season 1 begins with Earth\u2019s first successful off-world communication, orchestra",
+          "type": "EPISODE",
+          "source": {
+            "file": "inter-knotted-s1.txt",
+            "page": null,
+            "line_number": 3,
+            "char_offset": 685
+          },
+          "beat_count": 1,
+          "beats": [
+            {
+              "beat_id": "B0002",
+              "title": "Immediately upon their arrival, Lyra\u2019s anxiety and instincti",
+              "type": "paragraph",
+              "speaker": null,
+              "word_count": 1286,
+              "source": {
+                "file": "inter-knotted-s1.txt",
+                "page": null,
+                "line_number": 4,
+                "char_offset": 1113
+              }
+            }
+          ]
+        },
+        {
+          "scene_id": "SC0003",
+          "title": "Episode 1",
+          "type": "EPISODE",
+          "source": {
+            "file": "inter-knotted-s1.txt",
+            "page": null,
+            "line_number": 21,
+            "char_offset": 9201
+          },
+          "beat_count": 0,
+          "beats": []
+        }
+      ]
+    },
+    {
+      "file": "pitch-flower-courtesan.md",
+      "path": "/home/nikoles16/Documents/Lucid Lines AI/Test Scripts/scripts/pitch-flower-courtesan.md",
+      "tier1": {
+        "status": "PASS",
+        "error": null,
+        "elapsed_s": 0.0
+      },
+      "tier2": {
+        "total_points": 36,
+        "valid_locations": 36,
+        "invalid_locations": 0,
+        "percent_valid": 100.0,
+        "passes": true
+      },
+      "tier3": {
+        "has_episodes": true,
+        "has_scenes": true,
+        "has_beats": true,
+        "beat_types_found": [
+          "paragraph"
+        ],
+        "dialogue_present": true,
+        "avg_beats_per_scene": 5.0,
+        "score": "5/5",
+        "verdict": "PASS"
+      },
+      "hierarchy_summary": {
+        "format": "pitch",
+        "top_tier": "Pitch",
+        "episodes": 1,
+        "total_scenes": 6,
+        "total_beats": 30
+      },
+      "sample_points": [
+        {
+          "scene_id": "SC0001",
+          "title": "The Flower and the Courtesan",
+          "type": "SECTION",
+          "source": {
+            "file": "pitch-flower-courtesan.md",
+            "page": null,
+            "line_number": 0,
+            "char_offset": 0
+          },
+          "beat_count": 0,
+          "beats": []
+        },
+        {
+          "scene_id": "SC0002",
+          "title": "Pitch",
+          "type": "SECTION",
+          "source": {
+            "file": "pitch-flower-courtesan.md",
+            "page": null,
+            "line_number": 2,
+            "char_offset": 32
+          },
+          "beat_count": 12,
+          "beats": [
+            {
+              "beat_id": "B0001",
+              "title": "A young courtesan from the legendary brothel Lu Xian, Mei, t",
+              "type": "paragraph",
+              "speaker": null,
+              "word_count": 34,
+              "source": {
+                "file": "pitch-flower-courtesan.md",
+                "page": null,
+                "line_number": 4,
+                "char_offset": 43
+              }
+            },
+            {
+              "beat_id": "B0002",
+              "title": "Suitors from everywhere attempt to win her heart and make a ",
+              "type": "paragraph",
+              "speaker": null,
+              "word_count": 34,
+              "source": {
+                "file": "pitch-flower-courtesan.md",
+                "page": null,
+                "line_number": 6,
+                "char_offset": 238
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "entities": [
+    {
+      "name": "Madame Chou",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 2,
+      "fields": {
+        "role": "brothel madam/owner",
+        "key_trait": "business-minded",
+        "motivation": "sell courtesan Mei to suitor",
+        "arc_hint": "static"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Mei",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "uncertain",
+        "to": "character",
+        "reason": "Acts as protagonist: watches Lin, plays go to win freedom, runs to Lin; central to pitch with 14 mentions."
+      },
+      "confidence": 1,
+      "mentionCount": 14,
+      "fields": {
+        "role": "protagonist courtesan at Lu Xian brothel",
+        "key_trait": "intelligent and devoted",
+        "motivation": "win freedom to be with Lin the florist",
+        "arc_hint": "from courtesan to free woman pursuing love",
+        "speech_style": "unknown",
+        "appearance_hint": "most beautiful woman, barefoot with wild hair",
+        "species": "human",
+        "faction_affiliation": "Lu Xian brothel"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Lin",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.95,
+      "mentionCount": 8,
+      "fields": {
+        "role": "florist, Mei's love interest",
+        "key_trait": "gentle and caring",
+        "motivation": "dedicated to tending flowers",
+        "arc_hint": "static",
+        "speech_style": "unknown",
+        "appearance_hint": "unknown"
+      },
+      "aliases": [],
+      "relationships": []
+    }
+  ],
+  "aliasVerdicts": [],
+  "typeCorrections": [
+    {
+      "name": "Mei",
+      "from": "uncertain",
+      "to": "character",
+      "reason": "Acts as protagonist: watches Lin, plays go to win freedom, runs to Lin; central to pitch with 14 mentions."
+    }
+  ],
+  "stats": {
+    "batchesProcessed": 3,
+    "entitiesPolished": 3,
+    "aliasesMerged": 0,
+    "aliasesRejected": 0,
+    "typeCorrections": 1,
+    "totalTokens": 7050,
+    "estimatedCost": 0.07050000000000001
+  }
+}

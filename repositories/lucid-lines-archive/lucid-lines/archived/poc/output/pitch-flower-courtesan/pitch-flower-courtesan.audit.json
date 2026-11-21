@@ -1,0 +1,46 @@
+{
+  "confirmed": [
+    {
+      "name": "Madame Chou",
+      "type": "character",
+      "confidence": 0.8,
+      "mentionCount": 2,
+      "reasoning": "Subject of action verbs, not preceded by location prepositions"
+    }
+  ],
+  "ambiguous": [],
+  "noise": [
+    {
+      "name": "Lu Xian",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Min Zhu",
+      "reasoning": "Negative signals — likely noise (total: -3)"
+    },
+    {
+      "name": "Grand Merchant",
+      "reasoning": "Negative signals — likely noise (total: -4)"
+    }
+  ],
+  "confirmedAliases": [],
+  "scenes": {
+    "method": "entity-shift",
+    "stats": {
+      "totalScenes": 1,
+      "avgEntitiesPerScene": 6,
+      "avgSceneLength": 4408
+    }
+  },
+  "stats": {
+    "totalCandidates": 6,
+    "confirmed": 1,
+    "ambiguous": 0,
+    "noise": 3,
+    "partials": 2,
+    "confirmedAliases": 0,
+    "aliasCandidates": 0,
+    "scenes": 1,
+    "batches": 1
+  }
+}

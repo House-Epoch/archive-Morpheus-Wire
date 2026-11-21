@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd:*)",
+      "Bash(cat:*)",
+      "Bash(dir /s \"C:\\Users\\Nikoles\\Documents\\Image Continuity Blender\")",
+      "Bash(findstr:*)",
+      "Bash(pip install:*)",
+      "Bash(python run_tests.py:*)",
+      "Bash(py run_tests.py:*)",
+      "Bash(py -c:*)",
+      "Bash(find:*)"
+    ]
+  }
+}

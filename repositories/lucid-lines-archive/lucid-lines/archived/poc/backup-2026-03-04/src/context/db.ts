@@ -1,0 +1,532 @@
+import Database from 'better-sqlite3';
+import { mkdirSync } from 'fs';
+import { dirname } from 'path';
+
+/**
+ * Initialize a project database with all entity tables.
+ * Every field is TEXT — no JSON blobs, fully queryable.
+ */
+export function initDatabase(dbPath: string): Database.Database {
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new Database(dbPath);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  db.exec(`
+    -- Project metadata
+    CREATE TABLE IF NOT EXISTS project (
+      id INTEGER PRIMARY KEY DEFAULT 1,
+      name TEXT NOT NULL,
+      source_file TEXT,
+      scope TEXT,
+      media_type TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- World Parameters (single row per project)
+    CREATE TABLE IF NOT EXISTS world_params (
+      id INTEGER PRIMARY KEY DEFAULT 1,
+      principles TEXT,
+      tech_level TEXT,
+      tech_notable TEXT,
+      clothing TEXT,
+      traditions TEXT,
+      social_norms TEXT,
+      governance TEXT,
+      laws TEXT,
+      social_structure TEXT,
+      geography TEXT,
+      regions TEXT,
+      climate TEXT,
+      calendar_system TEXT,
+      current_period TEXT,
+      central_conflict TEXT,
+      conflict_factions TEXT,
+      conflict_stakes TEXT,
+      genre TEXT,
+      tone TEXT,
+      themes TEXT,
+      species TEXT,
+      species_traits TEXT,
+      aging_rules TEXT,
+      lifespans TEXT,
+      historical_events TEXT
+    );
+
+    -- Characters
+    CREATE TABLE IF NOT EXISTS characters (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      aliases TEXT,
+      role TEXT,
+      species TEXT,
+      age TEXT,
+      gender TEXT,
+      appearance TEXT,
+      distinguishing_features TEXT,
+      clothing TEXT,
+      personality TEXT,
+      motivations TEXT,
+      fears TEXT,
+      flaws TEXT,
+      habits TEXT,
+      skills TEXT,
+      weaknesses TEXT,
+      speech_pattern TEXT,
+      vocabulary TEXT,
+      catchphrases TEXT,
+      arc_start TEXT,
+      arc_end TEXT,
+      arc_transformations TEXT,
+      notes TEXT
+    );
+
+    -- Character relationships (junction table)
+    CREATE TABLE IF NOT EXISTS character_relationships (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      character_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      relationship_type TEXT NOT NULL,
+      description TEXT,
+      FOREIGN KEY (character_id) REFERENCES characters(id)
+    );
+
+    -- Locations
+    CREATE TABLE IF NOT EXISTS locations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT,
+      visual TEXT,
+      auditory TEXT,
+      atmosphere TEXT,
+      significance TEXT,
+      inhabitants TEXT,
+      rules TEXT,
+      state_changes TEXT
+    );
+
+    -- Factions
+    CREATE TABLE IF NOT EXISTS factions (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT,
+      goal_public TEXT,
+      goal_hidden TEXT,
+      structure TEXT,
+      leader TEXT,
+      members TEXT,
+      territories TEXT,
+      resources TEXT,
+      theme TEXT
+    );
+
+    -- Faction relationships (junction table)
+    CREATE TABLE IF NOT EXISTS faction_relationships (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      faction_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      relationship_type TEXT NOT NULL,
+      description TEXT,
+      FOREIGN KEY (faction_id) REFERENCES factions(id)
+    );
+
+    -- Props
+    CREATE TABLE IF NOT EXISTS props (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT,
+      description TEXT,
+      significance TEXT,
+      history TEXT,
+      states TEXT
+    );
+
+    -- Narratives
+    CREATE TABLE IF NOT EXISTS narratives (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT,
+      type TEXT,
+      status TEXT
+    );
+
+    -- Plot points (child of narratives)
+    CREATE TABLE IF NOT EXISTS plot_points (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      narrative_id TEXT NOT NULL,
+      idx INTEGER NOT NULL,
+      summary TEXT NOT NULL,
+      characters TEXT,
+      locations TEXT,
+      FOREIGN KEY (narrative_id) REFERENCES narratives(id)
+    );
+
+    -- Structure nodes
+    CREATE TABLE IF NOT EXISTS structure (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      idx INTEGER NOT NULL,
+      parent_id TEXT,
+      summary TEXT,
+      narratives TEXT,
+      characters TEXT,
+      locations TEXT
+    );
+
+    -- Entity mentions (graph data from context grabs)
+    CREATE TABLE IF NOT EXISTS entity_mentions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_name TEXT NOT NULL,
+      mention_count INTEGER DEFAULT 0,
+      grab_count INTEGER DEFAULT 0,
+      estimated_tokens INTEGER DEFAULT 0,
+      importance_score REAL DEFAULT 0
+    );
+
+    -- Entity co-occurrences (who appears near whom)
+    CREATE TABLE IF NOT EXISTS entity_co_occurrences (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_a TEXT NOT NULL,
+      entity_a_type TEXT NOT NULL,
+      entity_b TEXT NOT NULL,
+      entity_b_type TEXT NOT NULL,
+      co_occurrence_count INTEGER DEFAULT 1,
+      sample_context TEXT
+    );
+
+    -- Graph computed signals (PageRank, centrality, communities)
+    CREATE TABLE IF NOT EXISTS graph_signals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      entity_name TEXT NOT NULL,
+      pagerank REAL DEFAULT 0,
+      betweenness REAL DEFAULT 0,
+      degree_centrality REAL DEFAULT 0,
+      community_id TEXT,
+      importance_composite REAL DEFAULT 0
+    );
+
+    -- Temporal positions (when entities appear in the story)
+    CREATE TABLE IF NOT EXISTS temporal_positions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      entity_name TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      first_offset INTEGER,
+      last_offset INTEGER,
+      peak_offset INTEGER,
+      presence_ratio REAL DEFAULT 0,
+      first_segment TEXT,
+      peak_segment TEXT,
+      last_segment TEXT
+    );
+
+    -- Scene co-presence (which entities share which scenes)
+    CREATE TABLE IF NOT EXISTS scene_copresence (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      structure_id TEXT NOT NULL,
+      structure_title TEXT,
+      entity_id TEXT NOT NULL,
+      entity_name TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      mention_count INTEGER DEFAULT 0
+    );
+
+    -- Dialogue stats (speaking patterns per character)
+    CREATE TABLE IF NOT EXISTS dialogue_stats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_name TEXT NOT NULL,
+      line_count INTEGER DEFAULT 0,
+      word_count INTEGER DEFAULT 0,
+      unique_addressees INTEGER DEFAULT 0,
+      addressee_list TEXT
+    );
+
+    -- Dialogue edges (who talks to whom)
+    CREATE TABLE IF NOT EXISTS dialogue_edges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      speaker TEXT NOT NULL,
+      addressee TEXT NOT NULL,
+      exchange_count INTEGER DEFAULT 1,
+      sample_context TEXT
+    );
+
+    -- Extraction log
+    CREATE TABLE IF NOT EXISTS extraction_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      phase TEXT NOT NULL,
+      entity_count INTEGER,
+      tokens_used INTEGER,
+      duration_ms INTEGER,
+      extracted_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
+
+  return db;
+}
+
+// ─── Insert helpers ────────────────────────────────────────────────
+
+export function insertProject(db: Database.Database, name: string, sourceFile: string, scope?: string) {
+  db.prepare(`INSERT OR REPLACE INTO project (id, name, source_file, scope) VALUES (1, ?, ?, ?)`)
+    .run(name, sourceFile, scope ?? null);
+}
+
+export function insertWorldParams(db: Database.Database, params: Record<string, string | null>) {
+  const cols = Object.keys(params);
+  const placeholders = cols.map(() => '?').join(', ');
+  const sql = `INSERT OR REPLACE INTO world_params (id, ${cols.join(', ')}) VALUES (1, ${placeholders})`;
+  db.prepare(sql).run(...Object.values(params));
+}
+
+export function insertCharacter(db: Database.Database, char: Record<string, string | null>) {
+  const cols = Object.keys(char);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO characters (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(char));
+}
+
+export function insertCharacterRelationship(db: Database.Database, charId: string, target: string, type: string, desc?: string) {
+  db.prepare(`INSERT INTO character_relationships (character_id, target_name, relationship_type, description) VALUES (?, ?, ?, ?)`)
+    .run(charId, target, type, desc ?? null);
+}
+
+export function insertLocation(db: Database.Database, loc: Record<string, string | null>) {
+  const cols = Object.keys(loc);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO locations (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(loc));
+}
+
+export function insertFaction(db: Database.Database, fac: Record<string, string | null>) {
+  const cols = Object.keys(fac);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO factions (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(fac));
+}
+
+export function insertFactionRelationship(db: Database.Database, facId: string, target: string, type: string, desc?: string) {
+  db.prepare(`INSERT INTO faction_relationships (faction_id, target_name, relationship_type, description) VALUES (?, ?, ?, ?)`)
+    .run(facId, target, type, desc ?? null);
+}
+
+export function insertProp(db: Database.Database, prop: Record<string, string | null>) {
+  const cols = Object.keys(prop);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO props (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(prop));
+}
+
+export function insertNarrative(db: Database.Database, nar: Record<string, string | null>) {
+  const cols = Object.keys(nar);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO narratives (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(nar));
+}
+
+export function insertPlotPoint(db: Database.Database, narId: string, idx: number, summary: string, characters?: string, locations?: string) {
+  db.prepare(`INSERT INTO plot_points (narrative_id, idx, summary, characters, locations) VALUES (?, ?, ?, ?, ?)`)
+    .run(narId, idx, summary, characters ?? null, locations ?? null);
+}
+
+export function insertStructure(db: Database.Database, node: Record<string, string | number | null>) {
+  const cols = Object.keys(node);
+  const placeholders = cols.map(() => '?').join(', ');
+  db.prepare(`INSERT OR REPLACE INTO structure (${cols.join(', ')}) VALUES (${placeholders})`)
+    .run(...Object.values(node));
+}
+
+export function insertEntityMention(
+  db: Database.Database,
+  entityId: string, entityType: string, entityName: string,
+  mentionCount: number, grabCount: number, estimatedTokens: number
+) {
+  db.prepare(
+    `INSERT INTO entity_mentions (entity_id, entity_type, entity_name, mention_count, grab_count, estimated_tokens) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(entityId, entityType, entityName, mentionCount, grabCount, estimatedTokens);
+}
+
+export function insertCoOccurrence(
+  db: Database.Database,
+  entityA: string, typeA: string,
+  entityB: string, typeB: string,
+  count: number, sampleContext?: string
+) {
+  db.prepare(
+    `INSERT INTO entity_co_occurrences (entity_a, entity_a_type, entity_b, entity_b_type, co_occurrence_count, sample_context) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(entityA, typeA, entityB, typeB, count, sampleContext ?? null);
+}
+
+export function updateImportanceScore(db: Database.Database, entityId: string, score: number) {
+  db.prepare(`UPDATE entity_mentions SET importance_score = ? WHERE entity_id = ?`).run(score, entityId);
+}
+
+export function logExtraction(db: Database.Database, phase: string, entityCount: number, tokens: number, durationMs: number) {
+  db.prepare(`INSERT INTO extraction_log (phase, entity_count, tokens_used, duration_ms) VALUES (?, ?, ?, ?)`)
+    .run(phase, entityCount, tokens, durationMs);
+}
+
+// ─── Query helpers ─────────────────────────────────────────────────
+
+export function getProject(db: Database.Database) {
+  return db.prepare('SELECT * FROM project WHERE id = 1').get();
+}
+
+export function getWorldParams(db: Database.Database) {
+  return db.prepare('SELECT * FROM world_params WHERE id = 1').get();
+}
+
+export function getAllCharacters(db: Database.Database) {
+  return db.prepare('SELECT * FROM characters ORDER BY name').all();
+}
+
+export function getAllLocations(db: Database.Database) {
+  return db.prepare('SELECT * FROM locations ORDER BY name').all();
+}
+
+export function getAllFactions(db: Database.Database) {
+  return db.prepare('SELECT * FROM factions ORDER BY name').all();
+}
+
+export function getAllProps(db: Database.Database) {
+  return db.prepare('SELECT * FROM props ORDER BY name').all();
+}
+
+export function getAllNarratives(db: Database.Database) {
+  return db.prepare('SELECT * FROM narratives ORDER BY name').all();
+}
+
+export function getAllStructure(db: Database.Database) {
+  return db.prepare('SELECT * FROM structure ORDER BY idx').all();
+}
+
+export function getExtractionLog(db: Database.Database) {
+  return db.prepare('SELECT * FROM extraction_log ORDER BY extracted_at').all();
+}
+
+export function getCharacterRelationships(db: Database.Database, charId: string) {
+  return db.prepare('SELECT * FROM character_relationships WHERE character_id = ?').all(charId);
+}
+
+export function getAllCharacterRelationships(db: Database.Database) {
+  return db.prepare('SELECT * FROM character_relationships ORDER BY character_id').all();
+}
+
+export function getAllFactionRelationships(db: Database.Database) {
+  return db.prepare('SELECT * FROM faction_relationships ORDER BY faction_id').all();
+}
+
+export function getEntityMentions(db: Database.Database) {
+  return db.prepare('SELECT * FROM entity_mentions ORDER BY importance_score DESC').all();
+}
+
+export function getCoOccurrences(db: Database.Database) {
+  return db.prepare('SELECT * FROM entity_co_occurrences ORDER BY co_occurrence_count DESC').all();
+}
+
+// ─── Graph insert helpers ─────────────────────────────────────────
+
+export function insertGraphSignal(
+  db: Database.Database,
+  entityId: string, entityName: string,
+  pagerank: number, betweenness: number, degreeCentrality: number,
+  communityId: string, importanceComposite: number
+) {
+  db.prepare(
+    `INSERT INTO graph_signals (entity_id, entity_name, pagerank, betweenness, degree_centrality, community_id, importance_composite) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(entityId, entityName, pagerank, betweenness, degreeCentrality, communityId, importanceComposite);
+}
+
+export function insertTemporalPosition(
+  db: Database.Database,
+  entityId: string, entityName: string, entityType: string,
+  firstOffset: number, lastOffset: number, peakOffset: number,
+  presenceRatio: number, firstSegment: string, peakSegment: string, lastSegment: string
+) {
+  db.prepare(
+    `INSERT INTO temporal_positions (entity_id, entity_name, entity_type, first_offset, last_offset, peak_offset, presence_ratio, first_segment, peak_segment, last_segment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(entityId, entityName, entityType, firstOffset, lastOffset, peakOffset, presenceRatio, firstSegment, peakSegment, lastSegment);
+}
+
+export function insertSceneCopresence(
+  db: Database.Database,
+  structureId: string, structureTitle: string,
+  entityId: string, entityName: string, entityType: string,
+  mentionCount: number
+) {
+  db.prepare(
+    `INSERT INTO scene_copresence (structure_id, structure_title, entity_id, entity_name, entity_type, mention_count) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(structureId, structureTitle, entityId, entityName, entityType, mentionCount);
+}
+
+export function insertDialogueStat(
+  db: Database.Database,
+  entityName: string, lineCount: number, wordCount: number,
+  uniqueAddressees: number, addresseeList: string
+) {
+  db.prepare(
+    `INSERT INTO dialogue_stats (entity_name, line_count, word_count, unique_addressees, addressee_list) VALUES (?, ?, ?, ?, ?)`
+  ).run(entityName, lineCount, wordCount, uniqueAddressees, addresseeList);
+}
+
+export function insertDialogueEdge(
+  db: Database.Database,
+  speaker: string, addressee: string, exchangeCount: number, sampleContext: string
+) {
+  db.prepare(
+    `INSERT INTO dialogue_edges (speaker, addressee, exchange_count, sample_context) VALUES (?, ?, ?, ?)`
+  ).run(speaker, addressee, exchangeCount, sampleContext);
+}
+
+// ─── Graph query helpers ──────────────────────────────────────────
+
+export function getGraphSignals(db: Database.Database) {
+  return db.prepare('SELECT * FROM graph_signals ORDER BY importance_composite DESC').all();
+}
+
+export function getTemporalPositions(db: Database.Database) {
+  return db.prepare('SELECT * FROM temporal_positions ORDER BY first_offset').all();
+}
+
+export function getSceneCopresence(db: Database.Database) {
+  return db.prepare('SELECT * FROM scene_copresence ORDER BY structure_id, mention_count DESC').all();
+}
+
+export function getDialogueStats(db: Database.Database) {
+  return db.prepare('SELECT * FROM dialogue_stats ORDER BY line_count DESC').all();
+}
+
+export function getDialogueEdges(db: Database.Database) {
+  return db.prepare('SELECT * FROM dialogue_edges ORDER BY exchange_count DESC').all();
+}
+
+export function getBibleSummary(db: Database.Database) {
+  const chars = db.prepare('SELECT COUNT(*) as count FROM characters').get() as { count: number };
+  const locs = db.prepare('SELECT COUNT(*) as count FROM locations').get() as { count: number };
+  const facs = db.prepare('SELECT COUNT(*) as count FROM factions').get() as { count: number };
+  const props = db.prepare('SELECT COUNT(*) as count FROM props').get() as { count: number };
+  const nars = db.prepare('SELECT COUNT(*) as count FROM narratives').get() as { count: number };
+  const structs = db.prepare('SELECT COUNT(*) as count FROM structure').get() as { count: number };
+  const charRels = db.prepare('SELECT COUNT(*) as count FROM character_relationships').get() as { count: number };
+  const facRels = db.prepare('SELECT COUNT(*) as count FROM faction_relationships').get() as { count: number };
+  const coOccs = db.prepare('SELECT COUNT(*) as count FROM entity_co_occurrences').get() as { count: number };
+  const log = db.prepare('SELECT SUM(tokens_used) as total_tokens, SUM(duration_ms) as total_ms FROM extraction_log').get() as { total_tokens: number; total_ms: number };
+
+  return {
+    characters: chars.count,
+    locations: locs.count,
+    factions: facs.count,
+    props: props.count,
+    narratives: nars.count,
+    structure: structs.count,
+    characterRelationships: charRels.count,
+    factionRelationships: facRels.count,
+    coOccurrences: coOccs.count,
+    totalTokens: log.total_tokens ?? 0,
+    totalDurationMs: log.total_ms ?? 0,
+  };
+}

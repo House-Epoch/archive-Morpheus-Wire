@@ -1,0 +1,21 @@
+node:fs:2426
+    return binding.writeFileUtf8(
+                   ^
+
+Error: ENOENT: no such file or directory, open 'C:\c\Users\thriv\Documents\LucidLinesAI\test-cli.log'
+    at Object.writeFileSync (node:fs:2426:20)
+    at [eval]:11:4
+    at runScriptInThisContext (node:internal/vm:209:10)
+    at node:internal/process/execution:449:12
+    at [eval]-wrapper:6:24
+    at runScriptInContext (node:internal/process/execution:447:60)
+    at evalFunction (node:internal/process/execution:87:30)
+    at evalScript (node:internal/process/execution:99:3)
+    at node:internal/main/eval_string:74:3 {
+  errno: -4058,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: 'C:\\c\\Users\\thriv\\Documents\\LucidLinesAI\\test-cli.log'
+}
+
+Node.js v22.15.0

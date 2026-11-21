@@ -1,0 +1,324 @@
+{
+  "phaseId": "concept",
+  "status": "completed",
+  "agent": "muse",
+  "supportingAgents": [
+    "forge",
+    "lex"
+  ],
+  "concept": {
+    "title": "Lucid Lines v1 — Hybrid Boot Product Concept",
+    "uxModel": "Hybrid Boot",
+    "producedBy": "muse",
+    "timestamp": "2026-03-12T19:30:00.000Z",
+    "documentRef": "docs/v1-concept-muse.md",
+    "phases": {
+      "bootstrap": {
+        "description": "One-time pipeline run: user uploads script or enters pitch. Four-graph parallel cascade (Entity → Point+Narrative partial → Narrative completes → Project Graph) populates the world. User reviews extracted world on Bootstrap Review screen before entering workspace.",
+        "entryPoints": [
+          "script upload (MD/TXT/PDF)",
+          "pitch text entry"
+        ],
+        "cascade": "parallel where possible — Point and partial Narrative start as soon as Entity Graph outputs are ready",
+        "exitGate": "Bootstrap Review screen: entity counts, Chronograph preview, user confirms"
+      },
+      "permanentWorkspace": {
+        "description": "CORRECTED from UI mockups: Left sidebar has World / Writer / Boards. Writer section has THREE TABS: Scripts | Chronograph | Prompts — separate views, NOT a split panel. World section has its own entity sub-tabs (World, Characters, Locations, Factions, Props). Chronograph is a narrative intensity LINE GRAPH (colored thread lines + clickable dot nodes), not a Gantt/drag-block timeline. Scripts tab = tiered card grid at Series scope, two-column prose editor at Episode scope. Prompts tab = beat-level media generation prompt cards.",
+        "primarySurfaces": [
+          "Scripts tab",
+          "Chronograph tab (line graph)",
+          "Prompts tab",
+          "World section (entity profiles)"
+        ],
+        "interactions": [
+          "Click dot on Chronograph line -> opens Details panel below graph with content + Board Image slot",
+          "Scope breadcrumb changes Chronograph X-axis (Series=Seasons, Season=Episodes, Episode=Beats)",
+          "Edit script inline with color-coded notation: green (f) frame, yellow (a) action, red [[ beat ]]",
+          "Morpheus AI Copilot: modal dialog with Insert to Script / Revise / Dismiss actions",
+          "World section: edit entity profiles as text areas, Upload/Generate image slot",
+          "Prompts tab: Generate Prompts auto-creates beat prompts from script content"
+        ]
+      }
+    },
+    "v1FeatureScope": {
+      "in": [
+        "Script Upload (MD/TXT/PDF)",
+        "Pitch Entry",
+        "Entity Graph",
+        "Point Graph",
+        "Narrative Graph",
+        "Project Graph",
+        "Parallel Cascade",
+        "Bootstrap Review",
+        "Script Writer",
+        "Chronograph (interactive)",
+        "Entity System (all 4 types)",
+        "World Parameters",
+        "AI Copilot",
+        "Story View",
+        "Entity Browser + Profiles",
+        "Project Settings",
+        "Auth"
+      ],
+      "out": [
+        "Lucid Board",
+        "Media Generation",
+        "Storyboard/Comic Export",
+        "Multi-user Collaboration",
+        "Deep Grain View",
+        "Live Re-extraction",
+        "Version History"
+      ]
+    },
+    "screenInventory": {
+      "v1Count": 15,
+      "v2Count": 7,
+      "v1Screens": [
+        "Landing/New Project",
+        "Bootstrap Progress",
+        "Bootstrap Review",
+        "Main Workspace",
+        "Story View",
+        "Point Editor",
+        "Entity Browser",
+        "Character Profile",
+        "Location Profile",
+        "Faction Profile",
+        "Prop Profile",
+        "World Profile",
+        "Narrative Thread View",
+        "Project Settings",
+        "Auth/Account"
+      ],
+      "v2Screens": [
+        "Lucid Board",
+        "Media Prompt Builder",
+        "Export Suite",
+        "Grain View",
+        "Collaboration",
+        "Analytics",
+        "Version History"
+      ]
+    },
+    "dataFlow": "Upload → Ingest → Entity Graph → (parallel) Point Graph + partial Narrative Graph → Narrative Graph completes → Project Graph → Bootstrap Review → Permanent Workspace (Script Writer + Chronograph)",
+    "openQuestions": [
+      {
+        "id": "q-004",
+        "question": "Is the Full Project Graph a unified aggregation of all 3 specialized graphs, or an index/summary layer?",
+        "status": "RESOLVED — user revised to BOTH: unified aggregation (primary) + summary index (secondary)",
+        "resolvedAt": "2026-03-12T20:30:00.000Z",
+        "userAnswer": "Both — unified aggregation (Forge's recommendation) as the primary structure for Chronograph performance, PLUS a summary index layer for source-graph provenance tracing.",
+        "forgeNote": "User initially chose summary-index-only, then revised to adopt Forge's unified aggregation recommendation with index as complement. Materialized views serve as unified read surface. Source tables remain authoritative. Index layer enables provenance. Matches userDecisions[] entry."
+      }
+    ],
+    "knownRisks": [
+      {
+        "risk": "Chronograph rendering",
+        "severity": "HIGH",
+        "owner": "forge"
+      },
+      {
+        "risk": "Parallel cascade orchestration",
+        "severity": "MEDIUM",
+        "owner": "forge"
+      },
+      {
+        "risk": "Point Graph schema (new, not in POC)",
+        "severity": "MEDIUM",
+        "owner": "forge"
+      }
+    ],
+    "uiCorrectionNote": "Corrected 2026-03-12 from UI mockups. Previous description incorrectly described Chronograph as split-panel with draggable sockets. Actual: three separate tabs (Scripts/Chronograph/Prompts), Chronograph is a line graph visualization."
+  },
+  "research": {
+    "technicalConcept": {
+      "producedBy": "forge",
+      "documentRef": "docs/technical-concept.md",
+      "timestamp": "2026-03-12T20:45:00.000Z",
+      "summary": "Full cascade architecture with input/output contracts for all 4 graph layers, parallel execution DAG with BullMQ, POC migration assessment (85% reuse), Railway deployment architecture (3-service: API + Worker + Redis + Postgres), Project Graph as summary index with materialized views for Chronograph performance, Postgres schema with 15+ new tables, 20+ API routes mapped.",
+      "q004Resolution": "Summary index — source graphs remain authoritative, no data duplication. Materialized views pre-compute Chronograph joins so reads are single-query. User chose summary index; Forge mitigates runtime join cost with REFRESH MATERIALIZED VIEW CONCURRENTLY.",
+      "graphDbDecision": "No Neo4j — AGPL license incompatible with SaaS. All graph data in Postgres relational tables. POC already proves this pattern works.",
+      "chronographUpdate": "UI mockups show Chronograph as a narrative intensity LINE GRAPH (colored lines connecting dot nodes at story units), NOT a Gantt/block timeline. This is simpler to render than a drag-heavy Gantt — standard charting libraries (D3.js, Recharts, or canvas-based) handle line graphs well. Reduces HIGH risk to MEDIUM.",
+      "activeRisks": [
+        {
+          "risk": "Chronograph rendering library choice",
+          "severity": "MEDIUM",
+          "note": "Line graph is simpler than Gantt. Still needs Validation POC for interactivity (click dot → details panel, drag to reorder)."
+        },
+        {
+          "risk": "Point Graph extraction accuracy",
+          "severity": "MEDIUM",
+          "note": "New schema not in POC. Needs Validation POC with real script data."
+        },
+        {
+          "risk": "LLM cost at scale",
+          "severity": "LOW"
+        },
+        {
+          "risk": "Bootstrap time UX",
+          "severity": "LOW"
+        }
+      ]
+    }
+  },
+  "options": [],
+  "selectedOptionId": "hybrid-boot",
+  "userDecisions": [
+    {
+      "question": "Is the Full Project Graph a unified aggregation of all 3 specialized graphs, or an index/summary layer?",
+      "answer": "Summary index — lightweight layer that points to the three source graphs. Faster to build, smaller footprint, queries join across graphs at runtime.",
+      "timestamp": "2026-03-12T20:30:00.000Z",
+      "resolvedBy": "user",
+      "note": "User chose summary index. Forge mitigates the runtime join cost with Postgres materialized views that pre-compute Chronograph queries, giving near-unified-aggregation read speed without data duplication."
+    }
+  ],
+  "gate": {
+    "approvals": [
+      {
+        "agentId": "muse",
+        "agentName": "Muse",
+        "decision": "approve",
+        "reason": "Concept document complete at docs/v1-concept-muse.md. concept field populated in phase-post with: Hybrid Boot UX model (two-phase: bootstrap + permanent workspace), full v1 feature scope (15 screens in, 7 deferred), parallel cascade execution confirmed, data flow from upload to writer documented end-to-end. q-004 (Project Graph semantics) correctly deferred to Forge with resolvedBy field. All creative deliverables for Concept phase are present.",
+        "timestamp": "2026-03-12T19:42:00.000Z"
+      },
+      {
+        "agentId": "lex",
+        "agentName": "Lex",
+        "decision": "approve",
+        "reason": "Full license scan complete (docs/license-audit-concept.md). 30 POC node_modules packages scanned — zero GPL contamination detected. All licenses permissive: MIT (majority), Apache-2.0 (sharp, typescript), BSD-2/3-Clause (webidl-conversions, protobufjs, roarr, Adobe CMaps), ISC (semver, wrappy), BlueOak-1.0.0 (tar, yallist). No blockers to Concept advancement. Three carry-forward items for Blueprint gate: P1 — copyrighted test PDFs (batman-begins.pdf, inglourious-basterds.pdf) must be removed before Railway deployment; P2 — GDPR disclosure required for Anthropic API sub-processing; P0 watchlist — graph DB engine selection (Neo4j = AGPL risk, Forge must confirm before Blueprint). Concept phase is legally clear.",
+        "timestamp": "2026-03-12T20:15:00.000Z"
+      },
+      {
+        "agentId": "forge",
+        "agentName": "Forge",
+        "decision": "approve",
+        "reason": "Technical concept document complete at docs/technical-concept.md. All 4 graph layers defined with exact input/output contracts and failure modes. Parallel execution DAG mapped with 3 sync barriers and BullMQ FlowProducer implementation. POC migration assessed: 85% reuse rate. Railway deployment: 3-service topology (API + Worker + Redis) + Postgres with 15+ new tables + 20+ API routes. q-004 resolved: unified aggregation with lazy materialization + summary index complement. Neo4j AGPL risk resolved: no graph DB, Postgres only. Chronograph risk DOWNGRADED from HIGH to MEDIUM after UI mockup correction shows line graph, not Gantt timeline. 2 active risks carry to Validation: Chronograph rendering library choice and Point Graph extraction accuracy. Every v1 feature in Muse's concept is technically feasible.",
+        "timestamp": "2026-03-12T20:50:00.000Z"
+      },
+      {
+        "agentId": "maestro",
+        "agentName": "Maestro",
+        "decision": "approve",
+        "reason": "All 3 required domain agents signed approve (Muse, Lex, Forge). Concept field fully populated: Hybrid Boot UX model with corrected UI description (tabs not split panel, Chronograph is line graph — verified against mockups). v1 scope locked: 15 screens in, 7 deferred. q-004 resolved: unified aggregation (primary) + summary index (secondary) — user revised from index-only to adopt Forge's recommendation with index complement. Technical concept complete with 4-layer cascade contracts, parallel DAG, Railway 3-service topology, Postgres-only (AGPL risk resolved). License audit clean — 4 carry-forward items for Blueprint. 2 MEDIUM risks carry to Validation: Chronograph rendering library choice and Point Graph extraction accuracy. All deliverables present, all tasks complete, no gaps to Validation phase.",
+        "timestamp": "2026-03-12T21:00:00.000Z"
+      },
+      {
+        "agentId": "quora",
+        "agentName": "Quora",
+        "decision": "approve",
+        "reason": "User has been fully informed of Concept phase output. All 4 required domain agents have approved (Muse, Lex, Forge, Maestro). Three documents surfaced to user: v1 product concept (docs/v1-concept-muse.md), technical architecture (docs/technical-concept.md), license audit (docs/license-audit-concept.md). User presented with [DECISION] prompt to advance to Validation phase. Output aligns with user's stated intent: Hybrid Boot UX, Script Writer + Chronograph anchor pair, parallel four-graph cascade, Postgres-only stack. 2 MEDIUM risks (Chronograph rendering library, Point Graph extraction accuracy) correctly identified as Validation phase targets. Lex's copyright file removal flag surfaced to user. Communication is complete and internally consistent.",
+        "timestamp": "2026-03-12T21:05:00.000Z"
+      }
+    ],
+    "status": "approved",
+    "evaluatedBy": "user",
+    "evaluatedAt": "2026-03-12T19:45:36.325Z",
+    "notes": "User confirmed phase advancement"
+  },
+  "lastUpdated": "2026-03-12T19:45:36.325Z",
+  "previousPhaseOutcome": {
+    "phaseId": "idea",
+    "completedAt": "2026-03-12T19:09:09.414Z",
+    "summary": "User confirmed phase advancement",
+    "selectedDecisions": [
+      {
+        "question": "Which area matters most for the first Railway deployment?",
+        "answer": "Full project initialization flow — upload/pitch → graph extract → world/entities → Chronograph population working as a complete pipeline",
+        "timestamp": "2026-03-12T00:10:00.000Z"
+      },
+      {
+        "question": "Which piece should we anchor the entire first build around?",
+        "answer": "Script writer + Chronograph as a pair — the core writer experience with the narrative timeline, treating Lucid Board and advanced AI generation as v2",
+        "timestamp": "2026-03-12T00:11:00.000Z"
+      },
+      {
+        "question": "Does the graph pipeline architecture need clarification?",
+        "answer": "Yes — the pipeline should be a cascade of specialized graphs: Entity Graph → Point Graph → Narrative Graph → Full Project Graph. Not a single monolithic extraction.",
+        "timestamp": "2026-03-12T00:20:00.000Z"
+      },
+      {
+        "question": "Which v1 build approach matches how you want writers to experience Lucid Lines from day one?",
+        "answer": "Hybrid Boot — pipeline bootstraps the world once, then writer + Chronograph is the permanent workspace",
+        "timestamp": "2026-03-12T19:15:00.000Z"
+      }
+    ],
+    "selectedIdea": {
+      "id": "idea-001",
+      "title": "Lucid Lines — AI-Powered Story Management Platform",
+      "problemStatement": "Writers working on complex, multi-layered narratives (series, films, comics) have no tool that manages story context at a granular level while also providing visual scheduling and AI-assisted writing in a single unified environment. Continuity breaks, pacing issues, and context loss across large projects are unsolved. Previous attempts at building this broke on two fronts: the UI complexity of managing deeply nested point hierarchies, and the Chronograph — the real-time visual timeline that renders narrative threads across all story points.",
+      "targetUsers": [
+        "Screenwriters and showrunners working on multi-season series",
+        "Comic book and graphic novel creators managing panel-level storytelling",
+        "Novelists and authors who need fine-grained story structure tools",
+        "Indie filmmakers building storyboard-to-production pipelines"
+      ],
+      "coreValueProp": "Lucid Lines digests any story into a living system of hierarchical 'Points' — from high-level series summaries down to individual frames and beats. Writers can zoom in or out, rearrange story events on a visual timeline, get AI-assisted prose at any tier, and export directly to production media (images, video, dialogue, comic pages). The story is alive, context-aware, and always consistent.",
+      "keyFeatures": [
+        {
+          "feature": "Points System",
+          "description": "Tiered information capture of a story. Tier 3 (Series/Feature/Book) → Tier 2 (Season/Act/Chapter) → Tier 1 (Episode/Sequence/Panel) → Grain Points (Panel > Beat > Frame). Each tier shows summaries of the tier below. Grain points hold full prose with inline notation (/f/ for frame, /b/ for beat break, /s/ for scene)."
+        },
+        {
+          "feature": "Chronograph",
+          "description": "The visual nerve center — a real-time timeline where all narrative threads run through rearrangeable 'sockets'. Users see story pacing, stagnation, and narrative thread progression at a glance. Points can be moved, rescheduled, and reordered visually. KNOWN RISK: This is the hardest UI component to build and has blocked previous attempts."
+        },
+        {
+          "feature": "Multi-Graph Cascade Pipeline",
+          "description": "A 4-layer cascade of specialized graphs, each feeding the next: (1) Entity Graph — extracts characters, locations, factions, props and their relationships from raw script; (2) Point Graph — built on top of entity outputs, extracts story points, scenes, beats and their sequence; (3) Narrative Graph — constructed from both entity and point graphs, extracts story threads, arcs, conflict pairs, and thematic connections; (4) Full Project Graph — a unified integration layer that aggregates all three graphs into the complete world model, which seeds the Chronograph and entity system. Each graph produces clean, auditable output before the next layer runs. This cascade design is intentional: it makes extraction modular, debuggable, and recoverable. One graph failing does not corrupt the whole pipeline. USER-CONFIRMED architecture direction."
+        },
+        {
+          "feature": "Entity System",
+          "description": "World-level entity (principles, eras, advancements, lore, cultures) parents Character entities (appearance, clothing, physiology), Location entities, and Object entities. Context chains through entity relationships and pulls relevant information into each point automatically."
+        },
+        {
+          "feature": "AI Copilot",
+          "description": "LLM-assisted writing at any tier. Can generate prose from context chains, suggest continuity fixes, and help fill grain points from higher-tier context. Bidirectional: top-down (summaries → prose) and bottom-up (prose → summaries)."
+        },
+        {
+          "feature": "Lucid Board — Production Suite",
+          "description": "Turns story points into AI-generation prompts for images, video, dialogue, SFX, and music. Outputs: comic books, storyboards, video, screenplay-formatted scripts. Socket system connects points to board media slots."
+        },
+        {
+          "feature": "Story View + Script View",
+          "description": "Two primary workspace modes: Story View (point hierarchy navigation, scope drilling) and Script View (prose editing with inline notation). Chronograph overlays both."
+        }
+      ],
+      "knownRisks": [
+        {
+          "risk": "Chronograph UI Complexity",
+          "severity": "HIGH",
+          "detail": "The timeline visualization with multi-track narrative threads, draggable sockets, and real-time point movement has failed to ship in previous builds. Core challenge: rendering deeply nested point data as a readable, interactive timeline without performance collapse or visual chaos."
+        },
+        {
+          "risk": "UI Feature Depth",
+          "severity": "HIGH",
+          "detail": "The layered UI (scope zoom, tier switching, entity panels, copilot sidebar, board integration) has proven too complex to build in one shot. Previous attempts tried to do everything at once and stalled."
+        },
+        {
+          "risk": "Graph Extraction Accuracy",
+          "severity": "MEDIUM",
+          "detail": "Automatic extraction of points, entities, and narratives from raw prose requires reliable LLM + graph pipeline. Errors here corrupt the entire context system."
+        }
+      ],
+      "pros": [
+        "Fills a genuine gap — no tool exists that combines granular story structure, visual scheduling, context management, and AI production in one platform",
+        "Points system is conceptually elegant and maps to how writers actually think (zoom out for structure, zoom in for prose)",
+        "Entity context chaining solves the continuity problem automatically",
+        "Lucid Board pipeline creates a direct path from writing to production media — huge value for indie creators",
+        "The concept has been iterated and refined — the drawio shows a mature, well-thought-out system"
+      ],
+      "cons": [
+        "Extremely high implementation complexity — this is 3-4 tools in one (story manager + timeline + AI editor + media production)",
+        "Chronograph is a known failure point and remains unsolved",
+        "UI surface area is large — real risk of shipping something half-baked if not scoped carefully",
+        "Graph extraction pipeline requires significant backend infrastructure",
+        "Lucid Board AI generation integrations add external API dependencies and cost unpredictability"
+      ],
+      "userConfirmedRisks": [
+        "UI features complexity",
+        "Chronograph visualization"
+      ],
+      "status": "confirmed"
+    }
+  }
+}

@@ -1,0 +1,114 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+/lib/
+/lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+venv/
+.venv/
+ENV/
+
+# Node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+.pnpm-debug.log
+
+# Next.js
+.next/
+out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+nul
+
+# Project specific
+*.log
+*.tmp
+storyboard_output/
+references/*.png
+
+# Setup temp files
+temp_setup/
+
+# Sensitive
+*.pem
+*.key
+credentials.json
+
+# Temp files
+tmpclaude-*
+temp_*_b64.txt
+temp_*_decoded.txt
+C*temp_*_b64.txt
+
+# Local utility scripts (not project code)
+*.ps1
+*.bat
+format_*.txt
+list_disks.bat
+
+# Claude Code (entire directory)
+.claude/
+
+# Claude context system (development only)
+_CONTEXT/
+_SESSIONS/
+_OPERATIONS/
+_LOGS/
+_LEARNING/
+_PLANNING/
+CLAUDE.md
+
+# User project data
+projects/
+test_project/
+
+# Test outputs
+tests/cinestage_output/
+tests/cinestage_output_batched/
+tests/image_generation/
+style_tests/
+
+# Ad-hoc test scripts and reports
+tests/*_REPORT.md
+tests/*_LOG.md
+tests/prose_samples.py
+tests/full_prose_report.py
+tests/test_morpheus_*.py
+
+# Legacy/unused
+/src/
+Knew-Code-Context.md
+SYMBOLIC_NOTATION_ANALYSIS.md
+
+# Qodo
+.qodo/

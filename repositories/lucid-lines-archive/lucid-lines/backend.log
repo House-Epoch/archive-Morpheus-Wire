@@ -1,0 +1,67 @@
+[04:56:57.135] [33mWARN[39m (61195): [36m"root" path "/Users/quora/.openclaw/lucid-lines/public" must exist[39m
+[04:56:57.155] [32mINFO[39m (61195): [36mAgent test routes registered at /agent-test/*[39m
+[Worker] Bootstrap worker started
+[04:56:57.554] [32mINFO[39m (61195): [36mServer listening at http://127.0.0.1:3000[39m
+[04:56:57.554] [32mINFO[39m (61195): [36mServer listening at http://192.168.1.196:3000[39m
+[04:56:57.554] [32mINFO[39m (61195): [36mLucid Lines AI backend running on 0.0.0.0:3000[39m
+[04:56:57.547] [32mINFO[39m (61195): [36m[BoardWorker] Board generation worker started[39m
+[04:57:01.980] [32mINFO[39m (61195): [36mincoming request[39m
+    [35mreqId[39m: "req-1"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/health",
+      "host": "localhost:3000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 57718
+    }
+[04:57:01.984] [32mINFO[39m (61195): [36mrequest completed[39m
+    [35mreqId[39m: "req-1"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 3.7067499980330467
+[04:57:35.438] [32mINFO[39m (61195): [36mincoming request[39m
+    [35mreqId[39m: "req-2"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/health",
+      "host": "localhost:3000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 57729
+    }
+[04:57:35.439] [32mINFO[39m (61195): [36mrequest completed[39m
+    [35mreqId[39m: "req-2"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 0.6769580021500587
+[04:58:58.819] [32mINFO[39m (61195): [36mincoming request[39m
+    [35mreqId[39m: "req-3"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/health",
+      "host": "localhost:3000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 57764
+    }
+[04:58:58.820] [32mINFO[39m (61195): [36mrequest completed[39m
+    [35mreqId[39m: "req-3"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 0.739999994635582
+[04:59:19.417] [32mINFO[39m (61195): [36mincoming request[39m
+    [35mreqId[39m: "req-4"
+    [35mreq[39m: {
+      "method": "GET",
+      "url": "/health",
+      "host": "localhost:3000",
+      "remoteAddress": "127.0.0.1",
+      "remotePort": 57772
+    }
+[04:59:19.417] [32mINFO[39m (61195): [36mrequest completed[39m
+    [35mreqId[39m: "req-4"
+    [35mres[39m: {
+      "statusCode": 200
+    }
+    [35mresponseTime[39m: 0.38087499886751175
