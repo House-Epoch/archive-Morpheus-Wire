@@ -1,0 +1,23 @@
+# Morpheus Wire workspace UX
+
+**Document ID:** LS-SURFACE-SHOW
+**Class:** established product role with UI/UX walkthrough pending.
+**Authority:** [active architecture](../authority/active-planning-reconciliation.md), [Morpheus editor](../contracts/morpheus-editor-agent-review.md), [media jobs](../contracts/media-job-review.md).
+**Terminology:** This workspace is named **Morpheus Wire** in current user-facing prose; its stable internal ID remains LS-SURFACE-SHOW.
+**Gap:** [LS-GAP-0002](../planning/gaps.md#ls-gap-0002-morpheus-wire-production-document-and-editor-depth).
+
+## Established product role
+
+Morpheus Wire is a full editable video/media production workspace, not a read-only viewing surface. The user and specialized Morpheus agent work on the same accepted production document and active cut. The agent operates admitted inspection, editing, generation, assembly and rendering capabilities within the user's objective, permissions and budget.
+
+Production edits, generated assets, render/export jobs and WORLD truth have separate meanings and lifecycles. Generated media insertion into the production is an explicit editor operation.
+
+## UI/UX status
+
+The dedicated user-facing Morpheus Wire walkthrough has not yet been conducted in this session. Existing capability groups (asset import, storyboard/shot planning, timeline, inspector/preview, AI/API tools, sound/text/effects, agent controls, export/reopen) are starting material from the Morpheus editor owner, not a final screen map or release inventory.
+
+Do not infer final layout, panels, timeline controls, agent affordances, preview behavior, tool catalog, or cancellation UI without the Morpheus Wire walkthrough.
+
+## Walkthrough capture template
+
+Record each confirmed workflow as: user goal; entry point and selected project/scope; visible state; user action; agent operation/grant; typed operation; production revision and durable receipt; failure/stale/pending state; retry/recovery; export or cross-surface effect; acceptance walkthrough.

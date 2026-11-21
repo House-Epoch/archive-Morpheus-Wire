@@ -1,0 +1,102 @@
+# Morpheus editor and unified media agent review
+
+**Status:** planning packet. LS-DEC-0036 records the user's full-editor and single-agent product requirements. Detailed structures, tool inventory, operational policies and acceptance cases below are review candidates. This is not a frozen machine contract, implementation approval, or verification of legacy Morpheus code.
+
+**Authority:** [decision register](../authority/decision-register.md), [active architecture](../authority/active-planning-reconciliation.md), [media declarations/jobs](media-job-review.md), and [implementation freeze gate](../authority/implementation-freeze-gate.md). A07/S01 remain open.
+
+## 1. Product and agent scope
+
+Morpheus Wire / SHOW is a full editable video/media production workspace with one unified Morpheus media agent. Users can operate the editor directly. The agent can plan and operate the admitted editing, inspection, generation and production toolset within the user's objective, permissions and constraints.
+
+A single agent denotes a unified creative controller, not a requirement for one model call, one worker thread, or several specialist agents. Deterministic editor services, render workers and provider adapters are tools/services, not additional creative authorities. All-inclusive describes access across the product's supported media workflow; it does not mean unrestricted API access, arbitrary code execution, automatic spending, or support for every external provider.
+
+The agent consumes both authorized WORLD/context information and exact production/editor context. A knowledge graph or context cache does not become a second canonical owner. The agent's private conversation memory does not define the current cut or whether a job completed.
+
+## 2. Three distinct state domains
+
+| Domain | Meaning and owner | Mutation boundary |
+|---|---|---|
+| WORLD and chronology | Shared fictional facts, events, exact state and applicability under existing WORLD/domain contracts | Existing admission and Commit Service contracts |
+| SHOW production document | Authored arrangement and treatment of media under SHOW's editor domain | Shared typed editor commands through an authorized local persistence boundary; exact schema/writer mapping remains open |
+| Execution/artifacts | Media-job attempts, provider receipts, verified bytes, assessments and lineage under existing job/asset authorities | Existing operational job, asset publication and adoption contracts |
+
+Production arrangement is authored information, not a disposable cache that can be recovered by guessing from rendered output. Its exact persisted revision must be available to the agent, UI, preview and exporter. UI selection, zoom and playhead views are not substitutes for that revision.
+
+Reordering a shot changes presentation order, not the chronological time of its referenced WORLD event. A source video and a placed instance of that video are different identities: two placements can use the same immutable asset with different source ranges and production positions.
+
+Media bytes remain immutable. Revising an edit decision creates a production revision; it need not regenerate or duplicate the source media. The image-generate/edit contract does not classify every ordinary editor operation as an AI media job.
+
+## 3. Shared human and agent operation surface
+
+Candidate flow:
+
+```text
+Human editor action OR Morpheus agent decision
+    -> typed operation at an exact production revision
+    -> capability, scope, reference and permission validation
+    -> owning editor service or admitted media-job execution
+    -> durable outcome and revision correspondence
+    -> shared UI, agent, preview and export views
+```
+
+The producer declares the desired operation. The system validates and executes its admitted meaning; it does not independently reinterpret a prompt to choose a different action. Equivalent human and agent operations use the same contract and authorizations. Manual supported editing must not require an LLM call.
+
+The agent's candidate control loop is observe authorized context, plan, declare, inspect the durable result, assess, then continue within the grant. This is a proposed application behavior, not a claim that this chat is running a background agent. A brief decision explanation may be stored; hidden model reasoning is not required.
+
+Resolve conversational references such as 'this clip' against an explicit captured selection containing stable object IDs and the production revision. Once a command is submitted, later changes to the user's selection cannot retarget it. Unsupported operations or ambiguous selections return a structured result instead of guessing.
+
+## 4. Candidate tool and surface inventory for review
+
+The following identifies decisions to specify, not an already approved complete feature set:
+
+| Capability family | Required specification questions |
+|---|---|
+| Media browser/import | Asset identity, supported formats, metadata/provenance, missing files, relinking and reference binding |
+| Storyboard/shot planning | Mapping from exact scenes/beats/events to shots, panels and candidate takes; source applicability |
+| Timeline/composition editor | Sequences, tracks/layers, placed clip instances, source ranges, trim/split/move/replace, gaps/overlaps and grouped edits |
+| Inspector/preview | Selected properties, playback/scrub, audio synchronization, proxy quality and exact source/revision correspondence |
+| AI/API tools | Image/video generation and editing, supporting media tools, capability negotiation, job status, costs and approvals |
+| Sound/text/effects | Which audio, voice, titles/captions, transitions, transforms and effects are in the first release; parameter and timing semantics |
+| Agent surface | Objective, selection/scope, proposal preview, direct-operation grants, pause/cancel/takeover and visible outcomes |
+| Export/reopen | Exact production snapshot, dependency closure, export profile, progress, output verification, save and recovery |
+
+Do not implement this list as a collection of UI-only behaviors. Each admitted function needs input, output, permitted producer, semantic owner, writer, version, persistence, invariants and failure/retry/recovery rules. The tool catalog exposes the admitted capabilities to both the UI and agent; unavailable capabilities remain explicit.
+
+## 5. Candidate revision, concurrency and recovery requirements
+
+Editor commands name the exact production base and affected clip/track/sequence identities. Stale commands are rejected with current revision correspondence; no agent overwrite or automatic merge of newer human work. The producer re-observes and submits a new command when appropriate. Define preview-only edits, batch atomicity and undo/redo semantics before implementation.
+
+A command retry with the same identity and semantic fingerprint returns the recorded outcome or unresolved state. It must not trim twice or insert duplicate clips. Changed meaning needs a new declaration/admission. Agent pause and task cancellation are distinct from cancellation or completion of an already dispatched provider job; define each boundary and permitted recovery action.
+
+A generated asset's arrival does not itself insert or replace a clip. Insertion/replacement uses its own editor command against an exact production revision. Prior delegated approval may authorize that command; an additional confirmation is not inherently required for every step. Current permissions, spending scope and user constraints remain enforced. A changed destination must not silently redirect the output.
+
+Persistence must preserve production revisions, command/outcome correspondence, asset dependencies and relevant job links through the declared local store. Exact record and transaction schemas remain open. Recovery reads those durable records, not a remembered agent plan, UI snapshot or exported movie. Uncertain external execution continues through the existing reconciliation contract, not automatic regeneration.
+
+Preview and export consume a declared production snapshot and exact dependencies. A later edit does not silently alter an already submitted export. Frame-rate/timebase, source-media timing, world-time mapping, precision, variable-frame-rate handling, audio sync and proxy/final-render correspondence require explicit contracts; no implicit unit or frame rounding choice is authorized here.
+
+## 6. Acceptance cases to implement after contract freeze
+
+These are authored requirements, not executed application tests.
+
+| Case | Required outcome |
+|---|---|
+| User and agent request an equivalent trim under equivalent grants | Same validation and resulting production meaning |
+| Same source asset appears twice | Editing one placement does not accidentally change the other or overwrite source bytes |
+| User edits after the agent reads a production revision | The stale agent write is rejected; newer work is retained |
+| Selection changes while an agent operation is pending | The submitted operation retains its explicitly bound target |
+| An editor command is redelivered | Recorded correspondence prevents duplicate application |
+| Generation completes after its destination clip changes | Output remains an identified asset; insertion/replacement is separately validated |
+| Shot order changes in the editor | WORLD chronology remains unchanged unless separately authorized |
+| Agent or network becomes unavailable | Supported local manual editing remains usable; external-job uncertainty is represented |
+| Application closes after an edit | Reopening restores the committed production and command outcomes, not a guessed cut |
+| Export runs while the user continues editing | Export retains its declared production revision and dependencies |
+
+## 7. Next review and implementation prerequisites
+
+Review the production document first: sequence/track/clip identity, source range versus production placement, timing and source bindings. Then close each editor operation and the interaction surfaces, including user/agent conflicts and takeover. Bind AI jobs to selection, placement and review without duplicating the job lifecycle. Finally close preview/export, persistence, recovery and acceptance fixtures.
+
+Audit legacy Morpheus components at pinned commits before asserting or reusing their behavior, and classify what is implemented, planned, incomplete or incompatible. Legacy coverage does not limit greenfield product scope or block discussion of new features. This packet establishes intended product scope only; it does not establish that the old repository already contains a working full editor or every listed tool.
+
+Continue the separate WRITE document/outline/agent interaction review and LIVE mechanical review against the same context, authority and persistence contracts. A complete handoff requires exact frozen schemas and tests for all consumed boundaries; listing capabilities or linking documents does not close those gates.
+
+**Change classification:** additive SHOW/A07 planning refinement, with product scope recorded by LS-DEC-0036. No production data/schema migration, runtime code, provider spending, deployment, merge or release is authorized by this publication.

@@ -1,0 +1,80 @@
+# Morpheus Wire workspace UX
+
+**Document ID:** LS-SURFACE-SHOW
+**Class:** established product role with active UI/UX walkthrough.
+**Authority:** [active architecture](../authority/active-planning-reconciliation.md), [Morpheus editor](../contracts/morpheus-editor-agent-review.md), [media jobs](../contracts/media-job-review.md), [shared agent proposal review](../contracts/agent-proposal-review.md).
+**Terminology:** This workspace is named **Morpheus Wire** in current user-facing prose; its stable internal ID remains LS-SURFACE-SHOW.
+**Gap:** [LS-GAP-0002](../planning/gaps.md#ls-gap-0002-morpheus-wire-production-document-and-editor-depth).
+
+## Change log
+
+| Date | Scope | Decision |
+|---|---|---|
+| 2026-09-28 | Initial Morpheus Wire surface walkthrough | Left production viewport/navigation, NLE-style center workspace, asset drawer, timeline-first editing, Morpheus Agent context and recursive narrative/cut reconciliation direction |
+| 2026-09-28 | Shared proposal review | Purple proposal flags open a review form with target, proposed fix and cost; Accept / Decline / Review Location / Chat use the suite-level proposal contract |
+
+## Established product role
+
+Morpheus Wire is a full editable video/media production workspace, not a read-only viewing surface. The user and specialized Morpheus agent work on the same accepted production document and active cut. The agent operates admitted inspection, editing, generation, assembly and rendering capabilities within the user's objective, permissions and budget.
+
+Production edits, generated assets, render/export jobs and WORLD truth have separate meanings and lifecycles. Generated media insertion into the production is an explicit editor operation.
+
+## Surface direction
+
+### Left production viewport and navigation
+
+The left panel provides production structure and viewport/navigation controls. It lets the user move through the production hierarchy and select the production scope being edited. The exact hierarchy, view-selector behavior, folding, selection rules and relationship to Lucid Lines narrative scopes remain open under LS-GAP-0002.
+
+The left panel is a projection/control over the canonical production state; it does not independently determine the active production revision or selected media state.
+
+### Center NLE workspace
+
+The center is an NLE-style video/media editing workspace, directionally comparable to a professional editor such as DaVinci Resolve rather than a single shot-detail canvas. The timeline is a first-class control for arranging and editing media. A content/media asset drawer exposes available production assets so the user can place and work with them on the timeline.
+
+The active cut, timeline edits and selected production state are shared with the Morpheus Agent through authorized production contracts. Moving, trimming, replacing or rearranging clips changes the production edit; it does not silently rewrite Lucid Lines narrative authority or WORLD truth.
+
+Exact timeline tracks, edit operations, snapping, transitions, audio behavior, asset-drawer organization, preview/monitor layout, inspector behavior, undo/redo, revision semantics and keyboard controls remain open.
+
+### Morpheus Agent
+
+The Morpheus Agent operates against the same selected production scope and accepted production state as the user. It can inspect media and the active cut as admitted context, compare the edited result with available narrative and production intent, and propose production changes within its granted objective, permissions and budget.
+
+The agent does not create an independent interpretation of the current cut. Production identity, active revision, timeline state and selected artifacts come from their authoritative production contracts.
+
+### Proposal review
+
+Morpheus Wire uses the [shared agent proposal review contract](../contracts/agent-proposal-review.md). A purple caution-sign flag means an agent-authored production proposal is awaiting review. Selecting the flag opens the proposal review surface; it does not execute the proposed fix.
+
+The review shows the affected production target, the proposed change and its rationale, the source revision, relevant downstream effects, and the best available execution-cost estimate when the fix would consume metered generation, rendering, provider or compute resources. The primary actions are **Accept**, **Decline**, **Review Location** and **Chat**.
+
+**Accept** authorizes the described production operation through the owning production mutation/execution contract. **Decline** dismisses the proposal without changing the cut. **Review Location** navigates to the affected timeline region, clip, segment or production object so the user can inspect or repair it manually. **Chat** continues scoped conversation with Morpheus so the user can clarify intent or request a revised proposal. Chat may refine or replace the proposal but never bypasses explicit acceptance.
+
+Red and purple retain distinct meanings: red identifies a detected unresolved conflict; purple identifies an optional proposed correction. Declining a purple proposal does not by itself resolve or erase a corresponding red conflict.
+
+### Media-derived context and recursive reconciliation
+
+The edited media timeline is useful context in its own right. After clips are moved, trimmed, replaced or otherwise changed, Morpheus may inspect the resulting media/cut and compare it against the narrative and production timeline. Differences can produce explicit synchronization or correction proposals.
+
+This comparison is recursive in direction: a production change may require review of affected downstream or related production context, and narrative changes may require review of affected production context. Reconciliation does not silently propagate mutations across authorities. The edited production and Lucid Lines narrative remain distinct authoritative records; cross-surface changes require explicit routed proposals and the appropriate acceptance/mutation contract.
+
+Exact comparison inputs, affected-scope calculation, recursive traversal, proposal representation, revision pinning, stale rejection, application, retry and recovery remain open under LS-GAP-0002 and the routed contracts.
+
+## Production-state spine
+
+Current surface direction assumes this conceptual flow:
+
+`narrative context -> production plan/specification -> media generation/import -> timeline edit/active cut -> media-derived context -> comparison/reconciliation proposal`
+
+This is a conceptual workflow, not approval of exact machine schemas. Media generation attempts and resulting assets retain their own provenance and lifecycle. Selecting or inserting an asset into the production is a deliberate production operation rather than destructive replacement of generation history.
+
+## UI/UX status
+
+The first user-facing Morpheus Wire walkthrough has begun. Confirmed direction now includes the left production viewport/navigation role, an NLE-style center workspace, a content/media asset drawer, timeline-first editing, a scoped Morpheus Agent, media-derived recursive reconciliation against narrative/production intent, and the shared proposal-review lifecycle with visible proposal cost and explicit acceptance.
+
+The following remain walkthrough work rather than inferred requirements: final panel arrangement; production hierarchy; timeline and track controls; monitors and inspector; asset-drawer taxonomy; generation/take review; sound/text/effects; export/reopen; cancellation; exact proposal persistence; failure/retry/recovery; and exact cross-surface revision behavior.
+
+Do not infer those open details from legacy Morpheus editor behavior or from another workspace.
+
+## Walkthrough capture template
+
+Record each confirmed workflow as: user goal; entry point and selected project/scope; visible state; user action; agent operation/grant; typed operation; production revision and durable receipt; failure/stale/pending state; retry/recovery; export or cross-surface effect; acceptance walkthrough.
