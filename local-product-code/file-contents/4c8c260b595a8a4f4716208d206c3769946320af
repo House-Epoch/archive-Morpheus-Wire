@@ -1,0 +1,64 @@
+// NODE WRITES - create / update one node with its born_from edges and a version snapshot.
+// Contract rule 13: FIRST WRITE WINS on graph nodes - an update names the version it read; a write against a
+// stale version is rejected (the caller raises the flag). Every successful update makes its dependents stale.
+import { levelOf } from './level_dag.mjs';
+import { propagateStale, markMediaStale } from './stale.mjs';
+
+const snapshot = n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, description: n.description, fields: n.fields,
+  time_points: n.time_points, confidence: n.confidence, version: n.version });
+
+async function writeEdges(store, project_id, child_id, edges) {
+  await store.remove('sa_edges', { project_id, child_id });
+  for (const e of edges) await store.insert('sa_edges', { project_id, child_id, relation: 'born_from', ...e });
+}
+
+export async function createNode(store, { project_id, id, kind, level = levelOf(kind), name, description = null, fields = {}, time_points = [], confidence = null, edges = [], written_by = 'system' }) {
+  const node = await store.insert('sa_nodes', { project_id, id, kind, level, name, description, fields, time_points, confidence,
+    version: 1, stale: false, stale_reason: null, stale_from: null, media: [] });
+  await store.insert('sa_node_versions', { project_id, node_id: id, version: 1, data: snapshot(node), written_by });
+  await writeEdges(store, project_id, id, edges);
+  // edges that were waiting for this node as a parent are no longer pending
+  for (const e of await store.list('sa_edges', { project_id, parent_id: id, status: 'pending' }))
+    await store.update('sa_edges', e, { status: 'resolved', parent_kind: kind });
+  return node;
+}
+
+// returns {node} on success or {conflict: current_version} when expected_version is not the current version
+export async function updateNode(store, { project_id, id, expected_version, patch, edges, written_by = 'system', reason }) {
+  const node = await store.update('sa_nodes', { project_id, id }, { ...patch, version: expected_version + 1 }, { version: expected_version });
+  if (!node) {
+    const cur = await store.get('sa_nodes', { project_id, id });
+    return { conflict: cur ? cur.version : null };
+  }
+  await store.insert('sa_node_versions', { project_id, node_id: id, version: node.version, data: snapshot(node), written_by });
+  if (edges) await writeEdges(store, project_id, id, edges);
+  const why = reason || `changed to version ${node.version}`;
+  const stale = await propagateStale(store, project_id, id, why);
+  // the node's own media (and the frames it is in) were made from the old version
+  await markMediaStale(store, project_id, [id], `${id}: ${why}`);
+  return { node, stale };
+}
+
+/**
+ * Organic update: re-read the node, build the patch against its CURRENT version and write it; a lost race re-reads and
+ * applies again until it lands. An expected version is only reported by default; callers may enforce it with enforce_expected_version.
+ * build(current) returns the patch, or null when nothing changes. edges may be a list or a function of the node.
+ * returns {node, stale, rebased?, unchanged?} or {missing: true} when the node is gone.
+ */
+export async function updateNodeMerged(store, { project_id, id, build, edges, written_by = 'system', reason, expected_version, enforce_expected_version = false }) {
+  const guarded = enforce_expected_version && Number.isInteger(expected_version);
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const cur = await store.get('sa_nodes', { project_id, id });
+    if (!cur) return guarded ? { conflict: null } : { missing: true };
+    if (guarded && cur.version !== expected_version) return { conflict: cur.version };
+    const patch = build(cur);
+    if (!patch) return { node: cur, stale: [], unchanged: true };
+    const r = await updateNode(store, { project_id, id, expected_version: guarded ? expected_version : cur.version, patch, edges: typeof edges === 'function' ? edges(cur) : edges, written_by, reason });
+    if (r.conflict === undefined) return { ...r, ...(!guarded && Number.isInteger(expected_version) && expected_version !== cur.version ? { rebased: { expected_version, current_version: cur.version } } : {}) };
+    if (guarded) return r;
+  }
+  throw new Error('WRITE_CONTENTION');
+}
+
+export const nodeVersions = (store, project_id, node_id) =>
+  store.list('sa_node_versions', { project_id, node_id }, { order: 'version.asc' });

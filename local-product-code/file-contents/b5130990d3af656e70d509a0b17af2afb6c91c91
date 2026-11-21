@@ -1,0 +1,55 @@
+import json
+from pathlib import Path
+from collections import Counter
+
+root = Path("sandboxes/strangers-1966-feature-65244bcb4b")
+data = json.loads((root / "graph/generation_packages.json").read_text(encoding="utf-8"))
+pkgs = [r for r in data.get("packages") or [] if isinstance(r, dict)]
+print("format", data.get("format"), "count", data.get("package_count"))
+print("kinds", Counter(r.get("package_kind") for r in pkgs))
+clips = [r for r in pkgs if r.get("package_kind") == "clip"]
+print("clips", len(clips))
+if clips:
+    print("keys", sorted(clips[0].keys()))
+    print("sample", {k: clips[0].get(k) for k in (
+        "clip_id", "sequence", "logical_sequence", "container_id",
+        "duration_s", "provider_ready", "schema", "package_id",
+        "frames_consumed",
+    )})
+print("by container")
+by = Counter(c.get("container_id") for c in clips)
+for cid, n in by.most_common():
+    print(f"  {cid}: {n}")
+print("ready", sum(1 for c in clips if c.get("provider_ready")),
+      "not_ready", sum(1 for c in clips if not c.get("provider_ready")))
+print("blocking sample")
+for c in clips:
+    findings = c.get("blocking_findings") or []
+    if findings:
+        print(c.get("clip_id"), findings[:2])
+        break
+else:
+    print("none")
+
+vp = json.loads((root / "graph/video_prompts.json").read_text(encoding="utf-8"))
+print("video_prompts type", type(vp).__name__, "keys" if isinstance(vp, dict) else "len", vp.keys() if isinstance(vp, dict) else len(vp))
+
+# clip planner outputs
+w9 = root / "agents/wave_9/clip_planner_agent"
+if w9.is_dir():
+    outs = list(w9.rglob("*.output.json"))
+    print("wave9 outputs", len(outs))
+    planned = 0
+    for path in outs:
+        try:
+            out = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as e:
+            print("bad", path, e)
+            continue
+        patches = out.get("patches") or out.get("nodes") or []
+        for patch in patches if isinstance(patches, list) else []:
+            val = patch.get("value") if isinstance(patch, dict) else None
+            if isinstance(val, dict) and isinstance(val.get("clips"), list):
+                planned += len(val["clips"])
+                print(path.name, "clips", len(val["clips"]), "count", val.get("clip_count"))
+    print("planned total", planned)

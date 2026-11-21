@@ -1,0 +1,1177 @@
+{
+ "code_commits": [
+  "19e904831325a0fda2840e1be648fcc32f7fd051",
+  "287687cb0dbf7507bf74c119b9db6f1d7f3cc11d",
+  "2f54155067bbe7b90cb3fda78a6b1629be1924ca",
+  "41404ec58d4b6cc92739a51117055a81d48250b9",
+  "5bcb166b56477278ed6d1ed18b3ad4e1d07f8865",
+  "60606d42dd3c0062f0ea2cc331b7e066bb8505b5",
+  "93734349b2fe62f9e80eaa6cfbdc5af8fc8d390c",
+  "9cc1450a09e3d0e0535dabb4d0211d6002a80dbe",
+  "a3ce921c2024a1e6c6a76119a474b5d2a7ef808c",
+  "ae52a1c872f5dcc2f8ca6698880d358722cd6f8c",
+  "b35aa462918e6861209148cd5bffefbb1fbf3c1a",
+  "b95c1e7977731470c846cf7d0b65c5c64895ba55",
+  "bac4f1fd003d5d375988e3f8e939f0e7bdbaef33"
+ ],
+ "source_refs": {
+  "story-atom": {
+   "refs/heads/claude/hosted-story-fix": [
+    "19e904831325a0fda2840e1be648fcc32f7fd051"
+   ]
+  },
+  "morpheus-media": {
+   "refs/heads/claude/media-ci-fix": [
+    "60606d42dd3c0062f0ea2cc331b7e066bb8505b5"
+   ]
+  }
+ },
+ "worktrees": [
+  {
+   "id": "wt-f5b0f2a4b0ceaf",
+   "repository": "archive_story_atom",
+   "base": "1f00263afb0db0f571acaed7774c8286f658e4fa",
+   "entries": [
+    {
+     "status": "??",
+     "path": "_tmp_clip_inspect.py",
+     "index": [],
+     "working_blob": "b5130990d3af656e70d509a0b17af2afb6c91c91"
+    }
+   ]
+  },
+  {
+   "id": "wt-53733e0cb18641",
+   "repository": "archive_story_atom",
+   "base": "5c6881a09b034e71ab1284b1e2df628cd88fa736",
+   "entries": [
+    {
+     "status": " M",
+     "path": "storyatom/agents/base.py",
+     "index": [
+      [
+       "100644",
+       "f4b7b5e8256807601e7dba20023423e6dfcd8fd6",
+       "0"
+      ]
+     ],
+     "working_blob": "385ba37609d41009031256e3db6d83caa46a1f54"
+    },
+    {
+     "status": " M",
+     "path": "storyatom/llm/xai_client.py",
+     "index": [
+      [
+       "100644",
+       "99e786df54302e038ca37a5378f6340d6148aa4a",
+       "0"
+      ]
+     ],
+     "working_blob": "7fb1d81021d50c10d35872c5707604c3810310b9"
+    },
+    {
+     "status": " M",
+     "path": "templates/project.html",
+     "index": [
+      [
+       "100644",
+       "1eb724fb313398a7019f72421c506908521e561d",
+       "0"
+      ]
+     ],
+     "working_blob": "7a614ae04cff66f625ef14f3815491c5994ea54b"
+    }
+   ]
+  },
+  {
+   "id": "wt-a6b214175292e5",
+   "repository": "cloud-studio",
+   "base": "807313a4080de9f8e1472fed0c739da665938565",
+   "entries": [
+    {
+     "status": " M",
+     "path": "src/studio/StudioRoom.tsx",
+     "index": [
+      [
+       "100644",
+       "946a12bfcd874a707ec5d0273fc1be95d2e37db2",
+       "0"
+      ]
+     ],
+     "working_blob": "ae28c9f83085a3d8eccc1815592478bfee83b970"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/DestinationDelivery.tsx",
+     "index": [
+      [
+       "100644",
+       "f49347ddd81713d09f5f12e97e049f1770663a7a",
+       "0"
+      ]
+     ],
+     "working_blob": "405eb6a5f1e58b52d5c35c1f035589efb52dc449"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/DestinationOverview.tsx",
+     "index": [
+      [
+       "100644",
+       "7d14be13e6b163affecf1a23b975fbf76ed0afee",
+       "0"
+      ]
+     ],
+     "working_blob": "3238521ba67fcbbf7d581cb13197b60f11c24efb"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/DestinationProduction.tsx",
+     "index": [
+      [
+       "100644",
+       "256a004c4ac71638ff5ce5f2550d151ac8ae16c0",
+       "0"
+      ]
+     ],
+     "working_blob": "5d0ed1dda1018711c8b7a67e33521054cf917380"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/DestinationScenes.tsx",
+     "index": [
+      [
+       "100644",
+       "9b44889adff0e316227a19e937a19ac0f20b2019",
+       "0"
+      ]
+     ],
+     "working_blob": "d49810f52d2840e211574ae0d4ecf60e31cad4c5"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/DestinationStory.tsx",
+     "index": [
+      [
+       "100644",
+       "1064cabf07b4bd49ea681cb0549d70366cb4fa7c",
+       "0"
+      ]
+     ],
+     "working_blob": "03f242c5572c8b50b60dc01d2da2b7d837c31121"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/TimeAnchorControls.tsx",
+     "index": [
+      [
+       "100644",
+       "8cbace8fbe4d0949192f3348dff197ca69418704",
+       "0"
+      ]
+     ],
+     "working_blob": "d32b5077b4cf09dd0335876ed377d77b3f0fa891"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/WorkspaceOverview.tsx",
+     "index": [
+      [
+       "100644",
+       "33a7ed80f6894169467f138fe594586b9937985e",
+       "0"
+      ]
+     ],
+     "working_blob": "d7cbe7e80a7a2c570d794d025c0917247cb3fa4f"
+    },
+    {
+     "status": " M",
+     "path": "src/studio/v2/v2Api.ts",
+     "index": [
+      [
+       "100644",
+       "d808877d473f1930ec4fcc09a8bf40189347002f",
+       "0"
+      ]
+     ],
+     "working_blob": "48c24f69e4d6e69be2244a59a39047a328b4ca74"
+    },
+    {
+     "status": " M",
+     "path": "studio/v2-adapters.mjs",
+     "index": [
+      [
+       "100644",
+       "2042df2d4d19be63d54c3a38b1f9d738ec1da598",
+       "0"
+      ]
+     ],
+     "working_blob": "c3e154c0aecf95647d9bf8b30faaaab7e7ca87d5"
+    },
+    {
+     "status": " M",
+     "path": "studio/v2-routes.mjs",
+     "index": [
+      [
+       "100644",
+       "913803a4caa7b007b141f83a337a7381d1f123ec",
+       "0"
+      ]
+     ],
+     "working_blob": "e82b05d08819a74d0285ccb5e552768478aadbb3"
+    },
+    {
+     "status": " M",
+     "path": "studio/v2-store.mjs",
+     "index": [
+      [
+       "100644",
+       "33fd9a6a747f22a51dfcc3ab25b6b817ee32206c",
+       "0"
+      ]
+     ],
+     "working_blob": "6d8fe551d220fa5eca28e7ab08ed38837c7eef31"
+    },
+    {
+     "status": "??",
+     "path": "studio/v2-routes.test.mjs",
+     "index": [],
+     "working_blob": "c0ef161706af07e94b342d0762ae95c1bf61d52b"
+    }
+   ]
+  },
+  {
+   "id": "wt-b2f754c5a6ea70",
+   "repository": "morpheus-contracts",
+   "base": "6a687eb042ae86aa010f5760c2834f4395fcc88c",
+   "entries": [
+    {
+     "status": " M",
+     "path": "generated/types.d.ts",
+     "index": [
+      [
+       "100644",
+       "1b7cf905e86711e026acd4e9a5929e3509a7b4b9",
+       "0"
+      ]
+     ],
+     "working_blob": "5cb810d3faeb441693db53a76a4bd152dcbbf11a"
+    },
+    {
+     "status": " M",
+     "path": "src/registry/namespaces.mjs",
+     "index": [
+      [
+       "100644",
+       "3711ad3761b5b1ca30e300775b262211b37e24f8",
+       "0"
+      ]
+     ],
+     "working_blob": "d965679e1f872c4c6937812ba97bdc5e76f4ba52"
+    }
+   ]
+  },
+  {
+   "id": "wt-a8fc1a2d516a6b",
+   "repository": "morpheus-media",
+   "base": "8efe73d371516134a6bf4419cd42790f8c498933",
+   "entries": [
+    {
+     "status": " M",
+     "path": "package-lock.json",
+     "index": [
+      [
+       "100644",
+       "da13140b3214b4b3b465bee32fb69e51023c6842",
+       "0"
+      ]
+     ],
+     "working_blob": "23462392cde3e60ecad88f556cfd07888a0c24fd"
+    },
+    {
+     "status": " M",
+     "path": "package.json",
+     "index": [
+      [
+       "100644",
+       "964956c5ac63bdeffc597b5c2be019acbb1b05fe",
+       "0"
+      ]
+     ],
+     "working_blob": "b382ef7ed8a377bd95237f215aac5b2021bbd457"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/higgsfield-port.mjs",
+     "index": [
+      [
+       "100644",
+       "960a84f8b8517eb99eef575b0f1a35fb2736d211",
+       "0"
+      ]
+     ],
+     "working_blob": "b8f839a7f766d0c16d65d314dd4f609eee959bcd"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/index.mjs",
+     "index": [
+      [
+       "100644",
+       "6e7dd2abd7093bbf2972fa3dc0ba54e936931d47",
+       "0"
+      ]
+     ],
+     "working_blob": "f7f8ffcecd93d365f9a3884859aff82f502f709c"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/media-store.mjs",
+     "index": [
+      [
+       "100644",
+       "b91e132cf4a50b7dc875afce96df6c5c8ea6bbce",
+       "0"
+      ]
+     ],
+     "working_blob": "9b6d7e069192f34b79d8d530fea98a26ae179113"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/queue-runner.mjs",
+     "index": [
+      [
+       "100644",
+       "d15d23af6189694593d56d5750ebc4e1c3ccca35",
+       "0"
+      ]
+     ],
+     "working_blob": "be65ee02bcc58c76669f8d9c61104a91ea0ce987"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/shot-packet/compiler.mjs",
+     "index": [
+      [
+       "100644",
+       "b8b1684d566a46f57960a5052ebe2ebe1f1501bd",
+       "0"
+      ]
+     ],
+     "working_blob": "21de7b766f92a89dec7bb4cb7c11855ab8a40e67"
+    },
+    {
+     "status": " M",
+     "path": "src/v2/validators/perceivable.mjs",
+     "index": [
+      [
+       "100644",
+       "d5f4b01d26ba77cc490dee5ecfd750c21717605a",
+       "0"
+      ]
+     ],
+     "working_blob": "684db05361acb40ee39126e7a2eacd2f91fedde4"
+    },
+    {
+     "status": " M",
+     "path": "tests/v2-core.test.mjs",
+     "index": [
+      [
+       "100644",
+       "9f93f73e5d403a5ecb5ac6937b44a0d82f8fc673",
+       "0"
+      ]
+     ],
+     "working_blob": "53224e22f7302899321c82f752ab68adef196925"
+    },
+    {
+     "status": " M",
+     "path": "tests/v2-shot-packet.test.mjs",
+     "index": [
+      [
+       "100644",
+       "34ddf7df350a84497a85b250368bfccee252cc8b",
+       "0"
+      ]
+     ],
+     "working_blob": "db1ba708fef595d8b3b673f51ecd5da73161111e"
+    },
+    {
+     "status": "??",
+     "path": "tests/v2-higgsfield-wire.test.mjs",
+     "index": [],
+     "working_blob": "419b6f9734208959275b3843ce3675161acc429c"
+    }
+   ]
+  },
+  {
+   "id": "wt-cf73bfbef8b7c2",
+   "repository": "morpheus-runtime",
+   "base": "8d1e0917374013c2bc0db3a4eed2e421f107d745",
+   "entries": [
+    {
+     "status": " M",
+     "path": "package.json",
+     "index": [
+      [
+       "100644",
+       "7efce7afb9f3ef59a42cadac7df96966cc5ab981",
+       "0"
+      ]
+     ],
+     "working_blob": "7d05578ba5b0325911b87f64f3f81acffe112e65"
+    },
+    {
+     "status": " M",
+     "path": "scripts/r0-r3-cutover.mjs",
+     "index": [
+      [
+       "100644",
+       "73936837f8989d73ab92ec40b8546bc9517c6a7b",
+       "0"
+      ]
+     ],
+     "working_blob": "447c31ef6905263e0ef7ae5b09614171e27212f6"
+    },
+    {
+     "status": " M",
+     "path": "src/concierge/project-store.mjs",
+     "index": [
+      [
+       "100644",
+       "4dbf25a1fbae861f0d830422793dc6e20bdeae93",
+       "0"
+      ]
+     ],
+     "working_blob": "2558eca659a24b313f9c3463141db8570c926036"
+    },
+    {
+     "status": " M",
+     "path": "src/concierge/video-quality-gate.mjs",
+     "index": [
+      [
+       "100644",
+       "c14a2c39e2ad3906e1cba5b27306d50c1f267257",
+       "0"
+      ]
+     ],
+     "working_blob": "71a364e14f4c17a60559b52401a59a82cf3d7e59"
+    },
+    {
+     "status": " M",
+     "path": "src/hosts/dispatcher.mjs",
+     "index": [
+      [
+       "100644",
+       "f6f8afc403f49375a975889b6646eb42ada83fa7",
+       "0"
+      ]
+     ],
+     "working_blob": "db8dd7b8f0b575931b0e19ed883908c06203e5e1"
+    },
+    {
+     "status": " M",
+     "path": "src/hosts/http.mjs",
+     "index": [
+      [
+       "100644",
+       "0149caa3f365b47633c0a8dfc22391a91084b5b3",
+       "0"
+      ]
+     ],
+     "working_blob": "9fdd62952c73f016fd6eff330128bdfc2915f2af"
+    },
+    {
+     "status": " M",
+     "path": "src/hosts/v2-routes.mjs",
+     "index": [
+      [
+       "100644",
+       "f0683a0c2f366e287434e6bc04ac35e762c7bf00",
+       "0"
+      ]
+     ],
+     "working_blob": "7c474d777111e3ef3b11dc5166db22466b811d39"
+    },
+    {
+     "status": " M",
+     "path": "tests/t20-canary-and-live-qual.test.mjs",
+     "index": [
+      [
+       "100644",
+       "a4c55786c8793d85eeb478db3617c984a375b56f",
+       "0"
+      ]
+     ],
+     "working_blob": "980bd2890f169ae8bcf840f2a9084313a2fefa25"
+    },
+    {
+     "status": " M",
+     "path": "tests/wave5-chaos-e2e.test.mjs",
+     "index": [
+      [
+       "100644",
+       "b04f31014eda40158f57d3e73365061af878e2bf",
+       "0"
+      ]
+     ],
+     "working_blob": "720f65df53b8ed0d5e701d63b0450fa800c20f14"
+    },
+    {
+     "status": "??",
+     "path": "migrations/0002_project_access_and_storage.sql",
+     "index": [],
+     "working_blob": "615404e27a3b356cb7c48164b12793a6cf4d0705"
+    },
+    {
+     "status": "??",
+     "path": "migrations/0003_story_comprehension_proposals.sql",
+     "index": [],
+     "working_blob": "4bfcc1236c7801297d2fb17a3560165a1685aa29"
+    },
+    {
+     "status": "??",
+     "path": "src/adapters/media.mjs",
+     "index": [],
+     "working_blob": "a6a92fe4c5435e3fc7af0ae95584f69b9339dcaa"
+    },
+    {
+     "status": "??",
+     "path": "tests/project-access-and-storage.sql",
+     "index": [],
+     "working_blob": "03a6d3165613eecca3df083ce861c6a75d538574"
+    }
+   ]
+  },
+  {
+   "id": "wt-71fd6142316f51",
+   "repository": "story-atom",
+   "base": "02d4c6c0f96b983ea07d5ccbb221a75ea849834b",
+   "entries": [
+    {
+     "status": " M",
+     "path": "src/v2-comprehension/contracts.mjs",
+     "index": [
+      [
+       "100644",
+       "2b548351e42af1a1254f7e5bc579f5c3a1eb924a",
+       "0"
+      ]
+     ],
+     "working_blob": "7559ff44f5532c4d5d05ab7c330d430ac7a17dac"
+    },
+    {
+     "status": " M",
+     "path": "src/v2-comprehension/index.mjs",
+     "index": [
+      [
+       "100644",
+       "092c36f65c085e5be5a6050e548ae216a2a68d46",
+       "0"
+      ]
+     ],
+     "working_blob": "d6674a90bb5ef2caed16750e22a49ca4274ea591"
+    },
+    {
+     "status": " M",
+     "path": "src/v2-comprehension/slicer.mjs",
+     "index": [
+      [
+       "100644",
+       "7a62e93bf5e7d6c9b75a231789fec472f8fe81b9",
+       "0"
+      ]
+     ],
+     "working_blob": "3b0af6736816f17eb720c03644e9c3c050f6c955"
+    },
+    {
+     "status": " M",
+     "path": "src/v2-comprehension/two-step-engine.mjs",
+     "index": [
+      [
+       "100644",
+       "d31e50694cf0e108671cd21a4da516d1606bff34",
+       "0"
+      ]
+     ],
+     "working_blob": "8d9585a57f8e175d4325d394e9b6b7f7e8d7346a"
+    },
+    {
+     "status": " M",
+     "path": "src/v2-store/postgres-store.mjs",
+     "index": [
+      [
+       "100644",
+       "866c487c5fc5238ddc8013f75b2c5aba953c6ef1",
+       "0"
+      ]
+     ],
+     "working_blob": "c1830d6c9c581ad71b298734d931503c52dce43f"
+    },
+    {
+     "status": " M",
+     "path": "tests/v2-comprehension.test.mjs",
+     "index": [
+      [
+       "100644",
+       "e5a64f91f155d955193e6c69645e8c941c46d8a4",
+       "0"
+      ]
+     ],
+     "working_blob": "d2334cc99a04a42c644b0e555f0a13c64070fa49"
+    },
+    {
+     "status": " M",
+     "path": "tests/v2-store.test.mjs",
+     "index": [
+      [
+       "100644",
+       "c1337898ef4a68e1a892a6e76d43f6bfd926ced4",
+       "0"
+      ]
+     ],
+     "working_blob": "d9d6b39a188f715e0ef58961d55acad0af540992"
+    },
+    {
+     "status": "??",
+     "path": "src/v2-comprehension/prepare-story.mjs",
+     "index": [],
+     "working_blob": "e5ab97f1de86e3b656494cecee5b0fd0cd49bd29"
+    },
+    {
+     "status": "??",
+     "path": "src/v2-store/comprehension-store.mjs",
+     "index": [],
+     "working_blob": "8f4a30d4380c81baf93d61a27472f1adbec2b12e"
+    }
+   ]
+  },
+  {
+   "id": "wt-4d924ff4ffc993",
+   "repository": "morpheus-media",
+   "base": "7f2945f97c7a10018287d4b690ce0d5501da49cd",
+   "entries": [
+    {
+     "status": " M",
+     "path": "scripts/dev-local.mjs",
+     "index": [
+      [
+       "100644",
+       "02a0d9cc5f1a558ebae0fcce32c9fd4095a20407",
+       "0"
+      ]
+     ],
+     "working_blob": "0aa2092f1bc9912df7b3186023ee4597d9f54591"
+    }
+   ]
+  },
+  {
+   "id": "wt-b7ab53674f63e5",
+   "repository": "story-atom",
+   "base": "2866108379cc19c99226c707509a772dfcfaa509",
+   "entries": [
+    {
+     "status": " M",
+     "path": "service/server.mjs",
+     "index": [
+      [
+       "100644",
+       "4d015962dac3442ebfe4010aaf4339b39ee15473",
+       "0"
+      ]
+     ],
+     "working_blob": "529c5c6769e932495589fe455d6dfd68c046c254"
+    },
+    {
+     "status": "??",
+     "path": "display/graph-navigator/dist-sdk/widget.css",
+     "index": [],
+     "working_blob": "ed6c4b6b949e667cca28b9d8e3bc3e0a5d48c0be"
+    },
+    {
+     "status": "??",
+     "path": "display/graph-navigator/dist-sdk/widget.js",
+     "index": [],
+     "working_blob": "efe538c60d1c1e03e7e510d6f08f68864f05bfcb"
+    }
+   ]
+  },
+  {
+   "id": "wt-6bbc44b82faec1",
+   "repository": "story-atom",
+   "base": "2866108379cc19c99226c707509a772dfcfaa509",
+   "entries": [
+    {
+     "status": " M",
+     "path": "service/sa/forms.mjs",
+     "index": [
+      [
+       "100644",
+       "d9bc7d1813e2751e73ca00346fa22cc15069a626",
+       "0"
+      ]
+     ],
+     "working_blob": "a887d570f18e384eba46264a89b831626c5b58a6"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/nodes.mjs",
+     "index": [
+      [
+       "100644",
+       "41691e9e8b905ed99e507c9b540b79c778f48478",
+       "0"
+      ]
+     ],
+     "working_blob": "4c8c260b595a8a4f4716208d206c3769946320af"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/pass.mjs",
+     "index": [
+      [
+       "100644",
+       "10e0efc11a51d77d4502bbdce56b12ecf35d7acb",
+       "0"
+      ]
+     ],
+     "working_blob": "7e28d6cf8cd0ea3cb1e9163573a95aeaf8ae370b"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/tools.mjs",
+     "index": [
+      [
+       "100644",
+       "de6555b7c416203a83b0c57cb68f2e32e88b51e6",
+       "0"
+      ]
+     ],
+     "working_blob": "8a1c4341d928b8e7dee0fd186136738b3cf44fb7"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/continuation.test.mjs",
+     "index": [
+      [
+       "100644",
+       "02a90851722ba435ac1f327cfd87fb5f53315fc0",
+       "0"
+      ]
+     ],
+     "working_blob": "1eb4e6002f1592bb11d0c078bfb80e112ee959f1"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/forms.test.mjs",
+     "index": [
+      [
+       "100644",
+       "36ba56c13c6f3de74b7ef39731b0cac35244e277",
+       "0"
+      ]
+     ],
+     "working_blob": "7c3401caf0ab6d9ad85342369ebca080a00ce652"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/optional_notices.test.mjs",
+     "index": [
+      [
+       "100644",
+       "f5353069ddb22c2c13045fbf22ae864bb5775057",
+       "0"
+      ]
+     ],
+     "working_blob": "5d2ab4c4642a84f63fe4708850f5444f13e7cacd"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/organic_writes.test.mjs",
+     "index": [
+      [
+       "100644",
+       "4f8913553d3ea45e1a7564e37b2c73c78729013d",
+       "0"
+      ]
+     ],
+     "working_blob": "d4529fbb48e670357e9ad038e757ebf79fb49bb7"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/served_tools.test.mjs",
+     "index": [
+      [
+       "100644",
+       "dd061b76ce3c42487272d2e26cce2ed7c80da023",
+       "0"
+      ]
+     ],
+     "working_blob": "c5415dcffe4b774291d691bcdebfdd9acb44b70d"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/supabase_flow.test.mjs",
+     "index": [
+      [
+       "100644",
+       "f6d41ee07db2da69da1ef86fba5b830b6c8c02ad",
+       "0"
+      ]
+     ],
+     "working_blob": "6e0520f7d3b5f6d8b5e3f8f1424b065cb7d2f0cd"
+    }
+   ]
+  },
+  {
+   "id": "wt-8b1959809bd793",
+   "repository": "story-atom",
+   "base": "be963a8906dd021fa75803f29ea1c5f3c620d114",
+   "entries": [
+    {
+     "status": " M",
+     "path": "service/sa/pass.mjs",
+     "index": [
+      [
+       "100644",
+       "b8e076a38d4a0e7547c853391c08e943adf38503",
+       "0"
+      ]
+     ],
+     "working_blob": "77aa2e2a84c341b768b66c87b8a4a2658c4c9225"
+    }
+   ]
+  },
+  {
+   "id": "wt-3122ccaf35940e",
+   "repository": "cloud-studio",
+   "base": "dbba5c901c0227c5132ebe727e45ab4d87142352",
+   "entries": [
+    {
+     "status": " D",
+     "path": "src/cloudToken.ts",
+     "index": [
+      [
+       "100644",
+       "5d16876ee2276408e8ff59d83ce434ba74d4b3bd",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "src/design/foundations/tokens.css",
+     "index": [
+      [
+       "100644",
+       "c65741f6885574f1d94b6a33da12fa623fc643ce",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "src/design/foundations/tokens.mjs",
+     "index": [
+      [
+       "100644",
+       "9027d110272dde6fbe85367a8392d631bc07c11f",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    }
+   ]
+  },
+  {
+   "id": "wt-8e59010d2e8a2f",
+   "repository": "cloud-studio",
+   "base": "c0e67af7d18a61bb5c2b18e7d8af00180d81f025",
+   "entries": [
+    {
+     "status": " D",
+     "path": "src/cloudToken.ts",
+     "index": [
+      [
+       "100644",
+       "5d16876ee2276408e8ff59d83ce434ba74d4b3bd",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    }
+   ]
+  },
+  {
+   "id": "wt-ebb647f9864ef0",
+   "repository": "morpheus-runtime",
+   "base": "e85835aeb58adbc7d5485b40b8e304cce1969c21",
+   "entries": [
+    {
+     "status": " D",
+     "path": "vendor/callmesh/dist/auth/tokens.d.ts",
+     "index": [
+      [
+       "100644",
+       "4aa2e8ff22ef8eaa9da4eb49443b1282feb78d01",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "vendor/callmesh/dist/auth/tokens.js",
+     "index": [
+      [
+       "100644",
+       "e7ea651dbf4ad995028f39034907bf93edf49611",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "vendor/callmesh/dist/process/secret-refs.d.ts",
+     "index": [
+      [
+       "100644",
+       "88eb8378d39cd37cfee90b82f6f7aa7b1a8d07f7",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "vendor/callmesh/dist/process/secret-refs.js",
+     "index": [
+      [
+       "100644",
+       "8fc230f96093c3cd357bdc61860d603601c9982e",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    }
+   ]
+  },
+  {
+   "id": "wt-c4ef8de4fc4475",
+   "repository": "story-atom",
+   "base": "be963a8906dd021fa75803f29ea1c5f3c620d114",
+   "entries": [
+    {
+     "status": " D",
+     "path": "service/sa/token-slicer.mjs",
+     "index": [
+      [
+       "100644",
+       "afa48ab89633e7b0c529f9ac2b598a334d94035f",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "supabase/migrations/20261019000500_sa_tokens.sql",
+     "index": [
+      [
+       "100644",
+       "bf5db4baf28564e019373f6fd68a3b64c62924f9",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    }
+   ]
+  },
+  {
+   "id": "wt-adec6f6a4a2728",
+   "repository": "story-atom",
+   "base": "19e904831325a0fda2840e1be648fcc32f7fd051",
+   "entries": [
+    {
+     "status": " D",
+     "path": "service/sa/token-slicer.mjs",
+     "index": [
+      [
+       "100644",
+       "afa48ab89633e7b0c529f9ac2b598a334d94035f",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " D",
+     "path": "supabase/migrations/20261019000500_sa_tokens.sql",
+     "index": [
+      [
+       "100644",
+       "bf5db4baf28564e019373f6fd68a3b64c62924f9",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    }
+   ]
+  },
+  {
+   "id": "wt-da259a6f498bc9",
+   "repository": "story-atom",
+   "base": "2866108379cc19c99226c707509a772dfcfaa509",
+   "entries": [
+    {
+     "status": " M",
+     "path": "service/sa/forms.mjs",
+     "index": [
+      [
+       "100644",
+       "d9bc7d1813e2751e73ca00346fa22cc15069a626",
+       "0"
+      ]
+     ],
+     "working_blob": "a887d570f18e384eba46264a89b831626c5b58a6"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/nodes.mjs",
+     "index": [
+      [
+       "100644",
+       "41691e9e8b905ed99e507c9b540b79c778f48478",
+       "0"
+      ]
+     ],
+     "working_blob": "4c8c260b595a8a4f4716208d206c3769946320af"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/pass.mjs",
+     "index": [
+      [
+       "100644",
+       "10e0efc11a51d77d4502bbdce56b12ecf35d7acb",
+       "0"
+      ]
+     ],
+     "working_blob": "7e28d6cf8cd0ea3cb1e9163573a95aeaf8ae370b"
+    },
+    {
+     "status": " M",
+     "path": "service/sa/tools.mjs",
+     "index": [
+      [
+       "100644",
+       "de6555b7c416203a83b0c57cb68f2e32e88b51e6",
+       "0"
+      ]
+     ],
+     "working_blob": "8a1c4341d928b8e7dee0fd186136738b3cf44fb7"
+    },
+    {
+     "status": " D",
+     "path": "supabase/migrations/20261019000500_sa_tokens.sql",
+     "index": [
+      [
+       "100644",
+       "bf5db4baf28564e019373f6fd68a3b64c62924f9",
+       "0"
+      ]
+     ],
+     "working_blob": null
+    },
+    {
+     "status": " M",
+     "path": "test/sa/continuation.test.mjs",
+     "index": [
+      [
+       "100644",
+       "02a90851722ba435ac1f327cfd87fb5f53315fc0",
+       "0"
+      ]
+     ],
+     "working_blob": "1eb4e6002f1592bb11d0c078bfb80e112ee959f1"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/forms.test.mjs",
+     "index": [
+      [
+       "100644",
+       "36ba56c13c6f3de74b7ef39731b0cac35244e277",
+       "0"
+      ]
+     ],
+     "working_blob": "7c3401caf0ab6d9ad85342369ebca080a00ce652"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/optional_notices.test.mjs",
+     "index": [
+      [
+       "100644",
+       "f5353069ddb22c2c13045fbf22ae864bb5775057",
+       "0"
+      ]
+     ],
+     "working_blob": "5d2ab4c4642a84f63fe4708850f5444f13e7cacd"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/organic_writes.test.mjs",
+     "index": [
+      [
+       "100644",
+       "4f8913553d3ea45e1a7564e37b2c73c78729013d",
+       "0"
+      ]
+     ],
+     "working_blob": "d4529fbb48e670357e9ad038e757ebf79fb49bb7"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/served_tools.test.mjs",
+     "index": [
+      [
+       "100644",
+       "dd061b76ce3c42487272d2e26cce2ed7c80da023",
+       "0"
+      ]
+     ],
+     "working_blob": "c5415dcffe4b774291d691bcdebfdd9acb44b70d"
+    },
+    {
+     "status": " M",
+     "path": "test/sa/supabase_flow.test.mjs",
+     "index": [
+      [
+       "100644",
+       "f6d41ee07db2da69da1ef86fba5b830b6c8c02ad",
+       "0"
+      ]
+     ],
+     "working_blob": "6e0520f7d3b5f6d8b5e3f8f1424b065cb7d2f0cd"
+    }
+   ]
+  },
+  {
+   "id": "wt-27eb7ae462cb69",
+   "repository": "archive_story_atom",
+   "base": "1f00263afb0db0f571acaed7774c8286f658e4fa",
+   "entries": [
+    {
+     "status": "??",
+     "path": "_tmp_clip_inspect.py",
+     "index": [],
+     "working_blob": "b5130990d3af656e70d509a0b17af2afb6c91c91"
+    }
+   ]
+  }
+ ]
+}
