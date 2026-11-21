@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opstead:execution-context:v1",
+  "type": "object",
+  "required": [
+    "contract",
+    "scope",
+    "namespace_ref",
+    "plan_ref",
+    "plan_revision",
+    "bead_ref",
+    "work_ref",
+    "actor",
+    "actor_instance",
+    "connector_ref",
+    "model_profile_ref",
+    "connector_revision",
+    "model_profile_revision",
+    "effort",
+    "execution_policy_ref",
+    "execution_policy_revision",
+    "causation"
+  ],
+  "properties": {
+    "namespace_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "plan_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "plan_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "work_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bead_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "actor_instance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "connector_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_profile_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "connector_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_profile_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_policy_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_policy_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "room_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "topic_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operation_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "application_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "legacy_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract": {
+      "const": "opstead.v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "domain",
+        "subject"
+      ],
+      "properties": {
+        "domain": {
+          "enum": [
+            "luna",
+            "business",
+            "personal"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "const": "namespace"
+        }
+      },
+      "additionalProperties": false
+    },
+    "actor": {
+      "enum": [
+        "Maomao",
+        "Roxy",
+        "Moxxi",
+        "Claret",
+        "Kimi",
+        "Luna"
+      ]
+    },
+    "effort": {
+      "enum": [
+        "low",
+        "normal",
+        "high"
+      ]
+    },
+    "interface_provenance": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "causation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retry_of": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "activity": {
+      "enum": [
+        "enter",
+        "context.read",
+        "records.read",
+        "work.start",
+        "work.update",
+        "work.finish",
+        "room.open",
+        "room.send",
+        "room.control",
+        "room.conclude",
+        "room.direction",
+        "application.control",
+        "execution.start",
+        "execution.reconcile",
+        "plan.write",
+        "knowledge.propose",
+        "knowledge.select",
+        "capability.evaluate",
+        "review.hold",
+        "review.release",
+        "graph.rebuild",
+        "room.member.add"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

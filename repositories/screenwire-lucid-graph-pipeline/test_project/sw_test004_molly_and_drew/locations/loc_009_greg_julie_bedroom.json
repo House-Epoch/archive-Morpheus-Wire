@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_009_greg_julie_bedroom",
+  "name": "Greg and Julie's Bedroom",
+  "description": "Quiet master bedroom. Laptop casts pale rectangle of light across Greg's face. Bedside clock glows. Julie asleep under covers.",
+  "atmosphere": "Quiet, pale laptop glow, domestic stillness before suspicion",
+  "narrativePurpose": "Greg's private space — where suspicion builds",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "quiet suspicion, building tension"
+  }
+}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#0b0e14;font-family:Manrope,Segoe UI,Arial,sans-serif;color:#f4f6fa;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0e14;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#10151f;border:1px solid #1f2735;border-radius:16px;padding:32px;">
+            <tr>
+              <td>
+                <p style="margin:0 0 4px;font-size:13px;font-weight:700;letter-spacing:0.32em;color:#f4f6fa;">MORPHEUS</p>
+                <p style="margin:0 0 24px;font-size:10px;font-weight:600;letter-spacing:0.5em;color:#b9c6ff;">WIRE</p>
+                <p style="margin:0 0 8px;font-size:18px;font-weight:700;">Confirm your email.</p>
+                <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#c3c9d6;">Confirm {{ .Email }} to finish making your account. Then sign in with your password, accept the beta terms and download Morpheus Wire.</p>
+                <p style="margin:0 0 24px;">
+                  <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=email" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#b9c6ff;color:#0b0e14;font-weight:700;font-size:15px;text-decoration:none;">Confirm email</a>
+                </p>
+                <p style="margin:0 0 6px;font-size:12px;line-height:1.5;color:#7d869a;">The link works once and expires in 24 hours.</p>
+                <p style="margin:0;font-size:12px;line-height:1.5;color:#7d869a;">If you did not make an account, ignore this email.</p>
+                <p style="margin:24px 0 0;font-size:10px;letter-spacing:0.18em;color:#5a6276;">EXPERIMENTAL · INTERNAL PREVIEW</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

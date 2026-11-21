@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_004",
+  "scene_id": "scene_01",
+  "sequence_index": 4,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. steam billows. grease_smoke drifting in the air Background: ticket rail with streaming orders. Stainless prep counter behind, ticket rail with hanging orders, fryer station. Cook bustling at fry station, tickets streaming. Camera: slow_pan. Handheld wide tracks across the smoke-filled kitchen, settling on Drew at the center of the flat-top with a spatula in each hand. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing sweatband, grease-streaked apron) positioned at frame center working_grill, expression showing triumphant_focus (0.8), looking at prop_grill. Shift Supervisor (30s, Caucasian, male, average build, dark short hair, medium skin, wearing Diner uniform with apron, work clothes throughout Scene 1.) positioned at frame right third running_fry_station, looking at Drew Blocking: Drew start: frame center, facing three_quarter, standing, looking at prop_grill. Shift Supervisor start: frame right third, standing, looking at Drew. Drew end: frame center, facing three_quarter, standing, looking into distance. AUDIO: steam billows, Clattering pans, fryer hiss, overlapping voices",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_004_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Handheld wide tracks across the smoke-filled kitchen, settling on Drew at the center of the flat-top with a spatula in each hand",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

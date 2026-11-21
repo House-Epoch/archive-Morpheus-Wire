@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_088",
+  "scene_id": "scene_02",
+  "sequence_index": 88,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, lamp_humming_total_stillness_then_voice Camera: static. Stillness — then Molly's voice from above shatters everything. She stands at balcony railing, tear-streaked, swollen-eyed, accusing. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas (rumpled), bare feet) positioned at frame top center stands_at_balcony_railing_tear_streaked_accusing, expression showing fierce_betrayal_devastation (1.0), looking at cast_003_greg Blocking: Molly start: frame top center, facing downward, standing, looking at cast_003_greg. Molly end: frame top center, facing downward, standing, looking at cast_003_greg. Release, exhale. AUDIO: Speaking: \"You lied, Papa!\". Voice delivery: pale, shaking, standing at balcony railing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud projection, far distance. Ambient audio: lamp_humming_total_stillness_then_voice",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_088_gen.png",
+  "dialogue_line": "You lied, Papa!",
+  "voice_delivery": "pale, shaking, standing at balcony railing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud projection, far distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Stillness — then Molly's voice from above shatters everything. She stands at balcony railing, tear-streaked, swollen-eyed, accusing",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

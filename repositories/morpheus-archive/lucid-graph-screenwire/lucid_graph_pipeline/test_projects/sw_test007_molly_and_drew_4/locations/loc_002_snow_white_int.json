@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_002_snow_white_int",
+  "name": "Snow White Drive-In (INT Kitchen)",
+  "description": "Commercial diner kitchen. Fluorescent strip lighting. Grease-slick steel surfaces, flat-top grill center stage, fryer baskets, ticket wheel spinning, pickup window to the front. Steam and smoke rising constantly.",
+  "atmosphere": "Intense kitchen energy — clattering pans, hissing fryers, shouted orders, sizzling meat",
+  "narrativePurpose": "Drew in his element — explosive energy, competence, joy",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "frenetic, warm, high-energy"
+  },
+  "directions": {
+    "north": "Pickup window to customer counter, tickets hanging",
+    "south": "Meat storage, cold drawers",
+    "east": "Fryer station, fry baskets",
+    "west": "Flat-top grill, hood vents, smoke rising",
+    "exterior": null
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "propId": "prop_004_drews_bike",
+  "name": "Drew's Bike",
+  "description": "Drew's bicycle — his primary transportation. Has a kickstand. Gets a helmet buckled before riding.",
+  "narrativeSignificance": "Drew's freedom vehicle before the Charger — links all his journeys",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

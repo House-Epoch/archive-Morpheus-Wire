@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting kitchen_bustle_behind. steam drifting in the air Background: Kitchen line stretching behind, other cooks at stations. Camera: static. Drew shouts triumphantly while sliding a loaded tray toward the service window, his whole body radiating pride. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center shouts_triumphantly_slides_tray, expression showing triumphant_joy (0.8), looking at service_window Blocking: Drew start: frame center, facing toward_camera, standing, looking at service_window. Drew end: standing, looking at grill_surface. Building tension. AUDIO: Speaking: \"Seven smash burgers! Coming in hot!\". Voice delivery: triumphant, shouting over noise, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance. Ambient audio: kitchen_bustle_behind, Kitchen cacophony, sizzling, clattering",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_003_gen.png",
+  "dialogue_line": "Seven smash burgers! Coming in hot!",
+  "voice_delivery": "triumphant, shouting over noise, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew shouts triumphantly while sliding a loaded tray toward the service window, his whole body radiating pride",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

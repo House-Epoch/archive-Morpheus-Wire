@@ -1,0 +1,35 @@
+{
+ "run": "hippo_20261018_071805",
+ "agent": "codex gpt-6-luna (high)",
+ "time_points": 245,
+ "batches_done": 0,
+ "batches_total": 25,
+ "complete": false,
+ "wall_s": 12.7669365,
+ "batch_ms": {
+  "mean": 0,
+  "min": null,
+  "max": null,
+  "each": []
+ },
+ "tokens": {
+  "input": 0,
+  "cached_input": 0,
+  "output": 0,
+  "reasoning": 0,
+  "events": 0
+ },
+ "graph": {
+  "characters": [],
+  "locations": [],
+  "dialogue_lines": 0,
+  "edges": 0
+ },
+ "cast_vs_key": {
+  "hit": 0,
+  "miss": 19,
+  "false_alarm": 0,
+  "correct_empty": 1,
+  "status": "draft_unverified"
+ }
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_02",
+  "sequence_index": 17,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Tent fabric walls glowing, stuffed animals propped around. Camera: static. Inside the tent, Drew and Molly sit cross-legged facing each other by flashlight, naming their future babies, stuffed animals arranged around them. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) cross_legged_leaning_forward_eyes_bright, expression showing earnest_wonder (0.8), sitting. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) cross_legged_mirroring_drew_giggling, expression showing delighted_warmth (0.8), sitting Building tension. AUDIO: Speaking: \"Tommy Oliver and Kimberly Ann Hart.\". Voice delivery: earnest, leaning forward, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, intimate distance. Ambient audio: Hushed voices, fabric rustling",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_047_gen.png",
+  "dialogue_line": "Tommy Oliver and Kimberly Ann Hart.",
+  "voice_delivery": "earnest, leaning forward, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Inside the tent, Drew and Molly sit cross-legged facing each other by flashlight, naming their future babies, stuffed animals arranged around them",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

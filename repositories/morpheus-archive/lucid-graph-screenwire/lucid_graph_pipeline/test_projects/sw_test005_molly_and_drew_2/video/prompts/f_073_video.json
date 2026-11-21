@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_073",
+  "scene_id": "scene_03",
+  "sequence_index": 13,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses blurred, intimate pocket of space. Camera: static. Drew leans in close, faces inches apart, and promises he will come for her tomorrow -- no one will stop them, his voice fierce with absolute certainty. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) leans_close_promises_tomorrow, expression showing fierce_certainty (1.0). Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) nods_eyes_shining, expression showing hope_trust_love (0.9) The moment everything changes. AUDIO: Speaking: \"I'll be here tomorrow to pick you up. No one is going to stop us from getting married! No one!\". Voice delivery: leaning close, fierce certainty, eyes locked, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_073_gen.png",
+  "dialogue_line": "I'll be here tomorrow to pick you up. No one is going to stop us from getting married! No one!",
+  "voice_delivery": "leaning close, fierce certainty, eyes locked, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew leans in close, faces inches apart, and promises he will come for her tomorrow -- no one will stop them, his voice fierce with absolute certainty",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

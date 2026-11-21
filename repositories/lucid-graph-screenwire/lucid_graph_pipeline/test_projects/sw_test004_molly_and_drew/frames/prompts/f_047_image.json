@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_047",
+  "prompt": "午后斜阳，Young woman's bedroom with pink comforter, TV for rom-coms, second-story window overlooking backyard. Princess tent pitched beside bed — dome of pink and purple fabric.。Cozy, girlish, warm — popcorn and rom-com comfort turning to flashlight intimacy。Molly正在lies_face_down_pillow_over_head_shoulders_heaving_flinching_at_shouts，表情devastated_sobbing，目光hidden。前景：Molly's heaving shoulders, pillow over head。中景：rumpled bed, stuffed animals displaced。远景：TV flickering unwatched, dark room。muffled_shouting_from_below。tv_screen_flickering_unwatched的柔和的cool_blue_tv_unwatched光环境光均匀照射，blue_glow_on_heaving_shoulders。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_008_molly_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_047_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

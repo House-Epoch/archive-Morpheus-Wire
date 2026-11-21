@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_161",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。清晨，Small clean kitchen. Magnets on fridge, chore chart on wall. Coffee pot, toaster. Key rack by door.。Bright morning, domestic routine。Tyler位于画面中央正在calls_for_keys_sets_down_coffee，表情casual_confusion，目光朝向hallway。Serena位于画面中央正在speaking，表情neutral，目光望向远方。kitchen_window的强烈的warm_morning光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_004_tyler_work_morning_ref.png",
+    "cast/composites/cast_006_serena_ref.png",
+    "locations/primary/loc_016_drew_kitchen.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_161_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

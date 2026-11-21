@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_040",
+  "scene_id": "scene_02",
+  "sequence_index": 40,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: tent walls warm glow. Camera: subtle_drift. Molly tilts her head dreamily and asks about Elvis — Drew's eyes go wide with delighted possibility. Drew eyes_widen_at_elvis_idea_grin_spreading, expression showing delighted_wonder (0.85), sitting, eyes at_molly. Molly tilts_head_asks_about_elvis_at_wedding, expression showing dreamy_curiosity (0.75), sitting, eyes at_drew Speaking: \"Drew... could we have Elvis at our wedding?\" (tilting her head, dreamy and curious) Building tension. AUDIO: Speaking: \"Drew... could we have Elvis at our wedding?\" (tilting her head, dreamy and curious)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Drew... could we have Elvis at our wedding?",
+  "action_summary": "Molly tilts her head dreamily and asks about Elvis — Drew's eyes go wide with delighted possibility",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

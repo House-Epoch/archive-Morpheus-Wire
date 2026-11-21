@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_01",
+  "sequence_index": 23,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: pull_back_from_ecu. Drew explodes with joy, cradles capsule, reverently opens it and holds ring up to neon light, then carefully places it in fanny pack and pats twice. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt, jeans) positioned at frame center explodes_with_joy_cradles_ring_places_in_fanny_pack, expression showing ecstatic_reverence (1.0), looking at prop_001_plastic_ring Blocking: Drew start: frame center, facing toward_camera, standing, looking at prop_001_plastic_ring. The moment everything changes. AUDIO: Speaking: \"Whoohooo!!! I got it. I GOT IT!\". Voice delivery: barely breathing then exploding, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_023_gen.png",
+  "dialogue_line": "Whoohooo!!! I got it. I GOT IT!",
+  "voice_delivery": "barely breathing then exploding, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, close distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew explodes with joy, cradles capsule, reverently opens it and holds ring up to neon light, then carefully places it in fanny pack and pats twice",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "pull_back_from_ecu"
+}

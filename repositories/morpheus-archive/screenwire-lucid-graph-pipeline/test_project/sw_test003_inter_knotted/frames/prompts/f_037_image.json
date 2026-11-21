@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_037",
+  "prompt": "同一场景，保持环境光线一致。，Paper lanterns casting warm pools of golden light across narrow walkways. Vendors calling wares, grills sizzling, chatter filling the air. Traditional wooden rooftops against lavender and rose dusk sky. Fresh produce in pyramids, handmade pottery, food stalls.。Warm, alive, sensory symphony. Dusk colors, lantern glow, sizzle and aroma. The opposite of the sterile mall.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在traces_pottery_glaze_hovers_over_produce，表情sensory_wonder。Petey身穿button-down shirt，vest，trousers，cardigan正在watches_lyra_see_his_city_anew，表情fascinated_discovery。前景：Lyra's fingertips on pottery glaze。中景：market stall displays。远景：lantern-lit walkway。paper_lanterns的柔和的warm_golden_lantern光环境光均匀照射，warm_diffused_on_glazed_pottery。Camera: ARRI Alexa, Cooke S4 100mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. 釉面细裂纹，皮肤毛孔与细纹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_037_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

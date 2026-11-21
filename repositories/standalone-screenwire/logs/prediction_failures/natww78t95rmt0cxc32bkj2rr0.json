@@ -1,0 +1,12 @@
+{
+  "prediction_id": "natww78t95rmt0cxc32bkj2rr0",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Snow White Drive-In (INT Kitchen): Commercial diner kitchen. Grease-slick steel surfaces, clattering pans, fryer baskets hissing. Flat-top grill center stage. Tickets streaming in on spinning wheel. Fluorescent strip lighting.. Smoke, sizzle, steam. Overlapping voices. Frantic energy under fluorescent glare.. Mood: energetic, lyrical, romantic, joyful. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.639629"
+}

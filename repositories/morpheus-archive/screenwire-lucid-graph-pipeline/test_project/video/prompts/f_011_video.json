@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_011",
+  "scene_id": "scene_01",
+  "sequence_index": 11,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, hands_smoothing_bamboo_mat Background: silk screen behind. Camera: static. Mei places Go board at table center, positions stone bowls, smooths bamboo mat, expression showing ritual precision masking fear, kneeling Building tension. AUDIO: hands_smoothing_bamboo_mat",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_011_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

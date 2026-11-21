@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_02",
+  "sequence_index": 32,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, pouch_scraping_softly_on_wood Background: Min Zhu standing. Camera: slow_pull_back. Mei slides coin pouch across table to Min Zhu, expression showing steady control \u00e2\u20ac\u201d voice does not waver, kneeling. Min Zhu takes pouch, stands heavily, looks down at Mei, bows player to player, expression showing stung honor \u00e2\u20ac\u201d keeping his word Held breath. AUDIO: Speaking: \"Our agreement, Master Min Zhu.\". AUDIO: pouch_scraping_softly_on_wood",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_032_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_pull_back"
+}

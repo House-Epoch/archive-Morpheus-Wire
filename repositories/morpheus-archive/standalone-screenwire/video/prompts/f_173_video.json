@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_173",
+  "scene_id": "scene_03",
+  "sequence_index": 173,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, engine_idling Camera: static. One perfect breath — Drew and Molly look at each other in the car, everything they own behind them, nowhere to be but together. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame left looks_at_her_one_perfect_breath, expression showing profound_love (1.0), sitting, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right looks_at_him_total_trust, expression showing radiant_trust (1.0), sitting, looking at Drew Blocking: Drew start: frame left, facing profile_right, sitting, looking at Molly. Molly start: frame right, facing profile_left, sitting, looking at Drew. Drew end: frame center, facing away, sitting, looking at road_ahead. Molly end: frame right, facing away, sitting, looking at road_ahead. The moment everything changes. AUDIO: engine_idling",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_173_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "One perfect breath — Drew and Molly look at each other in the car, everything they own behind them, nowhere to be but together",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

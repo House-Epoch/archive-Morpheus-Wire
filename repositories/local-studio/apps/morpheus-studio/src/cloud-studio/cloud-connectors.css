@@ -1,0 +1,94 @@
+/* Connectors, consent and project views: a condensed panel inside the splash card, left-aligned, same palette.
+   Layout follows the panel's own width (container queries), so it reads the same at any window size. */
+.cloud-connectors { width: 100%; display: flex; flex-direction: column; gap: 26px; text-align: left; container-type: inline-size; }
+.cc-head { display: flex; flex-direction: column; gap: 6px; }
+.cc-title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; color: #f4f6fa; }
+.cc-lede { margin: 0; font-size: 14px; line-height: 1.6; color: #c9d3ea; }
+.cloud-connectors h3 { margin: 0; font-size: 15px; font-weight: 650; color: #f4f6fa; }
+.cc-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.cc-note { margin: 0; font-size: 12.5px; line-height: 1.55; color: #9aa8cf; }
+.cc-note .splash-link { margin: 0 0 0 6px; font-size: 12.5px; }
+
+
+
+.cc-steps { margin: 12px 0 0; padding: 12px 14px 12px 32px; border-radius: 12px; border: 1px solid rgba(243, 191, 116, 0.3); background: rgba(6, 9, 16, 0.45); font-size: 12.5px; line-height: 1.65; color: #d6e2ff; }
+.cc-steps li + li { margin-top: 3px; }
+.cc-steps code { font: 11.5px 'Cascadia Mono', Consolas, monospace; color: #b9c6ff; overflow-wrap: anywhere; }
+.cc-steps .splash-link { margin: 0 0 0 6px; font-size: 12px; }
+
+/* The universal link. */
+.cc-panel { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.2); background: rgba(6, 9, 16, 0.5); }
+.cc-copy { display: flex; flex-wrap: wrap; gap: 8px; }
+.cc-copy input { flex: 1 1 260px; min-width: 0; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(155, 170, 255, 0.28); background: rgba(6, 9, 16, 0.7); color: #dce8fa; font: 12.5px 'Cascadia Mono', Consolas, monospace; }
+.cc-copy .splash-button { flex: 0 0 auto; min-width: 116px; height: 44px; }
+@container (max-width: 420px) { .cc-copy .splash-button { flex: 1 1 100%; } }
+
+
+/* Consent. */
+.cc-consent { width: min(440px, 100%); text-align: left; }
+
+/* Project view (#/workspace) and its documents table. */
+.cc-group { margin: 0 0 10px; font-size: 11px !important; font-weight: 600 !important; letter-spacing: 0.16em; text-transform: uppercase; color: #9aa8cf !important; }
+.cc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.cc-card { margin: 0; border-radius: 12px; border: 1px solid rgba(155, 170, 255, 0.17); background: rgba(6, 9, 16, 0.5); overflow: hidden; }
+.cc-frame { height: 96px; display: grid; place-items: center; background: radial-gradient(70% 70% at 50% 40%, #1c1642, #070a12); font-size: 26px; font-weight: 700; color: rgba(185, 198, 255, 0.5); }
+.cc-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cc-card figcaption { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; font-size: 12px; color: #9aa8cf; overflow-wrap: anywhere; }
+.cc-card figcaption b { color: #f4f6fa; font-weight: 600; }
+.cc-table-wrap { overflow-x: auto; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.17); }
+.cc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cc-table thead { background: rgba(6, 9, 16, 0.55); }
+.cc-table th, .cc-table td { padding: 10px 12px; text-align: left; vertical-align: middle; border-top: 1px solid rgba(155, 170, 255, 0.12); }
+.cc-table thead th { border-top: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa8cf; }
+.cc-table tbody th { font-size: 12.5px; font-weight: 600; color: #f4f6fa; overflow-wrap: anywhere; }
+.cc-table tbody td { font: 12px 'Cascadia Mono', Consolas, monospace; color: #b9c6ff; }
+
+.cloud-connectors button:focus-visible, .cloud-connectors a:focus-visible, .cloud-connectors input:focus-visible { outline: 2px solid #b4f0ce; outline-offset: 3px; }
+
+.cc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Wave approval: the itemized estimate an agent asks the person to approve. */
+.cc-wave { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+.cc-wave .cc-table small { color: #9aa8cf; }
+.cc-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-wave .cc-table tfoot th, .cc-wave .cc-table tfoot td { border-top: 1px solid rgba(155, 170, 255, 0.17); }
+
+/* Connectors: a grid of tiles, each the company's mark, its name and one Connect / Connected button. */
+.cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+.cc-tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 12px 12px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.16); background: rgba(6, 9, 16, 0.5); text-align: center; }
+.cc-tile.is-on { border-color: rgba(102, 232, 157, 0.32); }
+.cc-logo { width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; background: #151b25; box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.2); font-size: 16px; font-weight: 700; color: #f4f6fa; }
+.cc-logo img { width: 28px; height: 28px; display: block; }
+.cc-logo.is-small { width: 44px; height: 44px; border-radius: 12px; font-size: 14px; }
+.cc-logo.is-small img { width: 24px; height: 24px; }
+.cc-tile-name { font-size: 14px; font-weight: 650; color: #f4f6fa; }
+.cc-tile-btn { width: 100%; height: 40px; font-size: 13px; }
+.cc-tile-btn.is-on { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 999px; border: 1px solid rgba(102, 232, 157, 0.45); background: rgba(102, 232, 157, 0.08); color: #b5f1d1; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.cc-tile-btn i, .cc-status i, .cc-notice i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
+.cc-tile-btn.is-on i { background: #66e89d; box-shadow: 0 0 8px rgba(102, 232, 157, 0.75); }
+.cc-tile-state { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
+.cc-tile.is-on .cc-tile-state { color: #b5f1d1; }
+.cc-any { display: flex; flex-direction: column; gap: 8px; }
+.cc-notice { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; font-size: 13px; border: 1px solid rgba(155, 170, 255, 0.2); background: rgba(6, 9, 16, 0.55); }
+.cc-notice.is-on { color: #b5f1d1; border-color: rgba(102, 232, 157, 0.35); }
+.cc-notice.is-wait { color: #f3bf74; border-color: rgba(243, 191, 116, 0.35); }
+.cc-notice.is-bad, .cc-bad { color: #ff9f9f; }
+.cc-notice.is-bad { border-color: rgba(255, 159, 159, 0.35); }
+
+/* The setup pop-up. */
+.cc-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(3, 5, 9, 0.72); animation: fade 0.15s ease both; }
+.cc-dialog { width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 22px; border-radius: 20px; text-align: left; outline: none;
+  background: radial-gradient(90% 60% at 50% 0%, #1c1642 0%, #0d1326 60%, #060910 100%); box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.22), 0 40px 120px rgba(0, 0, 0, 0.7); }
+.cc-dialog-head { display: flex; align-items: center; gap: 12px; }
+.cc-dialog-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-dialog-title h3 { margin: 0; font-size: 16px; font-weight: 650; color: #f4f6fa; }
+.cc-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa8cf; }
+.cc-status.is-on { color: #b5f1d1; }
+.cc-close { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(155, 170, 255, 0.22); background: transparent; color: #f4f6fa; cursor: pointer; }
+.cc-dialog .cc-steps { margin: 0; border-color: rgba(155, 170, 255, 0.18); }
+.cc-go { align-self: flex-start; height: 42px; padding: 0 20px; text-decoration: none; }
+.cc-go svg { width: 16px; height: 16px; }
+.cc-btn-quiet { height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(185, 198, 255, 0.4); background: transparent; color: #f4f6fa; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.cc-btn-quiet.is-bad { border-color: rgba(255, 124, 124, 0.4); color: #ff9f9f; }
+.cc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cloud-connectors .cc-copy .cc-btn-quiet { flex: 0 0 auto; }

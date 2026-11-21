@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_001",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 午后斜阳，Bustling drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families with milkshakes and fries. Asphalt parking lot baking in the sun.。Warm sunlight, cheerful bustle, sizzle and clatter from within。前景：picnic table with family，paper boats of fries。中景：Server scribbling order at weathered table。远景：Snow White sign towering above, clear sky。空气中heat_shimmer在光线中漂浮。kids_running_sprinklers_ticking。背景：Bustling parking lot, families at tables, neon sign tower against clear sky。foreground: picnic table with family。midground: server at tables, other customers。direct_afternoon_sun的强烈的warm_golden光从头顶照射，short_sharp_shadows。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations/primary/loc_001_snow_white_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

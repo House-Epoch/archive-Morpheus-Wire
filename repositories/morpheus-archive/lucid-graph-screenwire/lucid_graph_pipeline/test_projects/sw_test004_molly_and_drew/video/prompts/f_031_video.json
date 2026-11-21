@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_02",
+  "sequence_index": 31,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dusk light pouring through open door. Camera: static. Tyler and Katie tangled on the couch snap apart as Drew bursts through the front door, arms thrown wide, backlit by dusk. Drew bursts_through_front_door_arms_wide, expression showing explosive_joy (1.0). Tyler mid_makeout_snaps_apart_at_door_bang, expression showing startled_mid_makeout (0.6), sitting. Katie mid_makeout_snaps_apart_at_door_bang, expression showing startled_amused (0.5), sitting Speaking: \"She said YES!!!\" (bursting through door, breathless with joy) The moment everything changes. AUDIO: Speaking: \"She said YES!!!\" (bursting through door, breathless with joy)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "She said YES!!!",
+  "action_summary": "Tyler and Katie tangled on the couch snap apart as Drew bursts through the front door, arms thrown wide, backlit by dusk",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

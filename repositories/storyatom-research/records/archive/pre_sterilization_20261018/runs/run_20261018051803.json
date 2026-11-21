@@ -1,0 +1,67 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T05:18:03.445Z",
+  "commit": "80d444a",
+  "branch": "main",
+  "label": "LAYA stacked loops — all five specialists",
+  "question": "Can zero-shot LAYA name cast/props/locations word-by-word and bound dialogue/action spans, with every step a LAYA decision?",
+  "change": "New test/laya_loops.mjs: flag -> pick -> review -> subtract-and-repick loops; A/B choice flags; caps 3 words/4 names/3 tries.",
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 24019,
+      "metrics": {
+        "calls": {
+          "value": 2440
+        },
+        "errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "wall_s": {
+          "value": 24.019,
+          "better": "lower"
+        },
+        "p50_ms": {
+          "value": 112,
+          "better": "lower"
+        },
+        "cast_slices_found": {
+          "value": 93
+        },
+        "prop_slices_found": {
+          "value": 50
+        },
+        "location_slices_found": {
+          "value": 15
+        },
+        "dialogue_slices_found": {
+          "value": 42
+        },
+        "action_slices_found": {
+          "value": 71
+        }
+      },
+      "accuracy": {
+        "key": "tierA_draft (unverified)",
+        "checked": 20,
+        "correct": 7
+      },
+      "observations": [
+        "accuracy by category (draft key): {\"cast\":{\"checked\":20,\"correct\":7},\"prop\":{\"checked\":21,\"correct\":10},\"location\":{\"checked\":20,\"correct\":17},\"dialogue\":{\"checked\":20,\"correct\":11},\"action\":{\"checked\":21,\"correct\":13}}",
+        "failures: {\"cast\":{\"cap_names\":6,\"cap_words\":15},\"prop\":{\"cap_names\":9,\"cap_words\":12},\"dialogue\":{\"pick_failed\":1,\"cap_tries\":1},\"action\":{\"cap_tries\":1}}",
+        "top names: {\"cast\":[[\"EVAN\",6],[\"Julie\",5],[\"EXT\",3],[\"funny\",2],[\"LAST\",2],[\"You\",2],[\"MILO\",2],[\"Milo\",2],[\"JUNE\",2],[\"Okay\",2],[\"INT\",2],[\"Reed's\",2]],\"prop\":[[\"LAST\",5],[\"EVAN\",5],[\"JUNE\",3],[\"36\",2],[\"ROSA\",2],[\"MILO\",2],[\"Second\",1],[\"enjoying\",1],[\"continues\",1],[\"ore THE\",1],[\"Without swaps\",1],[\"forces\",1]],\"location\":[[\"Rosa\",2],[\"LAST NIGHT\",1],[\"LAST\",1],[\"INT\",1],[\"LATER\",1],[\"VAN V.O\",1],[\"two\",1],[\"landing\",1],[\"Honestly\",1],[\"kitchen\",1],[\"counter\",1],[\"untidy\",1]]}"
+      ],
+      "artifacts": [
+        "records/.build/laya_loops_rows.json"
+      ]
+    },
+    "adjust": {
+      "status": "not_reached"
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018051803"
+}

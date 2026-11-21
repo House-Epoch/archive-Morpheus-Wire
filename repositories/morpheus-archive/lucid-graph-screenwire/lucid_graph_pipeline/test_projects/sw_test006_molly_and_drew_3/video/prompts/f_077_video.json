@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_077",
+  "scene_id": "scene_02",
+  "sequence_index": 77,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, door_slam_dome_light_fade_stillness Background: Dark car interior, dome light fading, porch light through windshield, moth tapping glass. Dome light fading to darkness, moth tapping windshield. Camera: slow_push_in. Serena delivers devastating final line, exits car slamming door — dome light catches Drew's raw face then fades, leaving him motionless in darkness. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center sits_motionless_arms_crossed_dome_light_fades, expression showing raw_confused_devastation (0.9), sitting, looking at nothing. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing Nurse scrubs wrinkled from a long shift. Hair initially wrapped in damp towel, later down.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Drew start: frame center, facing forward, sitting, looking at nothing. Serena start: frame center, standing, looking into distance. Release, exhale. AUDIO: Speaking: \"You don't get it, do you.\". Voice delivery: quiet, final, devastation dressed as patience, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance. Ambient audio: door_slam_dome_light_fade_stillness, Door slam, then silence, porch light buzz, moth tapping",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_077_gen.png",
+  "dialogue_line": "You don't get it, do you.",
+  "voice_delivery": "quiet, final, devastation dressed as patience, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance",
+  "voice_tempo": "slow, weighted",
+  "action_summary": "Serena delivers devastating final line, exits car slamming door — dome light catches Drew's raw face then fades, leaving him motionless in darkness",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_push_in"
+}

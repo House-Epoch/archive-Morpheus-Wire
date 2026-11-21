@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_029",
+  "scene_id": "scene_02",
+  "sequence_index": 29,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, street_murmur_returning_building_creak Background: Min Zhu blinking, refocusing. Camera: snap_static. Mei places decisive stone at intersection deep in his territory \u00e2\u20ac\u201d CLICK \u00e2\u20ac\u201d cuts his formation in two, expression showing cold precision \u00e2\u20ac\u201d the killing blow, kneeling. Min Zhu blinks, refocuses, traces line of influence from Mei's stone, sees dead territory, expression showing SHOCK \u00e2\u20ac\u201d fantasy shattering, reality snapping back, sitting The moment everything changes. AUDIO: street_murmur_returning_building_creak",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_029_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "snap_static"
+}

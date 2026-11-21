@@ -1,0 +1,46 @@
+{
+  "schema": "storyatom.run/v1",
+  "run_id": "run_full_script_feature_1792289640704",
+  "timestamp": "2026-10-18T02:14:00.704Z",
+  "commit": null,
+  "branch": null,
+  "migrated_from": "benchmarks/runs/benchmark_run_full_script_feature_1792289640704.json",
+  "label": "PRE-GRAPH + ADJUST · Full script baseline (20 scenes)",
+  "question": "What happens when the full pipeline runs across 100% of the benchmark screenplay?",
+  "change": "First full-script run (all 20 scenes) — previous runs used 2–6 scenes.",
+  "input": { "name": "There's Something About Julie", "path": "data/theres_something_about_julie.txt", "chars": 24486, "tokens": 6122 },
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 4894,
+      "node_counts": { "TEMPORAL_POINT": 20, "PROVISIONAL_ENTITY": 95 },
+      "metrics": {
+        "temporal_points": { "value": 20, "unit": "TPs", "note": "one per scene, not 25-token slices" },
+        "provisional_entities": { "value": 95, "unit": "entities" },
+        "laya_calls": { "value": 20, "unit": "calls" },
+        "laya_avg_latency": { "value": 244, "unit": "ms", "better": "lower" },
+        "clue_scenes_flagged": { "value": 7, "unit": "scenes", "note": "is_clue_prob > 0.5" },
+        "domain_dialogue": { "value": 17, "unit": "scenes" },
+        "domain_cast": { "value": 2, "unit": "scenes" },
+        "domain_action": { "value": 1, "unit": "scenes" }
+      },
+      "observations": ["Migrated from a legacy record: node types were not tagged with levels, so they appear as Unassigned."]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 86674,
+      "node_counts": { "CANONICAL_ENTITY": 9 },
+      "metrics": {
+        "coalescence_candidates": { "value": 524, "unit": "pairs" },
+        "coalescence_merges": { "value": 183, "unit": "merges" },
+        "source_tokens_detached": { "value": 14017, "unit": "tokens" },
+        "active_context_tokens": { "value": 1948, "unit": "tokens", "better": "lower" }
+      },
+      "observations": [
+        "183 merges recorded from only 95 provisional entities — the merge counter is counting something other than unique merges.",
+        "14,017 tokens detached from a ~6,122-token script — the detach counter is double-counting overlapping windows."
+      ]
+    },
+    "use": { "status": "not_reached" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_03",
+  "sequence_index": 43,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, breath_deepening Background: shop blur. Camera: static. Lin hand rises to chest, presses flat against sternum, reads with catching voice, expression showing the ache that precedes understanding \u00e2\u20ac\u201d eyes bright, sitting Building tension. AUDIO: Speaking: \"But I cannot wait to have my chance for you to see me.\". AUDIO: breath_deepening",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_043_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

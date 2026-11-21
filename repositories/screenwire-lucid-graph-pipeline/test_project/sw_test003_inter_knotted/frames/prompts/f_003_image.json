@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_003",
+  "prompt": "同一场景，保持环境光线一致。，Remote radio observatory nestled at the base of primeval mountains in Hokkaidō. Cavernous control room with banks of equipment, green phosphorescent oscilloscope displays, recycled air thick with ozone and old paper scent.。Isolated, dim, humming with electronics. Green glow from oscilloscopes casting the only light. Storm raging outside, rain hammering reinforced windows.。Dr. Watanabe，表情dawning_disbelief。前景：oscilloscope screen with prime sequence。中景：console banks。远景：dark control room。oscilloscope_display的摇曳的green_phosphorescent光环境光均匀照射，green_glow_pulsing_brighter。Camera: ARRI Alexa, Cooke S4 100mm T2.0 macro, Kodak 5207 250D. Detail shot, tight on texture. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_003_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

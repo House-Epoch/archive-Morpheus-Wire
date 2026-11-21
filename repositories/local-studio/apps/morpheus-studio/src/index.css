@@ -1,0 +1,436 @@
+/* Google Fonts moved to an HTML <link> (with preconnect) in index.html.
+   A CSS @import here forced a serial chain — HTML → index.css → Google
+   CSS → woff2 — because the browser can't discover the font request until
+   this stylesheet has downloaded and parsed. The <link> is discovered in
+   the initial HTML parse, so fonts fetch in parallel with the app CSS. */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Native controls (scrollbars, form popups) draw in their dark variants. */
+  color-scheme: dark;
+  /* Scrollbars: a thin violet-tinted thumb on a clear track, across the studio. */
+  --scroll-thumb: rgba(190, 178, 255, 0.22);
+  --scroll-thumb-hover: rgba(196, 210, 255, 0.42);
+  scrollbar-color: var(--scroll-thumb) transparent;
+  --bg-primary: #060b12;
+  --bg-secondary: rgba(11, 18, 28, 0.88);
+  --bg-tertiary: rgba(20, 31, 48, 0.94);
+  --bg-elevated: rgba(15, 23, 35, 0.82);
+  --panel-strong: rgba(10, 17, 28, 0.94);
+  --accent: #65d3ff;
+  --accent-strong: #a8eeff;
+  --accent-dim: rgba(101, 211, 255, 0.14);
+  --accent-border: rgba(101, 211, 255, 0.34);
+  --accent-warm: #f3bf74;
+  --text-primary: #eff6ff;
+  --text-secondary: #a4b5c8;
+  --text-muted: #6a7a8d;
+  --border-subtle: rgba(215, 234, 255, 0.08);
+  --border-hover: rgba(215, 234, 255, 0.18);
+  --success: #3bd4a0;
+  --warning: #f3b96c;
+  --error: #ff7c7c;
+  --shadow-panel: 0 26px 80px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 0 1px rgba(255, 255, 255, 0.02), 0 24px 60px rgba(0, 0, 0, 0.35);
+  --radius-xl: 28px;
+  --radius-lg: 22px;
+  --radius-md: 16px;
+
+  /* ---- Layout scale -------------------------------------------------
+     One spacing ramp for the whole studio. Panels, headers and toolbars
+     that used to pick their own 11px / 13px / 14px paddings should reach
+     for these instead, so surfaces line up with each other instead of
+     each drifting a pixel or two.
+
+     Breakpoints (write media queries at these widths, not at yet another
+     nearby number):
+       520px   phone
+       768px   large phone / small tablet
+       1024px  tablet
+       1280px  small laptop
+     -------------------------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 28px;
+  --space-7: 40px;
+
+  /* Distance from the viewport edge to the app chrome. Every fixed or
+     full-bleed surface (nav pill, workspace shell, page gutters) uses
+     this one value so they stay flush with each other as it shrinks. */
+  --shell-gutter: var(--space-5);
+
+  /* Smallest comfortable tap target. Anything a finger has to hit should
+     be at least this tall. */
+  --tap-min: 44px;
+
+  /* Type floor. 10px is as small as label text goes on a customer-facing
+     surface; below that it stops being readable at arm's length. */
+  --text-micro: 11px;
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --shell-gutter: var(--space-4);
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --shell-gutter: var(--space-3);
+  }
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Thin everywhere; scrollbar-color inherits from :root, and a surface that hides
+   its scrollbar (scrollbar-width: none on its own class) still wins. */
+* {
+  scrollbar-width: thin;
+}
+
+/* Scrollbars under the pointer brighten. */
+:where(*):hover {
+  scrollbar-color: var(--scroll-thumb-hover) transparent;
+}
+
+body {
+  font-family: 'Manrope', sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(101, 211, 255, 0.14), transparent 28%),
+    radial-gradient(circle at 85% 12%, rgba(243, 191, 116, 0.12), transparent 24%),
+    linear-gradient(180deg, #08111a 0%, #05080f 52%, #04070d 100%);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+  line-height: 1.6;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.28;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(circle at center, black 45%, transparent 85%);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  background: rgba(101, 211, 255, 0.22);
+  color: var(--text-primary);
+}
+
+/* Scoped out of the cloud Studio mount: its headings keep the cloud type (:not with :where adds no specificity). */
+h1:not(:where(.cloud-studio-root *)),
+h2:not(:where(.cloud-studio-root *)),
+h3:not(:where(.cloud-studio-root *)),
+h4:not(:where(.cloud-studio-root *)),
+h5:not(:where(.cloud-studio-root *)),
+h6:not(:where(.cloud-studio-root *)) {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+}
+
+/* A long project name, email or file name with no spaces in it used to
+   push its whole panel sideways. Let those break instead. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  overflow-wrap: break-word;
+}
+
+p {
+  color: inherit;
+}
+
+.font-mono {
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+button,
+input,
+textarea {
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    opacity 180ms ease;
+}
+
+button:disabled,
+input:disabled,
+textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(164, 181, 200, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(164, 181, 200, 0.35);
+}
+
+.glass-panel {
+  position: relative;
+  background: linear-gradient(180deg, rgba(13, 21, 33, 0.82), rgba(8, 13, 22, 0.92));
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+}
+
+.glass-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%);
+}
+
+.btn-accent,
+.btn-secondary {
+  min-height: var(--tap-min);
+  border-radius: 999px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-accent {
+  color: #061019;
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  box-shadow: 0 18px 36px rgba(101, 211, 255, 0.18);
+}
+
+.btn-accent:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 18px 44px rgba(101, 211, 255, 0.3);
+}
+
+.btn-secondary {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.02);
+  border-color: var(--border-subtle);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-hover);
+}
+
+.input-field,
+.textarea-field {
+  width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(6, 11, 18, 0.7);
+  color: var(--text-primary);
+  padding: 13px 15px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.input-field::placeholder,
+.textarea-field::placeholder {
+  color: rgba(164, 181, 200, 0.56);
+}
+
+.input-field:focus,
+.textarea-field:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 0 0 4px rgba(101, 211, 255, 0.08);
+}
+
+.textarea-field {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.field-label,
+.wizard-field-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.inline-alert,
+.wizard-error {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 124, 124, 0.32);
+  background: rgba(127, 29, 29, 0.18);
+  color: #ffd1d1;
+  font-size: 13px;
+}
+
+.local-mode-alert {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(6, 78, 59, 0.28);
+  color: #a7f3d0;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.status-active {
+  background: var(--accent);
+  animation: pulse 2s infinite;
+}
+
+.status-complete {
+  background: var(--success);
+}
+
+.status-error {
+  background: var(--error);
+}
+
+.status-pending {
+  background: var(--warning);
+}
+
+.loading-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.loading-dots span {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+  animation: bounce 1.4s infinite ease-in-out both;
+}
+
+.loading-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loading-dots span:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes bounce {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes slideOutRight {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

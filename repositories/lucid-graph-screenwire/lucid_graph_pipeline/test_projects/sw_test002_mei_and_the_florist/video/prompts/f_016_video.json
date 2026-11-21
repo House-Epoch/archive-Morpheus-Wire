@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_016",
+  "scene_id": "scene_01",
+  "sequence_index": 16,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing controlled. Lian folding_letter_against_chest, expression showing nervous_searching Building tension. AUDIO: Speaking: \"Miss... what are you doing?\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

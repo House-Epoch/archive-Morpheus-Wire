@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_001",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_threading_upward. incense_smoke drifting in the air. clear falling Background: lattice screens filtering amber dusk light, silk draping. Camera: slow_pan. Mei present_in_establishing_shot, expression showing composed_stillness, sitting Held breath. AUDIO: clear, smoke_threading_upward",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

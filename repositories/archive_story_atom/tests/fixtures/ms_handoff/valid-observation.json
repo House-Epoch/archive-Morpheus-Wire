@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0.0",
+  "observation_id": "observation_frame_0001",
+  "artifact_id": "asset_frame_0001",
+  "intent_id": "frame_0001",
+  "context_manifest_id": "context_frame_0001_v1",
+  "modality": "still",
+  "evidence": [
+    {
+      "evidence_id": "evidence_0001",
+      "artifact_id": "asset_frame_0001",
+      "timestamp_ms": null,
+      "description": "Fixture observation: key on table; Mara at left."
+    }
+  ],
+  "facts": [
+    "The key is visible on the table."
+  ],
+  "differences": [],
+  "uncertainties": [],
+  "recommendation": "accept",
+  "summary": "Fixture evidence supports planned geography."
+}

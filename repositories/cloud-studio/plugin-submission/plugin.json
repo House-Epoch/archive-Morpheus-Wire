@@ -1,0 +1,40 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "morpheus-wire",
+  "version": "0.3.0",
+  "description": "Organize story projects into a temporal knowledge graph and plan or review visual media through Morpheus Wire's authenticated cloud workspace.",
+  "homepage": "https://morpheuswire.io",
+  "repository": "https://github.com/House-Epoch/morpheus-cloud-mcp",
+  "keywords": [
+    "storytelling",
+    "film",
+    "storyboard",
+    "comic",
+    "media"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Morpheus Wire",
+        "shortDescription": "Story graph and media studio",
+        "longDescription": "Build, explore, and revise story projects with a temporal Story Atom knowledge graph. Create and review reference identities, character states, storyboard frames, video plans, and other media in the connected Morpheus Wire workspace. Available generation capabilities depend on connected providers and approval. Project access is controlled through Morpheus Wire sign-in.",
+        "developerName": "Morpheus Wire",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive",
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://morpheuswire.io",
+        "defaultPrompt": [
+          "Open my Morpheus Wire projects and let me choose one.",
+          "Graph the chronology and character states of my story.",
+          "Show the reference plates and storyboard frames for this project."
+        ],
+        "brandColor": "#5835A8",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      }
+    }
+  }
+}

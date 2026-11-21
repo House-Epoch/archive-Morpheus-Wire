@@ -1,0 +1,23 @@
+{
+  "projectName": "MD V5 Extracted Live Action Test",
+  "projectId": "sw_test007_md_v5_live_action",
+  "projectType": "story_upload",
+  "pipeline": "story_upload",
+  "mediaType": "Live action",
+  "aspectRatio": "16:9",
+  "projectSize": "auto",
+  "outputSize": "auto",
+  "stickinessLevel": 2,
+  "stickinessLabel": "Preserve",
+  "stickinessPermission": "Preserve the original material closely while improving clarity, cinematic continuity, and production readiness.",
+  "primarySourceFile": "md_v5_extracted.txt",
+  "style": [
+    "cinematic",
+    "grounded",
+    "naturalistic"
+  ],
+  "sourceFiles": [
+    "md_v5_extracted.txt"
+  ],
+  "createdAt": "2026-04-05T18:30:00Z"
+}

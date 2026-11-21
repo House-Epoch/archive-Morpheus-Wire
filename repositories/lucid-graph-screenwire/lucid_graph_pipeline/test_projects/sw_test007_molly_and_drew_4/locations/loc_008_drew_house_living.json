@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_008_drew_house_living",
+  "name": "Drew's House (Living Room)",
+  "description": "Lived-in suburban living room. Mismatched pillows, blanket on armrest, half-closed blinds. TV playing. Couch central.",
+  "atmosphere": "Warm, casual, comfortable home energy",
+  "narrativePurpose": "Family celebration and Serena's conflicted reaction",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_02": "joyful celebration to concern"
+  },
+  "directions": {
+    "north": "Front door",
+    "south": "Hallway door (Serena enters)",
+    "east": "TV, couch",
+    "west": "Window with blinds",
+    "exterior": null
+  }
+}

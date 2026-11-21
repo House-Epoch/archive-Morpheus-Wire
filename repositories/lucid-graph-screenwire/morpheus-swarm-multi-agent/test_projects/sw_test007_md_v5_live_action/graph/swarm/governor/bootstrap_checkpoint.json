@@ -1,0 +1,17 @@
+{
+  "checkpoint_id": "bootstrap",
+  "stage": "bootstrap",
+  "created_at": "2026-04-06T02:40:23.352499+00:00",
+  "summary": {
+    "chunk_count": 8,
+    "assignment_count": 8
+  },
+  "input_files": [
+    "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\compatibility\\baseline_contract.json",
+    "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\compatibility\\project_manifest_projection.json"
+  ],
+  "notes": [
+    "Compatibility baseline captured before swarm edits.",
+    "Wave 1 assignments emitted without touching canonical graph state."
+  ]
+}

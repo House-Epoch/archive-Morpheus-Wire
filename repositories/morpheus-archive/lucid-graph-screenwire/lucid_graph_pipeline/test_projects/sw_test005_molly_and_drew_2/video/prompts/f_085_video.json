@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_085",
+  "scene_id": "scene_03",
+  "sequence_index": 25,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Charger behind, parking lot, blazing sky. Camera: tracking_drew_strut. Drew struts and poses with each step, asking if he looks hot -- Molly laughs and confirms -- Drew does a full Elvis hip swivel and declares their destination with maximum joy. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) struts_poses_elvis_hip_swivel, expression showing pure_showmanship_joy (1.0). Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) laughing_clapping_totally_hot, expression showing delighted_laughter (0.9) Character blocking: Drew: turns from toward_camera to face profile_right; moves from frame_center to frame_left. Molly: shifts from standing to sitting. The moment everything changes. AUDIO: Speaking: \"Hot, or not? Totally hot! Vegas, Baby!!!\". Voice delivery: strutting, striking a pose, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance. Ambient audio: Drew's footsteps on asphalt, Molly laughing",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_085_gen.png",
+  "dialogue_line": "Hot, or not? Totally hot! Vegas, Baby!!!",
+  "voice_delivery": "strutting, striking a pose, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew struts and poses with each step, asking if he looks hot -- Molly laughs and confirms -- Drew does a full Elvis hip swivel and declares their destination with maximum joy",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking_drew_strut"
+}

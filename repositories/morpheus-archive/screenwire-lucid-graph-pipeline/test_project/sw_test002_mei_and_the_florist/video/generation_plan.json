@@ -1,0 +1,551 @@
+[
+  {
+    "frame_id": "f_001",
+    "sequence_index": 1,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_threading_upward. incense_smoke drifting in the air. clear falling Background: lattice screens filtering amber dusk light, silk draping. Camera: slow_pan. Mei present_in_establishing_shot, expression showing composed_stillness, sitting Held breath. AUDIO: clear, smoke_threading_upward",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_001_gen.png",
+    "output": "video/clips/001_f_001.mp4"
+  },
+  {
+    "frame_id": "f_002",
+    "sequence_index": 2,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_drift. incense_smoke drifting in the air Background: chamber walls, silk draping. Camera: static. Mei sitting_motionless_at_vanity, expression showing composed_stillness, sitting Held breath. AUDIO: smoke_drift",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_002_gen.png",
+    "output": "video/clips/002_f_002.mp4"
+  },
+  {
+    "frame_id": "f_003",
+    "sequence_index": 3,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition pipa_music_from_below Background: chamber interior, sounds from below. Camera: static. Mei, expression showing composed_stillness, sitting. Lian arranging_cosmetics_eyes_drifting_to_mei, expression showing attentive_nervous Building tension. AUDIO: pipa_music_from_below",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_003_gen.png",
+    "output": "video/clips/003_f_003.mp4"
+  },
+  {
+    "frame_id": "f_004",
+    "sequence_index": 4,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei pressing_thumbs_against_vanity_edge, expression showing resolve_crystallizing, sitting Building tension.",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_004_gen.png",
+    "output": "video/clips/004_f_004.mp4"
+  },
+  {
+    "frame_id": "f_005",
+    "sequence_index": 5,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition silk_settling_on_stool Background: open sky through terrace opening. Camera: tracking_follow. Mei rising_crossing_to_terrace, expression showing resolve, walking Building tension. AUDIO: silk_settling_on_stool",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_005_gen.png",
+    "output": "video/clips/005_f_005.mp4"
+  },
+  {
+    "frame_id": "f_006",
+    "sequence_index": 6,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust_motes drifting in the air. clear falling Background: Lin's flower shop below, wooden awning, drying herbs, pressed-dirt street. Camera: slow_pan. Mei Building tension. AUDIO: clear",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_006_gen.png",
+    "output": "video/clips/006_f_006.mp4"
+  },
+  {
+    "frame_id": "f_007",
+    "sequence_index": 7,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust_motes drifting in the air Background: open sky, merchant quarter below. Camera: static. Mei leaning_on_railing_watching_lin, expression showing yearning_unguarded, leaning Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_007_gen.png",
+    "output": "video/clips/007_f_007.mp4"
+  },
+  {
+    "frame_id": "f_008",
+    "sequence_index": 8,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition petals_shifting_in_breeze. pollen_and_dust drifting in the air Background: flower shop front, wooden awning. Camera: slow_push. Lin tilting_watering_can_over_orchids, expression showing absorbed_content, kneeling Building tension. AUDIO: petals_shifting_in_breeze",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_008_gen.png",
+    "output": "video/clips/008_f_008.mp4"
+  },
+  {
+    "frame_id": "f_009",
+    "sequence_index": 9,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei watching_lin_memorized_attention, expression showing deep_yearning, leaning Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_009_gen.png",
+    "output": "video/clips/009_f_009.mp4"
+  },
+  {
+    "frame_id": "f_010",
+    "sequence_index": 10,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition gentle_breeze_on_petals Camera: static. Lin binding_wilting_stem_to_stake, expression showing focused_tender, kneeling Building tension. AUDIO: gentle_breeze_on_petals",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_010_gen.png",
+    "output": "video/clips/010_f_010.mp4"
+  },
+  {
+    "frame_id": "f_011",
+    "sequence_index": 11,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: subtle_drift. Mei fingers_tightening_railing_jaw_setting, expression showing hard_resolve_decision, leaning The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_011_gen.png",
+    "output": "video/clips/011_f_011.mp4"
+  },
+  {
+    "frame_id": "f_012",
+    "sequence_index": 12,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei opening_drawer_lifting_coin_pouch, expression showing determined Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_012_gen.png",
+    "output": "video/clips/012_f_012.mp4"
+  },
+  {
+    "frame_id": "f_013",
+    "sequence_index": 13,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_flicker Background: bed with lantern flickering beside it. Camera: slow_push. Mei pressing_letter_to_lips_eyes_closed, expression showing prayer_devotion The moment everything changes. AUDIO: lantern_flame_flicker",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_013_gen.png",
+    "output": "video/clips/013_f_013.mp4"
+  },
+  {
+    "frame_id": "f_014",
+    "sequence_index": 14,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei extending_letter_to_lian, expression showing quiet_command. Lian receiving_letter_from_mei, expression showing still_watching Building tension. AUDIO: Speaking: \"Take this to the florist on the corner. The one with the orchids.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_014_gen.png",
+    "output": "video/clips/014_f_014.mp4"
+  },
+  {
+    "frame_id": "f_015",
+    "sequence_index": 15,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei instructing_lian_holding_gaze, expression showing deliberate_intensity. Lian, expression showing searching_nervous The moment everything changes. AUDIO: Speaking: \"Take this to the florist on the corner. The one with the orchids.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_015_gen.png",
+    "output": "video/clips/015_f_015.mp4"
+  },
+  {
+    "frame_id": "f_016",
+    "sequence_index": 16,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing controlled. Lian folding_letter_against_chest, expression showing nervous_searching Building tension. AUDIO: Speaking: \"Miss... what are you doing?\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_016_gen.png",
+    "output": "video/clips/016_f_016.mp4"
+  },
+  {
+    "frame_id": "f_017",
+    "sequence_index": 17,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei almost_smiling_whispered_buying_flowers, expression showing ghost_of_smile_veiled_hope The moment everything changes. AUDIO: Speaking: \"Buying flowers.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_017_gen.png",
+    "output": "video/clips/017_f_017.mp4"
+  },
+  {
+    "frame_id": "f_018",
+    "sequence_index": 18,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: sliding door, corridor beyond. Camera: static. Mei, expression showing watching. Lian bowing_slipping_letter_in_sleeve_exiting, expression showing obedient_anxious, walking Release, exhale.",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_018_gen.png",
+    "output": "video/clips/018_f_018.mp4"
+  },
+  {
+    "frame_id": "f_019",
+    "sequence_index": 19,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: subtle_drift. Mei turning_coin_pouch_thumb_on_stitching, expression showing weight_of_commitment Release, exhale.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_019_gen.png",
+    "output": "video/clips/019_f_019.mp4"
+  },
+  {
+    "frame_id": "f_020",
+    "sequence_index": 20,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air Background: Lin's shop, Lin standing from orchids. Camera: slow_push. Mei watching_lian_cross_street, expression showing anxious_hope, leaning. Lian crossing_street_toward_lin_shop, expression showing dutiful, walking. Lin looking_up_wiping_hands_on_apron, expression showing curious Building tension.",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_020_gen.png",
+    "output": "video/clips/020_f_020.mp4"
+  },
+  {
+    "frame_id": "f_021",
+    "sequence_index": 21,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air Background: flower shop shelves, orchids. Camera: static. Lian bowing_extending_letter_to_lin, expression showing dutiful_bowing. Lin receiving_letter_turning_in_hands_thumb_tracing_fold, expression showing confused_curious Building tension.",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_021_gen.png",
+    "output": "video/clips/021_f_021.mp4"
+  },
+  {
+    "frame_id": "f_022",
+    "sequence_index": 22,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_igniting_sequentially Background: paper lanterns igniting in Lu Xian lattice frames. Camera: slow_push. Mei gripping_railing_both_hands_breathing, expression showing terrified_committed The moment everything changes. AUDIO: lanterns_igniting_sequentially",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_022_gen.png",
+    "output": "video/clips/022_f_022.mp4"
+  },
+  {
+    "frame_id": "f_023",
+    "sequence_index": 23,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition settling_dust drifting in the air Background: Lin's shop, warm lantern eye flickering in growing dark. Camera: static. Mei watching_lin_enter_shop_night_coming, expression showing terrified_hope. Lin carrying_letter_inside_shop, expression showing curious_contemplative, walking Resolution settling.",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_023_gen.png",
+    "output": "video/clips/023_f_023.mp4"
+  },
+  {
+    "frame_id": "f_024",
+    "sequence_index": 24,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition moth_circling_lantern_smoke_curling. incense_smoke drifting in the air Background: carved partition revealing red silk bedding, crimson folds. Camera: slow_pan. Mei, expression showing composed_waiting, sitting Held breath. AUDIO: moth_circling_lantern_smoke_curling",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_024_gen.png",
+    "output": "video/clips/024_f_024.mp4"
+  },
+  {
+    "frame_id": "f_025",
+    "sequence_index": 25,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition incense_smoke drifting in the air Camera: static. Mei seated_at_go_board_waiting, expression showing calm_exterior_masking_adrenaline, sitting Held breath.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_025_gen.png",
+    "output": "video/clips/025_f_025.mp4"
+  },
+  {
+    "frame_id": "f_026",
+    "sequence_index": 26,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: corridor behind him. Camera: static. Mei, expression showing composed_watching, sitting. Min Zhu pausing_at_threshold_eyes_scanning, expression showing amused_thrown Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_026_gen.png",
+    "output": "video/clips/026_f_026.mp4"
+  },
+  {
+    "frame_id": "f_027",
+    "sequence_index": 27,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition incense_smoke drifting in the air Camera: static. Mei, sitting. Min Zhu fan_snapping_shut_speaking, expression showing amused_recovering Building tension. AUDIO: Speaking: \"I was told to expect an evening with the jewel of Lu Xian. Not a game of strategy.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_027_gen.png",
+    "output": "video/clips/027_f_027.mp4"
+  },
+  {
+    "frame_id": "f_028",
+    "sequence_index": 28,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei touching_coin_pouch_sliding_toward_board, expression showing composed_presenting_terms, sitting. Min Zhu, expression showing intrigued Building tension. AUDIO: Speaking: \"A game, Master Zhu. A simple wager. If you win, I am yours \u00e2\u20ac\u201d at half what Madame Chou would ask. Your reputation as a man who finds value where others overpay remains intact.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_028_gen.png",
+    "output": "video/clips/028_f_028.mp4"
+  },
+  {
+    "frame_id": "f_029",
+    "sequence_index": 29,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei steady_eyes_stating_terms, expression showing blade_beneath_silk, sitting. Min Zhu, expression showing calculating_interest Building tension. AUDIO: Speaking: \"If I win, you match my purse. And I buy my own contract.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_029_gen.png",
+    "output": "video/clips/029_f_029.mp4"
+  },
+  {
+    "frame_id": "f_030",
+    "sequence_index": 30,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_shifting. incense_smoke_bending_in_draft drifting in the air Camera: static. Mei hands_in_lap_like_sleeping_birds, expression showing controlled_calm, sitting. Min Zhu studying_mei_searching_for_bluff, expression showing assessing_searching Building tension. AUDIO: smoke_shifting",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_030_gen.png",
+    "output": "video/clips/030_f_030.mp4"
+  },
+  {
+    "frame_id": "f_031",
+    "sequence_index": 31,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing faint_amusement, sitting. Min Zhu sitting_heavily_table_shuddering, expression showing amused_confident, sitting Building tension. AUDIO: Speaking: \"You play Go?\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_031_gen.png",
+    "output": "video/clips/031_f_031.mp4"
+  },
+  {
+    "frame_id": "f_032",
+    "sequence_index": 32,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei lifting_chin_one_degree, expression showing quiet_dare, sitting. Min Zhu leaning_forward_jade_rings_clicking, expression showing testing_probing, sitting The moment everything changes. AUDIO: Speaking: \"What makes you think I would accept a losing proposition?\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_032_gen.png",
+    "output": "video/clips/032_f_032.mp4"
+  },
+  {
+    "frame_id": "f_033",
+    "sequence_index": 33,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, sitting. Min Zhu placing_first_stone_sharp_click, expression showing prideful_decisive, sitting The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_033_gen.png",
+    "output": "video/clips/033_f_033.mp4"
+  },
+  {
+    "frame_id": "f_034",
+    "sequence_index": 34,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition stones_clicking_rhythm Camera: static. Mei placing_defensive_stones, expression showing careful_defensive, sitting. Min Zhu playing_strong_claiming_corners, expression showing territorial_authority, sitting Building tension. AUDIO: stones_clicking_rhythm",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_034_gen.png",
+    "output": "video/clips/034_f_034.mp4"
+  },
+  {
+    "frame_id": "f_036",
+    "sequence_index": 36,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Lin reaching_for_letter_unfolding, expression showing curious_reaching Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_036_gen.png",
+    "output": "video/clips/036_f_036.mp4"
+  },
+  {
+    "frame_id": "f_037",
+    "sequence_index": 37,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Lin reading_aloud_softly_thumb_pressing_paper, expression showing wonder_stirring Building tension. AUDIO: Speaking: \"I have seen you every day, and yet I know you have never seen me.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_037_gen.png",
+    "output": "video/clips/037_f_037.mp4"
+  },
+  {
+    "frame_id": "f_038",
+    "sequence_index": 38,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei hovering_hand_over_stone_bowl_hesitating, expression showing controlled_desperation, sitting. Min Zhu, expression showing confident, sitting Building tension.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_038_gen.png",
+    "output": "video/clips/038_f_038.mp4"
+  },
+  {
+    "frame_id": "f_039",
+    "sequence_index": 39,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing calculating, sitting. Min Zhu drinking_tea_settling_deeper, expression showing satisfied_expansive, sitting Building tension. AUDIO: Speaking: \"You play well for a woman of your station. But you play to survive. Not to win.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_039_gen.png",
+    "output": "video/clips/039_f_039.mp4"
+  },
+  {
+    "frame_id": "f_040",
+    "sequence_index": 40,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: tracking_follow. Mei rising_crossing_behind_with_teapot, expression showing calculated_seduction. Min Zhu, expression showing anticipating, sitting Building tension.",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_040_gen.png",
+    "output": "video/clips/040_f_040.mp4"
+  },
+  {
+    "frame_id": "f_041",
+    "sequence_index": 41,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei pulling_hair_ribbon_hair_cascading, expression showing seductive_deliberate. Min Zhu, expression showing flustered_aroused, sitting The moment everything changes.",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_041_gen.png",
+    "output": "video/clips/041_f_041.mp4"
+  },
+  {
+    "frame_id": "f_042",
+    "sequence_index": 42,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition tea_steam_rising drifting in the air Camera: static. Mei pressing_against_shoulder_pouring_tea_lingering, expression showing seductive_controlled, leaning. Min Zhu breathing_changes_chest_expanding, expression showing overwhelmed_by_closeness, sitting The moment everything changes.",
+    "duration": 7,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_042_gen.png",
+    "output": "video/clips/042_f_042.mp4"
+  },
+  {
+    "frame_id": "f_043",
+    "sequence_index": 43,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_stretching Camera: slow_push. Lin reading_aloud_touching_orchid_petal, expression showing drawn_in_moved Building tension. AUDIO: Speaking: \"I have watched you love your flowers in every way, and I have come to know my love through you.\". AUDIO: lantern_flame_stretching",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_043_gen.png",
+    "output": "video/clips/043_f_043.mp4"
+  },
+  {
+    "frame_id": "f_045",
+    "sequence_index": 45,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing watchful, sitting. Min Zhu blinking_looking_at_misplaced_stone, expression showing snapping_back_horror, sitting The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_045_gen.png",
+    "output": "video/clips/045_f_045.mp4"
+  },
+  {
+    "frame_id": "f_046",
+    "sequence_index": 46,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei placing_decisive_white_stone, expression showing hawk_precision, sitting. Min Zhu, expression showing alarmed, sitting The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_046_gen.png",
+    "output": "video/clips/046_f_046.mp4"
+  },
+  {
+    "frame_id": "f_047",
+    "sequence_index": 47,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: lantern behind, shadow reaching toward shop door. Camera: static. Lin hand_pressed_flat_on_shutter_forehead_on_wood, expression showing overwhelmed_reaching The moment everything changes. AUDIO: Speaking: \"I do not know what my future brings to me or if you will ever meet me. But I cannot wait to have my chance for you to see me.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_047_gen.png",
+    "output": "video/clips/047_f_047.mp4"
+  },
+  {
+    "frame_id": "f_048",
+    "sequence_index": 48,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition moth_settled_wings_folded. incense_smoke_lazy_spiral drifting in the air Camera: static. Mei, sitting. Min Zhu setting_down_last_stone_concession, expression showing defeated_stunned, sitting Resolution settling. AUDIO: moth_settled_wings_folded",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_048_gen.png",
+    "output": "video/clips/048_f_048.mp4"
+  },
+  {
+    "frame_id": "f_049",
+    "sequence_index": 49,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei sliding_coin_pouch_bowing_deep, expression showing graceful_in_victory, kneeling. Min Zhu, expression showing humbled_jaw_working, sitting Resolution settling. AUDIO: Speaking: \"Thank you, Master Zhu. For the game.\". ",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_049_gen.png",
+    "output": "video/clips/049_f_049.mp4"
+  },
+  {
+    "frame_id": "f_050",
+    "sequence_index": 50,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing bowing_still, kneeling. Min Zhu taking_pouch_standing_crossing_to_door_exiting, expression showing humbled_departing Release, exhale.",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_050_gen.png",
+    "output": "video/clips/050_f_050.mp4"
+  },
+  {
+    "frame_id": "f_051",
+    "sequence_index": 51,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition stillness_then_trembling. last_incense_wisps drifting in the air Background: finished go board, cold tea, dead incense. Camera: slow_push. Mei hands_flat_on_table_trembling_composure_breaking, expression showing shaking_exhale_overwhelmed_FREE, sitting Resolution settling. AUDIO: stillness_then_trembling",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_051_gen.png",
+    "output": "video/clips/051_f_051.mp4"
+  },
+  {
+    "frame_id": "f_052",
+    "sequence_index": 52,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_dips_and_recovers Background: ceiling above, imagined terrace beyond. Camera: slow_push. Lin reading_final_lines_looking_up_toward_terrace_eyes_wet, expression showing shaken_awed_believing, sitting The moment everything changes. AUDIO: Speaking: \"I ask that you accept me and treat me like your flowers every day and teach me how you love, know I will give everything I have for that opportunity.\". AUDIO: lantern_flame_dips_and_recovers",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_052_gen.png",
+    "output": "video/clips/052_f_052.mp4"
+  },
+  {
+    "frame_id": "f_053",
+    "sequence_index": 53,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition silk_catching_air Background: corridor visible through opened door, silk lanterns amber and rose. Camera: tracking_follow. Mei standing_suddenly_moving_to_door, expression showing sudden_momentum_freedom Building tension. AUDIO: silk_catching_air",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_053_gen.png",
+    "output": "video/clips/053_f_053.mp4"
+  },
+  {
+    "frame_id": "f_054",
+    "sequence_index": 54,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_streaking_servant_dodging Background: long corridor diminishing, amber and rose lights. Camera: tracking_follow_speed. Mei running_bare_feet_on_floorboards, expression showing wild_freedom, running Building tension. AUDIO: lanterns_streaking_servant_dodging",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_054_gen.png",
+    "output": "video/clips/054_f_054.mp4"
+  },
+  {
+    "frame_id": "f_056",
+    "sequence_index": 56,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air. clear falling Background: street stretching into blue darkness, dog in gutter. Camera: slow_pan. Mei stepping_onto_dirt_first_time, expression showing awe_first_step_on_street Building tension. AUDIO: clear",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_056_gen.png",
+    "output": "video/clips/056_f_056.mp4"
+  },
+  {
+    "frame_id": "f_057",
+    "sequence_index": 57,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_swinging_in_wake. dust_plumes_from_running drifting in the air Background: lanterns swinging, vendor looking up. Camera: tracking_parallel. Mei running_hair_flying_kimono_catching_wind, expression showing ecstatic_free, running The moment everything changes. AUDIO: lanterns_swinging_in_wake",
+    "duration": 4,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_057_gen.png",
+    "output": "video/clips/057_f_057.mp4"
+  },
+  {
+    "frame_id": "f_059",
+    "sequence_index": 59,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei raising_fist_toward_door_trembling, expression showing terrified_hope The moment everything changes.",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_059_gen.png",
+    "output": "video/clips/059_f_059.mp4"
+  },
+  {
+    "frame_id": "f_060",
+    "sequence_index": 60,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_swaying_in_wind Camera: static. Mei knocking_two_beats, expression showing committed_terrified The moment everything changes. AUDIO: lantern_swaying_in_wind",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_060_gen.png",
+    "output": "video/clips/060_f_060.mp4"
+  },
+  {
+    "frame_id": "f_061",
+    "sequence_index": 61,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: street beyond, bare feet, dusty kimono hem in spilled light. Camera: static. Mei standing_in_spilled_light, expression showing waiting. Lin sliding_latch_pulling_door_open, expression showing anticipation_trembling The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_061_gen.png",
+    "output": "video/clips/061_f_061.mp4"
+  },
+  {
+    "frame_id": "f_062",
+    "sequence_index": 62,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: deep shop interior, warm amber glow. Camera: static. Lin standing_in_doorway_letter_at_chest, expression showing open_wondering The moment everything changes.",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_062_gen.png",
+    "output": "video/clips/062_f_062.mp4"
+  },
+  {
+    "frame_id": "f_065",
+    "sequence_index": 65,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei smiling_real_not_performed_lopsided_trembling, expression showing terrified_radiant_real_smile The moment everything changes.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_065_gen.png",
+    "output": "video/clips/065_f_065.mp4"
+  },
+  {
+    "frame_id": "f_066",
+    "sequence_index": 66,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: shop interior warm with orchids. Camera: static. Mei stepping_in_bare_foot_dirt_to_stone, expression showing arriving_home, walking. Lin hand_reaching_then_stepping_aside_guiding_door_shut, expression showing tender_certain Resolution settling.",
+    "duration": 5,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_066_gen.png",
+    "output": "video/clips/066_f_066.mp4"
+  },
+  {
+    "frame_id": "f_067",
+    "sequence_index": 67,
+    "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_swaying_light_pulsing. jasmine_scent_carried_on_breeze drifting in the air Background: quiet night street, paper lanterns swaying. Camera: static. Resolution settling. AUDIO: lanterns_swaying_light_pulsing",
+    "duration": 6,
+    "target_api": "grok-video",
+    "input_image": "frames/composed/f_067_gen.png",
+    "output": "video/clips/067_f_067.mp4"
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "hzqq83gt7hrmr0cxc32rdtcja8",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Drew's Bedroom: Part gym, part sanctuary. Bench press in one corner, weights racked unevenly. Power Rangers poster above headboard. Nightstand with phone. Closet with clothes. Morning light through blinds.. Grey morning seeping in, personal space, determination. Mood: frustrated, determined, secretive, triumphant, cinematic. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.979056"
+}

@@ -1,0 +1,180 @@
+{
+  "dialogue": [
+    {
+      "dialogueId": "d_001",
+      "sceneId": "scene_01",
+      "frameId": "f_008",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[whispered, intimate | ENV: indoor, intimate, quiet] Take this to the florist on the corner. Place it in his hand. Tell him not to open it until the lanterns are lit.",
+      "rawLine": "Take this to the florist on the corner. Place it in his hand. Tell him not to open it until the lanterns are lit.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 1
+    },
+    {
+      "dialogueId": "d_002",
+      "sceneId": "scene_01",
+      "frameId": "f_010",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[internal, barely voiced | ENV: indoor, intimate, whisper] One game. That is all I need.",
+      "rawLine": "One game. That is all I need.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 2
+    },
+    {
+      "dialogueId": "d_003",
+      "sceneId": "scene_02",
+      "frameId": "f_016",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[amused, intrigued | ENV: indoor, close, normal] You play Go?",
+      "rawLine": "You play Go?",
+      "envTags": "indoor, close, normal",
+      "order": 3
+    },
+    {
+      "dialogueId": "d_004",
+      "sceneId": "scene_02",
+      "frameId": "f_017",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[formal, measured | ENV: indoor, close, quiet] Please. Sit.",
+      "rawLine": "Please. Sit.",
+      "envTags": "indoor, close, quiet",
+      "order": 4
+    },
+    {
+      "dialogueId": "d_005",
+      "sceneId": "scene_02",
+      "frameId": "f_018",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[leaning forward, curious | ENV: indoor, close, normal] This is unexpected. What is the occasion?",
+      "rawLine": "This is unexpected. What is the occasion?",
+      "envTags": "indoor, close, normal",
+      "order": 5
+    },
+    {
+      "dialogueId": "d_006",
+      "sceneId": "scene_02",
+      "frameId": "f_019",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[steady, direct, eyes holding his | ENV: indoor, medium, normal] I have saved everything I have earned. Every coin from every dance, every evening, every performance. If I defeat you at this board, you match my sum and I purchase my contract from Madame Chou. If you win — I am yours at half the price.",
+      "rawLine": "I have saved everything I have earned. Every coin from every dance, every evening, every performance. If I defeat you at this board, you match my sum and I purchase my contract from Madame Chou. If you win — I am yours at half the price.",
+      "envTags": "indoor, medium, normal",
+      "order": 6
+    },
+    {
+      "dialogueId": "d_007",
+      "sceneId": "scene_02",
+      "frameId": "f_020",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[low whistle, weighing pouch, then broad smile, slaps knee | ENV: indoor, close, normal] This is... not insignificant. You have a gambling spirit, Mei. I accept.",
+      "rawLine": "This is... not insignificant. You have a gambling spirit, Mei. I accept.",
+      "envTags": "indoor, close, normal",
+      "order": 7
+    },
+    {
+      "dialogueId": "d_008",
+      "sceneId": "scene_02",
+      "frameId": "f_024",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[low, warm, almost a murmur — moving toward tea tray | ENV: indoor, intimate, quiet] You must be tired from the evening. Let me pour you something warm.",
+      "rawLine": "You must be tired from the evening. Let me pour you something warm.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 8
+    },
+    {
+      "dialogueId": "d_009",
+      "sceneId": "scene_02",
+      "frameId": "f_031",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[dry, grudging admiration, hands flat on table | ENV: indoor, medium, quiet] You play more than one game at once, Mei.",
+      "rawLine": "You play more than one game at once, Mei.",
+      "envTags": "indoor, medium, quiet",
+      "order": 9
+    },
+    {
+      "dialogueId": "d_010",
+      "sceneId": "scene_02",
+      "frameId": "f_032",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[steady, controlled, voice does not waver | ENV: indoor, medium, quiet] Our agreement, Master Min Zhu.",
+      "rawLine": "Our agreement, Master Min Zhu.",
+      "envTags": "indoor, medium, quiet",
+      "order": 10
+    },
+    {
+      "dialogueId": "d_011",
+      "sceneId": "scene_02",
+      "frameId": "f_033",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[over his shoulder, almost to himself, not looking back | ENV: indoor, far, quiet] She would have been worth twice the price.",
+      "rawLine": "She would have been worth twice the price.",
+      "envTags": "indoor, far, quiet",
+      "order": 11
+    },
+    {
+      "dialogueId": "d_012",
+      "sceneId": "scene_03",
+      "frameId": "f_039",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[quiet, careful, reading aloud something he does not yet understand | ENV: indoor, intimate, quiet] I have seen you every day... and yet I know you have never seen me.",
+      "rawLine": "I have seen you every day... and yet I know you have never seen me.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 12
+    },
+    {
+      "dialogueId": "d_013",
+      "sceneId": "scene_03",
+      "frameId": "f_041",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[voice growing warmer, more invested — V.O. over intercut | ENV: indoor, intimate, quiet] I have watched you love your flowers in every way, and I have come to know my love through you.",
+      "rawLine": "I have watched you love your flowers in every way, and I have come to know my love through you.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 13
+    },
+    {
+      "dialogueId": "d_014",
+      "sceneId": "scene_03",
+      "frameId": "f_041",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[slight tremor entering voice, eyes losing focus | ENV: indoor, intimate, quiet] I do not know what my future brings to me... or if you will ever meet me.",
+      "rawLine": "I do not know what my future brings to me... or if you will ever meet me.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 14
+    },
+    {
+      "dialogueId": "d_015",
+      "sceneId": "scene_03",
+      "frameId": "f_043",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[voice catching, lantern flame in wet eyes | ENV: indoor, intimate, whisper] But I cannot wait to have my chance for you to see me.",
+      "rawLine": "But I cannot wait to have my chance for you to see me.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 15
+    },
+    {
+      "dialogueId": "d_016",
+      "sceneId": "scene_03",
+      "frameId": "f_045",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[whispering, reverent, voice breaks on the name | ENV: indoor, intimate, whisper] I ask that you accept me... and treat me like your flowers every day... and teach me how you love. Know I will give everything I have for that opportunity. From the terrace over your shop — Mei.",
+      "rawLine": "I ask that you accept me... and treat me like your flowers every day... and teach me how you love. Know I will give everything I have for that opportunity. From the terrace over your shop — Mei.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 16
+    }
+  ]
+}

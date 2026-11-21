@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_022",
+  "prompt": "，Small clearing in towering verdant Hokkaidō forest. Emergency pod half-buried in shallow crater, heat shields glowing dull angry red, smoke curling from ruptured seams. Scorched earth in dark star pattern. Sunlight pouring through canopy in dappled green and gold.。Profound ringing silence after metallic shriek of impact. Thick with scent of rich soil, blooming flowers, clean living green. Cool humid air. Insect chirping, leaves rustling, distant water murmuring.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在inside_crashed_pod，表情post_crash_daze。前景：smoking pod in crater，scorched earth star。中景：towering verdant trees。远景：sunlight streaming through dense canopy。空气中smoke_from_pod在光线中漂浮。insects_chirping。sunlight_through_canopy的斑驳的warm_golden_green光从头顶照射，dappled_shadow_patterns_on_ground。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_022_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "9awz518tdxrmr0cxc31s34txn8",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. 50s Caucasian female average build. brown medium sleep-disheveled hair. medium skin. Wearing Robe over sleepwear throughout. Bare feet or slippers.. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:09:17.011673"
+}

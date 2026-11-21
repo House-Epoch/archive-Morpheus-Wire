@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_071",
+  "scene_id": "scene_02",
+  "sequence_index": 71,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, gentle_sway Camera: static. Drew eyes closed, voice drops to a whisper singing the bridge — extreme close-up on his sincere face in flashlight glow. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center eyes_closed_singing_softly_swaying, expression showing vulnerable_tenderness (1.0), sitting, looking at nothing_eyes_closed Blocking: Drew start: frame center, facing toward_molly, sitting, looking at nothing_eyes_closed. Drew end: frame left, facing toward_door, sitting, looking at cast_003_greg. The moment everything changes. AUDIO: Speaking: \"Shall I stay? Would it be a sin... if I can't help falling in love with you?\". Voice delivery: eyes still closed, voice dropping softer, swaying, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, intimate distance. Ambient audio: gentle_sway",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_071_gen.png",
+  "dialogue_line": "Shall I stay? Would it be a sin... if I can't help falling in love with you?",
+  "voice_delivery": "eyes still closed, voice dropping softer, swaying, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew eyes closed, voice drops to a whisper singing the bridge — extreme close-up on his sincere face in flashlight glow",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

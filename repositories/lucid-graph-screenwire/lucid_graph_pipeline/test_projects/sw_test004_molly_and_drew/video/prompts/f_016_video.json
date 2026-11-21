@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_016",
+  "scene_id": "scene_01",
+  "sequence_index": 16,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: frosted windows scattering soft light, door with bell. Camera: slow_dolly_in. The White Room wedding shop glows with soft frosted light — Molly sorts jewelry boxes at the front desk, humming, then greets entering customers with genuine warmth. Molly sorts_jewelry_boxes_humming_looks_up_greets_customers, expression showing warm_contentment (0.6), eyes at_entering_customers Speaking: \"Hi ladies. Welcome to The White Room! Feel free to look around and let me know if I can help you with anything.\" (bright, genuine) Held breath. AUDIO: Speaking: \"Hi ladies. Welcome to The White Room! Feel free to look around and let me know if I can help you with anything.\" (bright, genuine)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Hi ladies. Welcome to The White Room! Feel free to look around and let me know if I can help you with anything.",
+  "action_summary": "The White Room wedding shop glows with soft frosted light — Molly sorts jewelry boxes at the front desk, humming, then greets entering customers with genuine warmth",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_dolly_in"
+}

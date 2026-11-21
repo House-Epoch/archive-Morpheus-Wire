@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-shot_packet.v1.schema.json",
+  "title": "media.shot_packet/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.shot_packet/1"
+    },
+    "packetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "packetDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputWorkspaceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "shotId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "medium": {
+      "type": "string",
+      "enum": [
+        "film_cut",
+        "trailer",
+        "comic_book",
+        "storyboard",
+        "music_video"
+      ]
+    },
+    "presentationPlanRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "storyboard_guided",
+        "previs_video_guided",
+        "reference_guided"
+      ]
+    },
+    "tpSpan": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        }
+      ],
+      "items": false
+    },
+    "duration_seconds": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "timeAnchorMode": {
+      "type": "string",
+      "enum": [
+        "opus_context",
+        "audio_first_tts",
+        "supplied_audio"
+      ]
+    },
+    "audio_anchor_asset_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "orderedSlots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slotOrdinal": {
+            "type": "string",
+            "pattern": "^Image[1-9][0-9]*$"
+          },
+          "groupOrder": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "location_reference",
+              "character_sheet",
+              "identity",
+              "prop_identity",
+              "state_reference",
+              "previous_output",
+              "blocking_still",
+              "previs_video",
+              "style_sheet"
+            ]
+          },
+          "assetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cleanOriginalSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "derivativeSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "staplingPolicy": {
+            "type": "string",
+            "enum": [
+              "top_right_label",
+              "center_yellow_style_exclusion",
+              "previs_banner",
+              "continuity_banner",
+              "clean"
+            ]
+          }
+        },
+        "required": [
+          "slotOrdinal",
+          "groupOrder",
+          "role",
+          "assetId",
+          "cleanOriginalSha256",
+          "derivativeSha256",
+          "staplingPolicy"
+        ]
+      }
+    },
+    "compiledPromptText": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "inclusions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dependencyDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "outputWorkspaceId",
+    "shotId",
+    "medium",
+    "presentationPlanRevision",
+    "method",
+    "tpSpan",
+    "duration_seconds",
+    "timeAnchorMode",
+    "orderedSlots",
+    "compiledPromptText",
+    "dependencyDigest"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_044",
+  "prompt": "同一场景，保持环境光线一致。，Small traditional establishment. Low wooden counter, serene atmosphere. Live fish tank built into wall, scales catching ambient light. Cushioned stools. Polished wood surfaces.。Serene, intimate, polished. The quiet temple of culinary craft — a kindred spirit to Petey's shop.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在plunges_hand_into_tank_grabs_fish_bites_with_sharp_teeth_sits_with_guileless_satisfaction，表情instinctive_satisfaction。Petey身穿button-down shirt，vest，trousers，cardigan正在watches_lyra_grab_fish_in_disbelief，表情shock。前景：Lyra's hand in tank，fish。中景：frozen diners。远景：restaurant interior。restaurant_ambient的柔和的warm_amber光环境光均匀照射，frozen_moment_lighting。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Dynamic action, motion energy. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_044_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_037",
+  "scene_id": "scene_03",
+  "sequence_index": 37,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: lantern-lit walkway. Camera: drift. Lyra traces the glaze of handmade pottery — 'frozen water, but warm' — her fingertips hovering over produce pyramids while Petey watches his familiar city become new through her wondering eyes. Lyra traces_pottery_glaze_hovers_over_produce, expression showing sensory_wonder (0.7). Petey watches_lyra_see_his_city_anew, expression showing fascinated_discovery (0.6), walking Speaking: \"It's like frozen water. But warm.\" (murmuring wonder) Building tension. AUDIO: Speaking: \"It's like frozen water. But warm.\" (murmuring wonder)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "It's like frozen water. But warm.",
+  "action_summary": "Lyra traces the glaze of handmade pottery — 'frozen water, but warm' — her fingertips hovering over produce pyramids while Petey watches his familiar city become new through her wondering eyes",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "drift"
+}

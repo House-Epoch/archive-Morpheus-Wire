@@ -1,0 +1,52 @@
+{
+  "calls": 4586,
+  "errors": 0,
+  "wall_s": 41.769,
+  "summary": {
+    "cast": {
+      "slices": 245,
+      "flagged": 164,
+      "items": 399,
+      "distinct": 315,
+      "caps_hit": 109,
+      "pick_fail": 0,
+      "flag_acc_keyed": 0.65
+    },
+    "prop": {
+      "slices": 245,
+      "flagged": 132,
+      "items": 308,
+      "distinct": 268,
+      "caps_hit": 92,
+      "pick_fail": 0,
+      "flag_acc_keyed": 0.57
+    },
+    "location": {
+      "slices": 245,
+      "flagged": 30,
+      "items": 63,
+      "distinct": 57,
+      "caps_hit": 16,
+      "pick_fail": 0,
+      "flag_acc_keyed": 0.75
+    },
+    "dialogue": {
+      "slices": 245,
+      "flagged": 7,
+      "items": 7,
+      "distinct": 7,
+      "caps_hit": 0,
+      "pick_fail": 0,
+      "flag_acc_keyed": 0.45
+    },
+    "action": {
+      "slices": 245,
+      "flagged": 107,
+      "items": 106,
+      "distinct": 105,
+      "caps_hit": 10,
+      "pick_fail": 0,
+      "flag_acc_keyed": 0.81
+    }
+  }
+}

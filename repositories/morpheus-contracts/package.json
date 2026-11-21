@@ -1,0 +1,26 @@
+{
+  "name": "@morpheus/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Single source of truth for all Morpheus Wire v2 versioned wire contracts, JSON Schema 2020-12 definitions, dual worker_input/stored schema generator, RFC 8785 JCS digest, Higgsfield ModelRegistry, BYO connection projection, and Tier 1/2 validation.",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "main": "./src/index.mjs",
+  "types": "./generated/types.d.ts",
+  "exports": {
+    ".": {
+      "types": "./generated/types.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./catalog": "./generated/catalog.json",
+    "./types": "./generated/types.d.ts",
+    "./schemas/*": "./generated/schemas/*.json"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "pretest": "node scripts/generate.mjs",
+    "test": "node --test --test-concurrency=4 \"tests/**/*.test.mjs\""
+  }
+}

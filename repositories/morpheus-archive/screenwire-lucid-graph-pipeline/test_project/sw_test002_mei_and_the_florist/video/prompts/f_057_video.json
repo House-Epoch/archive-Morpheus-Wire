@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_057",
+  "scene_id": "scene_03",
+  "sequence_index": 57,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_swinging_in_wake. dust_plumes_from_running drifting in the air Background: lanterns swinging, vendor looking up. Camera: tracking_parallel. Mei running_hair_flying_kimono_catching_wind, expression showing ecstatic_free, running The moment everything changes. AUDIO: lanterns_swinging_in_wake",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_parallel"
+}

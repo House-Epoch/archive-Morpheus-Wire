@@ -1,0 +1,12 @@
+{
+  "prediction_id": "dqnb0fgtadrmw0cxc32byk4fnr",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. The White Room (EXT / Parking Lot): Bridal shop exterior and parking lot. Glass door, bright sunlight. Side door for staff. Parking spaces with a gleaming black Dodge Charger.. Full sun, heat shimmer on asphalt, chrome reflections. Mood: energetic, lyrical, romantic, joyful. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.632626"
+}

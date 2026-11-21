@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_004",
+  "scene_id": "scene_01",
+  "sequence_index": 4,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, faint_curtain_sway Background: fading golden sky. Camera: subtle_drift. Mei fingers mirror Lin's pruning gesture on railing, expression showing tender, unconscious love — wet eyes, micro-smile, sitting Building tension. AUDIO: faint_curtain_sway",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_004_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

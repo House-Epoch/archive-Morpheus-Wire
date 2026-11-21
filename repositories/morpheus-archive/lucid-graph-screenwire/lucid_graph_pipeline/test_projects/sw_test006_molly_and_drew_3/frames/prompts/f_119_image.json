@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_119",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。正午阳光，Bright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.。Soft white light, gentle music, fabric rustling, bell chimes。Molly位于画面中央正在carries_wedding_dress_navigating_shop，表情professional_warmth，目光朝向path_ahead。前景：Molly with dress。中景：Bride-to-be in mirror, friends tearing up。customers_emotional_moment。soft_overhead_shop_lighting的柔和的warm_white光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_work_ref.png",
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_119_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

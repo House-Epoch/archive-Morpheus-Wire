@@ -1,0 +1,66 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T04:42:32.513Z",
+  "commit": "80d444a",
+  "branch": "main",
+  "origin": "user",
+  "label": "USER · LAYA prompting comparison",
+  "question": "User run: \"LAYA prompting comparison\" built from data/theres_something_about_julie.txt in the app (no test question recorded).",
+  "change": "None recorded: user-initiated project, not a controlled test.",
+  "input": {
+    "name": "data/theres_something_about_julie.txt",
+    "chars": 24486,
+    "tokens": 6122
+  },
+  "stages_requested": [
+    "pregraph"
+  ],
+  "project": "20261018_044124_laya-prompting-comparison",
+  "live_calls": {
+    "boundless_calls": 1225,
+    "boundless_errors": 0
+  },
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 68393,
+      "node_counts": {
+        "L4.characters": 1,
+        "L4.props": 1,
+        "L4.locations": 1,
+        "L6.movement": 1,
+        "L6.dialogue": 1
+      },
+      "edge_count": 383,
+      "metrics": {
+        "timepoints": {
+          "value": 245,
+          "unit": "points"
+        },
+        "boundless_calls": {
+          "value": 1225,
+          "unit": "calls"
+        },
+        "boundless_errors": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "boundless_avg_latency_ms": {
+          "value": 166,
+          "unit": "ms",
+          "better": "lower"
+        }
+      }
+    },
+    "adjust": {
+      "status": "skipped",
+      "reason": "blocked by open question Q008 (LAYA entity naming)"
+    },
+    "use": {
+      "status": "skipped",
+      "reason": "not requested for this run"
+    }
+  },
+  "run_id": "run_20261018044232"
+}

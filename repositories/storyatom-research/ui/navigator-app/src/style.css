@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* Research-shell styles only. Graph Navigator and Source View ship their own CSS in /packages. */
+@theme {
+  --color-ink-950: #070b16;
+  --color-ink-900: #0b1020;
+  --color-ink-850: #0f1529;
+  --color-ink-800: #151c33;
+  --color-ink-700: #1f2944;
+  --color-ink-500: #4a5578;
+  --color-ink-300: #94a0c0;
+  --color-ink-100: #e4e8f4;
+  --color-focus: #5cc8ff;
+  --color-solo: #ffb547;
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+html, body { background: var(--color-ink-950); color: var(--color-ink-100); font-family: var(--font-sans); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--color-ink-700); border-radius: 8px; }

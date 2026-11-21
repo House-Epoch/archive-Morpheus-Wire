@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/contract-validation-perceivable.v1.schema.json",
+  "title": "contract.validation.perceivable/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "contract.validation.perceivable/1"
+    },
+    "validationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidenceScope": {
+      "type": "string",
+      "enum": [
+        "fixture",
+        "local_render",
+        "provider_sample",
+        "human_review"
+      ]
+    },
+    "inputFingerprintSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "outputSha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "flagged",
+        "not_run",
+        "inconclusive"
+      ]
+    },
+    "dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "type": "string",
+            "enum": [
+              "comprehension_speech_rate_plausibility",
+              "spatial_static_geometry",
+              "spatial_seek_invariance",
+              "spatial_rendered_visibility_12fps_jump",
+              "zero_dead_frames_motion",
+              "stapled_label_scaled_legibility",
+              "whisper_dialogue_alignment_s14",
+              "muted_mv_master_sync",
+              "svg_comic_lettering_fit",
+              "comic_graphical_normalization_contrast",
+              "nine_dim_media_review",
+              "ui_rendered_zero_ghost_copy_a11y"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_run",
+              "unsupported",
+              "inconclusive"
+            ]
+          },
+          "measuredValue": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "result"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "validationId",
+    "evidenceScope",
+    "inputFingerprintSha256",
+    "outputSha256",
+    "status",
+    "dimensions"
+  ]
+}

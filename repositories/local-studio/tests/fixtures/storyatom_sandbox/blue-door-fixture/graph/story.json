@@ -1,0 +1,61 @@
+{
+  "logline": "Cartographer Lila Chen and Officer Marco Ruiz follow a secret-pointing compass to a hidden blue door beneath the Marrow Bay pier.",
+  "time_span": "Thursday dusk, contemporary Marrow Bay",
+  "narratives": [
+    {
+      "id": "nar_1",
+      "title": "Compass and Vanishings",
+      "synopsis": "Marco brings news of vanished fishermen while Lila's compass spins.",
+      "edges": {
+        "cast": ["cast_1", "cast_2"],
+        "props": ["prop_1"],
+        "locations": ["loc_1"],
+        "factions": ["fac_1"]
+      }
+    },
+    {
+      "id": "nar_2",
+      "title": "The Blue Door",
+      "synopsis": "The pair follows the compass through fog to the half-submerged blue door.",
+      "edges": {
+        "cast": ["cast_1", "cast_2"],
+        "props": ["prop_1"],
+        "locations": ["loc_1"],
+        "factions": []
+      }
+    }
+  ],
+  "dialogue": [
+    {
+      "excerpt": {"in": [5, 0], "out": [5, 0]},
+      "cast_id": "cast_2",
+      "narrative_ids": ["nar_1"],
+      "note": "Links compass anomaly to pier lights failure"
+    },
+    {
+      "excerpt": {"in": [8, 0], "out": [8, 0]},
+      "cast_id": "cast_1",
+      "narrative_ids": ["nar_2"],
+      "note": "Compass directs toward the door"
+    },
+    {
+      "excerpt": {"in": [9, 0], "out": [9, 0]},
+      "cast_id": "cast_2",
+      "narrative_ids": ["nar_2"],
+      "note": "Commitment to map and rescue"
+    }
+  ],
+  "key_events": [
+    {
+      "id": "evt_1",
+      "summary": "Marco reports three vanished fishermen; the compass spun as the pier lights failed",
+      "source_excerpt": {"in": [4, 0], "out": [5, 0]}
+    },
+    {
+      "id": "evt_2",
+      "summary": "Lila and Marco reach the half-submerged blue door beneath the pier",
+      "source_excerpt": {"in": [7, 0], "out": [9, 0]}
+    }
+  ],
+  "assumptions": ["vanished fishermen entered via pier anomaly"]
+}

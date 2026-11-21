@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_122",
+  "scene_id": "scene_03",
+  "sequence_index": 122,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dress_swaying_in_hand Camera: tracking. Molly winks warmly then turns away — smile fading to reveal sadness in her mouth, heaviness in her step. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center winks_then_smile_fades_sadness_beneath, expression showing hidden_sadness (0.7), walking, looking at racks_ahead Blocking: Molly start: frame center, facing away, walking, looking at racks_ahead. Molly end: frame center, facing profile_right, walking, looking at path_ahead. Release, exhale. AUDIO: dress_swaying_in_hand",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_122_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly winks warmly then turns away — smile fading to reveal sadness in her mouth, heaviness in her step",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "tracking"
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opstead:execution-policy:v1",
+  "type": "object",
+  "required": [
+    "policyRef",
+    "revision",
+    "sandboxPolicy",
+    "confinement"
+  ],
+  "properties": {
+    "policyRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sandboxPolicy": {
+      "enum": [
+        "read-only",
+        "workspace-write",
+        "danger-full-access"
+      ]
+    },
+    "confinement": {
+      "enum": [
+        "os-sandbox",
+        "folder-only",
+        "none"
+      ]
+    },
+    "availableTools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "toolBindings": {
+      "type": "object"
+    },
+    "readRoots": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "writeRoots": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "network": {
+      "enum": [
+        "allow",
+        "deny"
+      ]
+    },
+    "processLimits": {
+      "type": "object",
+      "properties": {
+        "maxDurationSeconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_007_drew_house_living",
+  "name": "Drew's House (Living Room)",
+  "description": "Casual family living room. Couch with throw pillows, TV flickering unwatched, half-eaten chips on coffee table. Warm lived-in mess.",
+  "atmosphere": "Warm, casual, lived-in — TV glow, scattered snacks",
+  "narrativePurpose": "Family celebration hub — joy before the storm",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "evening"
+  ],
+  "moodPerScene": {
+    "scene_02": "joyful, chaotic celebration"
+  }
+}

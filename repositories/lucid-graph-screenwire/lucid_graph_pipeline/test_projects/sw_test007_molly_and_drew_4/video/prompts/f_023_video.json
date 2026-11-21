@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_01",
+  "sequence_index": 23,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Glass machine face glowing. Camera: push_into_detail. Tight on Drew's hands counting quarters by feel and sliding them one by one into the coin slot, each clink crisp. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center feeding_quarters, leaning, looking at prop_002_fanny_pack Blocking: Drew start: frame center, leaning, looking at prop_002_fanny_pack. Drew end: frame center, facing toward_camera, standing, looking at prop_001_plastic_ring. AUDIO: Coins clink",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_023_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tight on Drew's hands counting quarters by feel and sliding them one by one into the coin slot, each clink crisp",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

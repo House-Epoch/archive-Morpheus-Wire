@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_015",
+  "scene_id": "scene_01",
+  "sequence_index": 15,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: ceiling projector with novella playing. Camera: subtle_drift. Lyra pleads with cracking voice, screen goes dark — she flops back on cushion, ears drooping, tail thumping angry rhythm as the novella plays mockingly above her. Lyra pleads_cracking_voice_flops_back_tail_thumps_angrily, expression showing cracking_desperation (0.9), lying, eyes at_dark_screen_then_ceiling. Commander Lyron commands_stay_then_softens_littleling, expression showing firm_then_softening (0.6) Speaking: \"Wait, so there's a team going? Do you think I could volunteer?\" (desperate eagerness) The moment everything changes. AUDIO: Speaking: \"Wait, so there's a team going? Do you think I could volunteer?\" (desperate eagerness)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Wait, so there's a team going? Do you think I could volunteer?",
+  "action_summary": "Lyra pleads with cracking voice, screen goes dark — she flops back on cushion, ears drooping, tail thumping angry rhythm as the novella plays mockingly above her",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

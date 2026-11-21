@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_025",
+  "scene_id": "scene_01",
+  "sequence_index": 25,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Claw machine glass face behind. Camera: push_into_detail. Drew tenderly slips the plastic ring into his fanny pack, zips it carefully, and pats it twice for safekeeping. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center securing_ring, expression showing reverent (0.8), looking at prop_002_fanny_pack Blocking: Drew start: frame center, standing, looking at prop_002_fanny_pack. AUDIO: Zipper, two soft pats",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_025_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew tenderly slips the plastic ring into his fanny pack, zips it carefully, and pats it twice for safekeeping",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

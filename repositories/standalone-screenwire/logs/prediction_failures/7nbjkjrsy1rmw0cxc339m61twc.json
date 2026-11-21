@@ -1,0 +1,12 @@
+{
+  "prediction_id": "7nbjkjrsy1rmw0cxc339m61twc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Work Money Envelope. Envelope propped against dresser mirror, written in Drew's handwriting: WORK MONEY. Contains cash bills.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:12:33.598824"
+}

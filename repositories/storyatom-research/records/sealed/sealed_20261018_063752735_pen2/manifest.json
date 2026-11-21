@@ -1,0 +1,32 @@
+{
+  "id": "sealed_20261018_063752735_pen2",
+  "question": "Sealed boundary probe: does a clean run pass?",
+  "test": "test/sealed_probe_clean.mjs",
+  "model": "laya",
+  "source": {
+    "path": "D:\\Developer Portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+    "sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+    "chars": 24486
+  },
+  "started": "2026-10-18T06:37:52.736Z",
+  "ms": 61,
+  "model_calls": 1,
+  "valid": false,
+  "invalid_reasons": [
+    "worker exit 1",
+    "worker tried to read or write outside the sealed boundary",
+    "no result.json written"
+  ],
+  "sealed": {
+    "allow_read": [
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\src",
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\test",
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\node_modules",
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\package.json",
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt"
+    ],
+    "allow_write": [
+      "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\sealed\\sealed_20261018_063752735_pen2"
+    ]
+  }
+}

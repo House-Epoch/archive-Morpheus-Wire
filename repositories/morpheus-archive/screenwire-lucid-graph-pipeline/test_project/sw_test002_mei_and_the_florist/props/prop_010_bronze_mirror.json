@@ -1,0 +1,12 @@
+{
+  "propId": "prop_010_bronze_mirror",
+  "name": "Bronze Mirror",
+  "description": "Bronze mirror on Mei's carved vanity, catching the amber glow. Mei's reflection watches her.",
+  "narrativeSignificance": "The mirror reflects who she is — the courtesan image. She turns away from it toward the terrace and Lin.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

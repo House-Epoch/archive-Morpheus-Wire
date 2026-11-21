@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_033",
+  "scene_id": "scene_02",
+  "sequence_index": 33,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, footsteps_slower_than_entering Background: corridor darkness beyond. Camera: static. Mei holds gaze as Min Zhu bows and exits, expression showing held composure, watching him leave, kneeling. Min Zhu walks to door slowly, pauses at threshold, speaks over shoulder without looking back, exits, expression showing grudging admiration, quiet dignity in defeat, walking Release, exhale. AUDIO: Speaking: \"She would have been worth twice the price.\". AUDIO: footsteps_slower_than_entering",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_033_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "static"
+}

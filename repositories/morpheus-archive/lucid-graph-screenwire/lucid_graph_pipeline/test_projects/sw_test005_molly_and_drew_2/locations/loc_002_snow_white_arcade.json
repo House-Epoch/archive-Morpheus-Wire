@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_002_snow_white_arcade",
+  "name": "Snow White Drive-In — Arcade",
+  "description": "The dim arcade section of the drive-in after closing. A single claw machine glows with blue and pink neon, washing over everything in soft colored light. Empty plastic capsules pile on the floor. The neon sign outside has powered off.",
+  "atmosphere": "Quiet desperation turned to triumph. Neon glow in the dark, the hum of the machine the only sound.",
+  "narrativePurpose": "Where Drew wins the ring — the inciting object of the entire story",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "Focused tension building to explosive joy"
+  },
+  "directions": {
+    "north": "Glass door to parking lot, neon sign dark above",
+    "south": "Back wall, other inactive arcade games",
+    "east": "Claw machine center, neon blue and pink glow",
+    "west": "Doorway to main diner area, dark",
+    "exterior": null
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "castId": "cast_006_serena",
+  "name": "Serena",
+  "physicalDescription": "Woman in her 40s-50s, average build, showing fatigue from long shifts. Brown hair with grey streaks. Lines of exhaustion around eyes.",
+  "personality": "Exhausted, caring, conflicted",
+  "role": "supporting",
+  "arcSummary": "Background caretaker -> the one who has to pick up the pieces",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "detail": "Mother"
+    },
+    {
+      "target": "cast_004_tyler",
+      "type": "kinship",
+      "detail": "Mother"
+    }
+  ],
+  "wardrobe": "Nurse scrubs wrinkled from a long shift. Hair initially wrapped in damp towel, later down.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 8,
+  "voiceNotes": "Tired voice, carries weight. Strained patience. Each word costs her something.",
+  "stateVariants": {
+    "home_towel": {
+      "stateTag": "home_towel",
+      "description": "Nurse scrubs wrinkled from long shift, hair wrapped in damp towel, frazzled expression",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_006_serena_home_towel_ref.png",
+      "triggerFrame": "f_030"
+    },
+    "driving": {
+      "stateTag": "driving",
+      "description": "Same nurse scrubs, towel removed, hair down loose, exhausted expression",
+      "derivedFrom": "home_towel",
+      "imagePath": "cast/composites/cast_006_serena_driving_ref.png",
+      "triggerFrame": "f_048"
+    }
+  }
+}

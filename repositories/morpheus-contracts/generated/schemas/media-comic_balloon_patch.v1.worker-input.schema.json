@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-comic_balloon_patch.v1.schema.json#worker_input",
+  "title": "media.comic_balloon_patch/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.comic_balloon_patch/1"
+    },
+    "patch_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputWorkspaceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "page_shot_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "patch_mode": {
+      "type": "string",
+      "enum": [
+        "native_preserved",
+        "graphical_override",
+        "text_edit",
+        "new_balloon"
+      ]
+    },
+    "balloon_bbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "px",
+            "normalized"
+          ]
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "infill_mode": {
+      "type": "string",
+      "enum": [
+        "clean_infill",
+        "solid_white",
+        "sampled_background",
+        "patch_mask",
+        "none"
+      ]
+    },
+    "normalized_text": {
+      "type": "string"
+    },
+    "font_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size_px": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "weight": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "italic"
+          ]
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1
+        },
+        "letter_spacing": {
+          "type": "number"
+        },
+        "line_height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "family",
+        "size_px",
+        "color"
+      ]
+    },
+    "contrast_ok": {
+      "type": "boolean"
+    },
+    "balloon_type": {
+      "type": "string",
+      "enum": [
+        "speech",
+        "thought",
+        "caption",
+        "sfx"
+      ]
+    },
+    "reading_order": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "speaker_entity_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+    }
+  },
+  "required": [
+    "contract",
+    "patch_id",
+    "projectId",
+    "outputWorkspaceId",
+    "page_shot_id",
+    "balloon_bbox",
+    "infill_mode",
+    "normalized_text",
+    "font_spec",
+    "contrast_ok"
+  ]
+}

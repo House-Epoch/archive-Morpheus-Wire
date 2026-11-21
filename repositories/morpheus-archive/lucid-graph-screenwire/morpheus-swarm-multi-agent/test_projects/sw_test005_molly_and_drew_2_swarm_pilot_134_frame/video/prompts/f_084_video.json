@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_084",
+  "scene_id": "scene_03",
+  "sequence_index": 24,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White Room entrance behind Molly, Charger behind Drew, blazing sky. Camera: static. Molly emerges from the shop with backpack and wedding dress -- sees Drew leaning against the Charger and her face breaks into pure sunshine as they call out to each other. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) positioned at frame right sees_molly_calls_out_hi_angel, expression showing joyful_swagger (0.9), leaning, looking at Molly. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) positioned at frame left steps_out_sees_drew_face_lights_up, expression showing pure_joy_sunshine (0.9), walking, looking at Drew Blocking: Drew start: frame right, facing profile_left, leaning, looking at Molly. Molly start: frame left, facing profile_right, walking, looking at Drew. Drew end: frame center, facing toward_camera, standing, looking at Molly. Molly end: frame right, facing profile_left, standing, looking at Drew. Building tension. AUDIO: Speaking: \"Hi baby! Hi angel!\". Voice delivery: beaming, waving, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, far distance. Ambient audio: Parking lot ambient, engine ticking",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_084_gen.png",
+  "dialogue_line": "Hi baby! Hi angel!",
+  "voice_delivery": "beaming, waving, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, far distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly emerges from the shop with backpack and wedding dress -- sees Drew leaning against the Charger and her face breaks into pure sunshine as they call out to each other",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

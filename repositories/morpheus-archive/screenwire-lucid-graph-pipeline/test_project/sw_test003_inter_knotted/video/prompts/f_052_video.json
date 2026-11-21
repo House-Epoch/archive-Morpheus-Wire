@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_03",
+  "sequence_index": 52,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting quiet_night_sounds Background: warm glow of his shop in distance. Camera: slow_tracking_then_static. Petey walks back through shuttered streets with fierce determination building — reflecting on her story, the mockery, the barren room — until his shop appears and he unlocks the door with purpose. Petey walks_back_mind_racing_cardigan_tight_determination_settling, expression showing fierce_determination (0.9), walking Building tension. AUDIO: quiet_night_sounds",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey walks back through shuttered streets with fierce determination building — reflecting on her story, the mockery, the barren room — until his shop appears and he unlocks the door with purpose",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_tracking_then_static"
+}

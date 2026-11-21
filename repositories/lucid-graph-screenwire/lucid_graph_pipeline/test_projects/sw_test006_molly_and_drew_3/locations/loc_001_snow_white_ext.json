@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_001_snow_white_ext",
+  "name": "Snow White Drive-In (EXT)",
+  "description": "Bustling drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families with milkshakes and fries. Asphalt parking lot baking in the sun.",
+  "atmosphere": "Warm sunlight, cheerful bustle, sizzle and clatter from within",
+  "narrativePurpose": "Drew's work world â€” establishes his energy and joy",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "lively, warm, bustling"
+  },
+  "directions": {
+    "north": "Parking lot, cars lined up",
+    "south": "Road and passing traffic",
+    "east": "Kitchen entrance and counter window",
+    "west": "Neon sign tower, picnic area",
+    "exterior": null
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_040",
+  "scene_id": "scene_02",
+  "sequence_index": 40,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: tracking_follow. Mei rising_crossing_behind_with_teapot, expression showing calculated_seduction. Min Zhu, expression showing anticipating, sitting Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_follow"
+}

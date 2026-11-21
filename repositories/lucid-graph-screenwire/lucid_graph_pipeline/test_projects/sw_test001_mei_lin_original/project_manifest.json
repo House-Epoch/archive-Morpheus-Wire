@@ -1,0 +1,597 @@
+{
+  "projectId": "sw_lg_001_mei_and_the_florist",
+  "projectName": "Mei and the Florist",
+  "version": 15,
+  "status": "phase_5_complete",
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-03T00:00:00Z"
+    },
+    "phase_1": {
+      "status": "complete",
+      "completedAt": "2026-04-03T00:00:00Z"
+    },
+    "phase_2": {
+      "status": "complete",
+      "completedAt": "2026-04-03T00:00:00Z"
+    },
+    "phase_3": {
+      "status": "complete",
+      "completedAt": "2026-04-03T00:00:00Z"
+    },
+    "phase_4": {
+      "status": "complete",
+      "completedAt": "2026-04-03T20:45:00Z"
+    },
+    "phase_5": {
+      "status": "complete",
+      "completedAt": "2026-04-04T04:14:51.225331+00:00"
+    },
+    "phase_6": {
+      "status": "ready"
+    }
+  },
+  "cast": [
+    {
+      "castId": "cast_001_mei",
+      "compositePath": "cast/composites/cast_001_mei_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_002_min_zhu",
+      "compositePath": "cast/composites/cast_002_min_zhu_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_003_lin",
+      "compositePath": "cast/composites/cast_003_lin_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_004_servant_girl",
+      "compositePath": "cast/composites/cast_004_servant_girl_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_002_lin",
+      "compositePath": "cast/composites/cast_002_lin_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_003_min_zhu",
+      "compositePath": "cast/composites/cast_003_min_zhu_ref.png",
+      "compositeStatus": "generated"
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_001_mei_terrace",
+      "primaryImagePath": "locations/primary/loc_001_mei_terrace.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_002_mei_chamber",
+      "primaryImagePath": "locations/primary/loc_002_mei_chamber.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_003_lin_flower_shop",
+      "primaryImagePath": "locations/primary/loc_003_lin_flower_shop.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_004_dirt_road",
+      "primaryImagePath": "locations/primary/loc_004_dirt_road.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_001_lu_xian",
+      "primaryImagePath": "locations/primary/loc_001_lu_xian.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_002_terrace",
+      "primaryImagePath": "locations/primary/loc_002_terrace.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_003_chamber",
+      "primaryImagePath": "locations/primary/loc_003_chamber.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_004_flower_shop",
+      "primaryImagePath": "locations/primary/loc_004_flower_shop.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_005_dirt_road",
+      "primaryImagePath": "locations/primary/loc_005_dirt_road.png",
+      "imageStatus": "generated"
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_001_letter",
+      "imagePath": "props/generated/prop_001_letter.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_002_coin_pouch",
+      "imagePath": "props/generated/prop_002_coin_pouch.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_003_go_board",
+      "imagePath": "props/generated/prop_003_go_board.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_004_blue_ribbon",
+      "imagePath": "props/generated/prop_004_blue_ribbon.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_005_jade_comb",
+      "imagePath": "props/generated/prop_005_jade_comb.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_006_tea_service",
+      "imagePath": "props/generated/prop_006_tea_service.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_007_silk_slippers",
+      "imagePath": "props/generated/prop_007_silk_slippers.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_008_lantern_lin",
+      "imagePath": "props/generated/prop_008_lantern_lin.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_001_coin_pouch",
+      "imagePath": "props/generated/prop_001_coin_pouch.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_002_letter",
+      "imagePath": "props/generated/prop_002_letter.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_007_lantern_lin",
+      "imagePath": "props/generated/prop_007_lantern_lin.png",
+      "imageStatus": "generated"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "f_030",
+      "generatedImagePath": "frames/composed/f_030_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/030_f_030.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_031",
+      "generatedImagePath": "frames/composed/f_031_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/031_f_031.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_028",
+      "generatedImagePath": "frames/composed/f_028_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/028_f_028.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_035",
+      "generatedImagePath": "frames/composed/f_035_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/035_f_035.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_027",
+      "generatedImagePath": "frames/composed/f_027_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/027_f_027.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_032",
+      "generatedImagePath": "frames/composed/f_032_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/032_f_032.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_029",
+      "generatedImagePath": "frames/composed/f_029_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/029_f_029.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_036",
+      "generatedImagePath": "frames/composed/f_036_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/036_f_036.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_034",
+      "generatedImagePath": "frames/composed/f_034_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/034_f_034.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_033",
+      "generatedImagePath": "frames/composed/f_033_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/033_f_033.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_040",
+      "generatedImagePath": "frames/composed/f_040_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/040_f_040.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_043",
+      "generatedImagePath": "frames/composed/f_043_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/043_f_043.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_045",
+      "generatedImagePath": "frames/composed/f_045_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/045_f_045.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_037",
+      "generatedImagePath": "frames/composed/f_037_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/037_f_037.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_039",
+      "generatedImagePath": "frames/composed/f_039_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/039_f_039.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_046",
+      "generatedImagePath": "frames/composed/f_046_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/046_f_046.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_041",
+      "generatedImagePath": "frames/composed/f_041_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/041_f_041.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_044",
+      "generatedImagePath": "frames/composed/f_044_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/044_f_044.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_042",
+      "generatedImagePath": "frames/composed/f_042_gen.png",
+      "compositionVersion": 2,
+      "status": "video_complete",
+      "videoPath": "video/clips/042_f_042.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_038",
+      "generatedImagePath": "frames/composed/f_038_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/038_f_038.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_049",
+      "generatedImagePath": "frames/composed/f_049_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/049_f_049.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_047",
+      "generatedImagePath": "frames/composed/f_047_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/047_f_047.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_050",
+      "generatedImagePath": "frames/composed/f_050_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/050_f_050.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_051",
+      "generatedImagePath": "frames/composed/f_051_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/051_f_051.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_048",
+      "generatedImagePath": "frames/composed/f_048_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/048_f_048.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_052",
+      "generatedImagePath": "frames/composed/f_052_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/052_f_052.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_053",
+      "generatedImagePath": "frames/composed/f_053_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/053_f_053.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_002",
+      "generatedImagePath": "frames/composed/f_002_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/002_f_002.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_001",
+      "generatedImagePath": "frames/composed/f_001_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/001_f_001.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_003",
+      "generatedImagePath": "frames/composed/f_003_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/003_f_003.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_004",
+      "generatedImagePath": "frames/composed/f_004_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/004_f_004.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_005",
+      "generatedImagePath": "frames/composed/f_005_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/005_f_005.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_006",
+      "generatedImagePath": "frames/composed/f_006_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/006_f_006.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_007",
+      "generatedImagePath": "frames/composed/f_007_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/007_f_007.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_008",
+      "generatedImagePath": "frames/composed/f_008_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/008_f_008.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_009",
+      "generatedImagePath": "frames/composed/f_009_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/009_f_009.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_010",
+      "generatedImagePath": "frames/composed/f_010_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/010_f_010.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_011",
+      "generatedImagePath": "frames/composed/f_011_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/011_f_011.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_012",
+      "generatedImagePath": "frames/composed/f_012_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/012_f_012.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_013",
+      "generatedImagePath": "frames/composed/f_013_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/013_f_013.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_014",
+      "generatedImagePath": "frames/composed/f_014_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/014_f_014.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_015",
+      "generatedImagePath": "frames/composed/f_015_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/015_f_015.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_016",
+      "generatedImagePath": "frames/composed/f_016_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/016_f_016.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_017",
+      "generatedImagePath": "frames/composed/f_017_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/017_f_017.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_018",
+      "generatedImagePath": "frames/composed/f_018_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/018_f_018.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_019",
+      "generatedImagePath": "frames/composed/f_019_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/019_f_019.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_020",
+      "generatedImagePath": "frames/composed/f_020_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/020_f_020.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_021",
+      "generatedImagePath": "frames/composed/f_021_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/021_f_021.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_022",
+      "generatedImagePath": "frames/composed/f_022_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/022_f_022.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_023",
+      "generatedImagePath": "frames/composed/f_023_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/023_f_023.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_024",
+      "generatedImagePath": "frames/composed/f_024_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/024_f_024.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_025",
+      "generatedImagePath": "frames/composed/f_025_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/025_f_025.mp4",
+      "videoDuration": 5
+    },
+    {
+      "frameId": "f_026",
+      "generatedImagePath": "frames/composed/f_026_gen.png",
+      "compositionVersion": 1,
+      "status": "video_complete",
+      "videoPath": "video/clips/026_f_026.mp4",
+      "videoDuration": 5
+    }
+  ]
+}

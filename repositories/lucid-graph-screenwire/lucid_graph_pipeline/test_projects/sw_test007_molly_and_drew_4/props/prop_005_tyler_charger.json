@@ -1,0 +1,13 @@
+{
+  "propId": "prop_005_tyler_charger",
+  "name": "Tyler's Dodge Charger",
+  "description": "Tyler's prized black Dodge Charger. Chrome wheels, spotless paint, pine air freshener. Fitted cover. Key left in ignition.",
+  "narrativeSignificance": "The getaway vehicle. Escalation from bike to car, from dreaming to doing.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_005_tyler",
+    "cast_001_drew"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_035",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在presses forehead to table, breathes, lifts head, eyes find Lin's lantern through terrace doors，表情raw relief, forehead on wood, then lifting — hope finding the lantern。前景：Mei's forehead on table edge。中景：terrace doors open, curtains moving。远景：Lin's lantern glowing below in the dark。silk_curtains_undulating_in_night_air。lamps_inside_plus_night_through_terrace的摇曳的warm_amber_to_night_blue光环境光均匀照射，split_warm_and_cool。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Fujifilm Eterna 500T. Character portrait, emotional lighting. 织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_003_chamber.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_035_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

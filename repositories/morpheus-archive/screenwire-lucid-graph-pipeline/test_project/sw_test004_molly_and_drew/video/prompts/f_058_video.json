@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_058",
+  "scene_id": "scene_03",
+  "sequence_index": 58,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, music_fading_as_drew_rides_away Background: driveway stretching to street, bright sky. Camera: static_to_tracking. Tyler asks where Drew is going — Drew declares he is getting his girl back, Tyler encourages him, Drew kicks off on his bike with a farewell. Drew declares_getting_girl_back_kicks_off_on_bike, expression showing fierce_determination (0.9), sitting, eyes at_tyler_then_forward. Tyler asks_where_drew_going_grins_encourages_shakes_head_smirks_returns_to_polishing, expression showing encouraging_warmth (0.75), eyes at_drew Speaking: \"Where are you going?\" (looking up from waxing the hood, squinting in bright sun) Building tension. AUDIO: Speaking: \"Where are you going?\" (looking up from waxing the hood, squinting in bright sun). music_fading_as_drew_rides_away",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Where are you going?",
+  "action_summary": "Tyler asks where Drew is going — Drew declares he is getting his girl back, Tyler encourages him, Drew kicks off on his bike with a farewell",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static_to_tracking"
+}

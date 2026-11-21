@@ -1,0 +1,20 @@
+{
+  "locationId": "loc_004_flower_shop",
+  "name": "Lin's Flower Shop",
+  "description": "A warm, intimate flower shop. Scarred wooden worktable at center. Clay pots of orchids on shelves, hanging baskets of dried lavender, bundles of pruning shears and twine. Peonies by the front door. Brass-frame lantern with glass panes. Rough wood door with iron ring handle.",
+  "atmosphere": "Damp earth, cut stems, faint sweetness of sleeping flowers. Warm lantern gold against soft shadow. The unconscious neatness of a man who loves his tools.",
+  "narrativePurpose": "Lin's world — the destination Mei runs toward; evidence of the man he is",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "distant, warm glow through windows",
+    "scene_03": "intimate, warm, quiet — then transformative at the doorway"
+  }
+}

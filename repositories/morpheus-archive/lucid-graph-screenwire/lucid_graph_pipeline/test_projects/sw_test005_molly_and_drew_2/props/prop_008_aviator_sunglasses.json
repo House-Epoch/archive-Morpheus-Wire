@@ -1,0 +1,12 @@
+{
+  "propId": "prop_008_aviator_sunglasses",
+  "name": "Aviator Sunglasses",
+  "description": "Mirrored aviator sunglasses that throw back twin reflections of the world.",
+  "narrativeSignificance": "Part of Drew's hero costume — transforms him into his movie-star alter ego.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

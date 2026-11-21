@@ -1,0 +1,14 @@
+{
+  "propId": "prop_003_drews_bike",
+  "name": "Drew's Bike",
+  "description": "Drew's bicycle with helmet. His transportation until he steals the car.",
+  "narrativeSignificance": "Freedom and independence within his current world. Replaced by the Charger when he exceeds his old boundaries.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

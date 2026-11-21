@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_076",
+  "scene_id": "scene_02",
+  "sequence_index": 76,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, suffocating_stillness Camera: push_in. Serena interrogates Drew — strained, then scoffing. Drew defensive then confused, insists they're getting married. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing nurse scrubs (wrinkled), hair down) positioned at frame center interrogates_scoffs_hands_flex_on_wheel, expression showing strained_disbelief_devastation (0.85), sitting, looking at Drew. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing Work outfit: sweatband, grease-streaked apron over work shirt, jeans, fanny pack on hip, sneakers) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Serena start: frame center, facing toward_drew, sitting, looking at Drew. Drew start: frame center, standing, looking into distance. Serena end: frame center, standing, looking into distance. Drew end: frame center, facing forward, sitting, looking at nothing. Release, exhale. AUDIO: Speaking: \"Drew... why? Why would you do this? We didn't do anything. We were just playing a game. A game? Well, that's not what Molly's Dad called it. What's everybody's problem? Molly and I are getting married.\". Voice delivery: quiet, voice strained, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance. Ambient audio: suffocating_stillness",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_076_gen.png",
+  "dialogue_line": "Drew... why? Why would you do this? We didn't do anything. We were just playing a game. A game? Well, that's not what Molly's Dad called it. What's everybody's problem? Molly and I are getting married.",
+  "voice_delivery": "quiet, voice strained, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance",
+  "voice_tempo": "slow, weighted",
+  "action_summary": "Serena interrogates Drew — strained, then scoffing. Drew defensive then confused, insists they're getting married",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "push_in"
+}

@@ -1,0 +1,29 @@
+{
+  "castId": "cast_006_tyler",
+  "name": "Tyler",
+  "physicalDescription": "Lean, athletic young man in his early 20s. Easy grin, relaxed posture. The kind of guy who treats his car like a cathedral.",
+  "personality": "Laid-back, supportive, loyal",
+  "role": "supporting",
+  "arcSummary": "Bystander → unwitting accomplice",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "brothers",
+      "detail": "Younger brother of Drew, calls him 'big brother'"
+    },
+    {
+      "target": "cast_005_serena",
+      "type": "mother_son",
+      "detail": "Son of Serena"
+    }
+  ],
+  "wardrobe": "Scene 2: shirtless on couch with Katie. Scene 3 driveway: shirtless, waxing car. Scene 3 kitchen: grease-stained mechanic's uniform.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Chill bro energy. Genuine warmth and support for Drew. His devastation over the stolen car is both comedic and heartbreaking.",
+  "stateVariants": {}
+}

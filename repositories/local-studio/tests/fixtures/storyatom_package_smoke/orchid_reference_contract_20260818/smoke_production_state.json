@@ -1,0 +1,22 @@
+{
+  "artifacts": {
+    "cast_mei": {
+      "image_artifact_id": "smoke_assets/cast_mei.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    },
+    "loc_alley": {
+      "image_artifact_id": "smoke_assets/loc_alley.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    },
+    "prop_carriage": {
+      "image_artifact_id": "smoke_assets/prop_carriage.supplied.txt",
+      "modified_by": "ui_upload",
+      "status": "complete",
+      "user_uploaded": true
+    }
+  }
+}

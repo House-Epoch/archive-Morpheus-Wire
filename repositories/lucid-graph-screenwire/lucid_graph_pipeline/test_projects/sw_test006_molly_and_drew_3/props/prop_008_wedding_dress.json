@@ -1,0 +1,12 @@
+{
+  "propId": "prop_008_wedding_dress",
+  "name": "Wedding Dress",
+  "description": "White wedding dress on padded hanger. Molly takes it from the shop for her escape to Vegas.",
+  "narrativeSignificance": "Symbol of the fairy tale made real â€” she's going to her own wedding",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_molly"
+  ]
+}

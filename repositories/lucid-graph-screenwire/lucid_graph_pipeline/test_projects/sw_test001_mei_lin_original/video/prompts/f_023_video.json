@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_02",
+  "sequence_index": 23,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stillness_of_held_breath Background: tea service at edge. Camera: subtle_drift. Mei touches stone, doesn't pick up \u00e2\u20ac\u201d eyes drift to tea service, expression showing jaw-tight anxiety \u00e2\u20ac\u201d seeing defeat approaching, kneeling. Min Zhu commands upper quadrants, watching Mei struggle, expression showing dominating satisfaction, sitting Building tension. AUDIO: stillness_of_held_breath",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_023_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

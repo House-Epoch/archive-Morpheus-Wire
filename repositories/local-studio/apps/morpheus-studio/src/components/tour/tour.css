@@ -1,0 +1,106 @@
+/* Guided tour: a spotlight cut out of a dimmed studio, ringed in the brand gradient, and a glass card. */
+.mw-tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.mw-tour-shield { position: absolute; inset: 0; pointer-events: auto; }
+
+.mw-tour-hole {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  /* The dim is the hole's own shadow, so the cut-out moves as one piece. */
+  box-shadow: 0 0 0 200vmax rgba(3, 6, 12, 0.74);
+  transition: top 0.5s cubic-bezier(0.16, 1, 0.3, 1), left 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.5s cubic-bezier(0.16, 1, 0.3, 1), height 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* A light ring that breathes, so the eye finds the spotlight. */
+.mw-tour-hole.has-target { border: 1.5px solid rgba(196, 180, 255, 0.85); animation: mw-tour-breathe 2.6s ease-in-out infinite; }
+@keyframes mw-tour-breathe {
+  0%, 100% { box-shadow: 0 0 0 200vmax rgba(3, 6, 12, 0.74), 0 0 0 0 rgba(160, 175, 255, 0.0), 0 0 22px rgba(160, 175, 255, 0.35); }
+  50% { box-shadow: 0 0 0 200vmax rgba(3, 6, 12, 0.74), 0 0 0 5px rgba(160, 175, 255, 0.12), 0 0 30px rgba(141, 240, 255, 0.4); }
+}
+
+.mw-tour-card {
+  position: fixed; width: min(360px, calc(100vw - 24px)); padding: 18px 18px 14px; pointer-events: auto;
+  border: 1px solid rgba(215, 234, 255, 0.12); border-radius: 16px;
+  background: rgba(12, 17, 27, 0.94); backdrop-filter: blur(18px) saturate(1.25);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.35);
+  color: #c3c9d6; opacity: 0; transform: translateY(6px) scale(0.985);
+  transition: opacity 0.28s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), top 0.45s cubic-bezier(0.16, 1, 0.3, 1), left 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.mw-tour.is-ready .mw-tour-card { opacity: 1; transform: none; }
+.mw-tour-card.is-welcome { width: min(440px, calc(100vw - 24px)); padding: 26px 26px 18px; text-align: center; }
+
+/* The arrow points at the spotlight from whichever side the card sits on. */
+.mw-tour-card::before {
+  content: ''; position: absolute; width: 12px; height: 12px; background: rgba(12, 17, 27, 0.94);
+  border: 1px solid rgba(215, 234, 255, 0.12); transform: rotate(45deg); display: none;
+}
+.mw-tour-card.is-bottom::before { display: block; top: -7px; left: clamp(18px, var(--arrow), calc(100% - 30px)); border-right: 0; border-bottom: 0; }
+.mw-tour-card.is-top::before { display: block; bottom: -7px; left: clamp(18px, var(--arrow), calc(100% - 30px)); border-left: 0; border-top: 0; }
+.mw-tour-card.is-right::before { display: block; left: -7px; top: clamp(18px, var(--arrow), calc(100% - 30px)); border-right: 0; border-top: 0; }
+.mw-tour-card.is-left::before { display: block; right: -7px; top: clamp(18px, var(--arrow), calc(100% - 30px)); border-left: 0; border-bottom: 0; }
+
+.mw-tour-mark { display: flex; justify-content: center; margin: -4px 0 10px; filter: drop-shadow(0 0 22px rgba(150, 165, 255, 0.35)); }
+.mw-tour-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mw-tour-count { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.06em; color: #b9a6ff; }
+.mw-tour-x { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: #7d869a; cursor: pointer; }
+.mw-tour-x:hover { background: rgba(215, 234, 255, 0.08); color: #f4f6fa; }
+.mw-tour-card h2 { margin: 0 0 6px; color: #f4f6fa; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; }
+.mw-tour-card.is-welcome h2 { font-size: 22px; margin-bottom: 8px; }
+.mw-tour-card p { margin: 0; font-size: 13.5px; line-height: 1.6; color: #c3c9d6; }
+
+.mw-tour-examples { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(185, 166, 255, 0.07); border: 1px solid rgba(185, 166, 255, 0.16); }
+.mw-tour-examples span { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: #b9a6ff; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.mw-tour-examples ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.mw-tour-examples li { color: #e6e9f2; font-size: 13px; line-height: 1.45; }
+
+.mw-tour-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.mw-tour-card.is-welcome .mw-tour-actions { justify-content: center; margin-top: 20px; }
+.mw-tour-skip { padding: 0; white-space: nowrap; border: 0; background: none; color: #7d869a; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.mw-tour-card.is-welcome .mw-tour-skip { margin-right: 10px; }
+.mw-tour-skip:hover { color: #c3c9d6; }
+.mw-tour-progress { flex: 1; height: 3px; margin: 0 6px 0 2px; border-radius: 3px; background: rgba(215, 234, 255, 0.1); overflow: hidden; }
+.mw-tour-progress i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #c4a6ff, #8df0ff); transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.mw-tour-back { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(215, 234, 255, 0.14); border-radius: 10px; background: transparent; color: #c3c9d6; cursor: pointer; }
+.mw-tour-back:disabled { opacity: 0.35; cursor: default; }
+.mw-tour-back:not(:disabled):hover { border-color: rgba(215, 234, 255, 0.3); color: #f4f6fa; }
+.mw-tour-next {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 0; border-radius: 10px;
+  background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); color: #0b0e14; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+  box-shadow: 0 8px 22px rgba(150, 165, 255, 0.28);
+}
+.mw-tour-card.is-welcome .mw-tour-next { height: 38px; padding: 0 18px; font-size: 14px; }
+.mw-tour-next:disabled { opacity: 0.6; cursor: default; }
+.mw-tour-next:focus-visible, .mw-tour-back:focus-visible, .mw-tour-skip:focus-visible { outline: 2px solid #b9a6ff; outline-offset: 2px; }
+
+/* Help: a small red ring with a question mark, bottom left on every screen. In a project it is part of
+   the chat composer, on its top-right corner at half size; the move between the two is animated from
+   HelpButton (it travels from where it was). */
+.mw-help {
+  position: fixed; left: 16px; bottom: 12px; z-index: 900; display: grid; place-items: center;
+  width: 30px; height: 30px; padding: 0; border: 1.5px solid #ff5a64; border-radius: 50%;
+  background: transparent; color: #ff5a64; cursor: pointer; transition: box-shadow 0.2s, background-color 0.2s;
+}
+.mw-help-mark { font-size: 15px; font-weight: 800; line-height: 1; transform: translateY(0.5px); }
+/* Phone width: the room composer spans nearly the full width at bottom left, so the help ring moves to the
+   right gutter beside it (not docked; the docked ring keeps its own corner). */
+@media (max-width: 520px) {
+  .mw-help:not(.is-docked) { left: auto; right: 4px; }
+}
+.mw-help:hover, .mw-help:focus-visible { outline: none; background-color: rgba(255, 90, 100, 0.08); box-shadow: 0 0 0 4px rgba(255, 90, 100, 0.12), 0 0 18px rgba(255, 90, 100, 0.35); }
+/* On the composer's top-right corner, straddling its edge; filled with the composer's colour so the
+   edge does not run through the ring. */
+.mw-help.is-docked { position: absolute; left: auto; bottom: auto; top: -8px; right: 14px; z-index: 2; width: 16px; height: 16px; border-width: 1.25px; background: var(--st-panel, #0b121c); }
+.mw-help.is-docked .mw-help-mark { font-size: 9px; }
+.mw-help.is-docked:hover, .mw-help.is-docked:focus-visible { background: #1a0f14; box-shadow: 0 0 0 3px rgba(255, 90, 100, 0.14), 0 0 12px rgba(255, 90, 100, 0.35); }
+.mw-help-tip {
+  position: absolute; left: calc(100% + 10px); top: 50%; padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+  background: rgba(12, 17, 27, 0.95); border: 1px solid rgba(255, 90, 100, 0.25); color: #e6e9f2; font-size: 12px; font-weight: 600;
+  opacity: 0; transform: translate(-4px, -50%); pointer-events: none; transition: opacity 0.18s, transform 0.18s;
+}
+/* On the composer the tip opens above the button, inside the chat column. */
+.mw-help.is-docked .mw-help-tip { left: auto; right: -6px; top: auto; bottom: calc(100% + 8px); transform: translateY(4px); }
+.mw-help:hover .mw-help-tip, .mw-help:focus-visible .mw-help-tip { opacity: 1; transform: translate(0, -50%); }
+.mw-help.is-docked:hover .mw-help-tip, .mw-help.is-docked:focus-visible .mw-help-tip { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-tour-hole, .mw-tour-card, .mw-help { transition: none; }
+  .mw-tour-hole.has-target { animation: none; }
+}

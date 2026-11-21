@@ -1,0 +1,12 @@
+{
+  "prediction_id": "tdyh570t79rmy0cxc32rs83gx8",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Serena's Car (INT): Dark car interior. Dashboard glow catching bottom of two faces. Street is dead quiet outside. Single porch light buzzing through windshield.. Claustrophobic silence, dashboard glow, moth on windshield. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.976097"
+}

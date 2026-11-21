@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_02",
+  "sequence_index": 28,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: modern buildings, mall exterior. Camera: handheld_following. Girls grab Lyra's tail and tug her ears mockingly — her smile shatters, ears flatten, tail tucks as she pulls away and walks through crowded streets, every stare and whisper a cut, tears building. Lyra smile_shatters_as_girls_grab_tail_ears_flatten_walks_away_through_staring_crowd, expression showing humiliation_tears_building (0.9), walking Speaking: \"It's real! Like a big fluffy cat tail! Does it shed?\" (mocking, laughing) Release, exhale. AUDIO: Speaking: \"It's real! Like a big fluffy cat tail! Does it shed?\" (mocking, laughing)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "It's real! Like a big fluffy cat tail! Does it shed?",
+  "action_summary": "Girls grab Lyra's tail and tug her ears mockingly — her smile shatters, ears flatten, tail tucks as she pulls away and walks through crowded streets, every stare and whisper a cut, tears building",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "handheld_following"
+}

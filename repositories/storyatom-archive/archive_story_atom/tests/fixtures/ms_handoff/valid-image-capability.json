@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "capability_revision": "cap_fixture_image_v1",
+  "provider_id": "fixture_provider",
+  "model_id": "fixture_image_model",
+  "operation": "generate",
+  "max_input_images": 3,
+  "supports_temporal_anchors": false,
+  "first_frame_conditioning": false,
+  "min_output_duration_ms": 0,
+  "max_output_duration_ms": 0,
+  "allowed_resolutions": [
+    "720p"
+  ],
+  "allowed_aspect_ratios": [
+    "16:9"
+  ],
+  "audio_behavior": "none",
+  "idempotency": "unknown",
+  "reconciliation": "request_id",
+  "tariff_revision": "fictional_tariff_v1",
+  "canary_status": "unverified",
+  "evidence_url": null,
+  "checked_at": "2026-09-05T00:00:00Z"
+}

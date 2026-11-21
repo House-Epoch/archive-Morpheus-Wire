@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_01",
+  "sequence_index": 28,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred warm white. Camera: static. Drew gently takes Molly's hand and slides the too-big plastic ring onto her finger -- it wobbles but catches the light perfectly. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) slides_ring_onto_mollys_finger, expression showing tender_reverence (1.0), kneeling, looking at mollys_hand. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) hand_extended_receiving_ring, expression showing overwhelming_love (1.0) Blocking: Drew start: kneeling, looking at mollys_hand. Drew end: frame center, facing toward_camera, standing, looking at Molly. Molly end: frame center, facing away, standing, looking at Drew. The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_028_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew gently takes Molly's hand and slides the too-big plastic ring onto her finger -- it wobbles but catches the light perfectly",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

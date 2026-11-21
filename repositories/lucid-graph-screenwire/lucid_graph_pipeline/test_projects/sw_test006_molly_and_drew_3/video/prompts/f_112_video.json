@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_112",
+  "scene_id": "scene_03",
+  "sequence_index": 112,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler straightens up, cloth drops to his hip, slow grin spreading — genuinely touched. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame center straightens_cloth_drops_slow_grin, expression showing genuine_pride (0.8), looking at cast_001_drew Blocking: Tyler start: frame center, facing toward_camera, standing, looking at cast_001_drew. Tyler end: frame center, facing toward_camera, standing, looking at cast_001_drew. Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_112_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tyler straightens up, cloth drops to his hip, slow grin spreading — genuinely touched",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

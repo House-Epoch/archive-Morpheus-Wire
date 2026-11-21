@@ -1,0 +1,30 @@
+{
+  "id": "sealed_20261018_070040822_0cpf",
+  "question": "Clean baseline: can zero-shot LAYA name the characters in each 25-token slice, one yes/no per word, with nothing preloaded?",
+  "test": "test/laya_cast_sealed.mjs",
+  "model": "laya",
+  "source": {
+    "path": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+    "sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+    "chars": 24486
+  },
+  "started": "2026-10-18T07:00:40.824Z",
+  "ms": 2471,
+  "model_calls": 245,
+  "valid": false,
+  "invalid_reasons": [
+    "50 of 245 model calls failed (429)"
+  ],
+  "sealed": {
+    "allow_read": [
+      "D:\\developer portal\\Story Atom\\storyatom-research\\src",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\test",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\node_modules",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\package.json",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt"
+    ],
+    "allow_write": [
+      "D:\\developer portal\\Story Atom\\storyatom-research\\records\\sealed\\sealed_20261018_070040822_0cpf"
+    ]
+  }
+}

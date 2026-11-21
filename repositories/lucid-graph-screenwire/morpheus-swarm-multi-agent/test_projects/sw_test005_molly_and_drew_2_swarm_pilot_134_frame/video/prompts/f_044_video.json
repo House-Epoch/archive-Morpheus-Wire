@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_044",
+  "scene_id": "scene_02",
+  "sequence_index": 14,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Room behind, TV glow, night sky around window frame. Camera: static. Molly leans out the window, calling down playfully to Drew, pointing toward the shed where the ladder is. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center leans_out_window_points_to_shed, expression showing playful_warmth (0.8), leaning, looking at cast_001_drew Blocking: Molly start: frame center, facing down_toward_drew, leaning, looking at cast_001_drew. Building tension. AUDIO: Speaking: \"Get your cute little face up here, Romeo.\". Voice delivery: playful, warm, leaning out window, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, far distance",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_044_gen.png",
+  "dialogue_line": "Get your cute little face up here, Romeo.",
+  "voice_delivery": "playful, warm, leaning out window, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, far distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly leans out the window, calling down playfully to Drew, pointing toward the shed where the ladder is",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

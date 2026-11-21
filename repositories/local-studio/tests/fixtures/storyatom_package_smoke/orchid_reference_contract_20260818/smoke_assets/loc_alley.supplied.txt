@@ -1,0 +1,2 @@
+deterministic supplied-reference marker: loc_alley
+No image bytes and no provider execution.

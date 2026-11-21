@@ -1,0 +1,12 @@
+{
+  "propId": "prop_003_cold_tea",
+  "name": "Cold Cup of Tea",
+  "description": "Cup of tea beside keyboard. Steam surrendered hours ago. Symbol of Watanabe's forgotten human needs while pursuing cosmic ones.",
+  "narrativeSignificance": "Visual shorthand for obsessive dedication — he forgot to drink it",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_watanabe"
+  ]
+}

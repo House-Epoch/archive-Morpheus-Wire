@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_006_flight_deck",
+  "name": "Starlight Weaver Flight Deck",
+  "description": "Ship's bridge humming with quiet efficiency. Every surface gleams under cool ambient light. Multiple control panels, ceiling-mounted handles, pilot and co-pilot chairs. Display panels with video feeds.",
+  "atmosphere": "Efficient, gleaming, professional. Cool ambient lighting on metal surfaces.",
+  "narrativePurpose": "Introduction of Ssiwo and Masles; discovery of Lyra blocking departure",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_01": "professional efficiency, hint of amusement at Lyra's defiance"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_064",
+  "scene_id": "scene_03",
+  "sequence_index": 64,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: orchids and shop behind Lin, night street and lanterns behind Mei. Camera: static. Mei looking_up_at_lin, expression showing open_vulnerable_hopeful. Lin eyes_moving_face_to_letter_to_face_recognition, expression showing understanding_arriving_slow_tide The moment everything changes.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "static"
+}

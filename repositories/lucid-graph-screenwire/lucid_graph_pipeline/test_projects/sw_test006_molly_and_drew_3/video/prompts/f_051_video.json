@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_02",
+  "sequence_index": 51,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, door_banging_open Camera: handheld. Serena bursts through hallway door in wrinkled scrubs and towel-wrapped hair, scanning room alarmed. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing nurse scrubs (wrinkled), hair in damp towel) positioned at frame center bursts_through_door_scanning_alarmed, expression showing frazzled_alarmed (0.7), looking at room Blocking: Serena start: frame center, facing toward_camera, standing, looking at room. Building tension. AUDIO: Speaking: \"Wh... What happened? What's going on?\". Voice delivery: scanning the room, alarmed, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, normal projection, medium distance. Ambient audio: door_banging_open",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_051_gen.png",
+  "dialogue_line": "Wh... What happened? What's going on?",
+  "voice_delivery": "scanning the room, alarmed, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, normal projection, medium distance",
+  "voice_tempo": "slow, weighted",
+  "action_summary": "Serena bursts through hallway door in wrinkled scrubs and towel-wrapped hair, scanning room alarmed",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "handheld"
+}

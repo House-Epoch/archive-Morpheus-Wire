@@ -1,0 +1,13 @@
+node_modules/
+.env
+*.log
+records/.build/
+benchmarks/runs/temp_dashboard.html
+api_key*.txt
+
+node_modules/
+ui/navigator-app/dist/
+records/projects/
+packages/*/dist/
+records/test-sessions/*/shots/
+records/test-sessions/.current

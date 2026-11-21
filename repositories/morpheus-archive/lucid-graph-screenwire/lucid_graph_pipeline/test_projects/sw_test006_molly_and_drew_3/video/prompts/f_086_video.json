@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_086",
+  "scene_id": "scene_02",
+  "sequence_index": 86,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, greg_moving_toward_staircase Camera: tracking. Greg steps toward stairs escalating about the window — Julie alarmed glancing up toward balcony where Molly might hear. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame left steps_toward_stairs_escalating, expression showing escalating_rage (0.9), walking, looking at Julie. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame right alarmed_glancing_up_toward_balcony, expression showing alarmed_protective (0.8), looking at balcony_above Blocking: Greg start: frame left, facing toward_stairs, walking, looking at Julie. Julie start: frame right, facing upward, standing, looking at balcony_above. Greg end: frame center, facing toward_julie, standing, looking at Julie. Building tension. AUDIO: Speaking: \"What he IS capable of is climbing through her damn window and getting our daughter pregnant. Greg, please!\". Voice delivery: escalating, stepping toward stairs, releasing chair, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, loud projection, medium distance. Ambient audio: greg_moving_toward_staircase",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_086_gen.png",
+  "dialogue_line": "What he IS capable of is climbing through her damn window and getting our daughter pregnant. Greg, please!",
+  "voice_delivery": "escalating, stepping toward stairs, releasing chair, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, loud projection, medium distance",
+  "voice_tempo": "accelerates when agitated, slows when vulnerable",
+  "action_summary": "Greg steps toward stairs escalating about the window — Julie alarmed glancing up toward balcony where Molly might hear",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking"
+}

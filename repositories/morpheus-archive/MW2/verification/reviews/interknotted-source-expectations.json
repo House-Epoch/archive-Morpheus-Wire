@@ -1,0 +1,5916 @@
+{
+  "schema_version": "1.0",
+  "audit_kind": "independent_source_expectations",
+  "source": {
+    "path": "C:\\Users\\Nikoles\\Dropbox\\Inter_Knotted\\InterKnotted_Episode_1_The_Last_Fall(1).docx",
+    "sha256": "3cfdd5c4514fc767ac45e3383ac813c0498bed9f85ff89180ad5798a182d583b",
+    "preserved_original": true,
+    "anchor_definition": "P0001 is the first w:p in word/document.xml body, 1-based, including empty/break-only paragraphs. No tables or text boxes exist. Story page numbers are literal document labels, not verified physical Word pagination.",
+    "read_scope": "Full body P0001–P1019 plus header/footer and tracked-change/comment/media structure. No provider or database calls.",
+    "layout_limit": "Bundled dependency directory contains Poppler but no LibreOffice executable; no physical-page layout certification is claimed."
+  },
+  "metrics": {
+    "byte_length": 67804,
+    "paragraph_count": 1019,
+    "nonempty_paragraph_count": 973,
+    "tables": 0,
+    "drawings": 0,
+    "insertions": 0,
+    "deletions": 0,
+    "comments": 0,
+    "empty_or_break_only_paragraph_count": 46,
+    "story_pages": 44,
+    "distinct_acts": 7,
+    "act_label_occurrences": 44,
+    "quoted_spans_total": 452,
+    "quote_characters": 904,
+    "quoted_paragraphs_total": 413,
+    "direct_speech_quote_spans": 450,
+    "direct_speech_paragraphs": 411,
+    "title_quote_spans": 1,
+    "reported_prior_speech_fragments": 1,
+    "named_principal_cast": 4,
+    "principal_cast_including_unnamed_mother": 5,
+    "review_scene_groups": 19,
+    "direct_spans_by_speaker": {
+      "kirya": 110,
+      "lyra": 190,
+      "elder_dancer": 1,
+      "cook": 2,
+      "older_hunter": 2,
+      "hunter_companion": 2,
+      "bridge_worker_unresolved": 4,
+      "bok": 61,
+      "lyron": 51,
+      "mother": 27
+    },
+    "direct_paragraphs_by_speaker": {
+      "kirya": 103,
+      "lyra": 174,
+      "bok": 57,
+      "lyron": 45,
+      "mother": 23,
+      "bridge_worker_unresolved": 3,
+      "hunter_companion": 2,
+      "elder_dancer": 1,
+      "older_hunter": 2,
+      "cook": 1
+    },
+    "direct_spans_by_act": {
+      "ACT ONE - THE PARTY": 44,
+      "ACT TWO - THE LIGHTS IN THE FOREST": 55,
+      "ACT THREE - THE ASK": 90,
+      "ACT FOUR - THE DECISION": 68,
+      "ACT FIVE - ONE LAST MEMORY": 129,
+      "ACT SIX - THE ONES WHO STAY": 48,
+      "ACT SEVEN - THE FIRST LEAVING": 16
+    }
+  },
+  "cast": [
+    {
+      "key": "lyra",
+      "label": "Lyra",
+      "expected": "Central protagonist, daughter of Commander Lyron Alsire and the unnamed mother. Lives on Lyr and has never left it before this departure. Curious, energetic, food-loving and reckless; she chooses exploration despite attachment to home. The ending introduces fear of vast empty space. The episode supplies no numeric age, exact biological species, fur palette or eye color.",
+      "evidence": [
+        {
+          "paragraph": "P0055",
+          "quote": "Commander Alsire's daughter"
+        },
+        {
+          "paragraph": "P0457",
+          "quote": "I've never even left Lyr."
+        },
+        {
+          "paragraph": "P1014",
+          "quote": "Lyra did not know the word kenophobia."
+        }
+      ],
+      "aliases": [
+        "Lyra",
+        "Commander Alsire’s daughter",
+        "the heiress (Kirya’s teasing description)"
+      ],
+      "identity_caution": "Do not merge Lyra with the world Lyr or her father Lyron. Do not invent a royal title from “heiress”."
+    },
+    {
+      "key": "lyron",
+      "label": "Commander Lyron Alsire",
+      "expected": "Lyra’s father and an interstellar commander. Repeatedly absent on assignments, returns home, and is assigned to the civilian founding expedition for an unnamed planet in the Maglo system. Offers Lyra passage and guides her departure. His exact age and species are not supplied.",
+      "evidence": [
+        {
+          "paragraph": "P0245",
+          "quote": "Commander Lyron Alsire"
+        },
+        {
+          "paragraph": "P0248",
+          "quote": "Her father remained."
+        },
+        {
+          "paragraph": "P0318",
+          "quote": "I have been assigned to the colony's founding expedition."
+        }
+      ],
+      "aliases": [
+        "Commander Lyron Alsire",
+        "Lyron",
+        "Commander Alsire",
+        "the commander",
+        "Dad",
+        "father"
+      ],
+      "identity_caution": "Commander Alsire, Lyron and Dad denote one person, not three cast entries."
+    },
+    {
+      "key": "kirya",
+      "label": "Kirya",
+      "expected": "Lyra’s best friend, playful and physically capable. Leads the farewell excursion, notices Bok’s feelings, supports Lyra’s choice, and later promises to train and earn her own passage. She remains on Lyr when Lyra leaves.",
+      "evidence": [
+        {
+          "paragraph": "P0510",
+          "quote": "her best friend's expression"
+        },
+        {
+          "paragraph": "P0872",
+          "quote": "I'll train. I'll earn passage. I'll find a ship."
+        },
+        {
+          "paragraph": "P0980",
+          "quote": "Kirya still balanced above everyone"
+        }
+      ],
+      "aliases": [
+        "Kirya"
+      ],
+      "identity_caution": "Her promise to follow does not mean she joins this shuttle departure."
+    },
+    {
+      "key": "bok",
+      "label": "Bok",
+      "expected": "Longtime friend with romantic love for Lyra since childhood. Cautious, prepared and knowledgeable about trails and local nature; carves her wooden shuttle and repairs her climbing-bag strap. Confesses at the falls and decides to follow later. He remains on Lyr at departure.",
+      "evidence": [
+        {
+          "paragraph": "P0821",
+          "quote": "I love you. I think I always have. Since we were pups."
+        },
+        {
+          "paragraph": "P0540",
+          "quote": "A tiny wooden shuttle Bok had carved for her"
+        },
+        {
+          "paragraph": "P0844",
+          "quote": "Then I'll follow."
+        },
+        {
+          "paragraph": "P0980",
+          "quote": "Bok standing quietly beside her"
+        }
+      ],
+      "aliases": [
+        "Bok"
+      ],
+      "identity_caution": "Lyra expresses care without promising romance or asking him to wait. He is shown at a bakery, but his job and family connection to the baker are not stated."
+    },
+    {
+      "key": "mother",
+      "label": "Lyra’s mother",
+      "expected": "A principal speaking character whose personal name is never supplied. Lyra’s mother and Lyron’s co-parent; supports the opportunity but explains the emotional cost of waiting at home. She says she will inherit the role of High Priestess of Ohe after speaking with the council.",
+      "evidence": [
+        {
+          "paragraph": "P0257",
+          "quote": "Lyra's mother watched from the inner room"
+        },
+        {
+          "paragraph": "P0321",
+          "quote": "I will be inheriting the role of High Priestess of Ohe."
+        },
+        {
+          "paragraph": "P0938",
+          "quote": "By remembering that distance is not abandonment."
+        }
+      ],
+      "aliases": [
+        "Lyra’s mother",
+        "her mother",
+        "Mom"
+      ],
+      "identity_caution": "Do not invent her name, identify her as Ohe, assert that she already holds the office, or infer divorce/death from “loved him”."
+    }
+  ],
+  "supporting_roles": [
+    {
+      "key": "elder_dancer",
+      "label": "Unnamed elderly dancer",
+      "expected": "A woman half Lyra’s height, dances skillfully and answers Lyra. Distinct from the cook and hunter.",
+      "evidence": [
+        {
+          "paragraph": "P0039",
+          "quote": "an elderly woman half her height"
+        },
+        {
+          "paragraph": "P0045",
+          "quote": "After you learn the first one!"
+        }
+      ]
+    },
+    {
+      "key": "cook",
+      "label": "Unnamed cook",
+      "expected": "Male cook at the food terrace who jokes about Lyra eating the fish. Other cooks appear collectively later; individual identity across every cook mention is not guaranteed.",
+      "evidence": [
+        {
+          "paragraph": "P0052",
+          "quote": "Don't eat all the smoked river fish!"
+        }
+      ]
+    },
+    {
+      "key": "older_hunter",
+      "label": "Unnamed older hunter",
+      "expected": "Comments on Commander Alsire’s daughter at the party; explicitly returns as “the hunter from the party” and later gives a trail token.",
+      "evidence": [
+        {
+          "paragraph": "P0055",
+          "quote": "An older hunter passed"
+        },
+        {
+          "paragraph": "P0888",
+          "quote": "The hunter from the party clasped her shoulder"
+        },
+        {
+          "paragraph": "P0954",
+          "quote": "The older hunter pressed a small trail token into her hand."
+        }
+      ]
+    },
+    {
+      "key": "hunter_companion",
+      "label": "Unnamed hunter’s companion",
+      "expected": "Two quoted remarks about Lyra only slowing while eating. Separate from the older hunter.",
+      "evidence": [
+        {
+          "paragraph": "P0056",
+          "quote": "His companion considered Lyra"
+        },
+        {
+          "paragraph": "P0059",
+          "quote": "Only while eating."
+        }
+      ]
+    },
+    {
+      "key": "bridge_workers",
+      "label": "Two unnamed young bridge workers",
+      "expected": "Tease Bok at the party. One speaks at P0076; one appears again at P0114 and P0116. The text does not say whether this is the same worker. Preserve the ambiguity instead of inventing names or merging both individuals.",
+      "evidence": [
+        {
+          "paragraph": "P0075",
+          "quote": "Two young bridge workers noticed."
+        },
+        {
+          "paragraph": "P0114",
+          "quote": "One of the bridge workers appeared beside him."
+        }
+      ]
+    },
+    {
+      "key": "background_roles",
+      "label": "Other unnamed background roles and groups",
+      "expected": "Party musicians, organizers, hosts, dancers, families, hunters, healers, orchard keepers, bridge builders, children and elders; carpenter, seamstress, shopkeeper, neighbor’s child, neighbors, baker, council, off-world miners and mission passengers. Keep useful role/group records and event participation without making every generic plural a named cast member.",
+      "evidence": [
+        {
+          "paragraph": "P0037",
+          "quote": "healers from the root district"
+        },
+        {
+          "paragraph": "P0066",
+          "quote": "A carpenter and a seamstress argued amiably"
+        },
+        {
+          "paragraph": "P0290",
+          "quote": "a neighbor's child"
+        },
+        {
+          "paragraph": "P0954",
+          "quote": "The baker promised to keep Bok too busy to brood."
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "key": "lyr",
+      "label": "Lyr",
+      "expected": "Inhabited home world, nearest inhabited world to the approved settlement planet. Forest villages, glowing oceans and two moons. “Lyrans” is a resident/demonym term; exact biological species is unspecified.",
+      "evidence": [
+        {
+          "paragraph": "P0318",
+          "quote": "Lyr is the nearest inhabited world"
+        },
+        {
+          "paragraph": "P0596",
+          "quote": "generations of Lyrans"
+        },
+        {
+          "paragraph": "P0996",
+          "quote": "the forests gathered like dark green continents beneath the twin moons"
+        }
+      ]
+    },
+    {
+      "key": "high_forest",
+      "label": "High Forest",
+      "expected": "A named forest territory/celebration area on Lyr, not the entire planet. Living branches form party balconies, dance floors, food terraces and lantern walks. The friends cross from its territory toward their home village.",
+      "evidence": [
+        {
+          "paragraph": "P0014",
+          "quote": "braided into balconies, dance floors, food terraces, and lantern walks"
+        },
+        {
+          "paragraph": "P0122",
+          "quote": "crossed from High Forest territory into the older paths toward home"
+        }
+      ]
+    },
+    {
+      "key": "home_village",
+      "label": "Home village and Alsire family home",
+      "expected": "Village has layered bridges and tree-hollow homes; the Alsire home lies on a high shelf by central trunks. Home includes central room, Lyra’s bedroom, open wall/balcony and nearby landing shelf. No separate proper village name is supplied.",
+      "evidence": [
+        {
+          "paragraph": "P0204",
+          "quote": "where her family home sat on a high shelf of living wood"
+        },
+        {
+          "paragraph": "P0281",
+          "quote": "The central room curved with the tree, warm and amber"
+        },
+        {
+          "paragraph": "P0540",
+          "quote": "The wall beside her bed held crude star maps from childhood."
+        }
+      ]
+    },
+    {
+      "key": "kirya_route",
+      "label": "Kirya’s home route",
+      "expected": "Branching path descends to homes among broad silver leaves. Her precise house appearance is not described.",
+      "evidence": [
+        {
+          "paragraph": "P0204",
+          "quote": "Kirya's route descended toward a cluster of homes tucked among broad silver leaves."
+        }
+      ]
+    },
+    {
+      "key": "observation_limb",
+      "label": "Observation limb",
+      "expected": "Natural platform beyond the village over rivers and luminous moss; nighttime decision conversation with Kirya.",
+      "evidence": [
+        {
+          "paragraph": "P0431",
+          "quote": "an observation limb beyond the last row of homes"
+        }
+      ]
+    },
+    {
+      "key": "east_bridge_bakery",
+      "label": "East bridge and bakery",
+      "expected": "Morning meeting point. Small bakery built into the next trunk; Bok emerges from its upper window and door. Do not infer bakery ownership or employment.",
+      "evidence": [
+        {
+          "paragraph": "P0551",
+          "quote": "Kirya was waiting at the east bridge"
+        },
+        {
+          "paragraph": "P0561",
+          "quote": "a small bakery built into the next trunk"
+        },
+        {
+          "paragraph": "P0565",
+          "quote": "Bok appeared"
+        }
+      ]
+    },
+    {
+      "key": "coastal_trail",
+      "label": "Eastern coastal trail and sublocations",
+      "expected": "Route passes orchard district, warning cairn, living-root chamber, fallen-trunk ravine crossing, wet crystal descent, pollen flowers, clear pool, narrow cliff path, numbing-fruit grove, rope bridge and mist crystals. These are distinct spatial beats, not unnamed planets.",
+      "evidence": [
+        {
+          "paragraph": "P0596",
+          "quote": "The maintained bridge ended after the orchard district."
+        },
+        {
+          "paragraph": "P0610",
+          "quote": "a chamber of living wood"
+        },
+        {
+          "paragraph": "P0655",
+          "quote": "The crystal descent began beneath an arch of roots."
+        },
+        {
+          "paragraph": "P0739",
+          "quote": "a suspended rope bridge"
+        }
+      ]
+    },
+    {
+      "key": "sunroot",
+      "label": "Sunroot Shelf",
+      "expected": "Named midday lunch ledge with golden supporting roots, black-sand coast and luminous ocean view.",
+      "evidence": [
+        {
+          "paragraph": "P0700",
+          "quote": "At midday, they reached Sunroot Shelf."
+        },
+        {
+          "paragraph": "P0701",
+          "quote": "supported by golden roots gripping the cliff"
+        }
+      ]
+    },
+    {
+      "key": "twin_moon_falls",
+      "label": "Twin Moon Falls",
+      "expected": "Same destination called “the Fall” and “the Last Fall”. Two rivers braid then fall in separate pale/red columns into the sea by a black coast. Contains overlook, spray shelves, chute, red-fall cave and upper quiet pool.",
+      "evidence": [
+        {
+          "paragraph": "P0579",
+          "quote": "seeing the Fall."
+        },
+        {
+          "paragraph": "P0583",
+          "quote": "Twin Moon Falls?"
+        },
+        {
+          "paragraph": "P0780",
+          "quote": "Why is it called the Last Fall?"
+        },
+        {
+          "paragraph": "P0781",
+          "quote": "the last fresh water to leave the high forest before the sea."
+        }
+      ],
+      "aliases": [
+        "Twin Moon Falls",
+        "the Fall",
+        "the Last Fall"
+      ]
+    },
+    {
+      "key": "maglo",
+      "label": "Maglo system and unnamed settlement planet",
+      "expected": "Maglo is a system. A newly approved, unnamed settlement planet lies within it. Its founding expedition and future colony are plans, not a location visited in this episode.",
+      "evidence": [
+        {
+          "paragraph": "P0318",
+          "quote": "A new planet has been approved for settlement in the Maglo system."
+        }
+      ]
+    },
+    {
+      "key": "daya",
+      "label": "Daya",
+      "expected": "Mentioned only through rings beyond Daya in narrated answers about Lyron’s travels. Entity kind and precise geography are not established; no separate scene occurs there.",
+      "evidence": [
+        {
+          "paragraph": "P0294",
+          "quote": "the rings beyond Daya were visible without instruments."
+        }
+      ]
+    },
+    {
+      "key": "lyr_orbit",
+      "label": "Lyr atmosphere and orbit",
+      "expected": "Shuttle crosses the canopy and clouds, then enters orbit. The final location is its cabin looking into vast empty space; the cruiser is not reached.",
+      "evidence": [
+        {
+          "paragraph": "P0995",
+          "quote": "The shuttle climbed beyond the clouds."
+        },
+        {
+          "paragraph": "P0998",
+          "quote": "the shuttle entered orbit."
+        }
+      ]
+    }
+  ],
+  "objects_and_world_terms": [
+    {
+      "key": "shuttle",
+      "label": "Lyron’s shuttle",
+      "expected": "Actual vessel lands near the village, has a dark hull and interstellar-command insignia, then takes Lyra and Lyron into orbit. Includes ramp, cabin, window, seats and harnesses. It is distinct from the colony cruiser.",
+      "evidence": [
+        {
+          "paragraph": "P0234",
+          "quote": "the dark hull between the trunks"
+        },
+        {
+          "paragraph": "P0234",
+          "quote": "the insignia of the interstellar command"
+        },
+        {
+          "paragraph": "P0984",
+          "quote": "the seat beside Lyron and fastened the harness"
+        }
+      ]
+    },
+    {
+      "key": "cruiser",
+      "label": "Colony cruiser",
+      "expected": "Separate civilian-sustained ship with families and training facilities, to be met beyond the atmosphere. Six-year route through outer systems before return to Lyr is expected; route change and early return remain uncertain. Not a military deployment.",
+      "evidence": [
+        {
+          "paragraph": "P0330",
+          "quote": "It is not a military deployment."
+        },
+        {
+          "paragraph": "P0357",
+          "quote": "to the colony cruiser when its course crossed their sector."
+        },
+        {
+          "paragraph": "P0358",
+          "quote": "navigation school, medical wing, and small academy"
+        },
+        {
+          "paragraph": "P0387",
+          "quote": "It's a six-year journey"
+        }
+      ]
+    },
+    {
+      "key": "green_jacket",
+      "label": "Green jacket",
+      "expected": "Originally Lyra’s, frequently borrowed by Kirya and treated as hers in family banter. Remains on the chair while packing. Later ownership threat is a recurring joke, not a new costume color fact for both characters.",
+      "evidence": [
+        {
+          "paragraph": "P0474",
+          "quote": "a green jacket Kirya had borrowed so often"
+        },
+        {
+          "paragraph": "P0533",
+          "quote": "He left the green jacket folded on her chair."
+        },
+        {
+          "paragraph": "P0536",
+          "quote": "It used to be mine."
+        }
+      ]
+    },
+    {
+      "key": "wooden_shuttle",
+      "label": "Carved wooden shuttle",
+      "expected": "Bok’s handmade gift on Lyra’s bedroom shelf, with one uneven wing; separate from the actual transport shuttle.",
+      "evidence": [
+        {
+          "paragraph": "P0540",
+          "quote": "A tiny wooden shuttle Bok had carved for her sat on the shelf, one wing slightly uneven."
+        }
+      ]
+    },
+    {
+      "key": "climbing_gear",
+      "label": "Climbing equipment and personal case",
+      "expected": "Kirya brings two packs and rope; Bok anchors/uses rope and provides a protective thick leaf for the crystal slide. Lyra is allowed one personal case; field notebook, weather layer, boots and keepsake box are packed.",
+      "evidence": [
+        {
+          "paragraph": "P0551",
+          "quote": "two packs and a coil of climbing rope"
+        },
+        {
+          "paragraph": "P0633",
+          "quote": "Bok anchored the rope around a branch."
+        },
+        {
+          "paragraph": "P0665",
+          "quote": "a thick leaf from his bag"
+        },
+        {
+          "paragraph": "P0533",
+          "quote": "Field notebook. Weather layer. Boots. A small keepsake box."
+        }
+      ]
+    },
+    {
+      "key": "ciep",
+      "label": "Ciep plums and tea",
+      "expected": "Named food ingredient, not a person or place. Lyra recalls two Ciep plums for her father; mother and daughter later share Ciep plum tea.",
+      "evidence": [
+        {
+          "paragraph": "P0303",
+          "quote": "Two Ciep plums, right?"
+        },
+        {
+          "paragraph": "P0910",
+          "quote": "Two cups of Ciep plum tea"
+        }
+      ]
+    },
+    {
+      "key": "fish",
+      "label": "Smoked river fish parcel",
+      "expected": "Comic motif with continuous prop state: leftovers carried, dropped at the humming bridge, retrieved damp, eaten with family; a final parcel is sent at departure. The final parcel need not be the original one.",
+      "evidence": [
+        {
+          "paragraph": "P0123",
+          "quote": "a paper parcel of leftover fish"
+        },
+        {
+          "paragraph": "P0218",
+          "quote": "The river fish parcel slipped from Lyra's arm"
+        },
+        {
+          "paragraph": "P0290",
+          "quote": "The parcel returned damp at one corner"
+        },
+        {
+          "paragraph": "P0950",
+          "quote": "a final parcel of smoked river fish."
+        }
+      ]
+    },
+    {
+      "key": "ohe",
+      "label": "Ohe",
+      "expected": "Appears only in the office “High Priestess of Ohe”. Whether Ohe is a deity, faith, order, place or something else is not established. Council is mentioned without a formal proper name.",
+      "evidence": [
+        {
+          "paragraph": "P0321",
+          "quote": "High Priestess of Ohe"
+        }
+      ]
+    },
+    {
+      "key": "ecology",
+      "label": "Lyr ecology and natural phenomena",
+      "expected": "Glowing tree veins/mushrooms/ocean; Bok attributes ocean light to light-spores from deep reefs. Unnamed enormous silver-backed sea creature; flowers expel pollen; red soft-spined fruit allegedly numbs speech. Avoid invented species names, magical taxonomy or an event in which the fruit was eaten.",
+      "evidence": [
+        {
+          "paragraph": "P0706",
+          "quote": "The current carries light-spores from the deep reefs."
+        },
+        {
+          "paragraph": "P0716",
+          "quote": "A silver back rose, curved, and disappeared."
+        },
+        {
+          "paragraph": "P0719",
+          "quote": "No local name"
+        },
+        {
+          "paragraph": "P0738",
+          "quote": "no fruit eaten."
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "key": "scene_01",
+      "range": {
+        "from": "P0013",
+        "to": "P0117"
+      },
+      "time": "Night 0",
+      "location": "High Forest party",
+      "expected": "Lyra and Kirya dance, eat and enjoy home; Bok repeatedly fails to ask Lyra out.",
+      "evidence": [
+        {
+          "paragraph": "P0093",
+          "quote": "He did not ask."
+        }
+      ]
+    },
+    {
+      "key": "scene_02",
+      "range": {
+        "from": "P0121",
+        "to": "P0199"
+      },
+      "time": "Night 0",
+      "location": "Lantern paths toward home",
+      "expected": "Friends tease about Bok and Lyron; Lyra describes her exploration dream and Kirya supports it.",
+      "evidence": [
+        {
+          "paragraph": "P0199",
+          "quote": "If you go, you know I'll follow you."
+        }
+      ]
+    },
+    {
+      "key": "scene_03",
+      "range": {
+        "from": "P0203",
+        "to": "P0241"
+      },
+      "time": "Night 0",
+      "location": "Path fork and village approach",
+      "expected": "Kirya leaves down her path; Lyra recognizes her father’s shuttle engine, drops the food and runs home.",
+      "evidence": [
+        {
+          "paragraph": "P0221",
+          "quote": "She knew that engine note."
+        }
+      ]
+    },
+    {
+      "key": "scene_04",
+      "range": {
+        "from": "P0245",
+        "to": "P0285"
+      },
+      "time": "Night 0",
+      "location": "Alsire doorway and central room",
+      "expected": "Lyra reunites and embraces Lyron; mother watches; father’s damaged travel gear and family warmth are established.",
+      "evidence": [
+        {
+          "paragraph": "P0252",
+          "quote": "His arms closed around her immediately."
+        }
+      ]
+    },
+    {
+      "key": "scene_05",
+      "range": {
+        "from": "P0289",
+        "to": "P0421"
+      },
+      "time": "Night 0",
+      "location": "Family meal and assignment discussion",
+      "expected": "Recovered fish and tea lead into Maglo assignment, mother’s prospective office, invitation, training conditions, six-year shock and dawn-after-next deadline.",
+      "evidence": [
+        {
+          "paragraph": "P0414",
+          "quote": "We leave at dawn the day after."
+        }
+      ]
+    },
+    {
+      "key": "scene_06",
+      "range": {
+        "from": "P0425",
+        "to": "P0522"
+      },
+      "time": "Later Night 0",
+      "location": "Observation limb and walk home",
+      "expected": "Lyra commits to going despite fear; Kirya learns the departure timing, plans a final day and hugs her.",
+      "evidence": [
+        {
+          "paragraph": "P0453",
+          "quote": "I have to."
+        }
+      ]
+    },
+    {
+      "key": "scene_07",
+      "range": {
+        "from": "P0526",
+        "to": "P0547"
+      },
+      "time": "Night 0 before morning",
+      "location": "Lyra’s room",
+      "expected": "Lyron helps pack one case. Green jacket and carved shuttle carry friendship history; Lyra distinguishes certainty about going from certainty about leaving.",
+      "evidence": [
+        {
+          "paragraph": "P0543",
+          "quote": "I'm certain about going."
+        }
+      ]
+    },
+    {
+      "key": "scene_08",
+      "range": {
+        "from": "P0551",
+        "to": "P0604"
+      },
+      "time": "Day 1 morning",
+      "location": "East bridge and bakery to eastern trail",
+      "expected": "Kirya brings packs/rope, wakes Bok and announces Lyra’s departure; trio sets out for the falls.",
+      "evidence": [
+        {
+          "paragraph": "P0568",
+          "quote": "Lyra is leaving for six years."
+        }
+      ]
+    },
+    {
+      "key": "scene_09",
+      "range": {
+        "from": "P0608",
+        "to": "P0650"
+      },
+      "time": "Day 1 morning",
+      "location": "Root chamber and fallen-trunk ravine",
+      "expected": "Trio explores; Lyra jumps a gap and self-rescues while Bok uses rope. First glimpse of ocean.",
+      "evidence": [
+        {
+          "paragraph": "P0638",
+          "quote": "hauled herself up before he reached her."
+        }
+      ]
+    },
+    {
+      "key": "scene_10",
+      "range": {
+        "from": "P0655",
+        "to": "P0696"
+      },
+      "time": "Day 1 morning",
+      "location": "Crystal descent and clear pool",
+      "expected": "Kirya and Lyra slide; Bok protects clothing and follows; pollen coats all three, then they wash and play.",
+      "evidence": [
+        {
+          "paragraph": "P0684",
+          "quote": "A cloud of golden dust exploded over all three of them."
+        }
+      ]
+    },
+    {
+      "key": "scene_11",
+      "range": {
+        "from": "P0700",
+        "to": "P0721"
+      },
+      "time": "Day 1 midday",
+      "location": "Sunroot Shelf",
+      "expected": "Lunch overlooking sea; Bok explains light-spores; Lyra sees an unnamed enormous sea creature.",
+      "evidence": [
+        {
+          "paragraph": "P0700",
+          "quote": "At midday, they reached Sunroot Shelf."
+        }
+      ]
+    },
+    {
+      "key": "scene_12",
+      "range": {
+        "from": "P0725",
+        "to": "P0768"
+      },
+      "time": "Day 1 after midday",
+      "location": "Cliff trail, fruit grove, rope bridge and mist crystals",
+      "expected": "Careful traverse, joke about numbing fruit with none eaten, crossing gorge and reflections of the trio.",
+      "evidence": [
+        {
+          "paragraph": "P0738",
+          "quote": "no fruit eaten."
+        }
+      ]
+    },
+    {
+      "key": "scene_13",
+      "range": {
+        "from": "P0772",
+        "to": "P0799"
+      },
+      "time": "Day 1 continuing for hours",
+      "location": "Twin Moon Falls shelves and cave",
+      "expected": "Falls revealed and named; friends play, find red-fall cave and make a washing-away handprint.",
+      "evidence": [
+        {
+          "paragraph": "P0791",
+          "quote": "a cave behind the red fall"
+        }
+      ]
+    },
+    {
+      "key": "scene_14",
+      "range": {
+        "from": "P0800",
+        "to": "P0849"
+      },
+      "time": "Day 1 before return",
+      "location": "Falls overlook",
+      "expected": "Bok confesses love; Lyra expresses care but no promise. Bok decides to follow; Kirya hears and Lyra does not.",
+      "evidence": [
+        {
+          "paragraph": "P0843",
+          "quote": "too quiet for Lyra beneath the falls"
+        },
+        {
+          "paragraph": "P0845",
+          "quote": "Kirya heard."
+        }
+      ]
+    },
+    {
+      "key": "scene_15",
+      "range": {
+        "from": "P0850",
+        "to": "P0883"
+      },
+      "time": "Day 1 sunset and rising moons",
+      "location": "Return trail and village bridge",
+      "expected": "Bok catches up, laughter resumes; Kirya makes an explicit plan to earn passage; trio embraces.",
+      "evidence": [
+        {
+          "paragraph": "P0872",
+          "quote": "I'll train. I'll earn passage. I'll find a ship."
+        }
+      ]
+    },
+    {
+      "key": "scene_16",
+      "range": {
+        "from": "P0886",
+        "to": "P0905"
+      },
+      "time": "Night 1",
+      "location": "Village and home door",
+      "expected": "Neighbors offer gifts/advice; friends say goodnight; Lyron runs launch checks; mother repairs the travel coat.",
+      "evidence": [
+        {
+          "paragraph": "P0901",
+          "quote": "Lyron had gone to complete launch checks."
+        }
+      ]
+    },
+    {
+      "key": "scene_17",
+      "range": {
+        "from": "P0909",
+        "to": "P0945"
+      },
+      "time": "Night 1",
+      "location": "Home balcony",
+      "expected": "Mother describes the cost of staying, supports growth and asks for honest return and more messages.",
+      "evidence": [
+        {
+          "paragraph": "P0938",
+          "quote": "By returning honestly."
+        }
+      ]
+    },
+    {
+      "key": "scene_18",
+      "range": {
+        "from": "P0949",
+        "to": "P0990"
+      },
+      "time": "Day 2 blue dawn",
+      "location": "Landing shelf and shuttle ascent",
+      "expected": "Village farewell; mother, Bok and Kirya stay; Lyra boards with Lyron and delights in flying.",
+      "evidence": [
+        {
+          "paragraph": "P0950",
+          "quote": "lanterns against the blue dawn"
+        },
+        {
+          "paragraph": "P0988",
+          "quote": "We're flying!"
+        }
+      ]
+    },
+    {
+      "key": "scene_19",
+      "range": {
+        "from": "P0995",
+        "to": "P1018"
+      },
+      "time": "Day 2 ascent into orbit",
+      "location": "Shuttle cabin in orbit",
+      "expected": "Wonder turns into fear of vast emptiness; narrator names kenophobia while Lyra lacks the word; Lyron takes her hand; cut to black.",
+      "evidence": [
+        {
+          "paragraph": "P1014",
+          "quote": "Lyra did not know the word kenophobia."
+        },
+        {
+          "paragraph": "P1018",
+          "quote": "Cut to black."
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "key": "parentage",
+      "label": "Lyra and parents",
+      "expected": "Lyron is Lyra’s father; the unnamed mother is her mother. Both participate in the travel decision. No source support for inventing more family members or numeric ages.",
+      "evidence": [
+        {
+          "paragraph": "P0248",
+          "quote": "Her father remained."
+        },
+        {
+          "paragraph": "P0257",
+          "quote": "Lyra's mother"
+        }
+      ]
+    },
+    {
+      "key": "best_friends",
+      "label": "Lyra and Kirya",
+      "expected": "Explicit best friends with childhood familiarity, teasing, shared clothing, affection and future separation; not explicitly a romantic couple.",
+      "evidence": [
+        {
+          "paragraph": "P0510",
+          "quote": "her best friend's expression"
+        },
+        {
+          "paragraph": "P0864",
+          "quote": "I hate missing my best friend more."
+        }
+      ]
+    },
+    {
+      "key": "love",
+      "label": "Bok and Lyra",
+      "expected": "Bok’s love is explicit. Lyra cares and is emotionally moved, but refuses a promise or request that he wait. Preserve asymmetric commitment.",
+      "evidence": [
+        {
+          "paragraph": "P0821",
+          "quote": "I love you."
+        },
+        {
+          "paragraph": "P0826",
+          "quote": "I can't ask you to wait six years."
+        }
+      ]
+    },
+    {
+      "key": "follow_knowledge",
+      "label": "Bok and Kirya",
+      "expected": "Kirya understands Bok’s feelings, gives the confession space and hears his following decision. Lyra does not hear it at the falls; do not give her that knowledge.",
+      "evidence": [
+        {
+          "paragraph": "P0836",
+          "quote": "Kirya returned slowly enough to give them time."
+        },
+        {
+          "paragraph": "P0843",
+          "quote": "too quiet for Lyra"
+        },
+        {
+          "paragraph": "P0845",
+          "quote": "Kirya heard."
+        }
+      ]
+    },
+    {
+      "key": "parents_history",
+      "label": "Mother and Lyron",
+      "expected": "Shared parenthood and history of love, repeated departures and waiting. Current legal marital status is not specified; past-tense “loved” is not evidence of death or estrangement.",
+      "evidence": [
+        {
+          "paragraph": "P0921",
+          "quote": "That is one of the reasons I loved him."
+        },
+        {
+          "paragraph": "P0932",
+          "quote": "For your father, the months fill themselves. For us, we feel the shape of what is missing."
+        }
+      ]
+    }
+  ],
+  "appearance_and_states": [
+    {
+      "key": "lyra_body",
+      "label": "Lyra persistent observed features",
+      "expected": "Expressive ears, hair, tail and claws; bare feet during the nighttime sprint. No assigned body color, eye color, height measurement or numeric age.",
+      "evidence": [
+        {
+          "paragraph": "P0016",
+          "quote": "Her ears rose so sharply"
+        },
+        {
+          "paragraph": "P0198",
+          "quote": "Lyra's tail curled with pleasure."
+        },
+        {
+          "paragraph": "P0230",
+          "quote": "bare feet striking the boards"
+        },
+        {
+          "paragraph": "P1006",
+          "quote": "Her claws pressed into the seat."
+        }
+      ]
+    },
+    {
+      "key": "lyra_states",
+      "label": "Lyra occasion and emotion states",
+      "expected": "Ears redden during teasing; wears trail shoes on excursion; wet and gold pollen-streaked on return; wears repaired travel coat and personal case at departure; shortened breath and lowered ears at end.",
+      "evidence": [
+        {
+          "paragraph": "P0148",
+          "quote": "Lyra's ears flared red."
+        },
+        {
+          "paragraph": "P0558",
+          "quote": "Lyra adjusted her trail shoes"
+        },
+        {
+          "paragraph": "P0860",
+          "quote": "exhausted, damp, and streaked with pollen"
+        },
+        {
+          "paragraph": "P0951",
+          "quote": "Lyra wore her travel coat and one personal case across her back."
+        },
+        {
+          "paragraph": "P1006",
+          "quote": "Her breath shortened."
+        }
+      ]
+    },
+    {
+      "key": "lyron_body",
+      "label": "Lyron appearance and travel condition",
+      "expected": "Large stature, golden mane longer than last visit, black-and-white uniform dulled by dust, fresh bracer mark and torn travel cloak. Tired on arrival. These details do not define exact species or old/new numeric age.",
+      "evidence": [
+        {
+          "paragraph": "P0245",
+          "quote": "too large for the doorway"
+        },
+        {
+          "paragraph": "P0246",
+          "quote": "His golden mane was longer"
+        },
+        {
+          "paragraph": "P0246",
+          "quote": "his black-and-white uniform"
+        },
+        {
+          "paragraph": "P0273",
+          "quote": "the torn edge of his travel cloak"
+        }
+      ]
+    },
+    {
+      "key": "kirya_body",
+      "label": "Kirya appearance and movement",
+      "expected": "Tail explicitly curls around observation branch; expressive eyebrows, close physical affection, graceful dance/jump; grief and restrained tears. No reliable exact palette or clothing outfit assigned.",
+      "evidence": [
+        {
+          "paragraph": "P0144",
+          "quote": "Kirya's eyebrows climbed."
+        },
+        {
+          "paragraph": "P0465",
+          "quote": "Kirya's tail curled around the branch"
+        },
+        {
+          "paragraph": "P0640",
+          "quote": "with far more control"
+        },
+        {
+          "paragraph": "P0970",
+          "quote": "Kirya refused to cry"
+        }
+      ]
+    },
+    {
+      "key": "bok_body",
+      "label": "Bok appearance and changing condition",
+      "expected": "Tall relative to crowd. At waking, disordered hair and flattened ear; mismatched wrist guards and one boot carried while dressing. Yellow pollen covers arms; later wet/exhausted with friends. No exact species or stable fur color.",
+      "evidence": [
+        {
+          "paragraph": "P0074",
+          "quote": "tall enough to see Lyra over most of the crowd"
+        },
+        {
+          "paragraph": "P0565",
+          "quote": "hair disordered, one ear flattened from sleep"
+        },
+        {
+          "paragraph": "P0572",
+          "quote": "two different wrist guards and carried one boot"
+        },
+        {
+          "paragraph": "P0685",
+          "quote": "yellow-covered arms"
+        }
+      ]
+    },
+    {
+      "key": "mother_appearance",
+      "label": "Mother appearance information is limited",
+      "expected": "Expressions, hand gestures and ceremonial sash are described, but no named species, age, body color or full costume. The sash is being folded; it is not established as worn in every scene.",
+      "evidence": [
+        {
+          "paragraph": "P0257",
+          "quote": "Relief softened her entire face."
+        },
+        {
+          "paragraph": "P0426",
+          "quote": "Lyra's mother folded a ceremonial sash"
+        }
+      ]
+    },
+    {
+      "key": "reflected_colors",
+      "label": "Group reflection palette remains unassigned",
+      "expected": "Green, black and earth-toned shapes describe the trio collectively in a crystal reflection. The source does not map each color to an individual or specify whether it is clothing, body color or refracted light.",
+      "evidence": [
+        {
+          "paragraph": "P0758",
+          "quote": "green, black, and earth-toned shapes stretched across violet surfaces."
+        }
+      ]
+    }
+  ],
+  "uncertainties": [
+    {
+      "key": "no_hard_conflict",
+      "label": "No incontrovertible plot contradiction found",
+      "expected": "The full episode is internally coherent at its main causal/timing level. Preserve the specific ambiguities below rather than inventing a contradiction for coverage.",
+      "evidence": [
+        {
+          "paragraph": "P0412",
+          "quote": "The shuttle departs the morning after next."
+        },
+        {
+          "paragraph": "P0642",
+          "quote": "leave Lyr tomorrow"
+        },
+        {
+          "paragraph": "P0838",
+          "quote": "My shuttle leaves at first light."
+        }
+      ]
+    },
+    {
+      "key": "time_experience",
+      "label": "Trip duration and subjective time",
+      "expected": "Six Lyr years is explicitly confirmed. Route changes, communication and early return are uncertain. Lyron’s hesitant “Mostly” leaves whether onboard experienced time differs unresolved. Mother’s waiting metaphor must not become a precise relativity mechanism.",
+      "evidence": [
+        {
+          "paragraph": "P0395",
+          "quote": "Those are all the same six years"
+        },
+        {
+          "paragraph": "P0404",
+          "quote": "Lyron hesitated"
+        },
+        {
+          "paragraph": "P0405",
+          "quote": "Mostly"
+        },
+        {
+          "paragraph": "P0930",
+          "quote": "time moves differently for the one who stays."
+        }
+      ]
+    },
+    {
+      "key": "biology",
+      "label": "Age and biological identity",
+      "expected": "No numeric ages, exact species/race or precise body-color assignments. “Pups”, ears, tails, claws, purr and mane support animal-like features, but not a formally named species. Lyrans describes inhabitants.",
+      "evidence": [
+        {
+          "paragraph": "P0142",
+          "quote": "since we were pups"
+        },
+        {
+          "paragraph": "P0149",
+          "quote": "The mane. The shoulders."
+        },
+        {
+          "paragraph": "P0596",
+          "quote": "generations of Lyrans"
+        }
+      ]
+    },
+    {
+      "key": "ohe_type",
+      "label": "Ohe and heiress status",
+      "expected": "Ohe’s entity type and the inheritance attached to “heiress” remain unresolved. Do not invent a deity, kingdom, crown, temple architecture or hereditary office for Lyra.",
+      "evidence": [
+        {
+          "paragraph": "P0190",
+          "quote": "being the heiress"
+        },
+        {
+          "paragraph": "P0321",
+          "quote": "High Priestess of Ohe"
+        }
+      ]
+    },
+    {
+      "key": "family_time",
+      "label": "Mother’s “loved him”",
+      "expected": "The wording can describe when she fell in love or a past feeling; it does not establish separation, death or a new partner. Record family/romantic history without filling this gap.",
+      "evidence": [
+        {
+          "paragraph": "P0921",
+          "quote": "That is one of the reasons I loved him."
+        }
+      ]
+    },
+    {
+      "key": "moon_timing",
+      "label": "Moon and daylight staging precision",
+      "expected": "Both moons are visible at night, remain faint at the falls and fade later; Sunroot lunch is explicitly midday. Exact celestial periods, clock times and season are not supplied. Do not “correct” the order or assign Earth orbital rules.",
+      "evidence": [
+        {
+          "paragraph": "P0169",
+          "quote": "One moon burned white. The other hung lower and red"
+        },
+        {
+          "paragraph": "P0700",
+          "quote": "At midday"
+        },
+        {
+          "paragraph": "P0774",
+          "quote": "both moons still hovered faintly above the horizon."
+        },
+        {
+          "paragraph": "P0798",
+          "quote": "Eventually the white moon faded from the sky. The red followed."
+        }
+      ]
+    },
+    {
+      "key": "tea_blocking",
+      "label": "Tea and room blocking ambiguity",
+      "expected": "Mother initially prepares tea, then says she could not find Lyra’s tea, and Lyra asks her to take a pot out. This is mild staging ambiguity, not enough evidence of a duplicate mother or contradictory family facts.",
+      "evidence": [
+        {
+          "paragraph": "P0285",
+          "quote": "Her mother began setting out tea."
+        },
+        {
+          "paragraph": "P0301",
+          "quote": "I couldn't find your tea."
+        },
+        {
+          "paragraph": "P0303",
+          "quote": "Here, Mom, take this out."
+        }
+      ]
+    },
+    {
+      "key": "reported_claims",
+      "label": "Attributed explanations and jokes",
+      "expected": "Bok’s light-spore explanation is an attributed knowledgeable claim, not a narrated laboratory result; Kirya’s comments about crowds and numb fruit jokes are not tested cosmic laws. No fruit is eaten. “Space might do this” is a hug joke, not an actual vacuum exposure event.",
+      "evidence": [
+        {
+          "paragraph": "P0706",
+          "quote": "The current carries light-spores"
+        },
+        {
+          "paragraph": "P0738",
+          "quote": "no fruit eaten."
+        },
+        {
+          "paragraph": "P0517",
+          "quote": "Practical safety test. Space might do this."
+        }
+      ]
+    },
+    {
+      "key": "follow_not_completed",
+      "label": "Promises are not completed actions",
+      "expected": "Bok and Kirya intend later travel; no training, license, departure or successful reunion has yet happened. Lyra only boards the shuttle with Lyron and does not arrive at the colony or cruiser.",
+      "evidence": [
+        {
+          "paragraph": "P0844",
+          "quote": "Then I'll follow."
+        },
+        {
+          "paragraph": "P0872",
+          "quote": "I'll train."
+        },
+        {
+          "paragraph": "P0998",
+          "quote": "the shuttle entered orbit."
+        }
+      ]
+    }
+  ],
+  "acceptance_checks": [
+    "Account for all five principal cast identities and their aliases without invented mother names, numeric ages, precise species or unsupported palette assignments.",
+    "Preserve the 44 source story-page labels and seven acts as source structure; 19 scene groups here are an audit convenience, not a mandated compiler scene count.",
+    "Recover direct dialogue literally, with speaker and scene/event association. Do not confuse 450 lexical quote spans with 450 semantic turns. Preserve narrative interruptions and source order.",
+    "Exclude the quoted title from dialogue; classify P0090’s reported earlier phrase explicitly. Do not fabricate literal quotations for narrated exchanges P0294–P0297 or P0401–P0404.",
+    "Preserve parentage, best friendship and asymmetric romantic commitment. Bok’s following decision at P0844 is heard by Kirya, not Lyra.",
+    "Pin plans and uncertain future claims as plans: colony founding, six-year route, travel license, mother’s office, and both friends’ later passage.",
+    "Separate world Lyr, territory High Forest, the home village, named coastal sites, Maglo system and its unnamed target planet. Retain Ohe/Daya type uncertainty.",
+    "Distinguish transport shuttle, future colony cruiser and carved wooden shuttle. Preserve the episodic changing state of clothing, fish parcels, pollen, water and travel gear.",
+    "Keep party Night 0, farewell excursion Day 1 and dawn departure Day 2 in order. Do not change six years to six months or imply six years pass during this episode.",
+    "End coverage at orbital fear and paternal comfort. Do not invent a cruiser arrival, alien attack, colony landing, romance resolution or actual follow-up journey."
+  ],
+  "literal_quoted_spans": [
+    {
+      "id": "P0005-Q1",
+      "paragraph": "P0005",
+      "text": "The Last Fall",
+      "kind": "title",
+      "speaker_key": null,
+      "story_page": null,
+      "act": null,
+      "scene_key": null
+    },
+    {
+      "id": "P0017-Q1",
+      "paragraph": "P0017",
+      "text": "I told you the High Forest throws the best parties!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0018-Q1",
+      "paragraph": "P0018",
+      "text": "Yeah!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0018-Q2",
+      "paragraph": "P0018",
+      "text": "You got me!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0020-Q1",
+      "paragraph": "P0020",
+      "text": "Lyra - wait!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0024-Q1",
+      "paragraph": "P0024",
+      "text": "This place is great!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0025-Q1",
+      "paragraph": "P0025",
+      "text": "You say that about anywhere with food and drums.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0026-Q1",
+      "paragraph": "P0026",
+      "text": "Then more places should have food and drums!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 1,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0033-Q1",
+      "paragraph": "P0033",
+      "text": "You are a menace,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 2,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0034-Q1",
+      "paragraph": "P0034",
+      "text": "I'm adapting to local culture.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 2,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0035-Q1",
+      "paragraph": "P0035",
+      "text": "Their local culture includes watching where you put your feet.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 2,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0044-Q1",
+      "paragraph": "P0044",
+      "text": "Again!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 2,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0045-Q1",
+      "paragraph": "P0045",
+      "text": "After you learn the first one!",
+      "kind": "direct_speech",
+      "speaker_key": "elder_dancer",
+      "story_page": 2,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0052-Q1",
+      "paragraph": "P0052",
+      "text": "Lyra!",
+      "kind": "direct_speech",
+      "speaker_key": "cook",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0052-Q2",
+      "paragraph": "P0052",
+      "text": "Don't eat all the smoked river fish!",
+      "kind": "direct_speech",
+      "speaker_key": "cook",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0053-Q1",
+      "paragraph": "P0053",
+      "text": "Then stop making them delicious!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0055-Q1",
+      "paragraph": "P0055",
+      "text": "Commander Alsire's daughter hasn't slowed down since she learned to walk.",
+      "kind": "direct_speech",
+      "speaker_key": "older_hunter",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0057-Q1",
+      "paragraph": "P0057",
+      "text": "She's slowed down.",
+      "kind": "direct_speech",
+      "speaker_key": "hunter_companion",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0059-Q1",
+      "paragraph": "P0059",
+      "text": "Only while eating.",
+      "kind": "direct_speech",
+      "speaker_key": "hunter_companion",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0061-Q1",
+      "paragraph": "P0061",
+      "text": "You know people usually come to parties to talk.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0062-Q1",
+      "paragraph": "P0062",
+      "text": "I talk.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0063-Q1",
+      "paragraph": "P0063",
+      "text": "You challenge food, dance floors, and basic public safety.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0064-Q1",
+      "paragraph": "P0064",
+      "text": "That's still communication.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 3,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0076-Q1",
+      "paragraph": "P0076",
+      "text": "If Bok doesn't ask tonight,",
+      "kind": "direct_speech",
+      "speaker_key": "bridge_worker_unresolved",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0076-Q2",
+      "paragraph": "P0076",
+      "text": "he'll wait until we're old.",
+      "kind": "direct_speech",
+      "speaker_key": "bridge_worker_unresolved",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0079-Q1",
+      "paragraph": "P0079",
+      "text": "Perfect,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0082-Q1",
+      "paragraph": "P0082",
+      "text": "What happened?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0084-Q1",
+      "paragraph": "P0084",
+      "text": "The dessert line!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0085-Q1",
+      "paragraph": "P0085",
+      "text": "They're serving moonfruit cakes?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0090-Q1",
+      "paragraph": "P0090",
+      "text": "almost figured out the hard part.",
+      "kind": "reported_prior_speech_fragment",
+      "speaker_key": "lyra",
+      "story_page": 4,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0101-Q1",
+      "paragraph": "P0101",
+      "text": "It's getting late,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0101-Q2",
+      "paragraph": "P0101",
+      "text": "How about we call it?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0102-Q1",
+      "paragraph": "P0102",
+      "text": "You bet. Let's get outta here.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0104-Q1",
+      "paragraph": "P0104",
+      "text": "You can tell them I looooved your party!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0105-Q1",
+      "paragraph": "P0105",
+      "text": "She means we loved it. She just gets dramatic when she's tired.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0106-Q1",
+      "paragraph": "P0106",
+      "text": "I get honest when I'm tired.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0111-Q1",
+      "paragraph": "P0111",
+      "text": "Good night, everyone!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0114-Q1",
+      "paragraph": "P0114",
+      "text": "Until we're old.",
+      "kind": "direct_speech",
+      "speaker_key": "bridge_worker_unresolved",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0115-Q1",
+      "paragraph": "P0115",
+      "text": "Go reinforce something.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0116-Q1",
+      "paragraph": "P0116",
+      "text": "Your courage?",
+      "kind": "direct_speech",
+      "speaker_key": "bridge_worker_unresolved",
+      "story_page": 5,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_01"
+    },
+    {
+      "id": "P0124-Q1",
+      "paragraph": "P0124",
+      "text": "You did eat all of it.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0125-Q1",
+      "paragraph": "P0125",
+      "text": "No.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0126-Q1",
+      "paragraph": "P0126",
+      "text": "Lyra.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0127-Q1",
+      "paragraph": "P0127",
+      "text": "Some of this is technically for tomorrow.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0131-Q1",
+      "paragraph": "P0131",
+      "text": "We should come again next season.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0132-Q1",
+      "paragraph": "P0132",
+      "text": "Definitely,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 6,
+      "act": "ACT ONE - THE PARTY",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0140-Q1",
+      "paragraph": "P0140",
+      "text": "So... you and Bok have been together a lot lately. Aaaare you two, like, a thing?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0141-Q1",
+      "paragraph": "P0141",
+      "text": "A thing?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0142-Q1",
+      "paragraph": "P0142",
+      "text": "You know he's been after you since we were pups. It's sad, really.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0143-Q1",
+      "paragraph": "P0143",
+      "text": "Nyyya, we've been talking. I don't know.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0143-Q2",
+      "paragraph": "P0143",
+      "text": "He's so noble.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0145-Q1",
+      "paragraph": "P0145",
+      "text": "He reminds me too much of my father,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0145-Q2",
+      "paragraph": "P0145",
+      "text": "But still...",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0146-Q1",
+      "paragraph": "P0146",
+      "text": "Ooooh, yes. Who wouldn't want your daddy?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0148-Q1",
+      "paragraph": "P0148",
+      "text": "Stop!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0149-Q1",
+      "paragraph": "P0149",
+      "text": "Commander Alsire,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0149-Q2",
+      "paragraph": "P0149",
+      "text": "The mane. The shoulders. The heroic stare into distances only he can see. Those claws -",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0150-Q1",
+      "paragraph": "P0150",
+      "text": "I will push you off this bridge.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0151-Q1",
+      "paragraph": "P0151",
+      "text": "You'd miss me.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0152-Q1",
+      "paragraph": "P0152",
+      "text": "Not immediately.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0155-Q1",
+      "paragraph": "P0155",
+      "text": "Speaking of your father... any word from him?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0157-Q1",
+      "paragraph": "P0157",
+      "text": "Not lately.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 7,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0161-Q1",
+      "paragraph": "P0161",
+      "text": "How long?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0162-Q1",
+      "paragraph": "P0162",
+      "text": "A few months.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0163-Q1",
+      "paragraph": "P0163",
+      "text": "Lyra.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0164-Q1",
+      "paragraph": "P0164",
+      "text": "More than a few.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0166-Q1",
+      "paragraph": "P0166",
+      "text": "He's busy,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0166-Q2",
+      "paragraph": "P0166",
+      "text": "Some frontier dispute, then a rescue convoy, then a survey mission beyond the relay. The messages don't always reach Lyr in order. Sometimes three arrive at once.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0167-Q1",
+      "paragraph": "P0167",
+      "text": "And sometimes none arrive.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0168-Q1",
+      "paragraph": "P0168",
+      "text": "That's the job.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0170-Q1",
+      "paragraph": "P0170",
+      "text": "Do you miss him?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0171-Q1",
+      "paragraph": "P0171",
+      "text": "Of course.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0172-Q1",
+      "paragraph": "P0172",
+      "text": "Are you angry?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0173-Q1",
+      "paragraph": "P0173",
+      "text": "Sometimes. Then he comes home with some impossible story, and I remember why he goes.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0175-Q1",
+      "paragraph": "P0175",
+      "text": "One day, I want to be just like him,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0175-Q2",
+      "paragraph": "P0175",
+      "text": "Exploring the stars. Rescuing planets. Discovering new cultures. Meeting new species. Never a boring day - always something new right around the corner.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0177-Q1",
+      "paragraph": "P0177",
+      "text": "You've been planning this forever.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0178-Q1",
+      "paragraph": "P0178",
+      "text": "Maybe.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 8,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0183-Q1",
+      "paragraph": "P0183",
+      "text": "I want to know why the oceans glow,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0185-Q1",
+      "paragraph": "P0185",
+      "text": "Not what the old songs say. I want to know the real reason. I want to stand at the edge during the deepest tide and watch the light wake up under my feet. I want to know what lives above the clouds on worlds where no one has ever touched the ground.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0187-Q1",
+      "paragraph": "P0187",
+      "text": "I want to see creatures nobody has names for. I want to hear languages that don't use sound. I want to know if every forest smells different. If rain tastes different beneath another sun. If there are places where the stars look close enough to gather.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0188-Q1",
+      "paragraph": "P0188",
+      "text": "You have been planning this forever.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0189-Q1",
+      "paragraph": "P0189",
+      "text": "Only since I learned there was somewhere else to go.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0190-Q1",
+      "paragraph": "P0190",
+      "text": "Not happy just partying and being the heiress, are you?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0191-Q1",
+      "paragraph": "P0191",
+      "text": "I don't think I could have as much fun if I knew there was more and I never went to see it.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0193-Q1",
+      "paragraph": "P0193",
+      "text": "Then go.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0195-Q1",
+      "paragraph": "P0195",
+      "text": "Whenever the chance comes,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0195-Q2",
+      "paragraph": "P0195",
+      "text": "Go.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0196-Q1",
+      "paragraph": "P0196",
+      "text": "You make it sound easy.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0197-Q1",
+      "paragraph": "P0197",
+      "text": "No. I make it sound necessary.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0198-Q1",
+      "paragraph": "P0198",
+      "text": "And what will you do?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0199-Q1",
+      "paragraph": "P0199",
+      "text": "If you go, you know I'll follow you.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 9,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_02"
+    },
+    {
+      "id": "P0205-Q1",
+      "paragraph": "P0205",
+      "text": "Anyhow,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0205-Q2",
+      "paragraph": "P0205",
+      "text": "So long, girlie. Scratch ya tomorrow.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0206-Q1",
+      "paragraph": "P0206",
+      "text": "See you!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0215-Q1",
+      "paragraph": "P0215",
+      "text": "That hum...",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0215-Q2",
+      "paragraph": "P0215",
+      "text": "Where is it coming from?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0223-Q1",
+      "paragraph": "P0223",
+      "text": "Dad?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 10,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_03"
+    },
+    {
+      "id": "P0249-Q1",
+      "paragraph": "P0249",
+      "text": "Lyra.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 12,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0251-Q1",
+      "paragraph": "P0251",
+      "text": "Dad!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 12,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0256-Q1",
+      "paragraph": "P0256",
+      "text": "I know,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 12,
+      "act": "ACT TWO - THE LIGHTS IN THE FOREST",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0265-Q1",
+      "paragraph": "P0265",
+      "text": "Still breathing?",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0266-Q1",
+      "paragraph": "P0266",
+      "text": "Maybe.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0267-Q1",
+      "paragraph": "P0267",
+      "text": "I may need one rib back.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0268-Q1",
+      "paragraph": "P0268",
+      "text": "You have others.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0270-Q1",
+      "paragraph": "P0270",
+      "text": "You've grown.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0271-Q1",
+      "paragraph": "P0271",
+      "text": "You always say that.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0272-Q1",
+      "paragraph": "P0272",
+      "text": "You keep doing it.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0273-Q1",
+      "paragraph": "P0273",
+      "text": "What happened here?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0274-Q1",
+      "paragraph": "P0274",
+      "text": "Docking disagreement.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0275-Q1",
+      "paragraph": "P0275",
+      "text": "With another ship?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0276-Q1",
+      "paragraph": "P0276",
+      "text": "With a door.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0277-Q1",
+      "paragraph": "P0277",
+      "text": "Did you win?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0278-Q1",
+      "paragraph": "P0278",
+      "text": "Decisively.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0279-Q1",
+      "paragraph": "P0279",
+      "text": "The door required replacement.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 13,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_04"
+    },
+    {
+      "id": "P0291-Q1",
+      "paragraph": "P0291",
+      "text": "Proof,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0291-Q2",
+      "paragraph": "P0291",
+      "text": "that the forest wanted me to have this.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0292-Q1",
+      "paragraph": "P0292",
+      "text": "The forest has excellent judgment.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0298-Q1",
+      "paragraph": "P0298",
+      "text": "Why not?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0299-Q1",
+      "paragraph": "P0299",
+      "text": "Because it was the size of this room.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0300-Q1",
+      "paragraph": "P0300",
+      "text": "So?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0301-Q1",
+      "paragraph": "P0301",
+      "text": "Oh, honey. Sorry for the intrusion. We thought we would surprise you. I couldn't find your tea.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0302-Q1",
+      "paragraph": "P0302",
+      "text": "Third shelf,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0302-Q2",
+      "paragraph": "P0302",
+      "text": "Behind the bitter leaves so Kirya doesn't drink it all.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0303-Q1",
+      "paragraph": "P0303",
+      "text": "Here, Mom, take this out. It's ready. Two Ciep plums, right? Is that how he likes it?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0304-Q1",
+      "paragraph": "P0304",
+      "text": "You remembered.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0305-Q1",
+      "paragraph": "P0305",
+      "text": "Somebody has to.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 14,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0311-Q1",
+      "paragraph": "P0311",
+      "text": "It smells wonderful, Lyra. Thank you.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0311-Q2",
+      "paragraph": "P0311",
+      "text": "Forgive me for the sudden appearance. A rather pressing issue has come up.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0314-Q1",
+      "paragraph": "P0314",
+      "text": "Is something wrong?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0314-Q2",
+      "paragraph": "P0314",
+      "text": "Everything here has been quiet. Are you okay?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0315-Q1",
+      "paragraph": "P0315",
+      "text": "You needn't worry, dear,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0315-Q2",
+      "paragraph": "P0315",
+      "text": "Your father has a new assignment. We have discussed it and have wonderful news.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0316-Q1",
+      "paragraph": "P0316",
+      "text": "Assignment?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0316-Q2",
+      "paragraph": "P0316",
+      "text": "Tell me it is close this time. Six months?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0318-Q1",
+      "paragraph": "P0318",
+      "text": "A new planet has been approved for settlement in the Maglo system. Lyr is the nearest inhabited world, which makes us the natural point of support. I have been assigned to the colony's founding expedition.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0319-Q1",
+      "paragraph": "P0319",
+      "text": "So you came home to leave again.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0320-Q1",
+      "paragraph": "P0320",
+      "text": "I came home because the assignment changes something.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0321-Q1",
+      "paragraph": "P0321",
+      "text": "I spoke with the council yesterday. I will be inheriting the role of High Priestess of Ohe. I will be away from home often for quite a while.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0323-Q1",
+      "paragraph": "P0323",
+      "text": "If you're here to tell me it's officially time for me to take care of myself, Mom, you are kind of late for that.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 15,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0328-Q1",
+      "paragraph": "P0328",
+      "text": "No, Lyra,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0328-Q2",
+      "paragraph": "P0328",
+      "text": "We know you have been on your own for quite some time. That is part of why we believe you are ready.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0330-Q1",
+      "paragraph": "P0330",
+      "text": "The colony cruiser is civilian sustained. It will carry builders, researchers, families, pilots, medics, and students. It is not a military deployment. That creates a unique opportunity.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0332-Q1",
+      "paragraph": "P0332",
+      "text": "You can come with me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0337-Q1",
+      "paragraph": "P0337",
+      "text": "You're joking, right?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0338-Q1",
+      "paragraph": "P0338",
+      "text": "I am not.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0339-Q1",
+      "paragraph": "P0339",
+      "text": "Yes!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0339-Q2",
+      "paragraph": "P0339",
+      "text": "Yes, I want to go!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0341-Q1",
+      "paragraph": "P0341",
+      "text": "Are you sure?",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0341-Q2",
+      "paragraph": "P0341",
+      "text": "It has only just been offered.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0342-Q1",
+      "paragraph": "P0342",
+      "text": "I am sure. I was sure before anyone asked me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0343-Q1",
+      "paragraph": "P0343",
+      "text": "There are conditions.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0344-Q1",
+      "paragraph": "P0344",
+      "text": "I accept them.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0345-Q1",
+      "paragraph": "P0345",
+      "text": "You have not heard them.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0346-Q1",
+      "paragraph": "P0346",
+      "text": "I accept them carefully.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0348-Q1",
+      "paragraph": "P0348",
+      "text": "When? Where do we meet the cruiser? What do I need? Do I get a uniform? Are there observation decks? How close can we go to the engines?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0349-Q1",
+      "paragraph": "P0349",
+      "text": "One question at a time.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0350-Q1",
+      "paragraph": "P0350",
+      "text": "Which one?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0351-Q1",
+      "paragraph": "P0351",
+      "text": "Sit.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 16,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0359-Q1",
+      "paragraph": "P0359",
+      "text": "This is a rare set of circumstances,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0359-Q2",
+      "paragraph": "P0359",
+      "text": "But there are matters I must warn you about.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0360-Q1",
+      "paragraph": "P0360",
+      "text": "Okay, okay. I get it. This is a privilege. I'll do what you say. I'll be on my best behavior. You have no clue how much I really, really wanted this.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0361-Q1",
+      "paragraph": "P0361",
+      "text": "That is exactly why I need you to listen.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0363-Q1",
+      "paragraph": "P0363",
+      "text": "Space is not a story,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0363-Q2",
+      "paragraph": "P0363",
+      "text": "The distances are real. Help can be days away. Sometimes longer. The colony will be unfinished. The work will be difficult, and there will be people aboard who have left everything behind.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0364-Q1",
+      "paragraph": "P0364",
+      "text": "I can work.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0365-Q1",
+      "paragraph": "P0365",
+      "text": "I know.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0366-Q1",
+      "paragraph": "P0366",
+      "text": "I can learn.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0367-Q1",
+      "paragraph": "P0367",
+      "text": "I know that too.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0369-Q1",
+      "paragraph": "P0369",
+      "text": "Then listen to the last condition before you answer again.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 17,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0375-Q1",
+      "paragraph": "P0375",
+      "text": "The cruiser will not return directly,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0375-Q2",
+      "paragraph": "P0375",
+      "text": "Its route continues through the outer systems before circling back to Lyr.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0377-Q1",
+      "paragraph": "P0377",
+      "text": "How long?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0379-Q1",
+      "paragraph": "P0379",
+      "text": "Six years.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0382-Q1",
+      "paragraph": "P0382",
+      "text": "Six... months?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0383-Q1",
+      "paragraph": "P0383",
+      "text": "Years.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0387-Q1",
+      "paragraph": "P0387",
+      "text": "It's a six-year journey,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0390-Q1",
+      "paragraph": "P0390",
+      "text": "WHAAAT?!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0394-Q1",
+      "paragraph": "P0394",
+      "text": "Six years?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0394-Q2",
+      "paragraph": "P0394",
+      "text": "Six actual years? Six Lyr years? Six full circles?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0395-Q1",
+      "paragraph": "P0395",
+      "text": "Those are all the same six years,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0396-Q1",
+      "paragraph": "P0396",
+      "text": "That is too many ways to say something terrible!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 18,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0405-Q1",
+      "paragraph": "P0405",
+      "text": "Mostly,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0409-Q1",
+      "paragraph": "P0409",
+      "text": "You don't have to decide tonight,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0411-Q1",
+      "paragraph": "P0411",
+      "text": "When do you leave?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0412-Q1",
+      "paragraph": "P0412",
+      "text": "The shuttle departs the morning after next.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0413-Q1",
+      "paragraph": "P0413",
+      "text": "So I get tomorrow.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0414-Q1",
+      "paragraph": "P0414",
+      "text": "You get tomorrow,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0414-Q2",
+      "paragraph": "P0414",
+      "text": "We leave at dawn the day after.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0417-Q1",
+      "paragraph": "P0417",
+      "text": "I need air.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0419-Q1",
+      "paragraph": "P0419",
+      "text": "Let her go.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 19,
+      "act": "ACT THREE - THE ASK",
+      "scene_key": "scene_05"
+    },
+    {
+      "id": "P0438-Q1",
+      "paragraph": "P0438",
+      "text": "You are terrible at sneaking away,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 20,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0442-Q1",
+      "paragraph": "P0442",
+      "text": "How did you know?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0443-Q1",
+      "paragraph": "P0443",
+      "text": "Your mother came to my window.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0444-Q1",
+      "paragraph": "P0444",
+      "text": "That feels like cheating.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0447-Q1",
+      "paragraph": "P0447",
+      "text": "So...",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0449-Q1",
+      "paragraph": "P0449",
+      "text": "Six years.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0450-Q1",
+      "paragraph": "P0450",
+      "text": "Yeah.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0451-Q1",
+      "paragraph": "P0451",
+      "text": "You still going?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0453-Q1",
+      "paragraph": "P0453",
+      "text": "I have to.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0455-Q1",
+      "paragraph": "P0455",
+      "text": "Scared?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0457-Q1",
+      "paragraph": "P0457",
+      "text": "I don't know. I've never even left Lyr.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0457-Q2",
+      "paragraph": "P0457",
+      "text": "I don't know what I'm scared of yet.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0459-Q1",
+      "paragraph": "P0459",
+      "text": "That's inconvenient.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0460-Q1",
+      "paragraph": "P0460",
+      "text": "What is?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0461-Q1",
+      "paragraph": "P0461",
+      "text": "It would be easier to fight if it had a name.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0462-Q1",
+      "paragraph": "P0462",
+      "text": "I'll name it when I meet it.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0463-Q1",
+      "paragraph": "P0463",
+      "text": "Make it something ugly.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0464-Q1",
+      "paragraph": "P0464",
+      "text": "Obviously.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0466-Q1",
+      "paragraph": "P0466",
+      "text": "You know,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0466-Q2",
+      "paragraph": "P0466",
+      "text": "if you don't come back, I'm stealing your room.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 21,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0470-Q1",
+      "paragraph": "P0470",
+      "text": "You already steal my clothes.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0471-Q1",
+      "paragraph": "P0471",
+      "text": "They fit me better.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0472-Q1",
+      "paragraph": "P0472",
+      "text": "You stretch them.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0473-Q1",
+      "paragraph": "P0473",
+      "text": "I improve them.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0476-Q1",
+      "paragraph": "P0476",
+      "text": "When do you leave?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0477-Q1",
+      "paragraph": "P0477",
+      "text": "The morning after next.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0479-Q1",
+      "paragraph": "P0479",
+      "text": "So we get tomorrow?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0480-Q1",
+      "paragraph": "P0480",
+      "text": "All of it. A whole day to say goodbye and make sure I understand what I'm choosing.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0483-Q1",
+      "paragraph": "P0483",
+      "text": "So that was our last party.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0487-Q1",
+      "paragraph": "P0487",
+      "text": "We would've done something different,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0488-Q1",
+      "paragraph": "P0488",
+      "text": "No.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0488-Q2",
+      "paragraph": "P0488",
+      "text": "You would have tried too hard to remember everything. I would have spent the whole night pretending I wasn't upset. Bok would have stared at you from a corner with tragic dignity.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0489-Q1",
+      "paragraph": "P0489",
+      "text": "He does not stare at me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0491-Q1",
+      "paragraph": "P0491",
+      "text": "What?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0492-Q1",
+      "paragraph": "P0492",
+      "text": "Nothing. Six years may actually be enough time for you to notice.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 22,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0497-Q1",
+      "paragraph": "P0497",
+      "text": "Come on.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0498-Q1",
+      "paragraph": "P0498",
+      "text": "Where?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0499-Q1",
+      "paragraph": "P0499",
+      "text": "Home. You need to pack.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0501-Q1",
+      "paragraph": "P0501",
+      "text": "And sleep.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0503-Q1",
+      "paragraph": "P0503",
+      "text": "Then meet me at the east bridge after breakfast.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0504-Q1",
+      "paragraph": "P0504",
+      "text": "Why?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0505-Q1",
+      "paragraph": "P0505",
+      "text": "Because I refuse to let you leave Lyr with your last memory being your father explaining civilian travel law.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0506-Q1",
+      "paragraph": "P0506",
+      "text": "It was very informative.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0507-Q1",
+      "paragraph": "P0507",
+      "text": "East bridge. After breakfast. Wear trail shoes.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0508-Q1",
+      "paragraph": "P0508",
+      "text": "Kirya -",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0509-Q1",
+      "paragraph": "P0509",
+      "text": "Do you trust me?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0511-Q1",
+      "paragraph": "P0511",
+      "text": "Always.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0512-Q1",
+      "paragraph": "P0512",
+      "text": "Good. Bring water.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0514-Q1",
+      "paragraph": "P0514",
+      "text": "I thought we had all of tomorrow for the dramatic goodbye,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0515-Q1",
+      "paragraph": "P0515",
+      "text": "We do. This is practice.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0516-Q1",
+      "paragraph": "P0516",
+      "text": "You're squeezing the air out of me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0517-Q1",
+      "paragraph": "P0517",
+      "text": "Practical safety test. Space might do this.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0519-Q1",
+      "paragraph": "P0519",
+      "text": "After breakfast. If you're late, I'm taking your room immediately.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 23,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_06"
+    },
+    {
+      "id": "P0529-Q1",
+      "paragraph": "P0529",
+      "text": "You can bring one personal case.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0530-Q1",
+      "paragraph": "P0530",
+      "text": "This is one case.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0531-Q1",
+      "paragraph": "P0531",
+      "text": "It cannot weigh more than you.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0532-Q1",
+      "paragraph": "P0532",
+      "text": "That's an unreasonable definition of personal.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0534-Q1",
+      "paragraph": "P0534",
+      "text": "Kirya's,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0535-Q1",
+      "paragraph": "P0535",
+      "text": "I know.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0536-Q1",
+      "paragraph": "P0536",
+      "text": "It used to be mine.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0537-Q1",
+      "paragraph": "P0537",
+      "text": "I know that too.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0538-Q1",
+      "paragraph": "P0538",
+      "text": "You are certain?",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0541-Q1",
+      "paragraph": "P0541",
+      "text": "No,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0543-Q1",
+      "paragraph": "P0543",
+      "text": "I'm not certain about leaving.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0543-Q2",
+      "paragraph": "P0543",
+      "text": "I'm certain about going.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0545-Q1",
+      "paragraph": "P0545",
+      "text": "Try to rest,",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0546-Q1",
+      "paragraph": "P0546",
+      "text": "I told Kirya I'd meet her in the morning.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0547-Q1",
+      "paragraph": "P0547",
+      "text": "Of course you do.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 24,
+      "act": "ACT FOUR - THE DECISION",
+      "scene_key": "scene_07"
+    },
+    {
+      "id": "P0552-Q1",
+      "paragraph": "P0552",
+      "text": "Why do you have rope?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0553-Q1",
+      "paragraph": "P0553",
+      "text": "For climbing.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0554-Q1",
+      "paragraph": "P0554",
+      "text": "What are we climbing?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0555-Q1",
+      "paragraph": "P0555",
+      "text": "Something that requires rope.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0556-Q1",
+      "paragraph": "P0556",
+      "text": "That answer made everything worse.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0557-Q1",
+      "paragraph": "P0557",
+      "text": "Good. You're awake.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0559-Q1",
+      "paragraph": "P0559",
+      "text": "Are we going alone?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0560-Q1",
+      "paragraph": "P0560",
+      "text": "No.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0565-Q1",
+      "paragraph": "P0565",
+      "text": "What?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0566-Q1",
+      "paragraph": "P0566",
+      "text": "Get dressed,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0567-Q1",
+      "paragraph": "P0567",
+      "text": "Why?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0568-Q1",
+      "paragraph": "P0568",
+      "text": "Lyra is leaving for six years.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0570-Q1",
+      "paragraph": "P0570",
+      "text": "That was cruel.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0571-Q1",
+      "paragraph": "P0571",
+      "text": "It was efficient.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0573-Q1",
+      "paragraph": "P0573",
+      "text": "Six years?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0574-Q1",
+      "paragraph": "P0574",
+      "text": "Good morning.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0575-Q1",
+      "paragraph": "P0575",
+      "text": "Six years?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0576-Q1",
+      "paragraph": "P0576",
+      "text": "Apparently that's today's favorite number.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0579-Q1",
+      "paragraph": "P0579",
+      "text": "Come on,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0579-Q2",
+      "paragraph": "P0579",
+      "text": "We're not letting her leave without seeing the Fall.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 25,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0583-Q1",
+      "paragraph": "P0583",
+      "text": "Twin Moon Falls?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0583-Q2",
+      "paragraph": "P0583",
+      "text": "Today?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0584-Q1",
+      "paragraph": "P0584",
+      "text": "Is there a better day?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0585-Q1",
+      "paragraph": "P0585",
+      "text": "The lower crystal trail will still be wet.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0586-Q1",
+      "paragraph": "P0586",
+      "text": "That's why I brought you.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0587-Q1",
+      "paragraph": "P0587",
+      "text": "For my expert trail knowledge?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0588-Q1",
+      "paragraph": "P0588",
+      "text": "To fall first and show us where it's slippery.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0589-Q1",
+      "paragraph": "P0589",
+      "text": "See? A perfect team.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0590-Q1",
+      "paragraph": "P0590",
+      "text": "You really agreed to go?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0591-Q1",
+      "paragraph": "P0591",
+      "text": "Yes.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0592-Q1",
+      "paragraph": "P0592",
+      "text": "For six years.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0593-Q1",
+      "paragraph": "P0593",
+      "text": "You can stop saying it.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0594-Q1",
+      "paragraph": "P0594",
+      "text": "I don't think I can.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0595-Q1",
+      "paragraph": "P0595",
+      "text": "Process your feelings while walking. We have a long way to go.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0599-Q1",
+      "paragraph": "P0599",
+      "text": "Do our parents know we're doing this?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0600-Q1",
+      "paragraph": "P0600",
+      "text": "Lyra's father knows she had somewhere to be.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0601-Q1",
+      "paragraph": "P0601",
+      "text": "That is not what I asked.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0602-Q1",
+      "paragraph": "P0602",
+      "text": "Then stop asking questions you don't want answered.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 26,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_08"
+    },
+    {
+      "id": "P0611-Q1",
+      "paragraph": "P0611",
+      "text": "How have I never been here?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0612-Q1",
+      "paragraph": "P0612",
+      "text": "You run past things,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0613-Q1",
+      "paragraph": "P0613",
+      "text": "I notice things.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0614-Q1",
+      "paragraph": "P0614",
+      "text": "You noticed the dessert line from three terraces away.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0615-Q1",
+      "paragraph": "P0615",
+      "text": "Exactly. Exceptional awareness.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0620-Q1",
+      "paragraph": "P0620",
+      "text": "Do not jump,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0621-Q1",
+      "paragraph": "P0621",
+      "text": "I wasn't going to.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0622-Q1",
+      "paragraph": "P0622",
+      "text": "You looked like you were going to.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0623-Q1",
+      "paragraph": "P0623",
+      "text": "I was appreciating the possibility.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0624-Q1",
+      "paragraph": "P0624",
+      "text": "If she jumps, grab the pack. It has the food.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0625-Q1",
+      "paragraph": "P0625",
+      "text": "I can hear you.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0626-Q1",
+      "paragraph": "P0626",
+      "text": "Good. Don't jump.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 27,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0633-Q1",
+      "paragraph": "P0633",
+      "text": "We cross one at a time.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0635-Q1",
+      "paragraph": "P0635",
+      "text": "One at a time,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0642-Q1",
+      "paragraph": "P0642",
+      "text": "You know,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0642-Q2",
+      "paragraph": "P0642",
+      "text": "if the goal is to leave Lyr tomorrow, surviving today should be part of the plan.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0643-Q1",
+      "paragraph": "P0643",
+      "text": "I survived.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0644-Q1",
+      "paragraph": "P0644",
+      "text": "By luck.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0645-Q1",
+      "paragraph": "P0645",
+      "text": "Luck is just skill that hasn't explained itself.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0646-Q1",
+      "paragraph": "P0646",
+      "text": "That is the worst thing you've ever said.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 28,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_09"
+    },
+    {
+      "id": "P0657-Q1",
+      "paragraph": "P0657",
+      "text": "Wet.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0658-Q1",
+      "paragraph": "P0658",
+      "text": "Excellent.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0659-Q1",
+      "paragraph": "P0659",
+      "text": "That was not approval.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0661-Q1",
+      "paragraph": "P0661",
+      "text": "Clear!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0663-Q1",
+      "paragraph": "P0663",
+      "text": "Wait.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0664-Q1",
+      "paragraph": "P0664",
+      "text": "For what?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0665-Q1",
+      "paragraph": "P0665",
+      "text": "So you don't tear half your clothes before leaving the planet.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0666-Q1",
+      "paragraph": "P0666",
+      "text": "You planned for crystal slides?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0667-Q1",
+      "paragraph": "P0667",
+      "text": "I planned for you.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0669-Q1",
+      "paragraph": "P0669",
+      "text": "If you two start being strange up there, I am coming back!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0674-Q1",
+      "paragraph": "P0674",
+      "text": "Boring,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0675-Q1",
+      "paragraph": "P0675",
+      "text": "Alive,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 29,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0689-Q1",
+      "paragraph": "P0689",
+      "text": "Beautiful,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 30,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0689-Q2",
+      "paragraph": "P0689",
+      "text": "A fearless interstellar explorer. Defeated by a flower.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 30,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0690-Q1",
+      "paragraph": "P0690",
+      "text": "I was ambushed.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 30,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0691-Q1",
+      "paragraph": "P0691",
+      "text": "By pollen.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 30,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0692-Q1",
+      "paragraph": "P0692",
+      "text": "Write an accurate report.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 30,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_10"
+    },
+    {
+      "id": "P0703-Q1",
+      "paragraph": "P0703",
+      "text": "The oceans glow,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0704-Q1",
+      "paragraph": "P0704",
+      "text": "You already knew that.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0705-Q1",
+      "paragraph": "P0705",
+      "text": "Knowing isn't the same as seeing.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0706-Q1",
+      "paragraph": "P0706",
+      "text": "The current carries light-spores from the deep reefs.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0707-Q1",
+      "paragraph": "P0707",
+      "text": "You knew why?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0708-Q1",
+      "paragraph": "P0708",
+      "text": "There are books.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0709-Q1",
+      "paragraph": "P0709",
+      "text": "You could have told me last night.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0710-Q1",
+      "paragraph": "P0710",
+      "text": "You did not ask me last night.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0711-Q1",
+      "paragraph": "P0711",
+      "text": "I announced it to the forest.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0712-Q1",
+      "paragraph": "P0712",
+      "text": "I wasn't in the forest.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0713-Q1",
+      "paragraph": "P0713",
+      "text": "He was at the party. Staring at -",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0718-Q1",
+      "paragraph": "P0718",
+      "text": "What was that?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0719-Q1",
+      "paragraph": "P0719",
+      "text": "No local name,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0721-Q1",
+      "paragraph": "P0721",
+      "text": "Then I found one already.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 31,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_11"
+    },
+    {
+      "id": "P0727-Q1",
+      "paragraph": "P0727",
+      "text": "How would you catch both of us?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0728-Q1",
+      "paragraph": "P0728",
+      "text": "I would make a very persuasive effort.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0731-Q1",
+      "paragraph": "P0731",
+      "text": "Those make your tongue numb.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0732-Q1",
+      "paragraph": "P0732",
+      "text": "How numb?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0733-Q1",
+      "paragraph": "P0733",
+      "text": "You cannot speak for an hour.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0735-Q1",
+      "paragraph": "P0735",
+      "text": "Do not even think about it.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0743-Q1",
+      "paragraph": "P0743",
+      "text": "Almost there.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 32,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0750-Q1",
+      "paragraph": "P0750",
+      "text": "Don't,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0751-Q1",
+      "paragraph": "P0751",
+      "text": "I haven't done anything.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0752-Q1",
+      "paragraph": "P0752",
+      "text": "You are thinking about making it swing.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0753-Q1",
+      "paragraph": "P0753",
+      "text": "I was thinking about the structural rhythm.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0754-Q1",
+      "paragraph": "P0754",
+      "text": "Lyra.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0765-Q1",
+      "paragraph": "P0765",
+      "text": "Ready?",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0767-Q1",
+      "paragraph": "P0767",
+      "text": "No.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 33,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_12"
+    },
+    {
+      "id": "P0780-Q1",
+      "paragraph": "P0780",
+      "text": "Why is it called the Last Fall?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 34,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0781-Q1",
+      "paragraph": "P0781",
+      "text": "Because it is the last fresh water to leave the high forest before the sea.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 34,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0782-Q1",
+      "paragraph": "P0782",
+      "text": "And because after you see it, every other waterfall is disappointing.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 34,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0784-Q1",
+      "paragraph": "P0784",
+      "text": "Thank you,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 34,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0793-Q1",
+      "paragraph": "P0793",
+      "text": "That doesn't stay,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0794-Q1",
+      "paragraph": "P0794",
+      "text": "I know.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_13"
+    },
+    {
+      "id": "P0804-Q1",
+      "paragraph": "P0804",
+      "text": "You can ask,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0805-Q1",
+      "paragraph": "P0805",
+      "text": "Ask what?",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0806-Q1",
+      "paragraph": "P0806",
+      "text": "Whatever you've been trying to ask since you woke up.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0808-Q1",
+      "paragraph": "P0808",
+      "text": "It wasn't since I woke up.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 35,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0813-Q1",
+      "paragraph": "P0813",
+      "text": "I've been trying to ask for years.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0818-Q1",
+      "paragraph": "P0818",
+      "text": "Bok...",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0819-Q1",
+      "paragraph": "P0819",
+      "text": "I know you're going.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0819-Q2",
+      "paragraph": "P0819",
+      "text": "I know you decided before anyone could talk you out of it. I am not asking you to stay.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0821-Q1",
+      "paragraph": "P0821",
+      "text": "I love you. I think I always have. Since we were pups. Maybe before I knew what it meant.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0823-Q1",
+      "paragraph": "P0823",
+      "text": "I care about you,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0823-Q2",
+      "paragraph": "P0823",
+      "text": "More than I knew how to say. Maybe more than I let myself notice.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0826-Q1",
+      "paragraph": "P0826",
+      "text": "But my mind is made up. I can't ask you to wait six years. I can't leave you with words I don't know how to keep.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0827-Q1",
+      "paragraph": "P0827",
+      "text": "You don't have to ask.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0828-Q1",
+      "paragraph": "P0828",
+      "text": "Bok.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0829-Q1",
+      "paragraph": "P0829",
+      "text": "I just needed you to know. Once. Before you went somewhere I couldn't say it.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0831-Q1",
+      "paragraph": "P0831",
+      "text": "Then I know.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 36,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0838-Q1",
+      "paragraph": "P0838",
+      "text": "We should go,",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 37,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0838-Q2",
+      "paragraph": "P0838",
+      "text": "My shuttle leaves at first light.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 37,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0839-Q1",
+      "paragraph": "P0839",
+      "text": "I know.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 37,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0844-Q1",
+      "paragraph": "P0844",
+      "text": "Then I'll follow.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 37,
+      "act": "ACT FIVE - ONE LAST MEMORY",
+      "scene_key": "scene_14"
+    },
+    {
+      "id": "P0862-Q1",
+      "paragraph": "P0862",
+      "text": "You know... I'm following you too.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0863-Q1",
+      "paragraph": "P0863",
+      "text": "You hate traveling.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0864-Q1",
+      "paragraph": "P0864",
+      "text": "I hate missing my best friend more.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0865-Q1",
+      "paragraph": "P0865",
+      "text": "You complained for an hour about coming to High Forest.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0866-Q1",
+      "paragraph": "P0866",
+      "text": "That bridge was crowded. Space has no crowds.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0867-Q1",
+      "paragraph": "P0867",
+      "text": "Space has colony ships.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0868-Q1",
+      "paragraph": "P0868",
+      "text": "Then I will complain magnificently.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0869-Q1",
+      "paragraph": "P0869",
+      "text": "You can't just decide to follow me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0870-Q1",
+      "paragraph": "P0870",
+      "text": "You did.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0871-Q1",
+      "paragraph": "P0871",
+      "text": "I was invited.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0872-Q1",
+      "paragraph": "P0872",
+      "text": "Details. I'll train. I'll earn passage. I'll find a ship. Wherever you go, I'll get there as soon as I can.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0876-Q1",
+      "paragraph": "P0876",
+      "text": "Careful. You smell like wet cliff.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0880-Q1",
+      "paragraph": "P0880",
+      "text": "This is humiliating,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0881-Q1",
+      "paragraph": "P0881",
+      "text": "You love it,",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 38,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_15"
+    },
+    {
+      "id": "P0889-Q1",
+      "paragraph": "P0889",
+      "text": "Vacuum?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0890-Q1",
+      "paragraph": "P0890",
+      "text": "Your mother's packing list.",
+      "kind": "direct_speech",
+      "speaker_key": "older_hunter",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0892-Q1",
+      "paragraph": "P0892",
+      "text": "I'll see you in the morning,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0893-Q1",
+      "paragraph": "P0893",
+      "text": "Morning.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0895-Q1",
+      "paragraph": "P0895",
+      "text": "Sleep.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0896-Q1",
+      "paragraph": "P0896",
+      "text": "You first.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0897-Q1",
+      "paragraph": "P0897",
+      "text": "I have to choose which of your clothes become mine.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0898-Q1",
+      "paragraph": "P0898",
+      "text": "Touch the green jacket and I will turn the shuttle around.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0899-Q1",
+      "paragraph": "P0899",
+      "text": "Safe travels, then.",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0903-Q1",
+      "paragraph": "P0903",
+      "text": "You're covered in gold,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0904-Q1",
+      "paragraph": "P0904",
+      "text": "A flower attacked me.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0905-Q1",
+      "paragraph": "P0905",
+      "text": "Wash first. Then come sit with me.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 39,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_16"
+    },
+    {
+      "id": "P0912-Q1",
+      "paragraph": "P0912",
+      "text": "Are you angry that I'm going?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0913-Q1",
+      "paragraph": "P0913",
+      "text": "No.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0914-Q1",
+      "paragraph": "P0914",
+      "text": "You can be.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0915-Q1",
+      "paragraph": "P0915",
+      "text": "I am many things. Angry is not one of them.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0916-Q1",
+      "paragraph": "P0916",
+      "text": "Afraid?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0917-Q1",
+      "paragraph": "P0917",
+      "text": "Yes. Proud. Jealous, perhaps. Relieved that you have found your road. Grieved that it begins tomorrow. Love rarely arrives as one feeling at a time.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0919-Q1",
+      "paragraph": "P0919",
+      "text": "Your father inspires you.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0920-Q1",
+      "paragraph": "P0920",
+      "text": "He does.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0921-Q1",
+      "paragraph": "P0921",
+      "text": "He inspired me too. That is one of the reasons I loved him. He could look beyond the horizon and make the unknown sound as though it were waiting for us personally.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0923-Q1",
+      "paragraph": "P0923",
+      "text": "But inspiration is not the same as understanding.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0925-Q1",
+      "paragraph": "P0925",
+      "text": "Travel gives every day to the traveler,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0925-Q2",
+      "paragraph": "P0925",
+      "text": "New work. New danger. New people. New skies. The one who stays receives the same room, the same empty chair, and the same question each morning: Is today the day they come home?",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 40,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0930-Q1",
+      "paragraph": "P0930",
+      "text": "The hardest part of loving someone who travels is realizing that time moves differently for the one who stays.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0932-Q1",
+      "paragraph": "P0932",
+      "text": "For your father, the months fill themselves. For us, we feel the shape of what is missing. He does not mean to forget. Travelers rarely do. But birthdays become transmissions sent late. Old jokes lose their moment. A room changes. A person changes. Then the traveler returns carrying wonders and is surprised that home did not remain exactly where they left it.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0933-Q1",
+      "paragraph": "P0933",
+      "text": "I don't want to do that to you.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0934-Q1",
+      "paragraph": "P0934",
+      "text": "You will,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0934-Q2",
+      "paragraph": "P0934",
+      "text": "And we will do it to you. Life here will continue. Yours will continue elsewhere. Love does not prevent that. It asks us to forgive it.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0936-Q1",
+      "paragraph": "P0936",
+      "text": "Then how do people keep doing this?",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0938-Q1",
+      "paragraph": "P0938",
+      "text": "By remembering that distance is not abandonment. By returning honestly. By letting the people we love become someone new.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0940-Q1",
+      "paragraph": "P0940",
+      "text": "And by sending your mother more messages than your father does.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0941-Q1",
+      "paragraph": "P0941",
+      "text": "I can do that.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0942-Q1",
+      "paragraph": "P0942",
+      "text": "Good.",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 41,
+      "act": "ACT SIX - THE ONES WHO STAY",
+      "scene_key": "scene_17"
+    },
+    {
+      "id": "P0957-Q1",
+      "paragraph": "P0957",
+      "text": "Return honestly,",
+      "kind": "direct_speech",
+      "speaker_key": "mother",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0958-Q1",
+      "paragraph": "P0958",
+      "text": "I will.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0960-Q1",
+      "paragraph": "P0960",
+      "text": "Six years,",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0961-Q1",
+      "paragraph": "P0961",
+      "text": "You ruined it.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0962-Q1",
+      "paragraph": "P0962",
+      "text": "I had to say it once more.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0963-Q1",
+      "paragraph": "P0963",
+      "text": "I'll come back before you learn better jokes.",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0964-Q1",
+      "paragraph": "P0964",
+      "text": "Then hurry.",
+      "kind": "direct_speech",
+      "speaker_key": "bok",
+      "story_page": 42,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0972-Q1",
+      "paragraph": "P0972",
+      "text": "Bring me something weird!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0973-Q1",
+      "paragraph": "P0973",
+      "text": "That is not specific enough!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0974-Q1",
+      "paragraph": "P0974",
+      "text": "You'll know it when it bites you!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0975-Q1",
+      "paragraph": "P0975",
+      "text": "You are not getting a biting present!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0976-Q1",
+      "paragraph": "P0976",
+      "text": "Then don't come back!",
+      "kind": "direct_speech",
+      "speaker_key": "kirya",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0988-Q1",
+      "paragraph": "P0988",
+      "text": "We're flying!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0989-Q1",
+      "paragraph": "P0989",
+      "text": "We have not reached the difficult part.",
+      "kind": "direct_speech",
+      "speaker_key": "lyron",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P0990-Q1",
+      "paragraph": "P0990",
+      "text": "This is already the best part!",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 43,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_18"
+    },
+    {
+      "id": "P1011-Q1",
+      "paragraph": "P1011",
+      "text": "Dad...",
+      "kind": "direct_speech",
+      "speaker_key": "lyra",
+      "story_page": 44,
+      "act": "ACT SEVEN - THE FIRST LEAVING",
+      "scene_key": "scene_19"
+    }
+  ]
+}

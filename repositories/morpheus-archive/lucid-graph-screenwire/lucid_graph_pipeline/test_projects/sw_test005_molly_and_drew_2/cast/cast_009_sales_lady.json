@@ -1,0 +1,17 @@
+{
+  "castId": "cast_009_sales_lady",
+  "name": "Sales Lady",
+  "physicalDescription": "Professional woman who works at The White Room bridal shop",
+  "personality": "Professional, sweet",
+  "role": "background",
+  "arcSummary": "",
+  "relationships": [],
+  "wardrobe": "Professional blouse and slacks",
+  "firstAppearance": null,
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "",
+  "stateVariants": {}
+}

@@ -1,0 +1,23 @@
+{
+  "release": "morpheus.frame-director-turn/2",
+  "contract": "morpheus.frame_director_turn/v2",
+  "assembly_order": [
+    "1_role.md",
+    "3_thinking.md",
+    "2_emit.md"
+  ],
+  "files": [
+    {
+      "path": "1_role.md",
+      "sha256": "003d9fb549189e691781255b83f4a7d8c90ea3f5fdc84a2329efc9740df8449d"
+    },
+    {
+      "path": "3_thinking.md",
+      "sha256": "7a924706182552016e82fda38f2257ac5c58541065676294ed441990c8b1087d"
+    },
+    {
+      "path": "2_emit.md",
+      "sha256": "cbd50453c3068d04733857efcdb94c80fffb02c7ca2de12ff9805d8b8eb2ff2c"
+    }
+  ]
+}

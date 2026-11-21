@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048" width="512" height="512" fill="none">
+  <title>Morpheus Wire</title>
+  <defs>
+    <linearGradient id="mg" x1="180" y1="1024" x2="1860" y2="1024" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#C4A6FF"/><stop offset="0.55" stop-color="#B9C6FF"/><stop offset="1" stop-color="#8DF0FF"/></linearGradient>
+  </defs>
+  <path d="M 756 842 C 640 640 520 410 390 382 C 250 352 222 700 222 1025 C 222 1465 248 1760 318 1820 C 420 1625 590 1080 756 842 C 850 645 930 548 1024 548 C 1118 548 1200 645 1286 842 C 1448 615 1575 400 1686 382 C 1830 358 1814 700 1814 1025 C 1814 1460 1787 1760 1734 1820 C 1610 1625 1468 1080 1286 842 C 1192 1012 1116 1068 1024 1068 C 928 1068 850 1014 756 842 Z" stroke="url(#mg)" stroke-width="136" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

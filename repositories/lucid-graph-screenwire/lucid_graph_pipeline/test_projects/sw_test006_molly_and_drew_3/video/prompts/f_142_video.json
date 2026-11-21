@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_142",
+  "scene_id": "scene_03",
+  "sequence_index": 142,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_in. Molly whispers excitedly about the Vegas wedding movie — eyes sparkling with fairy-tale hope. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center whispers_about_vegas_movie_eyes_sparkling, expression showing dreamy_excitement (0.9), looking at cast_001_drew Blocking: Molly start: frame center, facing toward_camera, standing, looking at cast_001_drew. Molly end: frame center, standing, looking into distance. Building tension. AUDIO: Speaking: \"I just saw a movie about two lovers that got married in Las Vegas. It looked so magical!\". Voice delivery: eyes sparkling, whispering, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, whisper projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_142_gen.png",
+  "dialogue_line": "I just saw a movie about two lovers that got married in Las Vegas. It looked so magical!",
+  "voice_delivery": "eyes sparkling, whispering, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, whisper projection, intimate distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly whispers excitedly about the Vegas wedding movie — eyes sparkling with fairy-tale hope",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "push_in"
+}

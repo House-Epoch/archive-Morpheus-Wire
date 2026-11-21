@@ -1,0 +1,14 @@
+{
+  "propId": "prop_006_dodge_charger",
+  "name": "Tyler's Dodge Charger",
+  "description": "Midnight-blue Dodge Charger. Gleaming chrome, muscular body, engine that ROARS. Tyler's cathedral, Drew's escape vehicle.",
+  "narrativeSignificance": "Tyler's pride and joy becomes Drew and Molly's freedom chariot. The theft is the point of no return.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_006_tyler",
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

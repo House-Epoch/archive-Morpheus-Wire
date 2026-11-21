@@ -1,0 +1,20 @@
+{
+  "locationId": "loc_002_mei_chamber",
+  "name": "Mei's Chamber at Lu Xian",
+  "description": "Room of quiet refinement inside the Lu Xian brothel. Polished mahogany surfaces catch lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low writing table of dark wood worn smooth. Mahogany table with lotus-stem carved legs at center. Air of sandalwood and jasmine.",
+  "atmosphere": "Warm amber lantern light, rich textures. Shadows pool in silk screen folds.",
+  "narrativePurpose": "Mei's arena — where she writes the letter, prepares the board, plays the game, wins her freedom.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "late_afternoon",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "contemplative, resolute",
+    "scene_02": "tense, intimate, sensual, then raw release"
+  }
+}

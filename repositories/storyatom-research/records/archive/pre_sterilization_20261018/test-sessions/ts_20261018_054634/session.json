@@ -1,0 +1,168 @@
+{
+  "id": "ts_20261018_054634",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_054634",
+  "purpose": "Does the verbatim leading NAME. PERSON. PEOPLE. IDENTITY. directive improve cast presence detection against the same baseline question and slices?",
+  "opened": "2026-10-18T05:47:36.824Z",
+  "closed": "2026-10-18T05:48:07.609Z",
+  "project": "20261018_054634_test-ts-20261018-054634",
+  "graph_state": "20261018_054736_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T05:47:36.824Z",
+      "type": "session_open",
+      "purpose": "Does the verbatim leading NAME. PERSON. PEOPLE. IDENTITY. directive improve cast presence detection against the same baseline question and slices?",
+      "project": "20261018_054634_test-ts-20261018-054634",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T05:47:37.734Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T05:47:39.610Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T05:47:53.571Z",
+      "type": "screenshot",
+      "target": "full",
+      "label": "baseline",
+      "file": "records/test-sessions/ts_20261018_054634/shots/001_full_baseline.png"
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T05:47:53.880Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Run a paired cast-only LAYA test. Baseline state is source slice; experimental state starts verbatim NAME. PERSON. PEOPLE. IDENTITY. Both use identical noul instructions and threshold 0.5; draft answer key is unverified."
+    },
+    {
+      "seq": 5,
+      "t": "2026-10-18T05:47:54.183Z",
+      "type": "benchmark_start",
+      "name": "laya_name_directive",
+      "script": "test/laya_name_directive.mjs"
+    },
+    {
+      "seq": 6,
+      "t": "2026-10-18T05:47:55.385Z",
+      "type": "benchmark_output",
+      "name": "laya_name_directive",
+      "stream": "stdout",
+      "text": "{\"path\":\"records/.build/laya_name_directive_1792302475385.json\",\"summary\":{\"baseline\":{\"calls\":20,\"errors\":0,\"correct\":5,\"checked\":20,\"accuracy\":0.25,\"positive_recall\":0.21052631578947367,\"false_alarms\":0},\"directive\":{\"calls\":20,\"errors\":0,\"correct\":6,\"checked\":20,\"accuracy\":0.3,\"positive_recall\":0.2631578947368421,\"false_alarms\":0}},\"wall_ms\":1158}"
+    },
+    {
+      "seq": 7,
+      "t": "2026-10-18T05:47:55.394Z",
+      "type": "benchmark_end",
+      "name": "laya_name_directive",
+      "exit_code": 0,
+      "ms": 1211
+    },
+    {
+      "seq": 8,
+      "t": "2026-10-18T05:47:56.660Z",
+      "type": "run_record",
+      "file": "run_20261018054756.json",
+      "run_id": "run_20261018054756",
+      "label": "USER · Test ts_20261018_054658"
+    },
+    {
+      "seq": 9,
+      "t": "2026-10-18T05:48:07.609Z",
+      "type": "session_close",
+      "summary": "Cast-only paired benchmark completed: baseline 5/20 correct, directive 6/20 correct; raw requests and scores saved. Formal run entry not yet recorded.",
+      "recorded": 0,
+      "screenshots": 1,
+      "gaps": [
+        "notes: 1 notes for 0 steers. Note what each important state showed before closing.",
+        "1 browser errors but only 0 anomaly notes. Explain every error."
+      ]
+    }
+  ],
+  "shots": [
+    "records/test-sessions/ts_20261018_054634/shots/001_full_baseline.png"
+  ],
+  "recorded": [],
+  "notes": [
+    {
+      "t": "2026-10-18T05:47:53.880Z",
+      "kind": "decision",
+      "text": "Run a paired cast-only LAYA test. Baseline state is source slice; experimental state starts verbatim NAME. PERSON. PEOPLE. IDENTITY. Both use identical noul instructions and threshold 0.5; draft answer key is unverified."
+    }
+  ],
+  "summary": "Cast-only paired benchmark completed: baseline 5/20 correct, directive 6/20 correct; raw requests and scores saved. Formal run entry not yet recorded.",
+  "disclosure_gaps": [
+    "notes: 1 notes for 0 steers. Note what each important state showed before closing.",
+    "1 browser errors but only 0 anomaly notes. Explain every error."
+  ]
+}

@@ -1,0 +1,4 @@
+SMOKE SUPPLIED LOCATION REFERENCE
+entity_id=loc_carriage
+identity_authority=supplied_image
+media_execution=disabled

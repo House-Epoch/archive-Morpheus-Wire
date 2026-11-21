@@ -1,0 +1,149 @@
+{
+  "test_run_id": "run_assembly_1792285792399",
+  "timestamp": "2026-10-18T01:09:52.399Z",
+  "status": "PASSED",
+  "total_duration_ms": 2105,
+  "stage_1": {
+    "duration_ms": 265,
+    "temporal_points_minted": 2,
+    "provisional_entities": 8,
+    "boundless_calls": 2,
+    "boundless_avg_latency_ms": 132
+  },
+  "stage_2": {
+    "duration_ms": 1839,
+    "alignment_status": "aligned",
+    "coalescence_merges": 6,
+    "applied_merges": [
+      {
+        "source_id": "L4:CHAR:provisional_precinct_archive",
+        "target_id": "L4:CHAR:provisional_precinct_parking_lot",
+        "confidence": 0.9013,
+        "method": "LAYA_VERIFIED"
+      },
+      {
+        "source_id": "L4:CHAR:provisional_precinct_archive",
+        "target_id": "L4:CHAR:provisional_a_limping_man",
+        "confidence": 0.9153,
+        "method": "LAYA_VERIFIED"
+      },
+      {
+        "source_id": "L4:CHAR:provisional_precinct_parking_lot",
+        "target_id": "L4:CHAR:provisional_a_limping_man",
+        "confidence": 0.9244,
+        "method": "LAYA_VERIFIED"
+      },
+      {
+        "source_id": "L4:CHAR:provisional_a_limping_man",
+        "target_id": "L4:CHAR:bill_hampshire",
+        "confidence": 0.7503,
+        "method": "LAYA_VERIFIED"
+      },
+      {
+        "source_id": "L4:LOC:provisional_precinct_archive",
+        "target_id": "L4:LOC:provisional_precinct_parking_lot",
+        "confidence": 0.9256,
+        "method": "LAYA_VERIFIED"
+      },
+      {
+        "source_id": "L4:CHAR:provisional_a_limping_man",
+        "target_id": "L4:CHAR:bill_hampshire",
+        "confidence": 1,
+        "method": "EXPLICIT_CALL"
+      }
+    ],
+    "raw_source_tokens_detached": 682,
+    "active_context_tokens": 546
+  },
+  "canonical_entities": [
+    {
+      "canonical_id": "L4:CHAR:provisional_evan",
+      "display_name": "EVAN",
+      "rank": 3,
+      "akas": [
+        "EVAN"
+      ],
+      "active_tps": [
+        "TP_0001",
+        "TP_0002"
+      ]
+    },
+    {
+      "canonical_id": "L4:CHAR:provisional_officer_reed",
+      "display_name": "OFFICER REED",
+      "rank": 2,
+      "akas": [
+        "OFFICER REED"
+      ],
+      "active_tps": [
+        "TP_0001",
+        "TP_0002"
+      ]
+    },
+    {
+      "canonical_id": "L4:CHAR:provisional_precinct_archive",
+      "display_name": "PRECINCT ARCHIVE",
+      "rank": 1,
+      "akas": [
+        "PRECINCT ARCHIVE",
+        "PRECINCT PARKING LOT",
+        "L4:CHAR:provisional_precinct_parking_lot",
+        "A LIMPING MAN",
+        "L4:CHAR:provisional_a_limping_man",
+        "Bill Hampshire",
+        "Bill",
+        "L4:CHAR:bill_hampshire"
+      ],
+      "active_tps": [
+        "TP_0001",
+        "TP_0002"
+      ]
+    },
+    {
+      "canonical_id": "L4:LOC:provisional_precinct_archive",
+      "display_name": "PRECINCT ARCHIVE",
+      "rank": 2,
+      "akas": [
+        "PRECINCT ARCHIVE",
+        "PRECINCT PARKING LOT",
+        "L4:LOC:provisional_precinct_parking_lot"
+      ],
+      "active_tps": [
+        "TP_0001",
+        "TP_0002"
+      ]
+    }
+  ],
+  "temporal_railroad": [
+    {
+      "tp_id": "TP_0001",
+      "slugline": "INT. PRECINCT ARCHIVE - NIGHT",
+      "active_entities": [
+        "L4:CHAR:provisional_evan",
+        "L4:CHAR:provisional_officer_reed",
+        "L4:CHAR:provisional_precinct_archive",
+        "L4:LOC:provisional_precinct_archive"
+      ],
+      "cold_pointer": {
+        "byte_start": 1,
+        "byte_end": 861,
+        "token_count": 348
+      }
+    },
+    {
+      "tp_id": "TP_0002",
+      "slugline": "EXT. PRECINCT PARKING LOT - NIGHT",
+      "active_entities": [
+        "L4:CHAR:provisional_evan",
+        "L4:CHAR:provisional_officer_reed",
+        "L4:CHAR:provisional_precinct_archive",
+        "L4:LOC:provisional_precinct_archive"
+      ],
+      "cold_pointer": {
+        "byte_start": 861,
+        "byte_end": 1318,
+        "token_count": 334
+      }
+    }
+  ]
+}

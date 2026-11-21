@@ -1,0 +1,34 @@
+{
+  "castId": "cast_001_mei",
+  "name": "Mei",
+  "physicalDescription": "A beautiful young Chinese woman in her early 20s with pale skin, dark eyes that can shift from soft tenderness to steely resolve. Slender frame, graceful movements trained through years as Lu Xian's premier courtesan. Long black hair normally pinned in an elaborate updo.",
+  "personality": "Calculated, yearning, courageous",
+  "role": "protagonist",
+  "arcSummary": "Captive jewel → free woman choosing love. From composed courtesan observing Lin from her terrace, through the desperate gamble of the Go game where she weaponizes her beauty, to running barefoot through the night to knock on the door of the man she loves.",
+  "relationships": [
+    {
+      "target": "cast_002_lin",
+      "type": "love_interest",
+      "detail": "Loves Lin from watching him tend flowers; has never spoken to him"
+    },
+    {
+      "target": "cast_003_min_zhu",
+      "type": "antagonist",
+      "detail": "Must defeat Min Zhu at Go to buy her freedom"
+    },
+    {
+      "target": "cast_004_servant_girl",
+      "type": "authority",
+      "detail": "Mei's trusted servant, dispatches her with the letter"
+    }
+  ],
+  "wardrobe": "Pale blue silk kimono that catches light in ripples, fabric pooling elegantly around her when seated. Jade comb anchoring her hair coil, blue ribbon threaded through dark strands like a river through stone.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Whispered intimacy when giving instructions. Measured formality when presenting the wager. Low, warm murmur during seduction. Steady control when claiming victory. Silent in the final scene — her smile speaks."
+}

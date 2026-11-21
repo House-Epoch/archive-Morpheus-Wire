@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_014",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 同一场景，保持环境光线一致。清晨，Sunlit dance studio. Tall windows streaming natural light. Hardwood floors glowing warm. Full-length mirrors doubling the room. Barre along mirror wall. Powder motes drifting in light beams。Soft piano score, graceful movement, powder motes floating like slow snow。Molly位于画面中央身穿pink leotard，leg warmers，ballet shoes，hair in bun正在plie，表情determined focus，目光望向远方。空气中powder motes在光线中漂浮。背景：Mirror reflection of dancers behind her。window的柔和的warm daylight光从左侧照射。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 木纹裂缝，木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames\\composed\\f_013_gen.png",
+    "cast\\composites\\cast_002_molly_ballet_ref.png",
+    "locations\\primary\\loc_003_ballet_studio.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_014_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

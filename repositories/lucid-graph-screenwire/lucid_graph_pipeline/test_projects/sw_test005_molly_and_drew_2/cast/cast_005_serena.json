@@ -1,0 +1,28 @@
+{
+  "castId": "cast_005_serena",
+  "name": "Serena",
+  "physicalDescription": "A tired woman in her mid-40s, still in nurse scrubs from a 12-hour shift. Face shows exhaustion and deep love in equal measure.",
+  "personality": "Worried, loving, conflicted",
+  "role": "supporting",
+  "arcSummary": "Supportive → overwhelmed by consequences",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "mother_son",
+      "detail": "Mother of Drew"
+    },
+    {
+      "target": "cast_006_tyler",
+      "type": "mother_son",
+      "detail": "Mother of Tyler"
+    }
+  ],
+  "wardrobe": "Blue nurse scrubs, still on from work. Hair wrapped in a damp towel. Frazzled, running on fumes.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Caring but strained. A nurse's practiced calm barely containing maternal terror. Her voice breaks before her face does.",
+  "stateVariants": {}
+}

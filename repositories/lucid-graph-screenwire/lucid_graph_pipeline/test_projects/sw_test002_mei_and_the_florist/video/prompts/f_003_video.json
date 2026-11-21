@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition pipa_music_from_below Background: chamber interior, sounds from below. Camera: static. Mei, expression showing composed_stillness, sitting. Lian arranging_cosmetics_eyes_drifting_to_mei, expression showing attentive_nervous Building tension. AUDIO: pipa_music_from_below",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

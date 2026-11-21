@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_002_petey_shop",
+  "name": "Petey's Tailor Shop",
+  "description": "Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.",
+  "atmosphere": "Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.",
+  "narrativePurpose": "Petey's world — ordered, warm, intimate. The space where Lyra is first truly seen. Site of the overnight dress creation.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "dusk",
+    "night",
+    "dawn"
+  ],
+  "moodPerScene": {
+    "scene_01": "warm, ordered, routine — dusk light fading",
+    "scene_02": "warm sanctuary, golden hour — hope and acceptance",
+    "scene_03": "midnight determination, warm lamplight — devotion and craft"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_063",
+  "scene_id": "scene_03",
+  "sequence_index": 63,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition night_breeze_on_hair Background: paper lanterns of street behind her. Camera: static. Mei standing_chest_heaving_eyes_bright, expression showing bright_wet_alive The moment everything changes. AUDIO: night_breeze_on_hair",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

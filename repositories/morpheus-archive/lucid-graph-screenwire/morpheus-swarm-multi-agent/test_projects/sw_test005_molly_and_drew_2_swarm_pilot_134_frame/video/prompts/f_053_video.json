@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_02",
+  "sequence_index": 23,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting engine_idle_vibration. none drifting in the air Background: Driveway through windshield, house beyond, streetlight. Driveway through windshield, Greg and Julie's house porch light, streetlight. Camera: static. Drew sits in Serena's passenger seat with arms crossed and jaw tight, heavy silence between them, dashboard glow and streetlight on their faces. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame right arms_crossed_jaw_tight_staring_forward, expression showing defiant_hurt (0.7), sitting, looking at windshield_forward. Serena (mid-40s, Caucasian, female, medium, tired from long shifts build, dark brown medium hair, light, showing fatigue skin, wearing Blue nurse scrubs, still on from work. Hair wrapped in a damp towel. Frazzled, running on fumes.) positioned at frame left behind_wheel_gripping_steering_wheel, expression showing strained_composure (0.7), sitting, looking at windshield_forward Blocking: Drew start: frame right, facing forward, sitting, looking at windshield_forward. Serena start: frame left, facing forward, sitting, looking at windshield_forward. Drew end: frame right, facing forward, sitting, looking at windshield_forward. Serena end: frame left, facing toward_drew, sitting, looking at Drew. Release, exhale. AUDIO: engine_idle_vibration, Engine idling, crickets muffled through glass",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_053_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew sits in Serena's passenger seat with arms crossed and jaw tight, heavy silence between them, dashboard glow and streetlight on their faces",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

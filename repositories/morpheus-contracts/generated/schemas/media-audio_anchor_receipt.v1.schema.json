@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-audio_anchor_receipt.v1.schema.json",
+  "title": "media.audio_anchor_receipt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.audio_anchor_receipt/1"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tpId": {
+      "type": "string",
+      "pattern": "^tp_[0-9]{4,}$"
+    },
+    "timePointRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "const": "applied"
+    },
+    "anchorMode": {
+      "const": "supplied_audio"
+    },
+    "scope": {
+      "const": "per_time_point"
+    },
+    "inputKind": {
+      "type": "string",
+      "enum": [
+        "upload",
+        "stored_asset"
+      ]
+    },
+    "assetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "measurementRevision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "startSeconds": {
+      "const": 0
+    },
+    "endSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "durationSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "measurementKind": {
+      "const": "container_probe"
+    },
+    "evidenceScope": {
+      "const": "local_file"
+    },
+    "reviewStatus": {
+      "const": "not_run"
+    }
+  },
+  "required": [
+    "contract",
+    "requestId",
+    "sourceId",
+    "tpId",
+    "timePointRevision",
+    "status",
+    "anchorMode",
+    "scope",
+    "inputKind",
+    "assetId",
+    "sha256",
+    "measurementRevision",
+    "startSeconds",
+    "endSeconds",
+    "durationSeconds",
+    "measurementKind",
+    "evidenceScope",
+    "reviewStatus"
+  ]
+}

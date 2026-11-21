@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_02",
+  "sequence_index": 21,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, anticipation_settling Background: chamber. Camera: static. Min Zhu slaps knee, accepts wager, pulls white stone bowl, lifts first stone, expression showing broad amusement, acceptance, sitting Building tension. AUDIO: Speaking: \"This is... not insignificant. You have a gambling spirit, Mei. I accept.\". AUDIO: anticipation_settling",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_021_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

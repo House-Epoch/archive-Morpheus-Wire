@@ -1,0 +1,15 @@
+[submodule "cloud-studio"]
+	path = cloud-studio
+	url = https://github.com/House-Epoch/cloud-studio.git
+[submodule "local-studio"]
+	path = local-studio
+	url = https://github.com/House-Epoch/local-studio.git
+[submodule "story-atom"]
+	path = story-atom
+	url = https://github.com/House-Epoch/story-atom.git
+[submodule "morpheus-media"]
+	path = morpheus-media
+	url = https://github.com/House-Epoch/morpheus-media.git
+[submodule "morpheus-media-sdk"]
+	path = morpheus-media-sdk
+	url = https://github.com/House-Epoch/morpheus-media-sdk.git

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_092",
+  "scene_id": "scene_02",
+  "sequence_index": 92,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, total_stillness_lamp_hum Camera: static. Greg frozen staring at toy ring on floor — slowly bends, picks it up, thumb runs over plastic diamond in his palm. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center bends_picks_up_ring_thumb_over_diamond, expression showing hollow_devastation (0.9), crouching, looking at prop_001_plastic_ring Blocking: Greg start: frame center, facing downward, crouching, looking at prop_001_plastic_ring. Release, exhale. AUDIO: total_stillness_lamp_hum",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_092_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Greg frozen staring at toy ring on floor — slowly bends, picks it up, thumb runs over plastic diamond in his palm",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

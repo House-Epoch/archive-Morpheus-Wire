@@ -1,0 +1,3 @@
+# Preserve the manifest-pinned snapshot across Windows and Linux Git checkouts.
+reference/electron/** -text -filter -ident -working-tree-encoding !eol
+assets/templates/*.png binary

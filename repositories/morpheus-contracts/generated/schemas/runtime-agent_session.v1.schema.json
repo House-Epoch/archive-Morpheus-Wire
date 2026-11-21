@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_session.v1.schema.json",
+  "title": "runtime.agent_session/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_session/1"
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "attaching",
+        "attached",
+        "active",
+        "detaching",
+        "ended",
+        "lost",
+        "replaced"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "sessionId",
+    "projectId",
+    "runId",
+    "generation",
+    "state"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_02",
+  "sequence_index": 43,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, tv_flickering_blinds_filtering_light Background: Half-closed blinds filtering afternoon light, TV glowing. Cozy cluttered living room, blinds casting golden slats, TV flickering. TV playing unwatched, light shifting through blinds. Camera: static. Establishing shot of lived-in living room — Tyler and Katie tangled on couch making out, TV playing unwatched. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing casual t-shirt, jeans) positioned at frame center left making_out_with_katie_on_couch, expression showing relaxed_intimate (0.6), leaning, looking at Katie. Katie (early 20s, Caucasian, female, slim build, blonde long hair, light skin, wearing casual top, jeans) positioned at frame center right making_out_with_tyler_on_couch, expression showing relaxed_intimate (0.6), leaning, looking at Tyler Blocking: Tyler start: frame center left, facing toward_katie, leaning, looking at Katie. Katie start: frame center right, facing toward_tyler, leaning, looking at Tyler. Tyler end: frame left, facing toward_door, sitting, looking at front_door. Katie end: frame right, facing toward_door, sitting, looking at front_door. Held breath. AUDIO: tv_flickering_blinds_filtering_light, TV murmur, quiet afternoon",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_043_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Establishing shot of lived-in living room — Tyler and Katie tangled on couch making out, TV playing unwatched",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

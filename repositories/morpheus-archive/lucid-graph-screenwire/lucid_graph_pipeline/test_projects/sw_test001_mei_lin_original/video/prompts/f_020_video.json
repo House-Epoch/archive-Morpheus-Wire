@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_02",
+  "sequence_index": 20,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: chamber blur. Camera: subtle_drift. Min Zhu picks up pouch, bounces it, whistles, sets down, rubs thumb on lip, expression showing impressed, merchant's calculus working, sitting Building tension. AUDIO: Speaking: \"This is... not insignificant. You have a gambling spirit, Mei. I accept.\". AUDIO: candle_flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_020_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_062",
+  "scene_id": "scene_02",
+  "sequence_index": 32,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred bright room behind, Julie out of focus. Camera: slow_push. Greg stops dead, hand white-knuckled on a chair back, voice dropping as the fear beneath his fury finally surfaces -- eyes glistening. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) stops_still_hand_on_chair_knuckles_white_eyes_glisten, expression showing cracking_vulnerable_fear (1.0) The moment everything changes. AUDIO: Speaking: \"There's a day coming when we won't be here, Julie. I refuse to let her settle for less.\". Voice delivery: voice dropping, cracking, eyes glistening, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, quiet projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_062_gen.png",
+  "dialogue_line": "There's a day coming when we won't be here, Julie. I refuse to let her settle for less.",
+  "voice_delivery": "voice dropping, cracking, eyes glistening, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, quiet projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Greg stops dead, hand white-knuckled on a chair back, voice dropping as the fear beneath his fury finally surfaces -- eyes glistening",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

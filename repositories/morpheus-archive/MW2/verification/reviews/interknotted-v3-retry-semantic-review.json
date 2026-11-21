@@ -1,0 +1,33 @@
+{
+  "audit": "Independent semantic review of actual InterKnotted exact-source retry",
+  "operation_id": "7be388b1-989c-4246-9a80-09f9e31c69fc",
+  "request_id": "bb7a04a5-4621-440f-a578-d35108a5bda9",
+  "knowledge_run_id": "2895e144-6efe-42b5-9135-aa43c758df72",
+  "project_id": "ccf774b0-b0f1-4fc2-9a8a-2d07de9943da",
+  "manifest_hash": "515fb82fb72fb8c916fd249a0deb9ce6927ec44a01f24dce8d3a8a33789a74da",
+  "authorized_run_cap_usd": 3.75,
+  "read_only": true,
+  "provider_calls_by_auditor": false,
+  "database_or_storage_mutations": false,
+  "review_status": "IN_PROGRESS",
+  "snapshot_read_at": "2026-09-20T05:57:39.577Z",
+  "prior_rejected_operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+  "scope": "Review only the current actual identity/section outputs and committed records. Prior rejected identities are not accepted outputs and remain separate. Platform agent independently checks all 452 dialogue candidate dispositions.",
+  "criteria": {
+    "principal_identity_distinctions": "pending",
+    "supporting_speaking_roles": "pending",
+    "source_local_exact_evidence": "pending",
+    "locations_and_containment": "pending",
+    "appearance_ownership_and_unknowns": "pending",
+    "occurrence_specific_states": "pending",
+    "all_nineteen_scene_groups": "pending",
+    "chronology_and_planned_actions": "pending",
+    "relationships_and_knowledge_boundaries": "pending",
+    "uncertainty_without_invented_contradictions": "pending"
+  },
+  "findings": [],
+  "limits": [
+    "At the initial snapshot, only six reused working notes were persisted and fresh identity generation was dispatching.",
+    "Provider responses and validated checkpoints are distinguished from domain canon records."
+  ]
+}

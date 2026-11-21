@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_017",
+  "scene_id": "scene_01",
+  "sequence_index": 17,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: The White Room storefront, frosted glass door. Camera: tracking_to_static. Drew arrives breathless on his bike with a wild hand-picked bouquet, leans the bike against the wall, and hesitates at the glass door — his breath fogging the glass as he peeks in. Drew rolls_up_on_bike_leans_it_steadies_bouquet_hesitates_at_door_breath_fogs_glass, expression showing nervous_anticipation (0.8), eyes peeking_through_glass Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew arrives breathless on his bike with a wild hand-picked bouquet, leans the bike against the wall, and hesitates at the glass door — his breath fogging the glass as he peeks in",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_to_static"
+}

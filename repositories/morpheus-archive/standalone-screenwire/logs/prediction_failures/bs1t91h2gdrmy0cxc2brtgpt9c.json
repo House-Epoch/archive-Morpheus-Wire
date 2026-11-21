@@ -1,0 +1,12 @@
+{
+  "prediction_id": "bs1t91h2gdrmy0cxc2brtgpt9c",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u6b63\u5348\u9633\u5149\uff0cBright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.\u3002Soft white light, gentle music, fabric rustling, bell chimes\u3002\u524d\u666f\uff1adress rack with hanging gowns\u3002\u4e2d\u666f\uff1aCustomers browsing, mirror reflections\u3002\u8fdc\u666f\uff1aShop entrance, bell above door, more racks\u3002customers_browsing_dresses_swishing\u3002\u80cc\u666f\uff1aBright bridal shop interior \u2014 racks of white dresses, mirrors, customers browsing\u3002foreground: dress rack\u3002midground: customers at mirror\u3002soft_overhead_shop_lighting\u7684\u67d4\u548c\u7684warm_white\u5149\u73af\u5883\u5149\u5747\u5300\u7167\u5c04\uff0csoft_even\u3002Camera: ARRI Alexa, Cooke S4 24mm T4.0, Kodak 5207 250D. Deep focus wide establishing shot. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:21:15.527581"
+}

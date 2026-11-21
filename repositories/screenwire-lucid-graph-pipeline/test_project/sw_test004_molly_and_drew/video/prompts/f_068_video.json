@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_068",
+  "scene_id": "scene_03",
+  "sequence_index": 68,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, engine_rumble Background: quiet street, low morning sun. Camera: tracking_right. Drew peels the cover off the Charger, fires the engine with a throaty rumble, clips the trash can backing out, and rolls away. Drew peels_cover_off_charger_fires_engine_clips_trash_can_rolls_away, expression showing thrilled_nervous_energy (0.9), sitting Speaking: \"Sorry baby bro!\" (wincing at the trash can hit, apologetic, rolling away in the Charger) Building tension. AUDIO: Speaking: \"Sorry baby bro!\" (wincing at the trash can hit, apologetic, rolling away in the Charger). engine_rumble",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Sorry baby bro!",
+  "action_summary": "Drew peels the cover off the Charger, fires the engine with a throaty rumble, clips the trash can backing out, and rolls away",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking_right"
+}

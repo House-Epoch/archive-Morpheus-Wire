@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: white dress forest soft-focused. Camera: slow_push_in. Molly buries her face in the flowers, emerges shining, they exchange words of adoration — she giggles uncontrollably and teases him back. Drew steps_closer_voice_drops_to_reverence_tells_her_shes_perfect, expression showing reverent_adoration (0.9), eyes at_molly. Molly takes_flowers_buries_face_inhaling_emerges_shining_giggles_teases_drew, expression showing overflowing_joy (0.9), eyes at_drew Speaking: \"Oh Drew...they're perfect!\" (emerging from the bouquet, eyes shining) The moment everything changes. AUDIO: Speaking: \"Oh Drew...they're perfect!\" (emerging from the bouquet, eyes shining)",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Oh Drew...they're perfect!",
+  "action_summary": "Molly buries her face in the flowers, emerges shining, they exchange words of adoration — she giggles uncontrollably and teases him back",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "slow_push_in"
+}

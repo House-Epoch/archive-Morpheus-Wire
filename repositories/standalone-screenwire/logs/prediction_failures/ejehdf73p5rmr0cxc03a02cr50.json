@@ -1,0 +1,12 @@
+{
+  "prediction_id": "ejehdf73p5rmr0cxc03a02cr50",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u591c\u8272\u6df1\u6c89\uff0cLiving room with every lamp on \u2014 too bright, harsh, nowhere to hide. Greg paces the length of the room, his shadow sweeping like a pendulum. Julie sits in an armchair. Staircase balcony visible above where Molly will appear.\u3002Over-lit, harsh, confrontational. The brightness is aggressive \u2014 a living room turned courtroom.\u3002Greg\u6b63\u5728pacing_casting_shadows\uff0c\u8868\u60c5furious_protective\u3002Julie\u6b63\u5728sitting_hands_in_lap_watching\uff0c\u8868\u60c5tense_measured\u3002\u524d\u666f\uff1acoffee_table\u3002\u4e2d\u666f\uff1aGreg pacing, Julie on couch\u3002\u8fdc\u666f\uff1aStaircase visible at back, hallway, family photos\u3002greg_pacing_shadows_moving\u3002\u80cc\u666f\uff1aStaircase in background, hallway entrance, over-bright room\u3002every_lamp_on_in_room\u7684\u5f3a\u70c8\u7684warm_white\u5149\u73af\u5883\u5149\u5747\u5300\u7167\u5c04\uff0cmultiple_shadows_from_multiple_sources\u3002Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T16:42:47.508870"
+}

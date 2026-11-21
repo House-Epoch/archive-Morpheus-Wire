@@ -1,0 +1,12 @@
+{
+  "propId": "prop_010_sketchbook",
+  "name": "Petey's Sketchbook",
+  "description": "Sketchbook and charcoal pencil on corner of cutting table. Contains Petey's drawings of Lyra — graceful back line, unique leg curve, coiling tail.",
+  "narrativeSignificance": "Petey's creative process — he draws her before he designs for her, seeing her form as art",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_002_petey"
+  ]
+}

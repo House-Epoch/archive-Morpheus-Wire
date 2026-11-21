@@ -1,0 +1,12 @@
+{
+  "propId": "prop_005_karaoke_mic",
+  "name": "Toy Karaoke Microphone",
+  "description": "A star-shaped toy karaoke microphone with a tinny built-in speaker. Drew holds it like Elvis held a real mic.",
+  "narrativeSignificance": "The instrument of the Elvis serenade — pure joy right before the crash of discovery.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

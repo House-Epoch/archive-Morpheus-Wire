@@ -1,0 +1,74 @@
+{
+  "test_run_id": "run_stage2_1792285989492",
+  "timestamp": "2026-10-18T01:13:09.492Z",
+  "status": "PASSED",
+  "total_duration_ms": 864,
+  "stage_2_duration_ms": 1,
+  "alignment_summary": {
+    "total_tps_aligned": 2,
+    "coalescence_candidates_discovered": 12,
+    "coalescence_merges_applied": 1,
+    "coalescence_merges": 1,
+    "applied_merges": [
+      {
+        "source_id": "L4:CHAR:provisional_a_limping_man",
+        "target_id": "L4:CHAR:bill_hampshire",
+        "confidence": 1,
+        "method": "EXPLICIT_CALL"
+      }
+    ],
+    "invariants_checked": 2,
+    "violations_blocked": 0,
+    "source_detached": true,
+    "raw_source_tokens_detached": 307
+  },
+  "coalescence": {
+    "loser_stub": "L4:CHAR:provisional_a_limping_man",
+    "winner_canonical": "L4:CHAR:bill_hampshire",
+    "winner_rank": 1,
+    "merged_akas": [
+      "Bill Hampshire",
+      "Bill",
+      "A LIMPING MAN",
+      "L4:CHAR:provisional_a_limping_man"
+    ]
+  },
+  "temporal_railroad_aligned": [
+    {
+      "tp_id": "TP_0001",
+      "scene": "INT. PRECINCT ARCHIVE - NIGHT",
+      "active_entities": [
+        "L4:CHAR:provisional_officer_reed",
+        "L4:CHAR:provisional_precinct_archive",
+        "L4:CHAR:provisional_evan",
+        "L4:CHAR:provisional_precinct_parking_lot",
+        "L4:CHAR:bill_hampshire",
+        "L4:CHAR:provisional_bill_hampshire",
+        "L4:LOC:provisional_precinct_archive"
+      ],
+      "cold_pointer": {
+        "byte_start": 1,
+        "byte_end": 252,
+        "token_count": 153
+      }
+    },
+    {
+      "tp_id": "TP_0002",
+      "scene": "EXT. PRECINCT PARKING LOT - NIGHT",
+      "active_entities": [
+        "L4:CHAR:provisional_officer_reed",
+        "L4:CHAR:provisional_precinct_archive",
+        "L4:CHAR:provisional_evan",
+        "L4:CHAR:provisional_precinct_parking_lot",
+        "L4:CHAR:bill_hampshire",
+        "L4:CHAR:provisional_bill_hampshire",
+        "L4:LOC:provisional_precinct_parking_lot"
+      ],
+      "cold_pointer": {
+        "byte_start": 252,
+        "byte_end": 540,
+        "token_count": 154
+      }
+    }
+  ]
+}

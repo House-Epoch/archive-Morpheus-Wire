@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_089",
+  "scene_id": "scene_02",
+  "sequence_index": 89,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, ring_arcing_through_air Camera: static. Molly accuses Greg of lying, he reaches gently — she yanks ring from finger and hurls it down from balcony. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas (rumpled), bare feet) positioned at frame top center yanks_ring_off_holds_up_throws_it, expression showing fierce_defiance_tears_streaming (1.0), looking at Greg. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame bottom reaches_up_gentle_posture_softening, expression showing anguished_reaching (0.9), looking at Molly Blocking: Molly start: frame top center, facing downward, standing, looking at Greg. Greg start: frame bottom, facing upward, standing, looking at Molly. The moment everything changes. AUDIO: Speaking: \"You told me you were happy for me. Molly. Sweetheart —\". Voice delivery: voice breaking, hands gripping the railing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud projection, far distance. Ambient audio: ring_arcing_through_air",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_089_gen.png",
+  "dialogue_line": "You told me you were happy for me. Molly. Sweetheart —",
+  "voice_delivery": "voice breaking, hands gripping the railing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud projection, far distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly accuses Greg of lying, he reaches gently — she yanks ring from finger and hurls it down from balcony",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

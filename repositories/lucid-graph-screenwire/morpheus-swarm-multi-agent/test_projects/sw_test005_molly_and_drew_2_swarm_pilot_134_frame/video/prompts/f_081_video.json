@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_081",
+  "scene_id": "scene_03",
+  "sequence_index": 21,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Empty driveway, toppled trash can, suburban street. Camera: slow_push. Tyler bursts outside to find the driveway empty -- he picks up the crumpled car cover like a fallen comrade, staring at the void where his Charger was, and screams. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing loungewear_pants, t_shirt) positioned at frame center picks_up_car_cover_screams_nooo, expression showing horror_devastation (1.0), kneeling, looking at empty_driveway Blocking: Tyler start: frame center, facing toward_camera, kneeling, looking at empty_driveway. Tyler end: frame center, facing away_from_camera, running, looking at house_door. The moment everything changes. AUDIO: Speaking: \"No... NO! NOOOOO!\". Voice delivery: holding car cover, disbelief rising to anguish, casual, encouraging, laid-back, warm, medium, relaxed, speeds up with excitement or horror tempo, shouting projection, close distance. Ambient audio: Morning quiet shattered by Tyler's scream",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_081_gen.png",
+  "dialogue_line": "No... NO! NOOOOO!",
+  "voice_delivery": "holding car cover, disbelief rising to anguish, casual, encouraging, laid-back, warm, medium, relaxed, speeds up with excitement or horror tempo, shouting projection, close distance",
+  "voice_tempo": "relaxed, speeds up with excitement or horror",
+  "action_summary": "Tyler bursts outside to find the driveway empty -- he picks up the crumpled car cover like a fallen comrade, staring at the void where his Charger was, and screams",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

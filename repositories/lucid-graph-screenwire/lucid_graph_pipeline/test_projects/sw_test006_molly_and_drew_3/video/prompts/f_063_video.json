@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_063",
+  "scene_id": "scene_02",
+  "sequence_index": 63,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, footsteps_crunching_across_yard Camera: static. Drew's face lights up at mention of Christmas, bolts toward shed — Molly watches from above muffling laughter. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center face_lights_up_bolts_toward_shed, expression showing genuine_delight (0.9), running, looking at shed Blocking: Drew start: frame center, facing away, running, looking at shed. The moment everything changes. AUDIO: Speaking: \"Awesome! I love Christmas!\". Voice delivery: genuine delight, face lighting up, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance. Ambient audio: footsteps_crunching_across_yard",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_063_gen.png",
+  "dialogue_line": "Awesome! I love Christmas!",
+  "voice_delivery": "genuine delight, face lighting up, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew's face lights up at mention of Christmas, bolts toward shed — Molly watches from above muffling laughter",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_076",
+  "scene_id": "scene_03",
+  "sequence_index": 16,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Bedroom behind him -- bench press, posters, unmade bed. Camera: static. Drew pauses at the bedroom door with the duffel over his shoulder, takes one last look at his room, then tiptoes out with exaggerated stealth. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) pauses_at_door_then_tiptoes_out, expression showing bittersweet_determination (0.7) Character blocking: Drew: turns from away_from_camera to face three_quarter_right; shifts from standing to crouching. Building tension. AUDIO: House silence, creaking floor",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_076_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew pauses at the bedroom door with the duffel over his shoulder, takes one last look at his room, then tiptoes out with exaggerated stealth",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "static"
+}

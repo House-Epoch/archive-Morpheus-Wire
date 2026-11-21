@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_077",
+  "scene_id": "scene_03",
+  "sequence_index": 17,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting still_predawn. morning_dew_mist drifting in the air Background: Dark suburban house, no lights on. Dark house, no lights, sleeping neighborhood. Camera: slow_push. Pre-dawn blue darkness -- Drew creeps across the driveway and slowly peels the car cover off the Charger, revealing its gleaming paint in the pre-dawn light. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) positioned at frame center creeps_to_charger_peels_cover, expression showing nervous_excitement (0.7), crouching, looking at charger Blocking: Drew start: frame center, facing three_quarter_right, crouching, looking at charger. Drew end: frame center, facing toward_camera, sitting, looking at windshield. Building tension. AUDIO: still_predawn, Crickets, distant dog, pre-dawn quiet",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_077_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Pre-dawn blue darkness -- Drew creeps across the driveway and slowly peels the car cover off the Charger, revealing its gleaming paint in the pre-dawn light",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_push"
+}

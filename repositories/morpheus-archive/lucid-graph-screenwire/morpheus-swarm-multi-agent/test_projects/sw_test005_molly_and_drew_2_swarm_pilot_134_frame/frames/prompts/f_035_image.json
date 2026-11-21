@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_035",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。夜色深沉，Warm, messy, lived-in family living room. Couch with throw pillows, TV casting blue light. Comfortable clutter. The kind of room where people pile on top of each other.。Cozy chaos. Warm lamplight, TV glow. A home that's loved, not curated.。Tyler位于画面左侧正在bro_hugs_drew_laughing，表情overjoyed_pride，目光朝向Drew。Drew位于画面中央正在bear_hugged_by_tyler_laughing，表情explosive_joy，目光朝向Tyler。Katie位于画面右侧正在standing_hand_on_heart_beaming，表情touched_happy，目光朝向Drew。背景：Katie standing behind, living room warm light。table_lamp的柔和的warm_amber光从左侧照射。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_006_tyler_ref.png",
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_007_katie_ref.png",
+    "locations/primary/loc_005_drew_house_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_035_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

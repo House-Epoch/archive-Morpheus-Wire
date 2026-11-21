@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, brush_strokes_rhythmic_motion. ink_scent_implied drifting in the air Background: chamber interior shadows. Camera: static. Mei kneels at writing desk, grinds ink, writes letter with precise brush strokes, expression showing deliberate focus, controlled intensity, kneeling Building tension. AUDIO: brush_strokes_rhythmic_motion",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_007_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

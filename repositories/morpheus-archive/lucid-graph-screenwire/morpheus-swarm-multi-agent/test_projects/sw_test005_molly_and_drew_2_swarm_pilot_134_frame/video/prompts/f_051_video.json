@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_02",
+  "sequence_index": 21,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting tent_fabric_settling Background: Greg in doorway, hall light behind him. Greg's silhouette in doorway, hallway light behind, hand on light switch. Camera: static_snap. The door flies open and overhead light floods the room as Drew and Molly freeze mid-laugh inside the tent, Greg's massive silhouette filling the doorway. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame left frozen_mid_laugh_mouth_open_eyes_wide, expression showing caught_terror (0.9), sitting, looking at Greg. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center frozen_eyes_wide, expression showing caught_terror (0.9), sitting, looking at Greg. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) positioned at frame right fills_doorway_speechless, expression showing shock_fury_building (0.8), looking at Drew Blocking: Drew start: frame left, facing toward_door, sitting, looking at Greg. Molly start: frame center, facing toward_door, sitting, looking at Greg. Greg start: frame right, facing toward_camera, standing, looking at Drew. Drew end: frame left, facing toward_door, sitting, looking at Greg. Molly end: frame right, facing toward_door, sitting, looking at Greg. Release, exhale. AUDIO: tent_fabric_settling, Door slamming, light switch click, dead silence",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_051_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "The door flies open and overhead light floods the room as Drew and Molly freeze mid-laugh inside the tent, Greg's massive silhouette filling the doorway",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "static_snap"
+}

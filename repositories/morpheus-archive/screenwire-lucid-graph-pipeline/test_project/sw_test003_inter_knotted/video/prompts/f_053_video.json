@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_03",
+  "sequence_index": 53,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: dark shop interior, fabric bolts in shadow. Camera: drift. Petey spreads pattern paper, translating measurements into precise templates — the crimson dupioni silk unrolls like spilled sunset as his shears make crisp decisive cuts, each piece a puzzle fitting Lyra's unique form. Petey spreads_pattern_paper_cuts_crimson_silk_with_precision, expression showing focused_intensity (0.8) Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey spreads pattern paper, translating measurements into precise templates — the crimson dupioni silk unrolls like spilled sunset as his shears make crisp decisive cuts, each piece a puzzle fitting Lyra's unique form",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "drift"
+}

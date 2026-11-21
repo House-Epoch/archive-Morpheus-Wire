@@ -1,0 +1,26 @@
+{
+  "format": "storyatom.generation_packages.v1",
+  "families": ["cast"],
+  "package_count": 2,
+  "packages": [
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_jacket",
+      "prop_id": "prop_leather_jacket",
+      "source_mode": "generated",
+      "description": "A blank leather jacket.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_leather_jacket_mode_leather_jacket_blank",
+      "prop_id": "prop_leather_jacket",
+      "variant_kind": "mode",
+      "variant_id": "mode_leather_jacket_blank",
+      "parent_package_id": "pkg_prop_jacket",
+      "description": "Jacket spread flat.",
+      "provider_ready": true
+    }
+  ],
+  "gaps": []
+}

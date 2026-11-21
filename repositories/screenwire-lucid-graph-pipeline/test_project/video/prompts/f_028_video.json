@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_02",
+  "sequence_index": 28,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, slow_dreamlike. warm_haze_at_frame_edges drifting in the air Background: warm red haze, dissolving edges. Camera: slow_drift. Min Zhu mind enters fantasy \u00e2\u20ac\u201d red silk, imagined intimacy, expression showing lost in fantasy \u00e2\u20ac\u201d desire consuming focus, sitting Building tension. AUDIO: slow_dreamlike",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_028_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F13",
+  "shot_type": "Close-up or medium",
+  "camera_motion": "slow_drift"
+}

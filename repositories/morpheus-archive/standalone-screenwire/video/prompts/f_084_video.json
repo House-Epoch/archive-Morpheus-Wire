@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_084",
+  "scene_id": "scene_02",
+  "sequence_index": 84,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, greg_spinning_gripping_chair Camera: handheld. Greg erupts spinning back, gripping dining chair — shaking hand, shouting about toy ring, pointing at ceiling toward Molly's room. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center erupts_grips_chair_hand_shaking_points_ceiling, expression showing erupting_fury (1.0), looking at cast_007_julie Blocking: Greg start: frame center, facing toward_julie, standing, looking at cast_007_julie. Greg end: frame center, standing, looking into distance. The moment everything changes. AUDIO: Speaking: \"I DO support her! That's why I have to protect her! She's talking about MARRIAGE, Julie! He gave her a TOY RING. Do you think that boy is capable of providing for her?\". Voice delivery: spinning back, erupting, hand shaking on chair, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, shouting projection, medium distance. Ambient audio: greg_spinning_gripping_chair",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_084_gen.png",
+  "dialogue_line": "I DO support her! That's why I have to protect her! She's talking about MARRIAGE, Julie! He gave her a TOY RING. Do you think that boy is capable of providing for her?",
+  "voice_delivery": "spinning back, erupting, hand shaking on chair, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, shouting projection, medium distance",
+  "voice_tempo": "accelerates when agitated, slows when vulnerable",
+  "action_summary": "Greg erupts spinning back, gripping dining chair — shaking hand, shouting about toy ring, pointing at ceiling toward Molly's room",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

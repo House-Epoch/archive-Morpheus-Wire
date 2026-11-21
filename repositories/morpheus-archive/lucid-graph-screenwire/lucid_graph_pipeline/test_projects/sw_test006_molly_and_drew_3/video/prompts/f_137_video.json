@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_137",
+  "scene_id": "scene_03",
+  "sequence_index": 137,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: handheld. Drew's eyes dart, jaw working, gears turning visibly — muttering Think Think THINK with increasing intensity. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center eyes_darting_jaw_working_muttering_think, expression showing desperate_concentration (0.9), crouching, looking at internal Blocking: Drew start: frame center, facing toward_camera, crouching, looking at internal. Drew end: frame center, facing toward_camera, crouching, looking at cast_002_molly. Building tension. AUDIO: Speaking: \"Think... Think... THINK!\". Voice delivery: muttering, intense, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_137_gen.png",
+  "dialogue_line": "Think... Think... THINK!",
+  "voice_delivery": "muttering, intense, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew's eyes dart, jaw working, gears turning visibly — muttering Think Think THINK with increasing intensity",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

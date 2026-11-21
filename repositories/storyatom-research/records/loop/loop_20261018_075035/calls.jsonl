@@ -1,0 +1,12 @@
+{"at":"2026-10-18T07:50:35.995Z","tool":"start","agent":"codex-mcp-client 0.162.0","time_points":172,"windows":5}
+{"at":"2026-10-18T07:50:56.309Z","tool":"submit","job":"P1_point","window":1,"targets":"T_0001..T_0040","time_points":40,"ms":20305,"finds":189,"answer_chars":8057}
+{"at":"2026-10-18T07:51:15.550Z","tool":"submit","job":"P1_point","window":2,"targets":"T_0041..T_0080","time_points":40,"ms":19227,"finds":210,"answer_chars":8550}
+{"at":"2026-10-18T07:51:31.346Z","tool":"submit","job":"P1_point","window":3,"targets":"T_0081..T_0120","time_points":40,"ms":15785,"finds":206,"answer_chars":8005}
+{"at":"2026-10-18T07:51:49.280Z","tool":"submit","job":"P1_point","window":4,"targets":"T_0121..T_0160","time_points":40,"ms":17921,"finds":205,"answer_chars":8337}
+{"at":"2026-10-18T07:51:56.171Z","tool":"submit","job":"P1_point","window":5,"targets":"T_0161..T_0172","time_points":12,"ms":6879,"finds":62,"answer_chars":2942}
+{"at":"2026-10-18T07:52:19.773Z","tool":"submit","job":"P2_canon","window":1,"targets":"T_0001..T_0040","time_points":40,"ms":23590,"finds":189,"answer_chars":8767}
+{"at":"2026-10-18T07:52:54.208Z","tool":"submit","job":"P2_canon","window":2,"targets":"T_0041..T_0080","time_points":40,"ms":34421,"finds":210,"answer_chars":9727}
+{"at":"2026-10-18T07:53:11.236Z","tool":"submit","job":"P2_canon","window":3,"targets":"T_0081..T_0120","time_points":40,"ms":17008,"finds":204,"answer_chars":9263}
+{"at":"2026-10-18T07:53:19.883Z","tool":"submit","job":"P2_canon","window":4,"ms":8635,"rejected":"missing 40 time points"}
+{"at":"2026-10-18T07:53:37.718Z","tool":"submit","job":"P2_canon","window":4,"targets":"T_0121..T_0160","time_points":40,"ms":26447,"finds":204,"answer_chars":9814}
+{"at":"2026-10-18T07:53:44.260Z","tool":"submit","job":"P2_canon","window":5,"targets":"T_0161..T_0172","time_points":12,"ms":6508,"finds":55,"answer_chars":3433}

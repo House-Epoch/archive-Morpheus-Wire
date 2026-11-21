@@ -1,0 +1,269 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T08:36:39.492Z",
+  "commit": "47ccd76",
+  "branch": "story-atom-v2-reasoning",
+  "run_id": "loop_20261018_081913",
+  "label": "full schema A+B",
+  "question": "How much clean, connected graph does this pipeline produce from the raw source, and at what time and cost per stage?",
+  "change": "Pass A: one agent call per 25-word time point with the FULL schema (full-word tags, lowercase snake ids, optional connections; unknown owners float). Pass B: the same instruction unchanged over ~1000-token windows.",
+  "mode": "schema_full",
+  "model": "codex-mcp-client 0.162.0",
+  "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+  "source_sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+  "time_points": 172,
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 523587,
+      "node_counts": {
+        "L4.narratives": 1,
+        "L6.media_style": 2,
+        "L6.color": 3,
+        "L4.props": 162,
+        "L4.characters": 23,
+        "L6.dialogue": 156,
+        "L6.sound": 17,
+        "L4.locations": 21,
+        "L6.ambience": 16,
+        "L2.setting": 1,
+        "L2.era": 1,
+        "L3.events": 33,
+        "L4.factions": 10,
+        "L6.movement": 152,
+        "L5.character_interior": 44,
+        "L6.wardrobe": 11,
+        "L4.information": 23,
+        "L3.culture": 2,
+        "L1.theme": 2,
+        "L2.tone": 4,
+        "L2.story_time": 9,
+        "L5.conflicts": 6,
+        "L5.goals": 4,
+        "L5.relationships": 6,
+        "L5.narrator": 1,
+        "L6.narrative_voice": 1,
+        "L2.progression": 2,
+        "L5.perspective": 2,
+        "L5.motifs": 2,
+        "L6.camera": 2
+      },
+      "edge_count": 526,
+      "metrics": {
+        "jobs": {
+          "value": 172,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 521575,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 3032,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 10973,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 3032,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 173895,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 719,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 216,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 526,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 28,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 21.1,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 98.1,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.3,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 4.2,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "172 jobs accepted, 0 rejected; wall 524 s, agent 522 s",
+        "Slowest jobs: A_point T_0137..T_0137 10973 ms · A_point T_0111..T_0111 8354 ms · A_point T_0112..T_0112 4120 ms",
+        "Duplicate candidates (name-token overlap, unverified): character_evan ~ character_evan_mercer · character_evan ~ character_evan_father · location_the_last_light_bar ~ location_the_last_light_bar_kitchen_back_hall · prop_taps ~ prop_bar_taps · prop_jukebox ~ prop_jukebox_cable · character_man ~ character_man_in_photographs · prop_jacket ~ prop_milos_jacket · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_belt_case · character_woman_husband ~ character_husband · +18 more"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_081913/stages/pregraph.json"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 84974,
+      "node_counts": {
+        "L4.narratives": 1,
+        "L6.media_style": 2,
+        "L6.color": 3,
+        "L4.props": 162,
+        "L4.characters": 23,
+        "L6.dialogue": 156,
+        "L6.sound": 17,
+        "L4.locations": 21,
+        "L6.ambience": 16,
+        "L2.setting": 1,
+        "L2.era": 1,
+        "L3.events": 33,
+        "L4.factions": 10,
+        "L6.movement": 152,
+        "L5.character_interior": 44,
+        "L6.wardrobe": 11,
+        "L4.information": 23,
+        "L3.culture": 2,
+        "L1.theme": 2,
+        "L2.tone": 4,
+        "L2.story_time": 9,
+        "L5.conflicts": 6,
+        "L5.goals": 4,
+        "L5.relationships": 6,
+        "L5.narrator": 1,
+        "L6.narrative_voice": 1,
+        "L2.progression": 2,
+        "L5.perspective": 2,
+        "L5.motifs": 2,
+        "L6.camera": 2
+      },
+      "edge_count": 536,
+      "metrics": {
+        "jobs": {
+          "value": 6,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 84889,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 14148,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 16709,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 494,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 42975,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 719,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 216,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 536,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 28,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 20.9,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 98.1,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.3,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 4.2,
+          "unit": "nodes"
+        },
+        "character_merges": {
+          "value": 0,
+          "unit": "merges"
+        },
+        "ids_added": {
+          "value": 0,
+          "unit": "nodes"
+        },
+        "ids_dropped": {
+          "value": 0,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "6 jobs accepted, 0 rejected; wall 85 s, agent 85 s",
+        "Slowest jobs: B_window T_0121..T_0150 16709 ms · B_window T_0151..T_0172 16160 ms · B_window T_0091..T_0120 13538 ms",
+        "Duplicate candidates (name-token overlap, unverified): character_evan ~ character_evan_mercer · character_evan ~ character_evan_father · location_the_last_light_bar ~ location_the_last_light_bar_kitchen_back_hall · prop_taps ~ prop_bar_taps · prop_jukebox ~ prop_jukebox_cable · character_man ~ character_man_in_photographs · prop_jacket ~ prop_milos_jacket · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_belt_case · character_woman_husband ~ character_husband · +18 more",
+        "vs temporal pass: 0 node ids added, 0 dropped/merged away"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_081913/stages/adjust.json"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  }
+}

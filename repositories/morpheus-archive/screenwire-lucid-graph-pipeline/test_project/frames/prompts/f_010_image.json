@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_010",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在retrieves coin pouch from hidden compartment, holds in both hands, weighs it，表情the weight of years in her palms — fear beneath resolve。前景：coin pouch in Mei's hands at chest height。中景：carved vanity with cracked lacquer。远景：chamber interior。stillness — weight of the moment。oil_lamp的柔和的warm_amber光从左侧照射，vanity_surface_reflections。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character-object interaction. 漆面微裂，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames/composed/f_009_gen.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_001_coin_pouch.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_010_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

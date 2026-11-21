@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_049",
+  "scene_id": "scene_03",
+  "sequence_index": 49,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting distant_packing_sounds Background: deepening night sky, dimming lanterns. Camera: slow_tracking. Petey and Lyra walk side by side through the quieting market — footsteps falling into rhythm on stone, moving through pools of lantern light one after another in comfortable wordless connection. Lyra walks_beside_petey_footsteps_in_rhythm, expression showing quiet_deep_contentment (0.7), walking. Petey walks_beside_lyra_in_rhythm_comfortable_silence, expression showing deep_quiet_connection (0.7), walking Release, exhale. AUDIO: distant_packing_sounds",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey and Lyra walk side by side through the quieting market — footsteps falling into rhythm on stone, moving through pools of lantern light one after another in comfortable wordless connection",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_tracking"
+}

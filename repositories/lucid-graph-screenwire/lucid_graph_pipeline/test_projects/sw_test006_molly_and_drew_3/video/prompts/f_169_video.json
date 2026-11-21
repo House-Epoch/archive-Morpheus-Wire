@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_169",
+  "scene_id": "scene_03",
+  "sequence_index": 169,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_pan. Drew struts and spins with full swagger — 'Hot, or not?' Molly nods vigorously — 'Oh, totally hot!'. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame center struts_spins_arms_out_swagger, expression showing maximum_swagger (0.9), looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right nods_vigorously_hand_over_heart, expression showing adoring_delight (0.9), looking at Drew Blocking: Drew start: frame center, facing toward_camera, standing, looking at Molly. Molly start: frame right, facing toward_camera, standing, looking at Drew. Drew end: frame center, facing toward_camera, standing, looking at sky. Molly end: frame right, facing toward_camera, standing, looking at Drew. The moment everything changes. AUDIO: Speaking: \"So what do you think? Hot, or not? Oh, totally hot!\". Voice delivery: spinning slowly, arms out, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, wide distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_169_gen.png",
+  "dialogue_line": "So what do you think? Hot, or not? Oh, totally hot!",
+  "voice_delivery": "spinning slowly, arms out, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, wide distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew struts and spins with full swagger — 'Hot, or not?' Molly nods vigorously — 'Oh, totally hot!'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_pan"
+}

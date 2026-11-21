@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_009",
+  "prompt": "午后斜阳，Sunlit dance studio. Floor-to-ceiling windows flood the space with light. Hardwood gleams. Brass barre runs the length of mirrored wall. Soft piano score carries the rhythm.。Sunlit, warm, graceful — light floods through windows, hardwood gleams。Molly正在moves_through_plies_at_barre，表情focused_determination，目光at_own_reflection。前景：Molly's hands on brass barre，ballet shoes on hardwood。中景：line of dancers in pliés。远景：floor-to-ceiling windows flooding sunlight, mirrored wall。空气中dust_motes_in_sunbeams在光线中漂浮。sunlight_through_floor_to_ceiling_windows的柔和的warm_golden_daylight光从右侧照射，long_soft_shadows_on_hardwood。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_004_ballet_studio.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_009_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

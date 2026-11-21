@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_02",
+  "sequence_index": 30,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silence_the_loudest_sound Background: board showing dead territory. Camera: static. Min Zhu reaches for stone, hovers, sets down, traces four variations \u00e2\u20ac\u201d all collapse, expression showing devastation \u00e2\u20ac\u201d jaw working, no responses work, sitting Release, exhale. AUDIO: silence_the_loudest_sound",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_030_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

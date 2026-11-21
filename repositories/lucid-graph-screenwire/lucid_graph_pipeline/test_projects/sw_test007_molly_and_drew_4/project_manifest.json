@@ -1,0 +1,1144 @@
+{
+  "projectId": "sw_test007_molly_and_drew_4",
+  "projectName": "Molly and Drew Test 4",
+  "slug": "molly-and-drew-4",
+  "status": "complete",
+  "version": 22,
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-05T00:00:00Z"
+    },
+    "phase_1": {
+      "status": "complete",
+      "completedAt": "2026-04-05T00:00:00Z"
+    },
+    "phase_2": {
+      "status": "complete",
+      "completedAt": "2026-04-06T07:29:39.852385+00:00"
+    },
+    "phase_3": {
+      "status": "complete",
+      "completedAt": "2026-04-06T07:40:04.147964+00:00"
+    },
+    "phase_4": {
+      "status": "complete",
+      "completedAt": "2026-04-06T07:57:29.177445+00:00"
+    },
+    "phase_5": {
+      "status": "complete",
+      "completedAt": "2026-04-06T08:46:57.719536+00:00"
+    },
+    "phase_6": {
+      "status": "complete",
+      "completedAt": "2026-04-06T08:48:47.554506+00:00"
+    }
+  },
+  "cast": [
+    {
+      "castId": "cast_001_drew",
+      "name": "Drew",
+      "role": "protagonist",
+      "profilePath": "cast/cast_001_drew.json",
+      "compositePath": "cast/composites/cast_001_drew_ref.png",
+      "stateImages": {
+        "work": {
+          "stateTag": "work",
+          "description": "Sweatband on forehead, grease-streaked apron over work shirt, jeans, work boots",
+          "imagePath": "cast/composites/cast_001_drew_work_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "arcade": {
+          "stateTag": "arcade",
+          "description": "Work shirt (apron/vest removed), jeans, fanny pack on hip, work boots",
+          "imagePath": "cast/composites/cast_001_drew_arcade_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "casual": {
+          "stateTag": "casual",
+          "description": "Clean work shirt, jeans, fanny pack on hip, work boots",
+          "imagePath": "cast/composites/cast_001_drew_casual_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "escape": {
+          "stateTag": "escape",
+          "description": "Loud yellow Hawaiian shirt with tropical flowers (unbuttoned over undershirt), jeans, fanny pack stuffed with cash, aviator sunglasses pushed up on forehead, duffel bag slung over shoulder",
+          "imagePath": "cast/composites/cast_001_drew_escape_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        }
+      },
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_002_molly",
+      "name": "Molly",
+      "role": "protagonist",
+      "profilePath": "cast/cast_002_molly.json",
+      "compositePath": "cast/composites/cast_002_molly_ref.png",
+      "stateImages": {
+        "ballet": {
+          "stateTag": "ballet",
+          "description": "Ballet leotard, leg warmers, hair in tight bun, ballet shoes, powder on skin",
+          "imagePath": "cast/composites/cast_002_molly_ballet_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "work": {
+          "stateTag": "work",
+          "description": "Professional bridal shop attire — modest dress or blouse, hair down or loosely styled, flats",
+          "imagePath": "cast/composites/cast_002_molly_work_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "home_evening": {
+          "stateTag": "home_evening",
+          "description": "Casual pajamas/loungewear, hair down, bare feet, plastic ring on finger",
+          "imagePath": "cast/composites/cast_002_molly_home_evening_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "confrontation": {
+          "stateTag": "confrontation",
+          "description": "Same casual pajamas, tear-streaked face, swollen red eyes, pale complexion, shaking, bare feet",
+          "imagePath": "cast/composites/cast_002_molly_confrontation_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "work_escape": {
+          "stateTag": "work_escape",
+          "description": "Professional bridal shop attire — modest dress or blouse, hair loosely styled, with backpack slung over shoulder and wedding dress draped over arm",
+          "imagePath": "cast/composites/cast_002_molly_work_escape_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        }
+      },
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_003_greg",
+      "name": "Greg",
+      "role": "antagonist",
+      "profilePath": "cast/cast_003_greg.json",
+      "compositePath": "cast/composites/cast_003_greg_ref.png",
+      "stateImages": {},
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_004_julie",
+      "name": "Julie",
+      "role": "supporting",
+      "profilePath": "cast/cast_004_julie.json",
+      "compositePath": "cast/composites/cast_004_julie_ref.png",
+      "stateImages": {},
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_005_tyler",
+      "name": "Tyler",
+      "role": "supporting",
+      "profilePath": "cast/cast_005_tyler.json",
+      "compositePath": "cast/composites/cast_005_tyler_ref.png",
+      "stateImages": {
+        "home_casual": {
+          "stateTag": "home_casual",
+          "description": "Casual clothes — t-shirt, shorts or jeans, sneakers, on couch with Katie",
+          "imagePath": "cast/composites/cast_005_tyler_home_casual_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "car_wax": {
+          "stateTag": "car_wax",
+          "description": "Shirtless, shorts, sneakers, outdoors in sun, microfiber cloth in hand",
+          "imagePath": null,
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "mechanic": {
+          "stateTag": "mechanic",
+          "description": "Grease-stained mechanic uniform with name patch over breast pocket, work boots",
+          "imagePath": "cast/composites/cast_005_tyler_mechanic_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        }
+      },
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_006_serena",
+      "name": "Serena",
+      "role": "supporting",
+      "profilePath": "cast/cast_006_serena.json",
+      "compositePath": "cast/composites/cast_006_serena_ref.png",
+      "stateImages": {
+        "home_towel": {
+          "stateTag": "home_towel",
+          "description": "Nurse scrubs wrinkled from long shift, hair wrapped in damp towel, frazzled expression, nursing shoes",
+          "imagePath": "cast/composites/cast_006_serena_home_towel_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        },
+        "driving": {
+          "stateTag": "driving",
+          "description": "Same nurse scrubs, towel removed, hair down and damp, tired strained expression",
+          "imagePath": "cast/composites/cast_006_serena_driving_ref.png",
+          "triggerFrame": null,
+          "activeThrough": null
+        }
+      },
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_007_katie",
+      "name": "Katie",
+      "role": "supporting",
+      "profilePath": "cast/cast_007_katie.json",
+      "compositePath": "cast/composites/cast_007_katie_ref.png",
+      "stateImages": {},
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_008_shift_supervisor",
+      "name": "Shift Supervisor",
+      "role": "background",
+      "profilePath": "cast/cast_008_shift_supervisor.json",
+      "compositePath": "cast/composites/cast_008_shift_supervisor_ref.png",
+      "stateImages": {},
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_009_sales_lady",
+      "name": "Sales Lady",
+      "role": "background",
+      "profilePath": "cast/cast_009_sales_lady.json",
+      "compositePath": "cast/composites/cast_009_sales_lady_ref.png",
+      "stateImages": {},
+      "voiceProfilePath": null
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_001_snow_white_ext",
+      "name": "Snow White Drive-In (EXT)",
+      "profilePath": "locations/loc_001_snow_white_ext.json",
+      "primaryImagePath": "locations/primary/loc_001_snow_white_ext.png"
+    },
+    {
+      "locationId": "loc_002_snow_white_int",
+      "name": "Snow White Drive-In (INT Kitchen)",
+      "profilePath": "locations/loc_002_snow_white_int.json",
+      "primaryImagePath": "locations/primary/loc_002_snow_white_int.png"
+    },
+    {
+      "locationId": "loc_003_ballet_studio",
+      "name": "Ballet Studio",
+      "profilePath": "locations/loc_003_ballet_studio.json",
+      "primaryImagePath": "locations/primary/loc_003_ballet_studio.png"
+    },
+    {
+      "locationId": "loc_004_arcade_corner",
+      "name": "Snow White Arcade Corner",
+      "profilePath": "locations/loc_004_arcade_corner.json",
+      "primaryImagePath": "locations/primary/loc_004_arcade_corner.png"
+    },
+    {
+      "locationId": "loc_005_white_room",
+      "name": "The White Room (Bridal Shop INT)",
+      "profilePath": "locations/loc_005_white_room.json",
+      "primaryImagePath": "locations/primary/loc_005_white_room.png"
+    },
+    {
+      "locationId": "loc_006_white_room_ext",
+      "name": "The White Room (EXT)",
+      "profilePath": "locations/loc_006_white_room_ext.json",
+      "primaryImagePath": "locations/primary/loc_006_white_room_ext.png"
+    },
+    {
+      "locationId": "loc_007_neighborhood_street",
+      "name": "Neighborhood Street",
+      "profilePath": "locations/loc_007_neighborhood_street.json",
+      "primaryImagePath": "locations/primary/loc_007_neighborhood_street.png"
+    },
+    {
+      "locationId": "loc_008_drew_house_living",
+      "name": "Drew's House (Living Room)",
+      "profilePath": "locations/loc_008_drew_house_living.json",
+      "primaryImagePath": "locations/primary/loc_008_drew_house_living.png"
+    },
+    {
+      "locationId": "loc_009_molly_room",
+      "name": "Molly's Room",
+      "profilePath": "locations/loc_009_molly_room.json",
+      "primaryImagePath": "locations/primary/loc_009_molly_room.png"
+    },
+    {
+      "locationId": "loc_010_molly_backyard",
+      "name": "Molly's House Backyard",
+      "profilePath": "locations/loc_010_molly_backyard.json",
+      "primaryImagePath": "locations/primary/loc_010_molly_backyard.png"
+    },
+    {
+      "locationId": "loc_011_greg_julie_bedroom",
+      "name": "Greg and Julie's Bedroom",
+      "profilePath": "locations/loc_011_greg_julie_bedroom.json",
+      "primaryImagePath": "locations/primary/loc_011_greg_julie_bedroom.png"
+    },
+    {
+      "locationId": "loc_012_hallway",
+      "name": "Upstairs Hallway",
+      "profilePath": "locations/loc_012_hallway.json",
+      "primaryImagePath": "locations/primary/loc_012_hallway.png"
+    },
+    {
+      "locationId": "loc_013_serena_car",
+      "name": "Serena's Car (INT)",
+      "profilePath": "locations/loc_013_serena_car.json",
+      "primaryImagePath": "locations/primary/loc_013_serena_car.png"
+    },
+    {
+      "locationId": "loc_014_molly_living_room",
+      "name": "Molly's House (Living Room)",
+      "profilePath": "locations/loc_014_molly_living_room.json",
+      "primaryImagePath": "locations/primary/loc_014_molly_living_room.png"
+    },
+    {
+      "locationId": "loc_015_drew_bedroom",
+      "name": "Drew's Bedroom",
+      "profilePath": "locations/loc_015_drew_bedroom.json",
+      "primaryImagePath": "locations/primary/loc_015_drew_bedroom.png"
+    },
+    {
+      "locationId": "loc_016_drew_driveway",
+      "name": "Drew's House Driveway",
+      "profilePath": "locations/loc_016_drew_driveway.json",
+      "primaryImagePath": "locations/primary/loc_016_drew_driveway.png"
+    },
+    {
+      "locationId": "loc_017_drew_kitchen",
+      "name": "Drew's House Kitchen",
+      "profilePath": "locations/loc_017_drew_kitchen.json",
+      "primaryImagePath": "locations/primary/loc_017_drew_kitchen.png"
+    },
+    {
+      "locationId": "loc_018_white_room_parking",
+      "name": "The White Room Parking Lot",
+      "profilePath": "locations/loc_018_white_room_parking.json",
+      "primaryImagePath": "locations/primary/loc_018_white_room_parking.png"
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_001_plastic_ring",
+      "name": "Plastic Diamond Ring",
+      "profilePath": "props/prop_001_plastic_ring.json",
+      "imagePath": "props/generated/prop_001_plastic_ring.png"
+    },
+    {
+      "propId": "prop_002_fanny_pack",
+      "name": "Drew's Fanny Pack",
+      "profilePath": "props/prop_002_fanny_pack.json",
+      "imagePath": "props/generated/prop_002_fanny_pack.png"
+    },
+    {
+      "propId": "prop_003_drew_bike",
+      "name": "Drew's Bike",
+      "profilePath": "props/prop_003_drew_bike.json",
+      "imagePath": "props/generated/prop_003_drew_bike.png"
+    },
+    {
+      "propId": "prop_004_bouquet",
+      "name": "Bouquet of Flowers",
+      "profilePath": "props/prop_004_bouquet.json",
+      "imagePath": "props/generated/prop_004_bouquet.png"
+    },
+    {
+      "propId": "prop_005_tyler_charger",
+      "name": "Tyler's Dodge Charger",
+      "profilePath": "props/prop_005_tyler_charger.json",
+      "imagePath": "props/generated/prop_005_tyler_charger.png"
+    },
+    {
+      "propId": "prop_006_karaoke_mic",
+      "name": "Toy Karaoke Microphone",
+      "profilePath": "props/prop_006_karaoke_mic.json",
+      "imagePath": "props/generated/prop_006_karaoke_mic.png"
+    },
+    {
+      "propId": "prop_007_princess_tent",
+      "name": "Princess Tent",
+      "profilePath": "props/prop_007_princess_tent.json",
+      "imagePath": "props/generated/prop_007_princess_tent.png"
+    },
+    {
+      "propId": "prop_008_wedding_dress",
+      "name": "Wedding Dress",
+      "profilePath": "props/prop_008_wedding_dress.json",
+      "imagePath": "props/generated/prop_008_wedding_dress.png"
+    },
+    {
+      "propId": "prop_009_work_money_envelope",
+      "name": "Work Money Envelope",
+      "profilePath": "props/prop_009_work_money_envelope.json",
+      "imagePath": "props/generated/prop_009_work_money_envelope.png"
+    },
+    {
+      "propId": "prop_010_turkey_sandwich",
+      "name": "Turkey Sandwich",
+      "profilePath": "props/prop_010_turkey_sandwich.json",
+      "imagePath": "props/generated/prop_010_turkey_sandwich.png"
+    },
+    {
+      "propId": "prop_011_laptop",
+      "name": "Greg's Laptop",
+      "profilePath": "props/prop_011_laptop.json",
+      "imagePath": "props/generated/prop_011_laptop.png"
+    },
+    {
+      "propId": "prop_012_phone",
+      "name": "Drew's Phone",
+      "profilePath": "props/prop_012_phone.json",
+      "imagePath": "props/generated/prop_012_phone.png"
+    },
+    {
+      "propId": "prop_013_flashlight",
+      "name": "Flashlight",
+      "profilePath": "props/prop_013_flashlight.json",
+      "imagePath": "props/generated/prop_013_flashlight.png"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "f_001",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_001_snow_white_ext",
+      "propIds": [],
+      "narrativeBeat": "Afternoon sun bakes asphalt. Cherry-red Snow White neon dormant against blue sky. Picnic tables crowded with families, paper boats of fries, sweating milkshakes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "EXT. SNOW WHITE DRIVE-IN — DAY. Afternoon sun bakes the asphalt. The Snow White Drive-In sign towers above, cherry-red neon dormant in the daylight. Families crowd picnic tables — paper boats of fries, sweating milkshake cups, kids chasing each other between benches.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_002",
+      "sceneId": "scene_01",
+      "formulaTag": "F10",
+      "castIds": [],
+      "locationId": "loc_001_snow_white_ext",
+      "propIds": [],
+      "narrativeBeat": "Server scribbles order at weathered outdoor table, tucks pad in apron, turns toward entrance.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "A SERVER finishes scribbling an order at a weathered outdoor table, tucks the pad into her apron.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_003",
+      "sceneId": "scene_01",
+      "formulaTag": "F09",
+      "castIds": [],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Camera follows server through screen door past ticket wheel into kitchen heat.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "She turns for the entrance, and the camera follows her in one continuous motion — through the screen door, past the counter where tickets hang on a spinning wheel, into the belly of the kitchen.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_004",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Smoke curls from flat-top in lazy ribbons. Fluorescent strips burn over grease-slick steel. Drew at center, sweatband dark, apron streaked, working the grill like a machine.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "INT. SNOW WHITE DRIVE-IN — NIGHT. Smoke curls up from the flat-top in lazy grey ribbons. The kitchen burns bright under fluorescent strips — grease-slick steel, clattering pans, fryer baskets hissing, tickets streaming in, overlapping voices stacking like a traffic jam. DREW stands at the center of it.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_005",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Close on Drew shouting orders, sweat-bright face, mouth open mid-call.",
+      "isDialogue": true,
+      "dialogueRef": "d_001",
+      "sourceText": "DREW (shouting over the chaos, triumphant) Seven smash burgers! Coming in hot!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_006",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Insert: Drew slaps American cheese on patties, edges curling instantly in the heat. Loaded tray slides toward pickup window.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He slaps American cheese onto each patty — the edges curling instantly in the heat. Lines up toasted buns along the counter. Slides the loaded tray toward the pickup window with a two-handed push.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_007",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Two-shot: Drew pivots and throws a fist bump at the Shift Supervisor who catches it without breaking stride.",
+      "isDialogue": true,
+      "dialogueRef": "d_002",
+      "sourceText": "Drew pivots and throws a fist bump at the SHIFT SUPERVISOR, who catches it without breaking stride.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_008",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Insert: Supervisor pulls a fresh ticket and scans it, fryer steam billowing between them.",
+      "isDialogue": true,
+      "dialogueRef": "d_004",
+      "sourceText": "The Supervisor slides past Drew, dumps a fresh basket of golden fries into a paper-lined bowl. Steam billows up between them.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_009",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Drew snaps to attention, military salute, eyes blazing.",
+      "isDialogue": true,
+      "dialogueRef": "d_005",
+      "sourceText": "DREW (snapping to attention, military salute) Ten-four, Captain! LET'S GO!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_010",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "ECU: Drew slams five patties one by one onto the searing flat-top, each sizzling on contact.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew yanks open the meat drawer — cold air gusts against kitchen heat. He grabs five balled patties, one by one, and SLAMS them down onto the searing flat-top.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_011",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Drew roars with delight, pressing patties flat with full body weight.",
+      "isDialogue": true,
+      "dialogueRef": "d_006",
+      "sourceText": "DREW (roaring, delighted with himself) HULK SMASH!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_012",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Supervisor at fry station shaking his head with a grin, amused.",
+      "isDialogue": true,
+      "dialogueRef": "d_007",
+      "sourceText": "The Shift Supervisor watches from the fry station, shaking his head with a grin.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_013",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Soft piano. Sunlight streaming through tall studio windows catching powder motes drifting like slow snow. Hardwood glows warm. Mirrors double the room into infinity. Row of dancers at the barre.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "INT. BALLET STUDIO — DAY. Soft piano replaces kitchen clatter. Sunlight streams through tall studio windows, catching powder motes that drift like slow snow. A row of dancers stands at the barre. Hardwood floors glow warm. Mirrors double the room into infinity.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_014",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Molly mid-plié — back straight, arms soft, knees bending with careful focus, lips pressed.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "MOLLY moves through a plié alongside the group — her back straight, arms soft, knees bending with careful focus. Her face holds determined concentration, lips pressed together.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_015",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Molly turns — determination melts into radiance — she loses herself in the movement, joy pouring out.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The class flows from the barre to the open floor. Pirouettes. Molly turns — and something shifts in her expression. The determination melts into radiance. She loses herself in the movement.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_016",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Instructor passes behind Molly, offering quiet shoulder touch and a nod of encouragement.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The instructor passes behind her, offering a quiet touch on the shoulder and a nod of encouragement.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_017",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Insert: Molly rises on pointe — holds it — ankles trembling slightly. A beam breaks across her face, pure and unguarded.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Molly rises on pointe — holds it — surprisingly elegant. A beam breaks across her face, pure and unguarded.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_018",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Molly's silhouette twirling in studio mirror — form framed in golden window-light, a young woman fully alive in her own beauty and strength.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The camera lingers on her silhouette twirling in the mirror. Her form framed in golden window-light — a young woman fully alive in her own beauty and strength.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_019",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Neon Snow White sign powers down, parking lot empties, restaurant shuttered.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "EXT — The neon Snow White sign flickers once, twice, and powers down. The parking lot empties. The restaurant is officially closed.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_020",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Dim diner. Claw machine glows electric blue and pink — only thing alive in shuttered diner. Pile of empty plastic capsules at Drew's feet.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "INT. SNOW WHITE DRIVE-IN — ARCADE CORNER — LATER. Dim light. The claw machine glows electric blue and pink in the corner — the only thing still alive in the shuttered diner. A pile of empty plastic capsules sits on the linoleum beside Drew's feet.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_021",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Insert: Capsule drops into chute. Drew pops it open — bouncy ball — face falls.",
+      "isDialogue": true,
+      "dialogueRef": "d_008",
+      "sourceText": "The claw descends. Grips. Lifts. The capsule drops into the chute. Drew pops it open — a bouncy ball. His face falls.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_022",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Shift Manager appears in doorway, keys jingling.",
+      "isDialogue": true,
+      "dialogueRef": "d_009",
+      "sourceText": "The SHIFT MANAGER appears in the doorway, keys jingling. SHIFT MANAGER: I'm locking up in five.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_023",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Close on Drew's hands feeding quarters from fanny pack into the slot, coins clinking one by one.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew unzips his fanny pack and pulls out a stack of quarters, counting them by feel. He feeds the machine — coins clinking one after another into the slot.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_024",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "ECU on plastic capsule containing the cheap diamond ring. Drew's whole face lights up — staring at it like the Hope Diamond.",
+      "isDialogue": true,
+      "dialogueRef": "d_011",
+      "sourceText": "This time: a cheap plastic diamond ring, glinting under the machine's neon. Drew's hands freeze on the joystick. His eyes go wide. His whole face lights up.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_025",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Insert: Drew lifts ring reverently, places it in fanny pack and zips it shut, patting it twice.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He cradles the capsule in both hands. Carefully — reverently — he opens it, lifts out the ring, and holds it up to the claw machine light. Then he places it gently into his fanny pack and zips it shut, patting it twice for safekeeping.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_026",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Soft light. White everywhere — gowns on padded hangers, lace veils on mannequins, glass cases of jewelry catching window-light.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "INT. THE WHITE ROOM — DAY. Soft light. White everywhere — gowns on padded hangers, lace veils on mannequin heads, glass cases of jewelry catching window-light. A bell over the door chimes with every entrance.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_027",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Bell jingles. Two customers step in. Molly greets them warmly, hands clasped.",
+      "isDialogue": true,
+      "dialogueRef": "d_012",
+      "sourceText": "MOLLY: Hi, ladies! Welcome to The White Room! Feel free to look around.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_028",
+      "sceneId": "scene_01",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_009_sales_lady",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Sales Lady steps in smoothly, guiding customers toward dress displays.",
+      "isDialogue": true,
+      "dialogueRef": "d_013",
+      "sourceText": "A SALES LADY steps in smoothly from the side, taking over with practiced ease. She places a hand on the customer's elbow.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_029",
+      "sceneId": "scene_01",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_006_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Drew skids up to the shop on his bike, wild bouquet in hand. Dismounts, peers through glass, breath fogging a small circle.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "EXT. THE WHITE ROOM — DAY. Drew pulls up outside on his bike, braking with a skid. A slightly wild bouquet of flowers juts from his fist. He peers through the glass.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_030",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Inside the shop, Molly spins tiny pirouettes between dress racks and the tall mirror — slow, delicate, lost in a daydream. White gowns flutter as she passes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "INT. THE WHITE ROOM — MOMENTS LATER. Inside the shop, between the dress racks and the tall three-panel mirror, Molly is spinning. She moves in tiny pirouettes — slow, delicate, lost in a daydream.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_031",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew stands in doorway, bouquet at his side, grin growing slow and helpless as he watches Molly spin.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew stands in the doorway, bouquet at his side. He watches her. His grin grows — slow, unconscious, helpless. He doesn't move.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_032",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly finishes a spin, studies her reflection, sees Drew in the mirror behind her, gasps.",
+      "isDialogue": true,
+      "dialogueRef": "d_014",
+      "sourceText": "Molly finishes a spin and pauses, studying her own reflection. She tilts her head. Then she sees him. In the mirror. MOLLY: Drew! You scared me!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_033",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Two-shot: Drew speaks softly, awed. Molly's expression melts.",
+      "isDialogue": true,
+      "dialogueRef": "d_015",
+      "sourceText": "DREW (soft, awed): Sorry. I couldn't help it. You look like an Angel.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_034",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew presents bouquet with both hands, tiny bow. Molly takes them, presses face into petals.",
+      "isDialogue": true,
+      "dialogueRef": "d_016",
+      "sourceText": "DREW: For you, my lady. Molly takes the bouquet. She presses her face into the petals and breathes in.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_035",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew steps closer, dead serious. Molly giggles, ducks head, bouquet to chest.",
+      "isDialogue": true,
+      "dialogueRef": "d_018",
+      "sourceText": "DREW: Just like you, Molly. The most perfect girl in the whole wide world. Molly giggles — bright, bubbling.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_036",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew fidgets, shifts weight, hands move to fanny pack and back. Voice drops.",
+      "isDialogue": true,
+      "dialogueRef": "d_020",
+      "sourceText": "Drew fidgets. Shifts his weight from foot to foot. His hands move to his fanny pack, then away, then back. DREW: I... ah... won you something really special, Molly.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_037",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew drops to one knee on bridal shop carpet — without ceremony, without grace, with pure sincerity. Molly's hand goes to her mouth, eyes wide.",
+      "isDialogue": true,
+      "dialogueRef": "d_021",
+      "sourceText": "Drew fumbles at his fanny pack, the zipper catches, he pulls out the plastic capsule. Then — without ceremony, without grace, with pure and total sincerity — he drops to one knee on the bridal shop carpet. Molly's hand goes to her mouth.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_038",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Close on Molly — eyes flooding with tears, voice cracking, laughing and crying.",
+      "isDialogue": true,
+      "dialogueRef": "d_022",
+      "sourceText": "Molly's eyes fill. Tears spill down her cheeks. Her whole body shakes. MOLLY (voice cracking): Of course, you dummy!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_039",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "ECU on hands: Drew gently slides plastic ring onto Molly's finger.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew's face breaks into the biggest grin. He takes her hand — gently, as if it might break — and slides the plastic ring onto her finger.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_040",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "They rise into each other and kiss — sweet and clumsy. Molly lifts her left foot off the ground behind her like a fairy tale.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "They rise into each other. His arms wrap around her. She wraps hers around him. They kiss — a real one, sweet and clumsy and perfect. Molly lifts her left foot off the ground behind her, like it's a fairy tale.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_041",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew",
+        "cast_009_sales_lady"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Pull back: Staff and customers freeze, then burst into applause. Whistles. Two kids in love in their own little world.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "STAFF and CUSTOMERS freeze where they stand — then burst into applause. Someone whistles. Someone gasps. The camera pulls back slowly. The white dresses. The soft light. The applause still going.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    }
+  ],
+  "dialoguePath": "dialogue.json",
+  "cost": {
+    "estimate": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "actual": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "budget_cap": null,
+    "warnings": []
+  },
+  "project": {
+    "status": "complete",
+    "completedAt": "2026-04-06T08:48:47.554506+00:00",
+    "exportPath": "video\\export\\project_molly-and-drew-4_final.mp4",
+    "exportDuration": 337.02,
+    "exportFileSize": "187MB",
+    "exportCodec": "h264/aac",
+    "exportResolution": "1280x720"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "propId": "prop_006_tea_service",
+  "name": "Tea Service",
+  "description": "A clay teapot glazed the color of river stone, two cups no larger than a man's closed fist. Steam curls from the pot's lid. On a lacquered tray.",
+  "narrativeSignificance": "The vehicle for Mei's seduction maneuver. She rises to pour tea as the pretext for proximity, hair release, and physical contact with Min Zhu.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_003_min_zhu"
+  ]
+}

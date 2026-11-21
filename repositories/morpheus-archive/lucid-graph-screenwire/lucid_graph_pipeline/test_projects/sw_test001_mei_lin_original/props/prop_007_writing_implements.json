@@ -1,0 +1,12 @@
+{
+  "propId": "prop_007_writing_implements",
+  "name": "Writing Implements",
+  "description": "Low writing table with porcelain inkstone, brush in cradle, rice paper.",
+  "narrativeSignificance": "Tools of Mei's declaration — she writes the letter that changes everything.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

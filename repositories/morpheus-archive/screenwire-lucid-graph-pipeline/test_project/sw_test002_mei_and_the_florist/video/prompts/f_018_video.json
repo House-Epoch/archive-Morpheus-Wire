@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_018",
+  "scene_id": "scene_01",
+  "sequence_index": 18,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: sliding door, corridor beyond. Camera: static. Mei, expression showing watching. Lian bowing_slipping_letter_in_sleeve_exiting, expression showing obedient_anxious, walking Release, exhale.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "static"
+}

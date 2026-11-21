@@ -1,0 +1,18 @@
+{
+  "projectId": "sw_lg_003_inter_knotted",
+  "projectName": "Inter Knotted - Episode 1: The Signal",
+  "pipeline": "story_upload",
+  "stickinessLevel": 2,
+  "stickinessLabel": "Polish",
+  "stickinessPermission": "Preserve all original content. Smoothed transitions, tightened phrasing, minor stage directions permitted. No new plot elements, characters, or changed endings.",
+  "outputSize": "short",
+  "sceneRange": [3, 3],
+  "mediaType": "live_action",
+  "aspectRatio": "16:9",
+  "style": ["cinematic", "sci-fi"],
+  "genre": ["sci-fi", "drama", "slice_of_life"],
+  "mood": ["wonder", "contemplative", "intimate"],
+  "extraDetails": "First contact story split between a Japanese radio observatory and a quiet tailor shop. The contrast between cosmic scale and intimate craft is the emotional core. Dr. Watanabe's discovery should feel monumental. Petey's world should feel warm, tactile, grounded. The alien arrival announcement should bridge both worlds.",
+  "sourceFiles": ["story_seed.txt"],
+  "createdAt": "2026-04-04T00:00:00Z"
+}

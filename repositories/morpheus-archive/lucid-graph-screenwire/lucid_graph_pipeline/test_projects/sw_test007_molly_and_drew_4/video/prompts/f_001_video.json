@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_001",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. children running. heat_shimmer drifting in the air Background: Snow White Drive-In sign tower. Drive-in lot full of families, neon sign overhead, parking spaces beyond. Kids chasing between benches. Camera: slow_pan. Wide establishing pan across the bustling drive-in lot — children dart between picnic tables as sun bakes the asphalt and neon sign looms overhead AUDIO: children running, Family chatter, distant cars, sizzle from kitchen vent",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_001_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Wide establishing pan across the bustling drive-in lot — children dart between picnic tables as sun bakes the asphalt and neon sign looms overhead",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

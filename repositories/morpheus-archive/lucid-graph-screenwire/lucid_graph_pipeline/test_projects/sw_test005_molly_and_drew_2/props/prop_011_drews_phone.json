@@ -1,0 +1,12 @@
+{
+  "propId": "prop_011_drews_phone",
+  "name": "Drew's Phone",
+  "description": "Smartphone showing 'My Angel Molly ❤️' contact. Hurled at the wall in frustration, leaving a dent in the drywall.",
+  "narrativeSignificance": "The failed connection — Drew can't reach Molly, the phone becomes a projectile of frustration.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

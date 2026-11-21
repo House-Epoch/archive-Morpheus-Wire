@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_013",
+  "scene_id": "scene_01",
+  "sequence_index": 13,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, powder_motes drifting in the air Camera: subtle_drift. Molly transitions from focused pliÃ© at barre to flowing pirouettes on open floor, determination melting into radiant joy. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing ballet leotard, leg warmers) positioned at frame center pliÃ©_to_pirouette_determination_melts_to_radiance, expression showing determination_melting_to_radiance (0.7), gazing into the distance Blocking: Molly start: frame center, facing profile_left, standing, looking into distance. Molly end: frame center, facing three_quarter, standing, looking into distance. Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_013_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly transitions from focused pliÃ© at barre to flowing pirouettes on open floor, determination melting into radiant joy",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

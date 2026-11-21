@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_165",
+  "scene_id": "scene_03",
+  "sequence_index": 165,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, heat_shimmer_on_asphalt. clear falling Background: Bridal shop exterior, parked cars, blazing sun. Bridal shop parking lot, blazing sun, Charger gleaming center frame. Heat shimmer on asphalt, parked cars. Camera: static. Establishing: Charger gleaming in parking lot, Drew leaning against it in full escape outfit — Hawaiian shirt, aviators, fanny pack, toothpick. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame center leans_against_car_posing_toothpick, expression showing confident_swagger (0.8), leaning, looking at shop_door Blocking: Drew start: frame center, facing toward_camera, leaning, looking at shop_door. Drew end: frame center, facing toward_camera, leaning, looking at shop_door. Building tension. AUDIO: clear, heat_shimmer_on_asphalt, Engine ticking after drive, distant traffic, heat",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_165_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Establishing: Charger gleaming in parking lot, Drew leaning against it in full escape outfit — Hawaiian shirt, aviators, fanny pack, toothpick",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

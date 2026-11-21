@@ -1,0 +1,4968 @@
+{
+  "chunk": {
+    "chunk_id": "window_scene_01",
+    "label": "window_scene_01",
+    "source_path": "creative_output/scenes/scene_01_draft.md",
+    "source_kind": "scene_window",
+    "scene_id": "scene_01",
+    "scene_number": 1,
+    "location_id": "loc_001_snow_white_kitchen",
+    "cast_ids": [
+      "cast_001_drew",
+      "cast_002_molly",
+      "cast_008_shift_supervisor",
+      "cast_009_sales_lady"
+    ],
+    "prop_ids": [
+      "prop_001_plastic_ring",
+      "prop_002_fanny_pack",
+      "prop_003_wild_bouquet",
+      "prop_012_plastic_capsule"
+    ],
+    "frame_ids": [
+      "f_001",
+      "f_002",
+      "f_003",
+      "f_004",
+      "f_005",
+      "f_006",
+      "f_007",
+      "f_008",
+      "f_009",
+      "f_010",
+      "f_011",
+      "f_012",
+      "f_013",
+      "f_014",
+      "f_015",
+      "f_016",
+      "f_017",
+      "f_018",
+      "f_019",
+      "f_020",
+      "f_021",
+      "f_022",
+      "f_023",
+      "f_024",
+      "f_025",
+      "f_026",
+      "f_027",
+      "f_028",
+      "f_029",
+      "f_030"
+    ],
+    "dialogue_ids": [
+      "d_001",
+      "d_002",
+      "d_003",
+      "d_004",
+      "d_005",
+      "d_006",
+      "d_007",
+      "d_008",
+      "d_009",
+      "d_010",
+      "d_011",
+      "d_012",
+      "d_013",
+      "d_014",
+      "d_015",
+      "d_016"
+    ],
+    "excerpt": "SCENE 1 — LOVE IN FULL BLOOM  INT. SNOW WHITE DRIVE-IN — KITCHEN — NIGHT  Smoke rises from the flat-top grill in lazy curls, catching the amber light overhead before dissolving into the haze of a kitchen running at full tilt. Fryer baskets rattle. Tickets chatter from the printer. Voices overlap in the kind of controlled chaos that only works when everyone knows the dance.  Drew knows the dance.  He stands at the center of it — sweatband dark with effort, apron streaked with grease from a battle that's been raging since the dinner rush — and he moves like a man who was built for this station."
+  },
+  "project": {
+    "project_id": "sw_test005_molly_and_drew_2",
+    "title": "Molly and Drew",
+    "pipeline": "story_upload",
+    "stickiness_level": 3,
+    "stickiness_permission": "Follow the original direction; you may add transitional scenes, flesh out environments, and apply full literary craft.",
+    "output_size": "auto",
+    "aspect_ratio": "16:9",
+    "world": {
+      "era": "Contemporary / Present Day",
+      "current_period": "Modern American small town",
+      "calendar_system": null,
+      "culture": "Working-class American, diverse community",
+      "clothing_norms": "Casual American workwear — aprons, nurse scrubs, mechanic uniforms, ballet attire, Hawaiian shirts",
+      "traditions": null,
+      "social_norms": "Family-centric, protective of disabled family members, traditional expectations around marriage and parenthood",
+      "governance": null,
+      "laws": null,
+      "social_structure": "Nuclear families, service-industry workers, blue-collar community",
+      "biome": "Temperate suburban",
+      "regions": null,
+      "climate": "Warm — outdoor scenes comfortable in light clothing",
+      "technology_level": "Modern — smartphones, laptops, cars, arcade machines",
+      "technology_items": null,
+      "infrastructure": "Small-town American — drive-in diners, strip-mall bridal shops, residential neighborhoods",
+      "central_conflict": "Two young adults with intellectual disabilities fight for autonomy and love against family fear",
+      "conflict_factions": "Drew & Molly (freedom, love) vs. Greg (protection through control) with Julie and Serena caught between",
+      "conflict_stakes": "The right to love, marry, have children — bodily autonomy vs. parental protection",
+      "genre": "Romance, Drama, Slice of Life",
+      "mood": "Warm, nostalgic, intimate — swings between euphoric joy and devastating heartbreak",
+      "themes": "Autonomy and dignity, fear disguised as protection, innocence as strength",
+      "species": null,
+      "species_traits": null,
+      "architecture_style": "American small-town — retro diners, cozy houses, strip-mall shops, residential neighborhoods",
+      "color_palette": "Warm ambers and golds (joy scenes), cool blues and greens (night/conflict), harsh whites (bridal shop), neon pink/blue (arcade)",
+      "lighting_style": "Naturalistic with motivated sources — grill glow, neon, moonlight, flashlights, harsh overheads",
+      "flora_desc": null,
+      "principles": "Render these characters with full dignity and warmth. Their intellectual disabilities inform but do not define them. Every shot should honor their humanity.",
+      "provenance": {
+        "source_prose_chunk": "Screenplay by Dustin Marcellino — contemporary American small-town romance/drama",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    "visual": {
+      "media_type": "3d_animation",
+      "style_direction": [
+        "cinematic",
+        "3d_animation",
+        "Pixar-quality rendering"
+      ],
+      "genre_influence": [
+        "romance",
+        "drama",
+        "slice_of_life"
+      ],
+      "mood_palette": [
+        "warm",
+        "nostalgic",
+        "intimate"
+      ],
+      "visual_tone_per_act": {
+        "scene_01": "Warm, golden, euphoric — building to the proposal crescendo",
+        "scene_02": "Shifts from warm celebration to cold, harsh confrontation",
+        "scene_03": "Tense morning light to blazing triumphant noon sun"
+      },
+      "style_prefix": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting",
+      "provenance": {
+        "source_prose_chunk": "3D animation style — Pixar-quality rendering with expressive character animation",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  },
+  "scene": {
+    "scene_id": "scene_01",
+    "scene_number": 1,
+    "title": "Love in Full Bloom",
+    "location_id": "loc_001_snow_white_kitchen",
+    "time_of_day": "night",
+    "explicit_time": null,
+    "int_ext": "INT/EXT",
+    "scene_heading": "INT. SNOW WHITE DRIVE-IN / BALLET STUDIO / THE WHITE ROOM — NIGHT/DAY",
+    "mood_keywords": [
+      "euphoric",
+      "energetic",
+      "graceful",
+      "romantic",
+      "joyful"
+    ],
+    "pacing": "Frenetic kitchen energy → flowing ballet grace → tense arcade focus → slow-burn romantic crescendo",
+    "emotional_arc": "Joy building to ecstatic peak at proposal",
+    "cast_present": [
+      "cast_001_drew",
+      "cast_002_molly",
+      "cast_008_shift_supervisor",
+      "cast_009_sales_lady"
+    ],
+    "props_present": [
+      "prop_001_plastic_ring",
+      "prop_002_fanny_pack",
+      "prop_003_wild_bouquet",
+      "prop_012_plastic_capsule"
+    ],
+    "entry_conditions": "Drew in kitchen mode. Molly in ballet mode. They have not yet met in this scene — montage structure.",
+    "exit_conditions": "Drew kneeling, Molly wearing the ring, embracing. Staff applauding. Peak joy.",
+    "continuity_notes": [
+      "Plastic ring now on Molly's finger — carried to Scene 2",
+      "Drew's fanny pack established as signature accessory",
+      "Molly works at The White Room — she'll be there in Scene 3",
+      "Drew rides a bicycle — established transport for Scene 3",
+      "Drew mentions wanting babies — lightning rod for Greg's fear in Scene 2"
+    ],
+    "tension_score": null,
+    "tension_signals": null,
+    "frame_ids": [
+      "f_001",
+      "f_002",
+      "f_003",
+      "f_004",
+      "f_005",
+      "f_006",
+      "f_007",
+      "f_008",
+      "f_009",
+      "f_010",
+      "f_011",
+      "f_012",
+      "f_013",
+      "f_014",
+      "f_015",
+      "f_016",
+      "f_017",
+      "f_018",
+      "f_019",
+      "f_020",
+      "f_021",
+      "f_022",
+      "f_023",
+      "f_024",
+      "f_025",
+      "f_026",
+      "f_027",
+      "f_028",
+      "f_029",
+      "f_030"
+    ],
+    "frame_count": 30,
+    "provenance": {
+      "source_prose_chunk": "Scene 1: Love in Full Bloom",
+      "chunk_index": null,
+      "generated_by": "morpheus",
+      "confidence": 1.0,
+      "created_at": "2026-04-05T22:24:56.760061+00:00",
+      "last_modified_at": null,
+      "last_modified_by": null,
+      "supersedes": null
+    }
+  },
+  "frames": [
+    {
+      "frame_id": "f_001",
+      "scene_id": "scene_01",
+      "sequence_index": 1,
+      "formula_tag": "F07",
+      "narrative_beat": "Amber grill-light cuts through rising steam in a diner kitchen at full tilt. Fryer baskets rattle. Tickets chatter from the printer. The flat-top dominates center frame, haze catching warm overhead light.",
+      "source_text": "Smoke rises from the flat-top grill in lazy curls, catching the amber light overhead before dissolving into the haze of a kitchen running at full tilt.",
+      "cast_states": [],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": "flat_top_grill_and_overhead_fluorescent",
+          "shadow_behavior": "haze_diffused_steam"
+        },
+        "atmosphere": {
+          "particles": "kitchen_steam_grease_haze",
+          "weather": null,
+          "ambient_motion": "steam_rising_tickets_printing",
+          "temperature_feel": "hot_humid"
+        },
+        "materials_present": [
+          "stainless_steel",
+          "chrome",
+          "grease_film",
+          "tile_floor"
+        ],
+        "foreground_objects": [
+          "steel_prep_counter",
+          "ticket_rail_with_orders"
+        ],
+        "midground_detail": "Flat-top grill center frame, patties sizzling, spatulas racked",
+        "background_depth": "Service window with neon glow from exterior beyond"
+      },
+      "composition": {
+        "shot": "wide",
+        "angle": "eye_level",
+        "lens": "24mm T5.6",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_pan_right",
+        "focus": "environment",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Service window at back shows dim neon exterior glow. Other kitchen staff moving behind prep stations.",
+        "camera_facing": "west",
+        "background_action": "Kitchen staff moving between stations, fryer baskets being lifted",
+        "background_sound": "Sizzling meat, clattering pans, muffled radio music, ticket printer",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "establishment",
+      "suggested_duration": 7,
+      "action_summary": "Steam curls upward from the sizzling flat-top grill as the kitchen hums with activity, fryer baskets rattling and ticket printer chattering",
+      "continuity_chain": false,
+      "previous_frame_id": null,
+      "next_frame_id": "f_002",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Smoke rises from the flat-top grill in lazy curls, catching the amber light overhead before dissolvi",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_002",
+      "scene_id": "scene_01",
+      "sequence_index": 2,
+      "formula_tag": "F01",
+      "narrative_beat": "Amber grill glow illuminates Drew at center station -- sweatband dark with effort, apron streaked with grease. His hands work the flat-top without hesitation: flip, press, season, slide.",
+      "source_text": "He stands at the center of it -- sweatband dark with effort, apron streaked with grease from a battle that's been raging since the dinner rush -- and he moves like a man who was built for this station.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_002",
+          "frame_role": "subject",
+          "action": "works_flat_top_grill",
+          "posture": "standing",
+          "facing_direction": "three_quarter_right",
+          "spatial_position": "center_frame",
+          "eye_direction": "at_object",
+          "screen_position": "frame_center",
+          "looking_at": "grill_surface",
+          "emotion": "focused_joy",
+          "emotion_intensity": 0.7,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "He stands at the center of it -- sweatband dark with effort, apron streaked with grease from a battl",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": "grill_glow_from_below",
+          "shadow_behavior": "uplight_on_face_steam_halo"
+        },
+        "atmosphere": {
+          "particles": "steam_rising",
+          "weather": null,
+          "ambient_motion": "heat_shimmer",
+          "temperature_feel": "hot"
+        },
+        "materials_present": [
+          "stainless_steel",
+          "grease",
+          "chrome_spatula"
+        ],
+        "foreground_objects": [
+          "grill_surface_with_patties"
+        ],
+        "midground_detail": "Drew at the station, hands in motion",
+        "background_depth": "Blurred kitchen activity behind him"
+      },
+      "composition": {
+        "shot": "medium_close_up",
+        "angle": "eye_level",
+        "lens": "75mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "subtle_drift",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Other kitchen staff blurred behind, fryer station, prep area",
+        "camera_facing": "west",
+        "background_action": "Staff moving behind Drew, fryers bubbling",
+        "background_sound": "Sizzling, clattering, muffled shouting",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Drew works the flat-top with machine precision -- flipping, pressing, seasoning, sliding patties in fluid rhythm",
+      "continuity_chain": true,
+      "previous_frame_id": "f_001",
+      "next_frame_id": "f_003",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He stands at the center of it -- sweatband dark with effort, apron streaked with grease from a battl",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_003",
+      "scene_id": "scene_01",
+      "sequence_index": 3,
+      "formula_tag": "F04",
+      "narrative_beat": "Drew shouts triumphantly over kitchen noise, face lit from below by grill glow, steam wreathing his head. Kitchen in motion behind him.",
+      "source_text": "DREW: Seven smash burgers! Coming in hot!",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_003",
+          "frame_role": "subject",
+          "action": "shouts_triumphantly_slides_tray",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": "forward",
+          "screen_position": "frame_center",
+          "looking_at": "service_window",
+          "emotion": "triumphant_joy",
+          "emotion_intensity": 0.8,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "DREW: Seven smash burgers! Coming in hot!",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_001"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "under",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": "grill_glow",
+          "shadow_behavior": "dramatic_uplight"
+        },
+        "atmosphere": {
+          "particles": "steam",
+          "weather": null,
+          "ambient_motion": "kitchen_bustle_behind",
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel",
+          "chrome_tray"
+        ],
+        "foreground_objects": [
+          "loaded_tray_of_burgers"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Kitchen line stretching behind, other cooks at stations",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Kitchen cacophony, sizzling, clattering",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "dialogue",
+      "suggested_duration": 5,
+      "action_summary": "Drew shouts triumphantly while sliding a loaded tray toward the service window, his whole body radiating pride",
+      "continuity_chain": true,
+      "previous_frame_id": "f_002",
+      "next_frame_id": "f_004",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "DREW: Seven smash burgers! Coming in hot!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_004",
+      "scene_id": "scene_01",
+      "sequence_index": 4,
+      "formula_tag": "F08",
+      "narrative_beat": "Close-up: cheese slapped onto patties with machine-gun precision, buns lined in a row, tray sliding to the service window ledge with a satisfying clatter.",
+      "source_text": "He slaps cheese onto each patty with machine-gun precision, lines up the buns in a row, and slides the loaded tray toward the service window in one fluid motion.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_004",
+          "frame_role": "partial",
+          "action": "slaps_cheese_slides_tray",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": "foreground",
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": "grill_surface",
+          "emotion": "focused_joy",
+          "emotion_intensity": 0.7,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "He slaps cheese onto each patty with machine-gun precision, lines up the buns in a row, and slides t",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "top",
+          "quality": "harsh",
+          "color_temp": "warm_amber",
+          "motivated_source": "overhead_light_plus_grill",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel",
+          "melting_cheese",
+          "bread_buns",
+          "chrome_tray"
+        ],
+        "foreground_objects": [
+          "patties_with_cheese",
+          "bun_row"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "close_up",
+        "angle": "slight_high",
+        "lens": "85mm T1.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "tracking_hands",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Blurred grill surface, kitchen haze",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 4,
+      "action_summary": "Drew's hands slap cheese onto patties in rapid succession, then the loaded tray slides across steel to the service window with a clatter",
+      "continuity_chain": true,
+      "previous_frame_id": "f_003",
+      "next_frame_id": "f_005",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He slaps cheese onto each patty with machine-gun precision, lines up the buns in a row, and slides t",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_005",
+      "scene_id": "scene_01",
+      "sequence_index": 5,
+      "formula_tag": "F04",
+      "narrative_beat": "Drew spins and extends his fist, face glowing with pride. The Shift Supervisor catches the fist bump without breaking stride, weathered face creased with a grin.",
+      "source_text": "DREW: Order up! Boom! I'm killing it, bro! / SHIFT SUPERVISOR: I can see that. Nice pace, Drew. Keep it moving.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_005",
+          "frame_role": "subject",
+          "action": "spins_extends_fist_for_bump",
+          "posture": "standing",
+          "facing_direction": "profile_right",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_left",
+          "looking_at": "cast_008_shift_supervisor",
+          "emotion": "prideful_joy",
+          "emotion_intensity": 0.8,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "DREW: Order up! Boom! I'm killing it, bro! / SHIFT SUPERVISOR: I can see that. Nice pace, Drew. Keep",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_008_shift_supervisor",
+          "frame_id": "f_005",
+          "frame_role": "object",
+          "action": "catches_fist_bump",
+          "posture": "walking",
+          "facing_direction": "profile_left",
+          "spatial_position": "center_right",
+          "eye_direction": null,
+          "screen_position": "frame_right",
+          "looking_at": "cast_001_drew",
+          "emotion": "approving_amusement",
+          "emotion_intensity": 0.5,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "DREW: Order up! Boom! I'm killing it, bro! / SHIFT SUPERVISOR: I can see that. Nice pace, Drew. Keep",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_002",
+        "d_003"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel",
+          "apron_fabric"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "tracking_drew_spin",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Kitchen line, fryer station behind",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Kitchen noise",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "dialogue",
+      "suggested_duration": 6,
+      "action_summary": "Drew spins with fist extended, the Shift Supervisor catches the fist bump without breaking stride, both grinning",
+      "continuity_chain": true,
+      "previous_frame_id": "f_004",
+      "next_frame_id": "f_006",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "DREW: Order up! Boom! I'm killing it, bro! / SHIFT SUPERVISOR: I can see that. Nice pace, Drew. Keep",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_006",
+      "scene_id": "scene_01",
+      "sequence_index": 6,
+      "formula_tag": "F08",
+      "narrative_beat": "Close-up on ticket in Supervisor's hand, grease-stained fingers. The new order. Steel bowl of fries shakes in background.",
+      "source_text": "The Supervisor dumps a fresh basket of fries into a steel bowl, shakes them once, and grabs a dangling ticket.",
+      "cast_states": [
+        {
+          "cast_id": "cast_008_shift_supervisor",
+          "frame_id": "f_006",
+          "frame_role": "subject",
+          "action": "shakes_fries_grabs_ticket",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": null,
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": "ticket_in_hand",
+          "emotion": "professional_focus",
+          "emotion_intensity": 0.4,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "The Supervisor dumps a fresh basket of fries into a steel bowl, shakes them once, and grabs a dangli",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "top",
+          "quality": "harsh",
+          "color_temp": "warm_amber",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "paper_ticket",
+          "stainless_steel_bowl",
+          "french_fries"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "close_up",
+        "angle": "eye_level",
+        "lens": "85mm T1.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Kitchen line blurred behind",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "static",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 3,
+      "action_summary": "Shift Supervisor shakes fries into a steel bowl with one hand and grabs a dangling ticket with the other",
+      "continuity_chain": true,
+      "previous_frame_id": "f_005",
+      "next_frame_id": "f_007",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "The Supervisor dumps a fresh basket of fries into a steel bowl, shakes them once, and grabs a dangli",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_007",
+      "scene_id": "scene_01",
+      "sequence_index": 7,
+      "formula_tag": "F01",
+      "narrative_beat": "Drew's eyes go wide with delight at more orders. Grill glow illuminates his enormous grin from below. He slams his palm on the counter.",
+      "source_text": "Drew's eyes go wide with delight. Not frustration -- delight. More work means more joy. He slams his palm on the counter.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_007",
+          "frame_role": "subject",
+          "action": "eyes_wide_slams_counter_with_palm",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "ticket_rail",
+          "emotion": "pure_delight",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "Drew's eyes go wide with delight. Not frustration -- delight. More work means more joy. He slams his",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_004"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "under",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": "grill_glow",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel_counter"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_close_up",
+        "angle": "eye_level",
+        "lens": "75mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "subtle_push",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Kitchen haze, ticket rail",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "reaction",
+      "suggested_duration": 4,
+      "action_summary": "Drew's face transforms with delight at the new order, eyes going wide, then slams his palm on the counter with infectious energy",
+      "continuity_chain": true,
+      "previous_frame_id": "f_006",
+      "next_frame_id": "f_008",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Drew's eyes go wide with delight. Not frustration -- delight. More work means more joy. He slams his",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_008",
+      "scene_id": "scene_01",
+      "sequence_index": 8,
+      "formula_tag": "F11",
+      "narrative_beat": "Extreme close-up: spatula crushes a patty flat on the sizzling grill surface. Drew's whole body leans into the press. Grease splatters. Steam erupts.",
+      "source_text": "He slams them down one after another -- SIZZLE, SIZZLE, SIZZLE -- then presses each one flat with the back of his spatula, leaning his whole body into it. DREW: HULK SMASH!!!",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_008",
+          "frame_role": "partial",
+          "action": "slams_patties_presses_spatula_hulk_smash",
+          "posture": "leaning",
+          "facing_direction": null,
+          "spatial_position": "foreground",
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": "grill_surface",
+          "emotion": "ecstatic_power",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "He slams them down one after another -- SIZZLE, SIZZLE, SIZZLE -- then presses each one flat with th",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_005"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "under",
+          "quality": "harsh",
+          "color_temp": "warm_amber",
+          "motivated_source": "grill_surface",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel_grill",
+          "raw_meat",
+          "grease",
+          "chrome_spatula"
+        ],
+        "foreground_objects": [
+          "spatula_crushing_patty",
+          "grease_splatter"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "extreme_close_up",
+        "angle": "slight_high",
+        "lens": "100mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "push_into_detail",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Blurred grill surface, steam",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Drew slams patties onto the flat-top one after another, then presses each flat with the spatula, leaning his whole body into it, roaring HULK SMASH",
+      "continuity_chain": true,
+      "previous_frame_id": "f_007",
+      "next_frame_id": "f_009",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He slams them down one after another -- SIZZLE, SIZZLE, SIZZLE -- then presses each one flat with th",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_009",
+      "scene_id": "scene_01",
+      "sequence_index": 9,
+      "formula_tag": "F07",
+      "narrative_beat": "Wide shot: full kitchen energy. Someone whoops from the dish pit. The Shift Supervisor shakes his head laughing. Drew at his station, steam rising around him like a personal spotlight.",
+      "source_text": "The kitchen erupts. Somebody whoops from the dish pit. The Shift Supervisor shakes his head, laughing. Man's on a mission tonight!",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_009",
+          "frame_role": "subject",
+          "action": "bobs_to_rhythm_steam_rising",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "grill_surface",
+          "emotion": "pure_joy_in_flow",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "sweating",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "The kitchen erupts. Somebody whoops from the dish pit. The Shift Supervisor shakes his head, laughin",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_008_shift_supervisor",
+          "frame_id": "f_009",
+          "frame_role": "background",
+          "action": "shakes_head_laughing",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": "background_right",
+          "eye_direction": null,
+          "screen_position": "frame_right",
+          "looking_at": "cast_001_drew",
+          "emotion": "amused_impressed",
+          "emotion_intensity": 0.5,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "The kitchen erupts. Somebody whoops from the dish pit. The Shift Supervisor shakes his head, laughin",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_001_snow_white_kitchen",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_006"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "ambient",
+          "quality": "volumetric",
+          "color_temp": "warm_amber",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": "steam_haze",
+          "weather": null,
+          "ambient_motion": "kitchen_bustle_celebration",
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "stainless_steel",
+          "tile",
+          "fluorescent_tubes"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "wide",
+        "angle": "eye_level",
+        "lens": "24mm T5.6",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_pull_back",
+        "focus": "environment",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Full kitchen -- dish pit, fryer, prep stations, staff celebrating",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Whooping, laughter, sizzling",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "establishment",
+      "suggested_duration": 6,
+      "action_summary": "The kitchen erupts in cheers -- someone whoops from the dish pit while Drew bobs to his own rhythm, steam rising around him like a spotlight",
+      "continuity_chain": true,
+      "previous_frame_id": "f_008",
+      "next_frame_id": "f_010",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "The kitchen erupts. Somebody whoops from the dish pit. The Shift Supervisor shakes his head, laughin",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_010",
+      "scene_id": "scene_01",
+      "sequence_index": 10,
+      "formula_tag": "F07",
+      "narrative_beat": "Sunlight pours through tall windows and pools on hardwood in long golden rectangles. A wall of mirrors doubles the light. Soft piano fills the space. Dancers at the barre.",
+      "source_text": "Sunlight pours through tall windows and pools on the hardwood floor in long golden rectangles. A wall of mirrors doubles the light, doubles the space, doubles every movement.",
+      "cast_states": [],
+      "location_id": "loc_003_ballet_studio",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": "tall_windows_natural_sunlight",
+          "shadow_behavior": "long_golden_rectangles_on_floor"
+        },
+        "atmosphere": {
+          "particles": "dust_motes_in_sunbeams",
+          "weather": null,
+          "ambient_motion": "dancers_gentle_movement",
+          "temperature_feel": "warm_comfortable"
+        },
+        "materials_present": [
+          "hardwood_floor",
+          "mirror_glass",
+          "wooden_barre",
+          "natural_sunlight"
+        ],
+        "foreground_objects": [
+          "ballet_barre"
+        ],
+        "midground_detail": "Row of dancers at the barre",
+        "background_depth": "Wall of mirrors reflecting the entire studio"
+      },
+      "composition": {
+        "shot": "wide",
+        "angle": "eye_level",
+        "lens": "24mm T5.6",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_pan_left",
+        "focus": "environment",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Mirrors reflecting dancers, cubbies by door, sunlight patterns on floor",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Soft piano score, gentle footfalls on hardwood",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "static",
+      "tension_delta": null,
+      "visual_flow_element": "establishment",
+      "suggested_duration": 7,
+      "action_summary": "Golden sunlight streams through tall studio windows, pooling on hardwood as dancers warm up at the barre, their reflections doubled in the mirror wall",
+      "continuity_chain": false,
+      "previous_frame_id": "f_009",
+      "next_frame_id": "f_011",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Sunlight pours through tall windows and pools on the hardwood floor in long golden rectangles. A wal",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_011",
+      "scene_id": "scene_01",
+      "sequence_index": 11,
+      "formula_tag": "F01",
+      "narrative_beat": "Molly at the barre alongside other dancers. Her posture not quite as rigid, turnout not quite textbook. But her face -- focused, radiant, lit from inside -- carries determination technique can't teach.",
+      "source_text": "Molly stands at the barre alongside a row of dancers, her posture not quite as rigid as the others, her turnout not quite as textbook. But her face -- focused, radiant, lit from somewhere inside -- carries a determination that technique alone can't teach.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_011",
+          "frame_role": "subject",
+          "action": "plies_at_barre_hand_floating",
+          "posture": "standing",
+          "facing_direction": "profile_right",
+          "spatial_position": "center_frame",
+          "eye_direction": "at_mirror_reflection",
+          "screen_position": "frame_center",
+          "looking_at": "mirror_reflection_of_self",
+          "emotion": "focused_radiance",
+          "emotion_intensity": 0.7,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "ballet_leotard",
+            "pink_tights",
+            "ballet_slippers"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "Molly stands at the barre alongside a row of dancers, her posture not quite as rigid as the others, ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_003_ballet_studio",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": "window_sunlight",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "hardwood_floor",
+          "wooden_barre",
+          "mirror_glass"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_close_up",
+        "angle": "eye_level",
+        "lens": "75mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "subtle_drift",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Other dancers at the barre, reflected in mirrors",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Soft piano",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Molly performs plies at the barre, her free hand floating upward with the melody, eyes meeting her own reflection without flinching",
+      "continuity_chain": true,
+      "previous_frame_id": "f_010",
+      "next_frame_id": "f_012",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Molly stands at the barre alongside a row of dancers, her posture not quite as rigid as the others, ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_012",
+      "scene_id": "scene_01",
+      "sequence_index": 12,
+      "formula_tag": "F10",
+      "narrative_beat": "Molly spins a pirouette across the floor -- rotation carries one beat too long, arms opening too wide, landing half a count late. Her expression shifts to radiant joy. Effort that matters.",
+      "source_text": "Molly's turn arrives. She spots, she spins, and her rotation carries one beat longer than intended, her arms opening too wide, her landing half a count late. She doesn't falter. Her expression shifts from focused determination to something brighter -- radiant joy.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_012",
+          "frame_role": "subject",
+          "action": "pirouettes_imperfect_but_joyful",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "distance",
+          "emotion": "radiant_joy",
+          "emotion_intensity": 0.8,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "ballet_leotard",
+            "pink_tights",
+            "ballet_slippers"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity"
+          ],
+          "provenance": {
+            "source_prose_chunk": "Molly's turn arrives. She spots, she spins, and her rotation carries one beat longer than intended, ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_003_ballet_studio",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "hardwood_floor"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "tracking_rotation",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Other dancers watching from the side, mirrors reflecting",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Piano intensifying with the turn",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Molly spins a pirouette that carries one beat too long, landing half a count late, but her face breaks into radiant joy instead of frustration",
+      "continuity_chain": true,
+      "previous_frame_id": "f_011",
+      "next_frame_id": "f_013",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Molly's turn arrives. She spots, she spins, and her rotation carries one beat longer than intended, ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_013",
+      "scene_id": "scene_01",
+      "sequence_index": 13,
+      "formula_tag": "F18",
+      "narrative_beat": "Molly's silhouette twirling in the mirror -- golden light from windows behind her, arms extended, the world turning gently around a young woman fully alive. She rises on pointe, calves trembling, chin lifted, beam breaking across her face.",
+      "source_text": "The camera lingers on her silhouette twirling in the mirror -- her form framed in golden light from the windows behind her, arms extended, the world turning gently around a young woman fully alive in her own beauty and strength.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_013",
+          "frame_role": "subject",
+          "action": "rises_on_pointe_silhouette_in_mirror",
+          "posture": "standing",
+          "facing_direction": "profile_left",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "distance",
+          "emotion": "transcendent_beauty",
+          "emotion_intensity": 1.0,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "ballet_leotard",
+            "pink_tights",
+            "pointe_shoes"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity"
+          ],
+          "provenance": {
+            "source_prose_chunk": "The camera lingers on her silhouette twirling in the mirror -- her form framed in golden light from ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_003_ballet_studio",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "back",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": "windows_behind_backlighting",
+          "shadow_behavior": "silhouette_rimlight"
+        },
+        "atmosphere": {
+          "particles": "dust_motes_in_golden_light",
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "mirror_glass",
+          "hardwood_floor",
+          "golden_light"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_push",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Mirror reflecting her form, golden window light creating silhouette effect",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Piano reaching a gentle crescendo",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "weight",
+      "suggested_duration": 8,
+      "action_summary": "Molly rises on pointe, calves trembling, chin lifted as the most radiant smile breaks across her face -- her silhouette framed in golden window light reflected in the mirror",
+      "continuity_chain": true,
+      "previous_frame_id": "f_012",
+      "next_frame_id": "f_014",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "The camera lingers on her silhouette twirling in the mirror -- her form framed in golden light from ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_014",
+      "scene_id": "scene_01",
+      "sequence_index": 14,
+      "formula_tag": "F07",
+      "narrative_beat": "The neon sign outside powers off. Inside, a single claw machine glows blue and pink, washing over Drew's hunched figure. Pile of empty capsules on the floor beside his feet.",
+      "source_text": "The neon sign outside powers off with a dull click, and the parking lot goes dark. Inside, the arcade section glows with the residual light of a single claw machine -- blue and pink neon washing over Drew's face.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_014",
+          "frame_role": "subject",
+          "action": "hunches_over_claw_machine_controls",
+          "posture": "hunched",
+          "facing_direction": "away",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "claw_machine_prize_field",
+          "emotion": "laser_focused_determination",
+          "emotion_intensity": 0.8,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "work_shirt",
+            "jeans",
+            "fanny_pack"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_002_fanny_pack"
+          ],
+          "delta_fields": [
+            "clothing_state",
+            "clothing_current",
+            "action",
+            "posture",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "The neon sign outside powers off with a dull click, and the parking lot goes dark. Inside, the arcad",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_002_snow_white_arcade",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "flickering",
+          "color_temp": "cool_blue_pink_neon",
+          "motivated_source": "claw_machine_neon",
+          "shadow_behavior": "colored_wash_on_face"
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": "neon_flicker",
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "neon_plastic",
+          "glass",
+          "linoleum_floor",
+          "cheap_metal"
+        ],
+        "foreground_objects": [
+          "pile_of_empty_capsules_on_floor"
+        ],
+        "midground_detail": "Drew hunched over claw machine controls",
+        "background_depth": "Dark arcade, other machines off, parking lot dark through glass door"
+      },
+      "composition": {
+        "shot": "wide",
+        "angle": "eye_level",
+        "lens": "35mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_push",
+        "focus": "environment",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Dark parking lot through glass door, inactive arcade games along walls",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Claw machine hum, distant silence",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "static",
+      "tension_delta": null,
+      "visual_flow_element": "establishment",
+      "suggested_duration": 6,
+      "action_summary": "The exterior neon sign dies, plunging the arcade into darkness except for the blue-pink glow of the claw machine where Drew hunches over the controls",
+      "continuity_chain": false,
+      "previous_frame_id": "f_013",
+      "next_frame_id": "f_015",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "The neon sign outside powers off with a dull click, and the parking lot goes dark. Inside, the arcad",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_015",
+      "scene_id": "scene_01",
+      "sequence_index": 15,
+      "formula_tag": "F11",
+      "narrative_beat": "The claw descends. Grips. Lifts. Drops a capsule into the chute. Drew tears it open -- a bouncy ball. He stares at it one second, flat: 'Still not it.' Tosses it over his shoulder.",
+      "source_text": "The claw descends. Grips. Lifts. Drops a capsule into the chute. Drew tears it open. A bouncy ball. DREW: Still not it.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_015",
+          "frame_role": "subject",
+          "action": "opens_capsule_tosses_bouncy_ball",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "bouncy_ball_in_hand",
+          "emotion": "flat_disappointment",
+          "emotion_intensity": 0.3,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_012_plastic_capsule"
+          ],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity"
+          ],
+          "provenance": {
+            "source_prose_chunk": "The claw descends. Grips. Lifts. Drops a capsule into the chute. Drew tears it open. A bouncy ball. ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_002_snow_white_arcade",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_007"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "flickering",
+          "color_temp": "cool_blue_pink_neon",
+          "motivated_source": "claw_machine",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "plastic_capsule",
+          "bouncy_ball"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Claw machine interior, dark arcade behind",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "falling",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "The claw drops a capsule -- Drew tears it open to find a bouncy ball, stares at it flatly, then tosses it over his shoulder without looking",
+      "continuity_chain": true,
+      "previous_frame_id": "f_014",
+      "next_frame_id": "f_016",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "The claw descends. Grips. Lifts. Drops a capsule into the chute. Drew tears it open. A bouncy ball. ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_016",
+      "scene_id": "scene_01",
+      "sequence_index": 16,
+      "formula_tag": "F08",
+      "narrative_beat": "Extreme close-up: Drew's fingers feeding quarters into the machine one at a time -- clink, clink, clink. Each coin an act of faith. Neon light catching the metal.",
+      "source_text": "His fingers close around a stack of quarters. He feeds them into the machine one at a time -- clink, clink, clink, clink -- each coin a small act of faith.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_016",
+          "frame_role": "partial",
+          "action": "feeds_quarters_into_machine",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": null,
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": "coin_slot",
+          "emotion": "hopeful_determination",
+          "emotion_intensity": 0.6,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_002_fanny_pack"
+          ],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "His fingers close around a stack of quarters. He feeds them into the machine one at a time -- clink,",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_002_snow_white_arcade",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_008"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "flickering",
+          "color_temp": "cool_blue_pink_neon",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "metal_quarters",
+          "coin_slot_chrome"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "extreme_close_up",
+        "angle": "slight_high",
+        "lens": "100mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Blurred claw machine interface",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 4,
+      "action_summary": "Drew's fingers feed quarters into the claw machine one by one, each clink a small act of faith, neon light catching the metal edges",
+      "continuity_chain": true,
+      "previous_frame_id": "f_015",
+      "next_frame_id": "f_017",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "His fingers close around a stack of quarters. He feeds them into the machine one at a time -- clink,",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_017",
+      "scene_id": "scene_01",
+      "sequence_index": 17,
+      "formula_tag": "F11",
+      "narrative_beat": "Drew holds up the plastic ring between thumb and forefinger, turning it in the neon light. His face transforms -- jaw dropping, eyes wide, smile reshaping his entire face. Like a jeweler with a flawless stone.",
+      "source_text": "A cheap plastic diamond ring. Drew holds it up between his thumb and forefinger, turning it slowly in the neon light. His face transforms -- jaw dropping, eyes going wide, mouth curving into a smile so enormous it reshapes his entire face.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_017",
+          "frame_role": "subject",
+          "action": "holds_ring_up_face_transforms_with_awe",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "prop_001_plastic_ring",
+          "emotion": "awe_struck_wonder",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [
+            "prop_001_plastic_ring"
+          ],
+          "props_interacted": [
+            "prop_001_plastic_ring",
+            "prop_012_plastic_capsule"
+          ],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity",
+            "props_held"
+          ],
+          "provenance": {
+            "source_prose_chunk": "A cheap plastic diamond ring. Drew holds it up between his thumb and forefinger, turning it slowly i",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_002_snow_white_arcade",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_009"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "flickering",
+          "color_temp": "cool_blue_pink_neon",
+          "motivated_source": "claw_machine_neon_on_ring",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "clear_plastic_ring",
+          "neon_light"
+        ],
+        "foreground_objects": [
+          "plastic_ring_between_fingers"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "close_up",
+        "angle": "eye_level",
+        "lens": "85mm T1.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_push",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Neon glow of claw machine, dark arcade beyond",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "weight",
+      "suggested_duration": 6,
+      "action_summary": "Drew holds the tiny plastic ring up in the neon light, turning it slowly, his face transforming from concentration to jaw-dropping awe to an enormous smile",
+      "continuity_chain": true,
+      "previous_frame_id": "f_016",
+      "next_frame_id": "f_018",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "A cheap plastic diamond ring. Drew holds it up between his thumb and forefinger, turning it slowly i",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_018",
+      "scene_id": "scene_01",
+      "sequence_index": 18,
+      "formula_tag": "F08",
+      "narrative_beat": "Drew carefully places the ring inside a capsule and tucks it into his fanny pack. Zips it shut with both hands. Pats it once. Grins at the claw machine like it's done him the greatest favor.",
+      "source_text": "He clutches the ring to his chest, then carefully -- so carefully, like handling a living thing -- places it inside a fresh capsule and tucks it into his fanny pack. He zips it shut with both hands, pats it once.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_018",
+          "frame_role": "subject",
+          "action": "carefully_stores_ring_in_fanny_pack_pats_it",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "prop_002_fanny_pack",
+          "emotion": "reverent_joy",
+          "emotion_intensity": 0.8,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_001_plastic_ring",
+            "prop_002_fanny_pack",
+            "prop_012_plastic_capsule"
+          ],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "props_held",
+            "props_interacted"
+          ],
+          "provenance": {
+            "source_prose_chunk": "He clutches the ring to his chest, then carefully -- so carefully, like handling a living thing -- p",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_002_snow_white_arcade",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "night",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_left",
+          "quality": "flickering",
+          "color_temp": "cool_blue_pink_neon",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "fanny_pack_nylon",
+          "plastic_capsule"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_close_up",
+        "angle": "slight_high",
+        "lens": "75mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Claw machine glowing behind him",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "release",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Drew tenderly places the ring in a capsule, tucks it into his fanny pack, zips it shut with both hands, pats it once, then grins at the machine in gratitude",
+      "continuity_chain": true,
+      "previous_frame_id": "f_017",
+      "next_frame_id": "f_019",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He clutches the ring to his chest, then carefully -- so carefully, like handling a living thing -- p",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_019",
+      "scene_id": "scene_01",
+      "sequence_index": 19,
+      "formula_tag": "F07",
+      "narrative_beat": "White everywhere. Wedding dresses hang from racks like sleeping ghosts -- tulle, satin, lace catching afternoon light. The air glows. Molly hums at the front desk, sorting jewelry boxes.",
+      "source_text": "White everywhere. Dresses hang from racks like sleeping ghosts -- tulle, satin, lace -- each one catching the afternoon light from the storefront windows and throwing it softly back.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_019",
+          "frame_role": "background",
+          "action": "hums_sorts_jewelry_boxes",
+          "posture": "standing",
+          "facing_direction": "profile_right",
+          "spatial_position": "frame_left",
+          "eye_direction": null,
+          "screen_position": "frame_left_third",
+          "looking_at": "jewelry_boxes",
+          "emotion": "content_warmth",
+          "emotion_intensity": 0.5,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "soft_blouse",
+            "skirt",
+            "work_shoes"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "clothing_state",
+            "clothing_current",
+            "action",
+            "spatial_position"
+          ],
+          "provenance": {
+            "source_prose_chunk": "White everywhere. Dresses hang from racks like sleeping ghosts -- tulle, satin, lace -- each one cat",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": "storefront_windows_afternoon_sun",
+          "shadow_behavior": "soft_diffused_through_fabric"
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": "comfortable_airy"
+        },
+        "materials_present": [
+          "tulle",
+          "satin",
+          "lace",
+          "white_tile",
+          "glass_mirror",
+          "velvet_jewelry_cases"
+        ],
+        "foreground_objects": [
+          "jewelry_boxes_on_counter"
+        ],
+        "midground_detail": "Dress racks stretching through the shop",
+        "background_depth": "Storefront windows, afternoon light pouring in"
+      },
+      "composition": {
+        "shot": "wide",
+        "angle": "eye_level",
+        "lens": "24mm T5.6",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_drift",
+        "focus": "environment",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Rows of white dresses, fitting mirrors, storefront windows",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Soft ambient music, faint gardenias scent implied through visual warmth",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "static",
+      "tension_delta": null,
+      "visual_flow_element": "establishment",
+      "suggested_duration": 6,
+      "action_summary": "Afternoon sunlight suffuses the white bridal shop as Molly hums and sorts jewelry boxes at the counter, surrounded by wedding dresses catching the light",
+      "continuity_chain": false,
+      "previous_frame_id": "f_018",
+      "next_frame_id": "f_020",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "White everywhere. Dresses hang from racks like sleeping ghosts -- tulle, satin, lace -- each one cat",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_020",
+      "scene_id": "scene_01",
+      "sequence_index": 20,
+      "formula_tag": "F04",
+      "narrative_beat": "Molly greets customers warmly, her whole face opening. Behind the counter, framed by white dresses catching light.",
+      "source_text": "MOLLY: Hi ladies! Welcome to The White Room! Feel free to look around and let me know if I can help you with anything.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_020",
+          "frame_role": "subject",
+          "action": "greets_customers_warmly",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "customers",
+          "emotion": "warm_welcoming",
+          "emotion_intensity": 0.6,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "soft_blouse",
+            "skirt",
+            "work_shoes"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "MOLLY: Hi ladies! Welcome to The White Room! Feel free to look around and let me know if I can help ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_010"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "white_counter",
+          "velvet_cases"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "White dresses, storefront light",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "static",
+      "tension_delta": null,
+      "visual_flow_element": "dialogue",
+      "suggested_duration": 5,
+      "action_summary": "Molly beams at entering customers, her face opening with genuine warmth as she welcomes them from behind the counter",
+      "continuity_chain": true,
+      "previous_frame_id": "f_019",
+      "next_frame_id": "f_021",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "MOLLY: Hi ladies! Welcome to The White Room! Feel free to look around and let me know if I can help ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_021",
+      "scene_id": "scene_01",
+      "sequence_index": 21,
+      "formula_tag": "F10",
+      "narrative_beat": "Molly does tiny pirouettes before the large fitting mirror, lost in a daydream. White dresses surround her like an audience. Quarter-turns on the balls of her feet, arms floating.",
+      "source_text": "She's stepped away from the counter and stands before the large fitting mirror. She's doing tiny pirouettes. Little quarter-turns on the balls of her feet, her arms floating at her sides, completely lost in a daydream only she can see.",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_021",
+          "frame_role": "subject",
+          "action": "tiny_pirouettes_in_daydream",
+          "posture": "standing",
+          "facing_direction": "profile_left",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "mirror_reflection",
+          "emotion": "dreamy_joy",
+          "emotion_intensity": 0.7,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "She's stepped away from the counter and stands before the large fitting mirror. She's doing tiny pir",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": "storefront_windows",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "glass_mirror",
+          "white_tile",
+          "tulle_dresses"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "gentle_drift",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "White dresses like an audience, mirror reflecting her form",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 6,
+      "action_summary": "Molly does tiny private pirouettes before the fitting mirror, arms floating at her sides, completely lost in a daydream among the white dresses",
+      "continuity_chain": true,
+      "previous_frame_id": "f_020",
+      "next_frame_id": "f_022",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "She's stepped away from the counter and stands before the large fitting mirror. She's doing tiny pir",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_022",
+      "scene_id": "scene_01",
+      "sequence_index": 22,
+      "formula_tag": "F02",
+      "narrative_beat": "In the mirror -- Molly sees Drew standing behind her. She gasps, hand to chest. He stands in the doorway, grin growing unconsciously, wild bouquet at his side.",
+      "source_text": "She finishes a turn and pauses, studying her reflection. And then -- in the mirror, standing behind her -- she sees him. MOLLY: Drew! You scared me!",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_022",
+          "frame_role": "subject",
+          "action": "gasps_hand_to_chest_sees_drew_in_mirror",
+          "posture": "standing",
+          "facing_direction": "away",
+          "spatial_position": "foreground_center",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_001_drew",
+          "emotion": "startled_delight",
+          "emotion_intensity": 0.7,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "facing_direction"
+          ],
+          "provenance": {
+            "source_prose_chunk": "She finishes a turn and pauses, studying her reflection. And then -- in the mirror, standing behind ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_022",
+          "frame_role": "object",
+          "action": "stands_in_doorway_grin_growing",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "background_center",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "captivated_adoration",
+          "emotion_intensity": 0.8,
+          "clothing_state": "changed",
+          "clothing_current": [
+            "work_shirt",
+            "jeans",
+            "fanny_pack"
+          ],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [
+            "prop_003_wild_bouquet"
+          ],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "location",
+            "props_held"
+          ],
+          "provenance": {
+            "source_prose_chunk": "She finishes a turn and pauses, studying her reflection. And then -- in the mirror, standing behind ",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_011"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "glass_mirror",
+          "bouquet_flowers"
+        ],
+        "foreground_objects": [
+          "mirror_frame"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_two_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Mirror showing both their reflections, dresses behind",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "reaction",
+      "suggested_duration": 5,
+      "action_summary": "Molly catches Drew's reflection in the mirror behind her, gasps with hand to chest, spins to face him as he grins helplessly in the doorway with flowers",
+      "continuity_chain": true,
+      "previous_frame_id": "f_021",
+      "next_frame_id": "f_023",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "She finishes a turn and pauses, studying her reflection. And then -- in the mirror, standing behind ",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_023",
+      "scene_id": "scene_01",
+      "sequence_index": 23,
+      "formula_tag": "F02",
+      "narrative_beat": "Drew steps closer, awestruck. Presents the wild bouquet with a tiny bow. Molly takes it, breathes it in, petals drifting to the white tile. Two-shot in the mirror, dresses framing them.",
+      "source_text": "DREW: Sorry. I couldn't help it. You look like an Angel. / DREW: For you, my lady. / Molly takes the bouquet and brings it to her face, breathing in.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_023",
+          "frame_role": "subject",
+          "action": "steps_closer_presents_bouquet_with_bow",
+          "posture": "standing",
+          "facing_direction": "profile_left",
+          "spatial_position": "frame_right",
+          "eye_direction": null,
+          "screen_position": "frame_right",
+          "looking_at": "cast_002_molly",
+          "emotion": "awestruck_tenderness",
+          "emotion_intensity": 0.8,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [
+            "prop_003_wild_bouquet"
+          ],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "spatial_position"
+          ],
+          "provenance": {
+            "source_prose_chunk": "DREW: Sorry. I couldn't help it. You look like an Angel. / DREW: For you, my lady. / Molly takes the",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_023",
+          "frame_role": "object",
+          "action": "receives_bouquet_breathes_in_flowers",
+          "posture": "standing",
+          "facing_direction": "profile_right",
+          "spatial_position": "frame_left",
+          "eye_direction": null,
+          "screen_position": "frame_left",
+          "looking_at": "cast_001_drew",
+          "emotion": "overwhelmed_tenderness",
+          "emotion_intensity": 0.8,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "DREW: Sorry. I couldn't help it. You look like an Angel. / DREW: For you, my lady. / Molly takes the",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_012",
+        "d_013"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "flower_petals",
+          "white_tile",
+          "mirror_glass"
+        ],
+        "foreground_objects": [
+          "falling_petals"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_two_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Mirror framing them both, white dresses behind",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "dialogue",
+      "suggested_duration": 8,
+      "action_summary": "Drew steps closer, calls her an angel, presents the wild bouquet with a bow. Molly takes the flowers, breathes them in as petals drift to the white tile floor",
+      "continuity_chain": true,
+      "previous_frame_id": "f_022",
+      "next_frame_id": "f_024",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "DREW: Sorry. I couldn't help it. You look like an Angel. / DREW: For you, my lady. / Molly takes the",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_024",
+      "scene_id": "scene_01",
+      "sequence_index": 24,
+      "formula_tag": "F01",
+      "narrative_beat": "Drew fidgets, weight shifting foot to foot. His hand drops to his fanny pack, pulls back, drops again. Nervous energy building behind his eyes. Voice tightening.",
+      "source_text": "Drew fidgets. His weight shifts from foot to foot. His hand drops to his fanny pack, then pulls back, then drops again. DREW: I... ah... won you something really special, Molly.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_024",
+          "frame_role": "subject",
+          "action": "fidgets_hand_to_fanny_pack_nervous",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "nervous_excitement",
+          "emotion_intensity": 0.7,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_002_fanny_pack"
+          ],
+          "delta_fields": [
+            "action",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "Drew fidgets. His weight shifts from foot to foot. His hand drops to his fanny pack, then pulls back",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_014"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "fanny_pack_nylon"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_close_up",
+        "angle": "eye_level",
+        "lens": "75mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "subtle_drift",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "White dresses behind, soft afternoon light",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 6,
+      "action_summary": "Drew fidgets nervously, weight shifting between feet, hand reaching for the fanny pack then pulling back, building courage to reveal his surprise",
+      "continuity_chain": true,
+      "previous_frame_id": "f_023",
+      "next_frame_id": "f_025",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Drew fidgets. His weight shifts from foot to foot. His hand drops to his fanny pack, then pulls back",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_025",
+      "scene_id": "scene_01",
+      "sequence_index": 25,
+      "formula_tag": "F18",
+      "narrative_beat": "Drew drops to one knee on white tile. Dresses hang around them like witnesses. He fumbles the fanny pack zipper, pulls out the plastic capsule. Holds it up. Low angle shooting up at him from floor level.",
+      "source_text": "He reaches inside and pulls out the plastic capsule -- small, clear, ordinary -- and then, without ceremony, without hesitation, he drops to one knee.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_025",
+          "frame_role": "subject",
+          "action": "drops_to_one_knee_holds_capsule",
+          "posture": "kneeling",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "resolved_determination",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [
+            "prop_012_plastic_capsule",
+            "prop_001_plastic_ring"
+          ],
+          "props_interacted": [
+            "prop_002_fanny_pack"
+          ],
+          "delta_fields": [
+            "posture",
+            "emotion",
+            "props_held"
+          ],
+          "provenance": {
+            "source_prose_chunk": "He reaches inside and pulls out the plastic capsule -- small, clear, ordinary -- and then, without c",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_025",
+          "frame_role": "object",
+          "action": "hand_goes_to_mouth_eyes_wide",
+          "posture": "standing",
+          "facing_direction": "toward_drew",
+          "spatial_position": "foreground_left",
+          "eye_direction": null,
+          "screen_position": "frame_left",
+          "looking_at": "cast_001_drew",
+          "emotion": "shocked_realization",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity"
+          ],
+          "provenance": {
+            "source_prose_chunk": "He reaches inside and pulls out the plastic capsule -- small, clear, ordinary -- and then, without c",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "top",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": "overhead_shop_lights",
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "white_tile_floor",
+          "plastic_capsule",
+          "tulle_dresses"
+        ],
+        "foreground_objects": [
+          "white_tile_floor_level"
+        ],
+        "midground_detail": "Drew on one knee, capsule in hand",
+        "background_depth": "Wedding dresses hanging like witnesses"
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "low",
+        "lens": "35mm T2.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_push",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Dresses hanging around them, Sales Lady stopped mid-sentence in background, a customer turning",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "rising",
+      "tension_delta": null,
+      "visual_flow_element": "weight",
+      "suggested_duration": 8,
+      "action_summary": "Drew closes his eyes, takes a deep breath, fumbles with the fanny pack zipper, pulls out the plastic capsule, and drops to one knee on the white tile floor",
+      "continuity_chain": true,
+      "previous_frame_id": "f_024",
+      "next_frame_id": "f_026",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He reaches inside and pulls out the plastic capsule -- small, clear, ordinary -- and then, without c",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_026",
+      "scene_id": "scene_01",
+      "sequence_index": 26,
+      "formula_tag": "F04",
+      "narrative_beat": "Drew's voice shakes, eyes locked on Molly's. He pops open the capsule. The cheap plastic ring catches overhead light, throwing a tiny sparkle across his palm. He holds it up like a priceless gem.",
+      "source_text": "DREW: Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever? He pops open the capsule. The cheap plastic diamond ring catches the overhead light and throws a tiny, improbable sparkle across his palm.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_026",
+          "frame_role": "subject",
+          "action": "proposes_voice_shaking_holds_ring",
+          "posture": "kneeling",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "vulnerable_love",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [
+            "prop_001_plastic_ring"
+          ],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "DREW: Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... M",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_015"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "top",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": "sparkle_on_ring"
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "plastic_ring",
+          "plastic_capsule"
+        ],
+        "foreground_objects": [
+          "ring_on_palm_catching_light"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "close_up",
+        "angle": "low",
+        "lens": "85mm T1.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "White dresses blurred behind, warm light",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "dialogue",
+      "suggested_duration": 15,
+      "action_summary": "Drew's voice shakes as he delivers the proposal, pops open the capsule to reveal the plastic ring catching the light with an improbable sparkle on his trembling palm",
+      "continuity_chain": true,
+      "previous_frame_id": "f_025",
+      "next_frame_id": "f_027",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "DREW: Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... M",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_027",
+      "scene_id": "scene_01",
+      "sequence_index": 27,
+      "formula_tag": "F01",
+      "narrative_beat": "Molly's face crumbles in the most beautiful way -- smile fighting tears fighting disbelief. Her hand drops from her mouth to reach for him. Tears streaming, voice breaking open.",
+      "source_text": "Molly's face crumbles in the most beautiful way -- the smile fighting the tears fighting the disbelief. MOLLY: Of course, you dummy!",
+      "cast_states": [
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_027",
+          "frame_role": "subject",
+          "action": "face_crumbles_tears_reach_for_drew",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_001_drew",
+          "emotion": "overwhelming_love_joy_disbelief",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "action",
+            "emotion",
+            "emotion_intensity"
+          ],
+          "provenance": {
+            "source_prose_chunk": "Molly's face crumbles in the most beautiful way -- the smile fighting the tears fighting the disbeli",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "d_016"
+      ],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "close_up",
+        "angle": "eye_level",
+        "lens": "85mm T1.8",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Blurred white, warm light",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "reaction",
+      "suggested_duration": 6,
+      "action_summary": "Molly's face crumbles beautifully as tears stream down -- she reaches for Drew, voice breaking with overwhelming joy as she says yes",
+      "continuity_chain": true,
+      "previous_frame_id": "f_026",
+      "next_frame_id": "f_028",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Molly's face crumbles in the most beautiful way -- the smile fighting the tears fighting the disbeli",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_028",
+      "scene_id": "scene_01",
+      "sequence_index": 28,
+      "formula_tag": "F11",
+      "narrative_beat": "Close-up: Drew's hands gently sliding the too-big plastic ring onto Molly's finger. It doesn't fit. It doesn't matter. Nothing has ever fit more perfectly. The ring catches the light.",
+      "source_text": "Drew takes her hand -- gently, so gently -- and slides the ring onto her finger. It's too big. It doesn't matter. Nothing has ever fit more perfectly.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_028",
+          "frame_role": "partial",
+          "action": "slides_ring_onto_mollys_finger",
+          "posture": "kneeling",
+          "facing_direction": null,
+          "spatial_position": null,
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": "mollys_hand",
+          "emotion": "tender_reverence",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_001_plastic_ring"
+          ],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "Drew takes her hand -- gently, so gently -- and slides the ring onto her finger. It's too big. It do",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_028",
+          "frame_role": "partial",
+          "action": "hand_extended_receiving_ring",
+          "posture": null,
+          "facing_direction": null,
+          "spatial_position": null,
+          "eye_direction": null,
+          "screen_position": null,
+          "looking_at": null,
+          "emotion": "overwhelming_love",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_001_plastic_ring"
+          ],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "Drew takes her hand -- gently, so gently -- and slides the ring onto her finger. It's too big. It do",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "top",
+          "quality": "soft",
+          "color_temp": "warm_white",
+          "motivated_source": null,
+          "shadow_behavior": null
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": null,
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "plastic_ring",
+          "skin"
+        ],
+        "foreground_objects": [
+          "ring_sliding_onto_finger"
+        ],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "extreme_close_up",
+        "angle": "slight_high",
+        "lens": "100mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "static",
+        "focus": "prop",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Blurred warm white",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "action",
+      "suggested_duration": 5,
+      "action_summary": "Drew gently takes Molly's hand and slides the too-big plastic ring onto her finger -- it wobbles but catches the light perfectly",
+      "continuity_chain": true,
+      "previous_frame_id": "f_027",
+      "next_frame_id": "f_029",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "Drew takes her hand -- gently, so gently -- and slides the ring onto her finger. It's too big. It do",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_029",
+      "scene_id": "scene_01",
+      "sequence_index": 29,
+      "formula_tag": "F02",
+      "narrative_beat": "They embrace. His arms big and clumsy, hers tight and sure. She raises her left foot off the ground like in fairy tales. Staff and customers applaud. She hides her face in his chest. He rests his chin on her head, eyes closed, swaying.",
+      "source_text": "He stands, and she falls into him. Their arms wrap around each other. She raises her left foot off the ground behind her, the way women do in old movies, in fairy tales. Staff and customers burst into applause.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_029",
+          "frame_role": "subject",
+          "action": "embraces_molly_chin_on_head_eyes_closed_swaying",
+          "posture": "standing",
+          "facing_direction": "toward_camera",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "absolute_bliss",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [
+            "posture",
+            "action",
+            "emotion"
+          ],
+          "provenance": {
+            "source_prose_chunk": "He stands, and she falls into him. Their arms wrap around each other. She raises her left foot off t",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_029",
+          "frame_role": "subject",
+          "action": "embraces_drew_foot_raised_face_in_chest",
+          "posture": "standing",
+          "facing_direction": "away",
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_001_drew",
+          "emotion": "overwhelming_love_tears",
+          "emotion_intensity": 1.0,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [
+            "prop_001_plastic_ring"
+          ],
+          "delta_fields": [
+            "action",
+            "posture"
+          ],
+          "provenance": {
+            "source_prose_chunk": "He stands, and she falls into him. Their arms wrap around each other. She raises her left foot off t",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": null,
+          "shadow_behavior": "soft_halo"
+        },
+        "atmosphere": {
+          "particles": null,
+          "weather": null,
+          "ambient_motion": "gentle_swaying",
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "tulle_dresses",
+          "white_tile"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": "White dresses standing guard like promises, afternoon light holding everything still"
+      },
+      "composition": {
+        "shot": "medium_two_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_pull_back",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "Dresses like promises, staff dabbing eyes, customers with hands on hearts, afternoon light streaming",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": "Applause, happy tears, soft music",
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "peak",
+      "tension_delta": null,
+      "visual_flow_element": "weight",
+      "suggested_duration": 10,
+      "action_summary": "Drew stands and Molly falls into his arms. They embrace -- her foot lifts off the ground like a fairy tale. Staff applaud as she hides in his chest and he sways, eyes closed, holding the whole world",
+      "continuity_chain": true,
+      "previous_frame_id": "f_028",
+      "next_frame_id": "f_030",
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "He stands, and she falls into him. Their arms wrap around each other. She raises her left foot off t",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "frame_id": "f_030",
+      "scene_id": "scene_01",
+      "sequence_index": 30,
+      "formula_tag": "F18",
+      "narrative_beat": "Just them. Two kids in love, in a wedding shop, in their own little world. White dresses stand guard like promises. Afternoon light holds everything still. Slow push in as the world dissolves around them.",
+      "source_text": "And for a moment -- just a moment -- it's just them. Two kids in love, in a wedding shop, in their own little world. The white dresses stand guard around them like promises, and the afternoon light holds everything still.",
+      "cast_states": [
+        {
+          "cast_id": "cast_001_drew",
+          "frame_id": "f_030",
+          "frame_role": "subject",
+          "action": "swaying_holding_molly_eyes_closed",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_002_molly",
+          "emotion": "serene_perfect_joy",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "And for a moment -- just a moment -- it's just them. Two kids in love, in a wedding shop, in their o",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        },
+        {
+          "cast_id": "cast_002_molly",
+          "frame_id": "f_030",
+          "frame_role": "subject",
+          "action": "face_in_drews_chest_swaying",
+          "posture": "standing",
+          "facing_direction": null,
+          "spatial_position": "center_frame",
+          "eye_direction": null,
+          "screen_position": "frame_center",
+          "looking_at": "cast_001_drew",
+          "emotion": "serene_perfect_love",
+          "emotion_intensity": 0.9,
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": null,
+          "hair_state": null,
+          "active_state_tag": "base",
+          "props_held": [],
+          "props_interacted": [],
+          "delta_fields": [],
+          "provenance": {
+            "source_prose_chunk": "And for a moment -- just a moment -- it's just them. Two kids in love, in a wedding shop, in their o",
+            "chunk_index": null,
+            "generated_by": "morpheus",
+            "confidence": 1.0,
+            "created_at": "2026-04-05T22:32:03.559597+00:00",
+            "last_modified_at": null,
+            "last_modified_by": null,
+            "supersedes": null
+          }
+        }
+      ],
+      "location_id": "loc_004_white_room",
+      "location_state": null,
+      "prop_states": [],
+      "time_of_day": "afternoon",
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "environment": {
+        "lighting": {
+          "direction": "side_right",
+          "quality": "soft",
+          "color_temp": "warm_golden",
+          "motivated_source": "afternoon_sun_through_windows",
+          "shadow_behavior": "gentle_warm_halo"
+        },
+        "atmosphere": {
+          "particles": "dust_motes_in_golden_light",
+          "weather": null,
+          "ambient_motion": "gentle_sway",
+          "temperature_feel": null
+        },
+        "materials_present": [
+          "tulle",
+          "satin",
+          "white_tile",
+          "golden_light"
+        ],
+        "foreground_objects": [],
+        "midground_detail": null,
+        "background_depth": null
+      },
+      "composition": {
+        "shot": "medium_shot",
+        "angle": "eye_level",
+        "lens": "50mm T2.0",
+        "placement": null,
+        "grouping": null,
+        "blocking": null,
+        "movement": "slow_push",
+        "focus": "character",
+        "transition": null,
+        "rule": null
+      },
+      "background": {
+        "visible_description": "White dresses, golden afternoon light, stillness",
+        "camera_facing": null,
+        "background_action": null,
+        "background_sound": null,
+        "background_music": null,
+        "depth_layers": []
+      },
+      "emotional_arc": "release",
+      "tension_delta": null,
+      "visual_flow_element": "weight",
+      "suggested_duration": 10,
+      "action_summary": "The world goes quiet around Drew and Molly as they sway gently in their embrace, the white dresses standing guard, afternoon light holding everything still",
+      "continuity_chain": true,
+      "previous_frame_id": "f_029",
+      "next_frame_id": null,
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "And for a moment -- just a moment -- it's just them. Two kids in love, in a wedding shop, in their o",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  ],
+  "dialogue": [
+    {
+      "dialogue_id": "d_001",
+      "scene_id": "scene_01",
+      "order": 1,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_003",
+      "end_frame": "f_003",
+      "primary_visual_frame": "f_003",
+      "reaction_frame_ids": [],
+      "line": "[triumphant, shouting over noise | ENV: indoor close loud] Seven smash burgers! Coming in hot!",
+      "raw_line": "Seven smash burgers! Coming in hot!",
+      "performance_direction": "triumphant, shouting over noise",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "loud",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Seven smash burgers! Coming in hot!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_002",
+      "scene_id": "scene_01",
+      "order": 2,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_005",
+      "end_frame": "f_005",
+      "primary_visual_frame": "f_005",
+      "reaction_frame_ids": [],
+      "line": "[spinning triumphantly | ENV: indoor close loud] Order up! Boom! I'm killing it, bro!",
+      "raw_line": "Order up! Boom! I'm killing it, bro!",
+      "performance_direction": "spinning triumphantly",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "loud",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Order up! Boom! I'm killing it, bro!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_003",
+      "scene_id": "scene_01",
+      "order": 3,
+      "speaker": "Shift Supervisor",
+      "cast_id": "cast_008_shift_supervisor",
+      "start_frame": "f_005",
+      "end_frame": "f_005",
+      "primary_visual_frame": "f_005",
+      "reaction_frame_ids": [],
+      "line": "[nodding, approving | ENV: indoor close normal] I can see that. Nice pace, Drew. Keep it moving.",
+      "raw_line": "I can see that. Nice pace, Drew. Keep it moving.",
+      "performance_direction": "nodding, approving",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "normal",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "I can see that. Nice pace, Drew. Keep it moving.",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_004",
+      "scene_id": "scene_01",
+      "order": 4,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_007",
+      "end_frame": "f_007",
+      "primary_visual_frame": "f_007",
+      "reaction_frame_ids": [],
+      "line": "[grinning enormous, excited | ENV: indoor close loud] Ten-four, Captain! LET'S GO!!!",
+      "raw_line": "Ten-four, Captain! LET'S GO!!!",
+      "performance_direction": "grinning enormous, excited",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "loud",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Ten-four, Captain! LET'S GO!!!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_005",
+      "scene_id": "scene_01",
+      "order": 5,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_008",
+      "end_frame": "f_008",
+      "primary_visual_frame": "f_008",
+      "reaction_frame_ids": [],
+      "line": "[roaring, arms flexed, maximum energy | ENV: indoor close shouting] HULK SMASH!!!",
+      "raw_line": "HULK SMASH!!!",
+      "performance_direction": "roaring, arms flexed, maximum energy",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "shouting",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "HULK SMASH!!!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_006",
+      "scene_id": "scene_01",
+      "order": 6,
+      "speaker": "Shift Supervisor",
+      "cast_id": "cast_008_shift_supervisor",
+      "start_frame": "f_009",
+      "end_frame": "f_009",
+      "primary_visual_frame": "f_009",
+      "reaction_frame_ids": [],
+      "line": "[impressed, to no one in particular | ENV: indoor far loud] Man's on a mission tonight!",
+      "raw_line": "Man's on a mission tonight!",
+      "performance_direction": "impressed, to no one in particular",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "far",
+      "env_medium": null,
+      "env_intensity": "loud",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Man's on a mission tonight!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_007",
+      "scene_id": "scene_01",
+      "order": 7,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_015",
+      "end_frame": "f_015",
+      "primary_visual_frame": "f_015",
+      "reaction_frame_ids": [],
+      "line": "[flat, tossing ball over shoulder | ENV: indoor close quiet] Still not it.",
+      "raw_line": "Still not it.",
+      "performance_direction": "flat, tossing ball over shoulder",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "quiet",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Still not it.",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_008",
+      "scene_id": "scene_01",
+      "order": 8,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_016",
+      "end_frame": "f_016",
+      "primary_visual_frame": "f_016",
+      "reaction_frame_ids": [],
+      "line": "[murmured, to himself and the machine | ENV: indoor intimate whisper] Come on. Come on...",
+      "raw_line": "Come on. Come on...",
+      "performance_direction": "murmured, to himself and the machine",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "intimate",
+      "env_medium": null,
+      "env_intensity": "whisper",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Come on. Come on...",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_009",
+      "scene_id": "scene_01",
+      "order": 9,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_017",
+      "end_frame": "f_017",
+      "primary_visual_frame": "f_017",
+      "reaction_frame_ids": [],
+      "line": "[whispered first, then erupting with joy | ENV: indoor close normal] Whoohooo!!! I got it. I GOT IT!",
+      "raw_line": "Whoohooo!!! I got it. I GOT IT!",
+      "performance_direction": "whispered first, then erupting with joy",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "normal",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Whoohooo!!! I got it. I GOT IT!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_010",
+      "scene_id": "scene_01",
+      "order": 10,
+      "speaker": "Molly",
+      "cast_id": "cast_002_molly",
+      "start_frame": "f_020",
+      "end_frame": "f_020",
+      "primary_visual_frame": "f_020",
+      "reaction_frame_ids": [],
+      "line": "[warmly, whole face opening | ENV: indoor close normal] Hi ladies! Welcome to The White Room!",
+      "raw_line": "Hi ladies! Welcome to The White Room!",
+      "performance_direction": "warmly, whole face opening",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "normal",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Hi ladies! Welcome to The White Room!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_011",
+      "scene_id": "scene_01",
+      "order": 11,
+      "speaker": "Molly",
+      "cast_id": "cast_002_molly",
+      "start_frame": "f_022",
+      "end_frame": "f_022",
+      "primary_visual_frame": "f_022",
+      "reaction_frame_ids": [],
+      "line": "[gasping, hand to chest | ENV: indoor close normal] Drew! You scared me!",
+      "raw_line": "Drew! You scared me!",
+      "performance_direction": "gasping, hand to chest",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "normal",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Drew! You scared me!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_012",
+      "scene_id": "scene_01",
+      "order": 12,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_023",
+      "end_frame": "f_023",
+      "primary_visual_frame": "f_023",
+      "reaction_frame_ids": [],
+      "line": "[soft, awestruck | ENV: indoor close quiet] You look like an Angel.",
+      "raw_line": "You look like an Angel.",
+      "performance_direction": "soft, awestruck",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "quiet",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "You look like an Angel.",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_013",
+      "scene_id": "scene_01",
+      "order": 13,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_023",
+      "end_frame": "f_023",
+      "primary_visual_frame": "f_023",
+      "reaction_frame_ids": [],
+      "line": "[tiny bow, presenting flowers | ENV: indoor close quiet] For you, my lady.",
+      "raw_line": "For you, my lady.",
+      "performance_direction": "tiny bow, presenting flowers",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "quiet",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "For you, my lady.",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_014",
+      "scene_id": "scene_01",
+      "order": 14,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_024",
+      "end_frame": "f_024",
+      "primary_visual_frame": "f_024",
+      "reaction_frame_ids": [],
+      "line": "[voice tightening, nervous | ENV: indoor close quiet] I... ah... won you something really special, Molly.",
+      "raw_line": "I... ah... won you something really special, Molly.",
+      "performance_direction": "voice tightening, nervous",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "close",
+      "env_medium": null,
+      "env_intensity": "quiet",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "I... ah... won you something really special, Molly.",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_015",
+      "scene_id": "scene_01",
+      "order": 15,
+      "speaker": "Drew",
+      "cast_id": "cast_001_drew",
+      "start_frame": "f_026",
+      "end_frame": "f_026",
+      "primary_visual_frame": "f_026",
+      "reaction_frame_ids": [],
+      "line": "[voice shaking, eyes locked on hers, trembling | ENV: indoor intimate quiet] Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?",
+      "raw_line": "Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?",
+      "performance_direction": "voice shaking, eyes locked on hers, trembling",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "intimate",
+      "env_medium": null,
+      "env_intensity": "quiet",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "dialogue_id": "d_016",
+      "scene_id": "scene_01",
+      "order": 16,
+      "speaker": "Molly",
+      "cast_id": "cast_002_molly",
+      "start_frame": "f_027",
+      "end_frame": "f_027",
+      "primary_visual_frame": "f_027",
+      "reaction_frame_ids": [],
+      "line": "[tears streaming, voice breaking with joy | ENV: indoor intimate normal] Of course, you dummy!",
+      "raw_line": "Of course, you dummy!",
+      "performance_direction": "tears streaming, voice breaking with joy",
+      "env_tags": "",
+      "env_location": "indoor",
+      "env_distance": "intimate",
+      "env_medium": null,
+      "env_intensity": "normal",
+      "env_atmosphere": [],
+      "audio_path": null,
+      "audio_duration_seconds": null,
+      "provenance": {
+        "source_prose_chunk": "Of course, you dummy!",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:32:03.559597+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  ],
+  "cast": [
+    {
+      "cast_id": "cast_001_drew",
+      "name": "Drew",
+      "entity_type": "cast",
+      "identity": {
+        "age_descriptor": "mid-20s",
+        "gender": "male",
+        "ethnicity": "Caucasian",
+        "build": "stocky, strong from physical labor",
+        "skin": "light, flushed from kitchen work",
+        "hair_length": "short",
+        "hair_style": "casual, slightly messy",
+        "hair_color": "brown",
+        "clothing": [
+          "sweatband",
+          "grease-streaked apron",
+          "work shirt",
+          "jeans",
+          "fanny pack"
+        ],
+        "clothing_style": "Working-class casual",
+        "clothing_fabric": null,
+        "clothing_fit": null,
+        "footwear": null,
+        "accessories": [
+          "fanny pack (signature)"
+        ],
+        "physical_description": "Stocky young man in his mid-20s with a broad face, short brown hair, and an ever-present grin. Strong from kitchen work. Expressive face that shows every emotion at full volume.",
+        "wardrobe_description": "Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist."
+      },
+      "voice": {
+        "voice_description": "Young adult male with intellectual disability. Enthusiastic, loud, expressive. Voice cracks with sincerity.",
+        "quality_prefix": "",
+        "tone": "warm, earnest",
+        "pitch": "medium-high",
+        "accent": null,
+        "delivery_style": "exclamatory, emphatic",
+        "tempo": "fast when excited, slow when serious",
+        "emotional_range": "joy to confusion to fierce determination",
+        "vocal_style": null
+      },
+      "personality": "Exuberant, earnest, fearless",
+      "role": "protagonist",
+      "arc_summary": "Joyful innocent → defiant romantic hero",
+      "voice_notes": "Loud, enthusiastic, childlike sincerity. Shouts with joy, whispers with awe. Quotes movies and Shakespeare badly. Says 'baby bro', 'ten-four Captain'.",
+      "relationships": [
+        {
+          "target": "cast_002_molly",
+          "type": "romantic_partner",
+          "detail": "Fiancée — proposed with plastic ring"
+        },
+        {
+          "target": "cast_006_tyler",
+          "type": "brothers",
+          "detail": "Older brother, calls Tyler 'baby bro'"
+        },
+        {
+          "target": "cast_005_serena",
+          "type": "mother_son",
+          "detail": "Son of Serena, she's worried about him"
+        }
+      ],
+      "importance_score": 0.0,
+      "dialogue_line_count": 0,
+      "scene_count": 0,
+      "first_appearance": "scene_01",
+      "scenes_present": [
+        "scene_01",
+        "scene_02",
+        "scene_03"
+      ],
+      "composite_path": "cast/composites/cast_001_drew_ref.png",
+      "composite_status": "generated",
+      "voice_profile_path": null,
+      "voice_status": null,
+      "state_variants": {},
+      "provenance": {
+        "source_prose_chunk": "Character roster: Drew — Exuberant, earnest, fearless",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "cast_id": "cast_002_molly",
+      "name": "Molly",
+      "entity_type": "cast",
+      "identity": {
+        "age_descriptor": "late 20s",
+        "gender": "female",
+        "ethnicity": "Caucasian",
+        "build": "petite, dancer's frame",
+        "skin": "light, soft complexion",
+        "hair_length": "long",
+        "hair_style": "loose and flowing",
+        "hair_color": "light brown / auburn",
+        "clothing": [
+          "ballet attire (studio)",
+          "casual dress/blouse (work)",
+          "pajama shorts and oversized t-shirt (home)"
+        ],
+        "clothing_style": "Soft, feminine, practical",
+        "clothing_fabric": null,
+        "clothing_fit": null,
+        "footwear": null,
+        "accessories": [
+          "plastic toy ring (from Drew)"
+        ],
+        "physical_description": "Petite young woman in her late 20s with long light-brown hair and a face that radiates warmth. Dancer's grace even in everyday movement. Eyes that show every feeling.",
+        "wardrobe_description": "Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home."
+      },
+      "voice": {
+        "voice_description": "Young adult female with intellectual disability. Sweet, warm, sometimes giggly. Can turn fierce and defiant.",
+        "quality_prefix": "",
+        "tone": "warm, sweet",
+        "pitch": "medium-high",
+        "accent": null,
+        "delivery_style": "gentle with moments of fierce intensity",
+        "tempo": "measured, sometimes breathless with excitement",
+        "emotional_range": "dreamy warmth to devastating defiance",
+        "vocal_style": null
+      },
+      "personality": "Warm, dreamy, resilient",
+      "role": "protagonist",
+      "arc_summary": "Sheltered romantic → courageous rebel",
+      "voice_notes": "Sweet, giggly, warm. Earnest and direct. Can shift to devastating defiance when pushed. Hums to herself.",
+      "relationships": [
+        {
+          "target": "cast_001_drew",
+          "type": "romantic_partner",
+          "detail": "Fiancé — accepted proposal, wears plastic ring"
+        },
+        {
+          "target": "cast_003_greg",
+          "type": "father_daughter",
+          "detail": "Daughter of Greg, he's trying to control her life"
+        },
+        {
+          "target": "cast_004_julie",
+          "type": "mother_daughter",
+          "detail": "Daughter of Julie, who supports her more quietly"
+        }
+      ],
+      "importance_score": 0.0,
+      "dialogue_line_count": 0,
+      "scene_count": 0,
+      "first_appearance": "scene_01",
+      "scenes_present": [
+        "scene_01",
+        "scene_02",
+        "scene_03"
+      ],
+      "composite_path": "cast/composites/cast_002_molly_ref.png",
+      "composite_status": "generated",
+      "voice_profile_path": null,
+      "voice_status": null,
+      "state_variants": {},
+      "provenance": {
+        "source_prose_chunk": "Character roster: Molly — Warm, dreamy, resilient",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "cast_id": "cast_008_shift_supervisor",
+      "name": "Shift Supervisor",
+      "entity_type": "cast",
+      "identity": {
+        "age_descriptor": "40s",
+        "gender": "male",
+        "ethnicity": null,
+        "build": "weathered, experienced",
+        "skin": null,
+        "hair_length": null,
+        "hair_style": null,
+        "hair_color": null,
+        "clothing": [],
+        "clothing_style": null,
+        "clothing_fabric": null,
+        "clothing_fit": null,
+        "footwear": null,
+        "accessories": [],
+        "physical_description": "Weathered kitchen veteran with a creased grin",
+        "wardrobe_description": "Kitchen uniform, apron"
+      },
+      "voice": {
+        "voice_description": "",
+        "quality_prefix": "",
+        "tone": null,
+        "pitch": null,
+        "accent": null,
+        "delivery_style": null,
+        "tempo": null,
+        "emotional_range": null,
+        "vocal_style": null
+      },
+      "personality": "Experienced, approving, professional",
+      "role": "background",
+      "arc_summary": "",
+      "voice_notes": "",
+      "relationships": [],
+      "importance_score": 0.0,
+      "dialogue_line_count": 0,
+      "scene_count": 0,
+      "first_appearance": null,
+      "scenes_present": [
+        "scene_01"
+      ],
+      "composite_path": "cast/composites/cast_008_shift_supervisor_ref.png",
+      "composite_status": "generated",
+      "voice_profile_path": null,
+      "voice_status": null,
+      "state_variants": {},
+      "provenance": {
+        "source_prose_chunk": "Background character: Shift Supervisor",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "cast_id": "cast_009_sales_lady",
+      "name": "Sales Lady",
+      "entity_type": "cast",
+      "identity": {
+        "age_descriptor": "30s",
+        "gender": "female",
+        "ethnicity": null,
+        "build": null,
+        "skin": null,
+        "hair_length": null,
+        "hair_style": null,
+        "hair_color": null,
+        "clothing": [],
+        "clothing_style": null,
+        "clothing_fabric": null,
+        "clothing_fit": null,
+        "footwear": null,
+        "accessories": [],
+        "physical_description": "Professional woman who works at The White Room bridal shop",
+        "wardrobe_description": "Professional blouse and slacks"
+      },
+      "voice": {
+        "voice_description": "",
+        "quality_prefix": "",
+        "tone": null,
+        "pitch": null,
+        "accent": null,
+        "delivery_style": null,
+        "tempo": null,
+        "emotional_range": null,
+        "vocal_style": null
+      },
+      "personality": "Professional, sweet",
+      "role": "background",
+      "arc_summary": "",
+      "voice_notes": "",
+      "relationships": [],
+      "importance_score": 0.0,
+      "dialogue_line_count": 0,
+      "scene_count": 0,
+      "first_appearance": null,
+      "scenes_present": [
+        "scene_01"
+      ],
+      "composite_path": "cast/composites/cast_009_sales_lady_ref.png",
+      "composite_status": "generated",
+      "voice_profile_path": null,
+      "voice_status": null,
+      "state_variants": {},
+      "provenance": {
+        "source_prose_chunk": "Background character: Sales Lady",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  ],
+  "locations": [
+    {
+      "location_id": "loc_001_snow_white_kitchen",
+      "name": "Snow White Drive-In — Kitchen",
+      "entity_type": "location",
+      "parent_location_id": null,
+      "description": "A bustling diner kitchen running at full tilt. Flat-top grill dominates the center station. Fryer baskets rattle, ticket printer chatters. Amber light from the grill, steam rising in lazy curls. Grease-streaked surfaces, steel bowls, dangling tickets.",
+      "atmosphere": "Controlled chaos — hot, loud, energetic. The amber glow of the grill cuts through kitchen steam.",
+      "narrative_purpose": "Drew's domain — where he's at his best, fully alive in purpose",
+      "material_palette": [
+        "stainless_steel",
+        "chrome",
+        "grease",
+        "tile",
+        "fluorescent_and_grill_light"
+      ],
+      "architecture_keywords": [
+        "commercial_kitchen",
+        "flat_top_grill",
+        "service_window",
+        "ticket_rail"
+      ],
+      "flora": null,
+      "location_type": "INT",
+      "directions": {
+        "north": "Service window looking out to dining area, neon exterior glow beyond",
+        "south": "Dish pit, storage racks, back door to parking lot",
+        "east": "Fryer station, prep area, cold storage",
+        "west": "Grill station center, meat drawers below counter",
+        "exterior": null
+      },
+      "mood_per_scene": {
+        "scene_01": "Electric joy, frenetic energy, controlled chaos"
+      },
+      "time_of_day_variants": [
+        "night"
+      ],
+      "scenes_used": [
+        "scene_01"
+      ],
+      "primary_image_path": "locations/primary/loc_001_snow_white_kitchen.png",
+      "image_status": "generated",
+      "provenance": {
+        "source_prose_chunk": "Location roster: Snow White Drive-In — Kitchen",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  ],
+  "props": [
+    {
+      "prop_id": "prop_001_plastic_ring",
+      "name": "Plastic Toy Ring",
+      "entity_type": "prop",
+      "description": "A cheap plastic diamond ring from a claw machine capsule. Tiny, translucent, catches light with an improbable sparkle. To Drew, it's priceless.",
+      "narrative_significance": "THE symbol of their love. Won from claw machine, used to propose, thrown at Greg in defiance, picked up by Greg as evidence of what he's destroying.",
+      "material_context": [
+        "clear_plastic",
+        "cheap_translucent_gem"
+      ],
+      "associated_cast": [
+        "cast_001_drew",
+        "cast_002_molly",
+        "cast_003_greg"
+      ],
+      "scenes_used": [
+        "scene_01",
+        "scene_02"
+      ],
+      "introduction_frame": null,
+      "image_path": "props/generated/prop_001_plastic_ring.png",
+      "provenance": {
+        "source_prose_chunk": "Prop tracking: Plastic Toy Ring",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "prop_id": "prop_002_fanny_pack",
+      "name": "Drew's Fanny Pack",
+      "entity_type": "prop",
+      "description": "A well-worn fanny pack strapped tight at Drew's waist. Holds quarters, the ring capsule, later cash. His treasure chest.",
+      "narrative_significance": "Drew's constant companion — carries his most important things (ring, then cash for Vegas). Symbol of his preparedness and earnestness.",
+      "material_context": [
+        "nylon",
+        "plastic_zipper"
+      ],
+      "associated_cast": [
+        "cast_001_drew"
+      ],
+      "scenes_used": [
+        "scene_01",
+        "scene_03"
+      ],
+      "introduction_frame": null,
+      "image_path": "props/generated/prop_002_fanny_pack.png",
+      "provenance": {
+        "source_prose_chunk": "Prop tracking: Drew's Fanny Pack",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "prop_id": "prop_003_wild_bouquet",
+      "name": "Wild Bouquet",
+      "entity_type": "prop",
+      "description": "Slightly wild flowers, stems uneven, a few petals already falling. Assembled with more love than skill.",
+      "narrative_significance": "Drew's romantic offering — imperfect and beautiful, just like their love.",
+      "material_context": [
+        "fresh_flowers",
+        "green_stems"
+      ],
+      "associated_cast": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "scenes_used": [
+        "scene_01"
+      ],
+      "introduction_frame": null,
+      "image_path": "props/generated/prop_003_wild_bouquet.png",
+      "provenance": {
+        "source_prose_chunk": "Prop tracking: Wild Bouquet",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    },
+    {
+      "prop_id": "prop_012_plastic_capsule",
+      "name": "Plastic Capsule",
+      "entity_type": "prop",
+      "description": "Clear plastic claw machine capsule. First holds a bouncy ball (wrong prize), then holds the ring (right prize).",
+      "narrative_significance": "The vessel for the ring — Drew treats it like a ring box at a jeweler's.",
+      "material_context": [
+        "clear_plastic"
+      ],
+      "associated_cast": [
+        "cast_001_drew"
+      ],
+      "scenes_used": [
+        "scene_01"
+      ],
+      "introduction_frame": null,
+      "image_path": "props/generated/prop_012_plastic_capsule.png",
+      "provenance": {
+        "source_prose_chunk": "Prop tracking: Plastic Capsule",
+        "chunk_index": null,
+        "generated_by": "morpheus",
+        "confidence": 1.0,
+        "created_at": "2026-04-05T22:24:56.760061+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null
+      }
+    }
+  ]
+}

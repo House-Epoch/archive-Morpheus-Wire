@@ -1,0 +1,37 @@
+{
+  "case": "product-first-pour",
+  "partial": false,
+  "source": "source.txt",
+  "tests": "Product consistency. One hero product with fixed identifying details and a changing state (dry, then steaming); a second vessel (glass carafe) that must stay a separate prop; people and places named only in on-screen text or dialogue must not become cast or locations; a wardrobe change (apron off).",
+  "cast": [
+    {"key": "juno", "name": "Juno Okafor", "accept": ["Juno"], "base_not": ["apron"]},
+    {"key": "sam", "name": "Sam Lindqvist", "accept": ["Sam"], "base_not": ["helmet"]}
+  ],
+  "personas": [],
+  "not_cast": ["grandmother", "Juno's grandmother", "Sam's sister", "sister"],
+  "places": [
+    {"key": "cafe", "name": "Okafor's Counter", "accept": ["Cafe", "Okafor's Counter Cafe"], "parent": null},
+    {"key": "back_patio", "name": "Back Patio", "accept": ["Okafor's Counter Back Patio", "Patio"], "parent": "cafe"}
+  ],
+  "not_places": ["Kyoto"],
+  "props": [
+    {"key": "kettle", "name": "KILN No. 4 kettle", "accept": ["KILN No. 4", "Kiln No 4", "kettle"]},
+    {"key": "carafe", "name": "glass carafe", "accept": ["carafe"]},
+    {"key": "cup", "name": "white cup", "accept": ["cup"]},
+    {"key": "helmet", "name": "bicycle helmet", "accept": ["helmet"]}
+  ],
+  "checkpoints": [
+    {"id": "c1", "quote": "It is empty and dry.", "visible": [], "not_visible": ["juno", "sam"], "place": "cafe",
+     "state": {"kettle": ["empty"]}},
+    {"id": "c2", "quote": "flips the wall switch", "visible": ["juno"], "not_visible": ["sam"], "place": "cafe",
+     "wardrobe": {"juno": ["linen apron", "black tee"]}},
+    {"id": "c3", "quote": "pours in a slow circle over a paper filter", "visible": ["juno"], "not_visible": ["sam"],
+     "holding": {"juno": ["kettle"]}, "state": {"kettle": ["steam"]}},
+    {"id": "c4", "quote": "Is that the new one?", "visible": ["sam", "juno"], "wardrobe": {"sam": ["yellow rain jacket"]},
+     "holding": {"sam": ["helmet"]}, "speaker": {"line": "Is that the new one?", "who": "sam"}},
+    {"id": "c5", "quote": "Sam takes the cup in both hands", "visible": ["sam", "juno"], "holding": {"sam": ["cup"]}},
+    {"id": "c6", "quote": "sits on the step with the KILN No. 4 beside her", "visible": ["juno", "sam"], "place": "back_patio",
+     "wardrobe": {"juno": ["black tee"]}, "wardrobe_not": {"juno": ["apron"]}, "state": {"kettle": ["steam"]}},
+    {"id": "c7", "quote": "She can buy her own.", "speaker": {"line": "She can buy her own.", "who": "juno"}}
+  ]
+}

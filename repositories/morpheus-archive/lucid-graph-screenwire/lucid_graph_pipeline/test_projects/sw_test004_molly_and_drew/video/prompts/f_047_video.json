@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_02",
+  "sequence_index": 47,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, muffled_shouting_from_below Background: TV flickering unwatched, dark room. Camera: static. Molly lies face-down on her bed with a pillow over her head, shoulders heaving — muffled shouting from below makes her flinch with each outburst. Molly lies_face_down_pillow_over_head_shoulders_heaving_flinching_at_shouts, expression showing devastated_sobbing (1.0), lying, eyes hidden Release, exhale. AUDIO: muffled_shouting_from_below",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly lies face-down on her bed with a pillow over her head, shoulders heaving — muffled shouting from below makes her flinch with each outburst",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_001",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 午后斜阳，Small-town drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families, paper boats of fries, sweating milkshake cups. Asphalt parking lot baking in afternoon sun。Bustling American comfort food energy, sizzling sounds, grease smoke, neon glow at night。中景：picnic tables, sweating milkshakes。远景：Snow White Drive-In sign tower。空气中heat shimmer在光线中漂浮。children running。背景：Drive-in lot full of families, neon sign overhead, parking spaces beyond。foreground: picnic tables and milkshakes。midground: families dining。sun的强烈的warm daylight光从头顶照射。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations\\primary\\loc_001_snow_white_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

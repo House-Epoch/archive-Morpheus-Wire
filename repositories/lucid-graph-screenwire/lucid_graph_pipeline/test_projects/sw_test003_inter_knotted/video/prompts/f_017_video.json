@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_017",
+  "scene_id": "scene_01",
+  "sequence_index": 17,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: industrial hangar bay. Camera: handheld. Lyra stands defiantly on grated metal blocking departure, passionately arguing — then softens, steps closer with pleading eyes and a small hopeful tail swish. Lyra stands_defiantly_arms_spread_blocking_ramp_then_softens_steps_closer, expression showing passionate_defiance (1.0). Commander Lyron stands_imposingly_in_doorway_above_lyra, expression showing paternal_firmness (0.7) Speaking: \"It is not in your place to tell me what I can't do! I have studied and trained for this!\" (passionate, rising, desperate) The moment everything changes. AUDIO: Speaking: \"It is not in your place to tell me what I can't do! I have studied and trained for this!\" (passionate, rising, desperate). hum",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "It is not in your place to tell me what I can't do! I have studied and trained for this!",
+  "action_summary": "Lyra stands defiantly on grated metal blocking departure, passionately arguing — then softens, steps closer with pleading eyes and a small hopeful tail swish",
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "handheld"
+}

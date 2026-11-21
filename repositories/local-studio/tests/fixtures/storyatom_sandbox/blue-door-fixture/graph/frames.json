@@ -1,0 +1,82 @@
+{
+  "frames": [
+    {
+      "event_id": "evt_1",
+      "parent_beat_id": "beat_1",
+      "parent_scene_id": "scene_1",
+      "shot_description": "Dusk light through a rain-streaked window. Lila turns from a cluttered map desk as Marco, rain glistening on his police jacket, steps inside with a grave expression.",
+      "entities_visible": [
+        {
+          "cast_id": "cast_1",
+          "action": "turns from desk and opens door",
+          "position": {"ground_depth": "midground", "facing": "toward door", "pose": "standing, holding compass"},
+          "appearance_note": "dark eyes, black hair, olive skin"
+        },
+        {
+          "cast_id": "cast_2",
+          "action": "knocks, then enters",
+          "position": {"ground_depth": "foreground", "facing": "toward Lila", "pose": "standing just inside doorway"},
+          "appearance_note": "brown eyes, black hair, tan skin; police uniform, damp from rain"
+        }
+      ],
+      "camera": {"angle": "eye-level, slightly low", "focus": "soft on Lila, sharp on Marco as he enters"},
+      "time_of_day": "dusk",
+      "dialogue_edges": [],
+      "description_edges": []
+    },
+    {
+      "event_id": "evt_2",
+      "parent_beat_id": "beat_1",
+      "parent_scene_id": "scene_1",
+      "shot_description": "Medium two-shot. Lila holds the brass compass in her palm as the needle trembles and spins; Marco gestures toward the window, uniform damp from rain.",
+      "entities_visible": [
+        {
+          "cast_id": "cast_1",
+          "action": "holds compass, looks from compass to Marco",
+          "position": {"ground_depth": "mid", "facing": "toward Marco", "pose": "standing, leaning slightly forward"},
+          "appearance_note": "dark hair pulled back, olive skin"
+        },
+        {
+          "cast_id": "cast_2",
+          "action": "gestures while speaking",
+          "position": {"ground_depth": "foreground", "facing": "toward Lila", "pose": "standing, one hand raised"},
+          "appearance_note": "police uniform with badge, rain droplets on shoulders"
+        }
+      ],
+      "camera": {"angle": "eye-level", "focus": "sharp on both faces, compass slightly soft"},
+      "time_of_day": "dusk",
+      "dialogue_edges": [{"in": [5, 0], "out": [5, 0]}],
+      "description_edges": []
+    },
+    {
+      "event_id": "evt_1",
+      "parent_beat_id": "beat_1",
+      "parent_scene_id": "scene_2",
+      "shot_description": "Low-angle shot from knee height, looking up at Lila and Marco before the half-submerged blue door beneath the third piling. Fog curls around their ankles; the failed pier lights flicker weakly above.",
+      "entities_visible": [
+        {
+          "cast_id": "cast_1",
+          "action": "pockets compass and gazes at the door",
+          "position": {"ground_depth": "foreground", "facing": "toward door", "pose": "standing, right hand in coat pocket"},
+          "appearance_note": "worn oilskin coat, boots"
+        },
+        {
+          "cast_id": "cast_2",
+          "action": "stands guard, scanning the fog",
+          "position": {"ground_depth": "midground", "facing": "three-quarter toward door", "pose": "standing, hand on belt"},
+          "appearance_note": "police rain jacket with badge, alert expression"
+        },
+        {
+          "cast_id": "prop_1",
+          "action": "held by Lila, then pocketed",
+          "position": {"ground_depth": "foreground", "facing": "down", "pose": "in Lila's hand then pocket"},
+          "appearance_note": "brass compass, tarnished, faintly glowing"
+        }
+      ],
+      "camera": {"angle": "low angle", "focus": "sharp on the door's brass handle, soft on background"},
+      "time_of_day": "dusk",
+      "dialogue_edges": [{"in": [8, 0], "out": [9, 0]}],
+      "description_edges": [{"in": [7, 0], "out": [7, 0]}]
+    }
+  ]
+}

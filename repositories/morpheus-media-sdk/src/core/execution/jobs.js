@@ -1,0 +1,773 @@
+import { providerById } from '../providers.js';
+import { toolContractHash, validateProviderArguments } from './provider-session.js';
+import { EXTEND_TAIL_SECONDS, NANO, VIDEO_MODELS, VIDEO_RESOLUTION, providerArguments, routeOf, tablePrice } from './routes.js';
+import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, payloadOf, pollStatuses, providerReportedAmount, receiptJobIds } from './provider-io.js';
+import { extensionOf } from './provider-output.js';
+import { seedancePrompt } from './native-higgsfield.js';
+import { selectRoute, toolsOf, nativeSpec, usageAtSubmit, usageOf, withSession } from './native.js';
+import { inputUrls, isPredictionId, nanoBananaInput, viaReplicate } from './replicate-images.js';
+import { afterLink, generationInput } from './links.js';
+import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
+import { dissectAfterIngest } from '../compose/service.js';
+import { propGridShape } from '../compose/dissect.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt, propSliceFill, wardrobeSliceFill } from '../prompts/route-prompts.js';
+import { locationContentsTags, subtractDialogue } from '../prompts/presets.js';
+import { presetAssociation } from './preset-links.js';
+import { EXPLORATION_SLOT } from './exploration-import.js';
+import { legendLines } from './spatial-world.js';
+import { castTemplateMediaId } from '../compose/cast-template.js';
+import { STORYBOARD_GATED_ROUTES, assertStoryboardApproved } from './review.js';
+import { PROCESS_VERSIONS } from './process-versions.js';
+
+// Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
+// a prop grid and a storyboard say what their cells are when they are prepared.
+export const TURNAROUND_ROUTES = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']);
+const dissectFor = p => p.dissect ?? (TURNAROUND_ROUTES.has(p.route) ? { kind: 'turnaround' } : null);
+
+const fail = (message, status = 400) => Object.assign(Error(message), { status });
+const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
+const providerFor = id => providerById(id) || (() => { throw fail('invalid_request'); })();
+const enabled = ctx => { if (!ctx.config.executionEnabled) throw fail('provider_dispatch_disabled', 503); };
+// Story Atom down (07): nothing new starts while it is unreachable; running jobs still finish and their results are held.
+const storyAtomUp = ctx => { if (ctx.storyAtom?.isDown()) throw fail('story_atom_unavailable', 503); };
+
+// THE final prompt of a job: the exact string its model receives. Every route freezes it in spec.arguments at prepare (the preset or the
+// caller's prompt written at prompt_field); dispatch changes only the medias. Nothing re-composes it: a native Seedance job reads it through
+// the same cut the dispatch applies (native-higgsfield.js seedancePrompt), every other route sends it unchanged.
+export function finalPromptOf(spec) {
+  const value = String(spec?.prompt_field || 'params.prompt').split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), spec?.arguments);
+  if (typeof value !== 'string') return null;
+  return spec.native?.engine === 'higgsfield' ? seedancePrompt(value) : value;
+}
+
+export function jobView(job) {
+  return {
+    kind: 'morpheus.provider_job/v2', final_prompt: finalPromptOf(job.spec), job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
+    // A prepared job whose parent image is not stored yet reads as waiting_parent (the store keeps it 'prepared', never approvable to run).
+    state: job.spec.waiting_parent && job.state === 'prepared' ? 'waiting_parent' : job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
+    waiting_parent: job.spec.waiting_parent?.missing ?? null,
+    output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
+    approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
+    error_code: job.error_code, provider_reported_error: job.response?.isError === true,
+    // The provider's own amount for this job (Rule-Clear-Authority detail 8), as it reported it; null when it reported none.
+    provider_reported_amount: providerReportedAmount(job.response),
+    // A native job (Morpheus Wire's own route, no connected provider): who it was made for, the route, the model and its estimate; null otherwise.
+    native: job.spec.native ?? null, usage: usageOf(job),
+    inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, media_id, source }) => ({ ordinal, role, media_id, source })),
+    association: job.spec.association || null, wave_id: job.wave_id || null, item_key: job.item_key || null,
+    // A transport response is NOT media. Only ingested outputs are persisted.
+    media_persisted: (job.outputs || []).some(o => o.status === 'ready'),
+    media: (job.outputs || []).filter(o => o.status === 'ready').map(o => ({ media_id: o.media_id, mime_type: o.mime_type, size: o.size, sha256: o.sha256 })),
+  };
+}
+export const jobResult = (job, extra = {}) => ({ data: { ...jobView(job), ...extra },
+  meta: { 'mw/execution': { ...job, owner_user_id: undefined, lease_id: undefined } },
+  summary: `Provider job ${job.job_id}: ${job.state}.` });
+
+export async function providerTools(ctx, provider) {
+  return ctx.providers.session(providerFor(provider), ctx.owner, session => session.tools());
+}
+// One level of a JSON schema: the named property, also inside an object branch of anyOf/oneOf (Higgsfield's params is
+// "an object or a string").
+const objectBranches = s => [s, ...(s?.anyOf || []), ...(s?.oneOf || [])].filter(x => x && (x.type === 'object' || x.properties));
+const child = (s, key) => objectBranches(s).map(x => x.properties?.[key]).find(Boolean) || null;
+const allowsKey = (s, key) => objectBranches(s).some(x => x.properties?.[key] || (x.additionalProperties !== undefined && x.additionalProperties !== false));
+export function promptSchema(schema, field) {
+  let s = schema;
+  for (const key of field.split('.')) { s = child(s, key); if (!s) return null; }
+  return s;
+}
+// Writes value at a dotted path, copying each object on the way so the caller's arguments are not changed.
+export function setPath(args, field, value) {
+  const keys = field.split('.'), out = { ...args };
+  let at = out;
+  for (const key of keys.slice(0, -1)) { at[key] = at[key] && typeof at[key] === 'object' && !Array.isArray(at[key]) ? { ...at[key] } : {}; at = at[key]; }
+  at[keys.at(-1)] = value;
+  return out;
+}
+// 04 route table: the model and the aspect ratio belong to the route. A caller may leave them out (the route's own are
+// applied); any other value is refused with route_mismatch. A route marked aspect: 'workspace' takes any workspace ratio.
+export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
+export function routeArguments(name, route, args, promptField) {
+  if (!String(promptField).startsWith('params.')) return args;
+  const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
+  const ratio = route.args?.aspect_ratio;
+  const fields = [];
+  if (params.model !== undefined && params.model !== route.model) fields.push('model');
+  if (params.aspect_ratio !== undefined) {
+    const allowed = route.aspect === 'workspace' ? WORKSPACE_RATIOS.includes(params.aspect_ratio) : params.aspect_ratio === ratio;
+    if (!allowed) fields.push('aspect_ratio');
+  }
+  if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
+  const aspect = params.aspect_ratio ?? ratio;
+  return { ...args, params: { ...(route.args || {}), ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+}
+const VIDEO_TOOL = /video/i;
+// Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
+export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {}) {
+  const path = field.split('.').slice(0, -1);
+  const container = path.reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args);
+  const isVideo = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
+  if (!isVideo || !container || typeof container !== 'object') return args;
+  const at = key => [...path, key].join('.');
+  if (container.resolution != null && container.resolution !== VIDEO_RESOLUTION && !allowAbove) throw fail('video_resolution_above_default');
+  if (container.bitrate_mode === 'high' && !allowAbove) throw fail('video_resolution_above_default');
+  const containerSchema = path.reduce((s, k) => (s ? child(s, k) : null), tool.inputSchema);
+  if (container.resolution != null || !allowsKey(containerSchema, 'resolution')) return args;
+  return setPath(args, at('resolution'), VIDEO_RESOLUTION);
+}
+
+// The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
+// prompt_field. Inputs are Morpheus media. A tag-role input names the node it is linked under (node); its name-tagged copy is
+// the stored tagged variant, read at dispatch (provider-io.js bridgeInputs), so the frozen input carries the clean id.
+// Story Atom's graph answer (graph_fields) for a route or a node. A Story Atom that cannot answer gives {}: a field it does not
+// give stays missing and the route is refused, not guessed. An unreachable Story Atom is passed on (07).
+async function storyAnswer(ctx, p, node) {
+  try { return (await ctx.storyAtom?.graphFields?.(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node })) ?? {}; }
+  catch (error) { if (error.message === 'story_atom_unavailable') throw error; return {}; }
+}
+// Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for whatever
+// is still unset. `style`: the caller leaves the STYLE REFERENCE to the graph, so the answer is read even when every field is set.
+export async function presetFields(ctx, p, style) {
+  const fields = { ...(p.graph ?? {}) };
+  const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
+  const answer = unset.length || style ? await storyAnswer(ctx, p, p.node ?? null) : {};
+  for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
+  // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
+  if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
+  // Prop slice and wardrobe slice (Story Atom): name, look, wardrobe when the caller left them out (fB).
+  Object.assign(fields, propSliceFill(fields), wardrobeSliceFill(fields));
+  const missing = missingPresetFields(p.route, fields);
+  if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
+  return { fields, answer };
+}
+
+// The current (not stale) link of one slot on a node: the graph's image for that step, or null.
+async function slotLink(ctx, project_id, node, slot) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links;
+  return links.find(l => l.slot === slot && !l.is_stale) ?? null;
+}
+
+// Routes whose caller may leave a parent image out and let the graph supply it (the dependency tree). Caller inputs win.
+// cast_turnaround takes Story Atom's STYLE REFERENCE and, when the person approved a portrait of this character, that portrait as
+// image 3 (the photo step, optional: none is skipped, never waited on; EJ 2026-10-26). location_draft takes the place's picked
+// exploration picture as image 1 (the exploration step, optional, EJ 2026-10-27). The others take the graph's own step images.
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style', 'photo'], location_draft: ['exploration', 'grounding'], ...PRESET_STEPS, location_icon: ['draft', 'style', 'grounding'] });
+const OPTIONAL_STEPS = new Set(['photo', 'exploration', 'grounding']);
+// A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
+// Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
+const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
+  prop_mode: 'prop_base', location_state: null });
+
+// A character's identity fields (Story Atom graph_fields identity) say, or may say, they are under eighteen: an age under 18, the
+// words teen/teenage/teenager/child/minor in the appearance, or no readable identity at all (fail closed).
+export function mayBeMinor(identity) {
+  if (!identity) return true;
+  const age = Number(identity.age);
+  if (identity.age != null && identity.age !== '' && Number.isFinite(age)) return age < 18;
+  const text = String(identity.appearance ?? '');
+  const stated = /\b(\d{1,2})[- ]?(?:year|yr)s?[- ]?old\b|\bage[d]? (\d{1,2})\b/i.exec(text);
+  if (stated) return Number(stated[1] ?? stated[2]) < 18;
+  return /\b(?:teen|teens|teenage|teenager|child|minor)\b/i.test(text);
+}
+
+// The approved portrait of p.node (its media id, or null): the rules of the photo step below, shared with the cast cells.
+export async function approvedPortrait(ctx, p, identity) {
+  if (!p.node) return null;
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+  // A portrait belongs to the person, not the workspace it was supplied on: the media pool is shared across the project. This workspace's comes first.
+  const own = links.filter(l => ['reference', 'icon'].includes(l.role) && l.rebase === true && !l.is_stale && !String(l.slot ?? '').startsWith('cast_turnaround'))
+    .sort((a, b) => Number(here(b)) - Number(here(a)) || Number(b.role === 'reference') - Number(a.role === 'reference'));
+  if (!own.length) return null;
+  const who = identity ?? (await storyAnswer(ctx, p, p.node)).identity;
+  if (mayBeMinor(who) && own[0].association_meta?.safety !== 'clean') return null;
+  return own[0].media_id;
+}
+
+// The current, not stale exploration picture of p.node that the person picked (import_exploration_image: role reference, slot
+// EXPLORATION_SLOT, rebase true), or null. This workspace's link first, then one in no workspace.
+async function explorationPicture(ctx, p) {
+  if (!p.node) return null;
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+  const picked = links.filter(l => l.role === 'reference' && l.slot === EXPLORATION_SLOT && l.rebase === true && !l.is_stale
+    && (!l.workspace_id || !p.workspace_id || here(l)))
+    .sort((a, b) => Number(here(b)) - Number(here(a)));
+  return picked[0]?.media_id ?? null;
+}
+
+// Grounding media (optional, a location's step 1): the current, not stale links of the node's grounding slots, top-down then left then
+// right. Role board (internal, untagged); they go to the provider as plain image references with no node. This workspace's link first.
+// A location's step 2 takes one picture from inside its world, when it has one.
+export const GROUNDING_PERSPECTIVE_SLOT = 'grounding_perspective';
+const WORLD_ASPECT = '16:9';
+export const GROUNDING_LOCATION_SLOTS = Object.freeze(['grounding_top_down', 'grounding_left', 'grounding_right']);
+// What each number in a place's grounding pictures is, stored with them when the world was made.
+async function groundingLegendOf(ctx, p) {
+  if (!p.node) return '';
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const own = p.route === 'location_icon' ? links.find(l => l.slot === GROUNDING_PERSPECTIVE_SLOT && !l.is_stale)?.association_meta?.legend : null;
+  return legendLines(own ?? links.find(l => l.slot === 'grounding_top_down' && !l.is_stale)?.association_meta?.legend);
+}
+export async function groundingPictures(ctx, p) {
+  if (!p.node) return [];
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links ?? [];
+  const here = l => Boolean(p.workspace_id) && l.workspace_id === p.workspace_id;
+  const out = [];
+  for (const slot of p.route === 'location_icon' ? [GROUNDING_PERSPECTIVE_SLOT] : GROUNDING_LOCATION_SLOTS) {
+    // A shot of the place's world carries a legend and belongs to the place, whichever workspace first needed it.
+    const pick = links.filter(l => l.slot === slot && !l.is_stale && (!l.workspace_id || !p.workspace_id || here(l) || l.association_meta?.legend))
+      .sort((a, b) => Number(here(b)) - Number(here(a)))[0];
+    if (pick) out.push({ role: 'image_references', media_id: pick.media_id, step: 'grounding' });
+  }
+  return out;
+}
+
+// A location with a world. Its draft or perspective: the render, then one look-only picture, the exploration picture the person picked,
+// else the style picture (none when the graph has neither). Its top-down comes after the perspective: the overhead render, then the
+// perspective for materials. No draft. A perspective not stored yet is returned as { waiting }.
+export async function worldRouteInputs(ctx, p, answer = {}) {
+  if (p.route === 'location_final') {
+    const perspective = await chainedImage(ctx, p, 'perspective', answer);
+    return perspective.waiting ? { waiting: perspective.waiting } : [...await groundingPictures(ctx, p), perspective.image];
+  }
+  const picked = await chainedImage(ctx, p, 'exploration', answer);
+  const style = picked.image || answer?.style_ref ? answer : await storyAnswer(ctx, p, p.node ?? null);
+  const look = picked.image ?? (style?.style_ref ? { role: 'image_references', media_id: style.style_ref, ...(style.media_style ? { node: style.media_style } : {}), step: 'style' } : null);
+  return [...await groundingPictures(ctx, p), ...(look ? [look] : [])];
+}
+
+// One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
+// reference is Story Atom's: without one the route is refused (style_not_confirmed).
+async function chainedImage(ctx, p, step, answer) {
+  if (step === 'style') {
+    if (!answer.style_ref) throw fail('style_not_confirmed', 409);
+    return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
+  }
+  // The approved portrait: the person's own picture made the node's base (rebase), linked as its reference or icon in any workspace of
+  // the project, never a crop of a sheet made earlier (slot cast_turnaround_*) and never a stale one. A character the graph says is under
+  // eighteen (or whose age cannot be read) takes it only when the Studio's safety look passed it at link time (association_meta.safety
+  // 'clean'); otherwise the sheet is drawn from the words alone, never from an unchecked picture.
+  if (step === 'photo') {
+    const media_id = await approvedPortrait(ctx, p, answer.identity);
+    return media_id ? { image: { role: 'image_references', media_id, node: p.node, step } } : { skip: true };
+  }
+  // The place's picked exploration picture: image 1 of its step 1 draft. Without one the draft is drawn from words alone.
+  if (step === 'exploration') {
+    const media_id = await explorationPicture(ctx, p);
+    return media_id ? { image: { role: 'image_references', media_id, node: p.node, step } } : { skip: true };
+  }
+  // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
+  const parentDraft = step === 'draft' && p.route === 'sublocation';
+  const node = parentDraft ? p.parent_node : p.node;
+  if (!node) throw fail(parentDraft ? 'parent_node_required' : 'node_required');
+  const slot = { draft: 'location_draft', perspective: 'location_icon', base: 'prop_base' }[step];
+  const link = await slotLink(ctx, p.project_id, node, slot);
+  return link ? { image: { role: 'image_references', media_id: link.media_id, node, step } } : { waiting: { step, node, slot } };
+}
+
+// A state route runs only for a confirmed state of this node (6.5). The answer is the graph's own state record: { node,
+// of_node, confirmed, dropped }. Anything else, a state Story Atom does not know included, is state_not_confirmed.
+async function confirmedState(ctx, p) {
+  if (!p.node) throw fail('state_node_required');
+  const state = (await storyAnswer(ctx, p, p.node)).state;
+  if (!state || state.node !== p.node || state.confirmed !== true || state.dropped === true || !state.of_node) throw fail('state_not_confirmed', 409);
+  return state;
+}
+// A state route: its one input is its own base on of_node. A caller input is accepted only as that base; a state's media never
+// feeds another state (state_from_state). For wardrobe on a wardrobe_* node, the base is the wearer's cast_turnaround sheet.
+async function stateInputs(ctx, p, given, answer = {}) {
+  if (p.route === 'wardrobe' && (String(p.node ?? '').startsWith('wardrobe_') || answer?.wardrobe_slice)) {
+    const ans = answer?.wardrobe_slice || answer?.identity ? answer : await storyAnswer(ctx, p, p.node);
+    const ownerNode = p.parent_node || ans?.wardrobe_slice?.worn_by || ans?.identity?.node;
+    if (!ownerNode) throw fail('parent_node_required');
+    if (given.some(i => String(i.node ?? '').startsWith('state_') || String(i.node ?? '').startsWith('wardrobe_'))) throw fail('state_from_state', 409);
+    const base = STATE_BASE_SLOT[p.route];
+    const own = await slotLink(ctx, p.project_id, ownerNode, base);
+    if (given.length) {
+      if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+      return { requested: orderPresetInputs(p.route, given), waiting: [] };
+    }
+    return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: ownerNode }], waiting: [] }
+      : { requested: [], waiting: [{ step: 'identity', node: ownerNode, slot: base }] };
+  }
+  const state = await confirmedState(ctx, p);
+  if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
+  const base = STATE_BASE_SLOT[p.route];
+  if (!base) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const own = await slotLink(ctx, p.project_id, state.of_node, base);
+  if (given.length) {
+    if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+    return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  }
+  return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: state.of_node }], waiting: [] }
+    : { requested: [], waiting: [{ step: 'identity', node: state.of_node, slot: base }] };
+}
+
+// The inputs a route is prepared with: the caller's own, then each step it left out read from the graph. Returns { requested,
+// waiting }; `waiting` lists the parent images not stored yet (the job is then prepared as waiting_parent, see below).
+async function requestedInputs(ctx, p, answer) {
+  // A caller that knows a parent is still being made (a board frame waiting for its frame 1) says so: the job waits for it.
+  if (p.waiting_for?.length) return { requested: [], waiting: p.waiting_for };
+  const given = p.inputs || [];
+  if (p.route === 'identity_variant') {
+    if (!p.parent_node) throw fail('parent_node_required');
+    if (given.length) throw fail('identity_variant_input_fixed');
+    const sheet = await slotLink(ctx, p.project_id, p.parent_node, 'cast_turnaround');
+    if (sheet) return { requested: [{ role: 'image_references', media_id: sheet.media_id, node: p.parent_node }], waiting: [] };
+    const portrait = await approvedPortrait(ctx, { ...p, node: p.parent_node }, answer?.identity);
+    if (portrait) return { requested: [{ role: 'image_references', media_id: portrait, node: p.parent_node }], waiting: [] };
+    return { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
+  }
+  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given, answer);
+  const steps = CHAINED_STEPS[p.route];
+  if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  if (['location_draft', 'location_icon', 'location_final'].includes(p.route) && await groundingLegendOf(ctx, p)) {
+    const requested = await worldRouteInputs(ctx, p, answer);
+    return requested.waiting ? { requested: [], waiting: [requested.waiting] } : { requested, waiting: [] };
+  }
+  const filled = [...given], waiting = [];
+  for (const step of steps) {
+    if (given.some(i => i.step === step)) continue;
+    if (step === 'grounding') { filled.push(...await groundingPictures(ctx, p)); continue; }
+    const found = await chainedImage(ctx, p, step, answer);
+    if (found.skip && OPTIONAL_STEPS.has(step)) continue;
+    if (found.waiting) waiting.push(found.waiting); else filled.push(found.image);
+  }
+  // The step shape is checked on what is known; a waiting step is a placeholder that carries only its step name.
+  const checked = orderPresetInputs(p.route, [...filled, ...waiting.map(w => ({ role: 'image_references', media_id: null, step: w.step }))]);
+  return { requested: waiting.length ? [] : checked, waiting };
+}
+
+export async function prepareProviderJob(ctx, p) {
+  const base = routeOf(p.route);
+  if (!base) throw fail('invalid_request');
+  // A clip only from an approved storyboard (Nik: the board is internal, the storyboard is what the person approves). Checked before anything is stored.
+  await assertStoryboardApproved(ctx, p);
+  const preset = PRESET_ROUTES.has(p.route);
+  if (preset && p.prompt !== undefined) throw Object.assign(fail('preset_route_prompt'), { details: { route: p.route } });
+  if (!preset && !p.prompt) throw fail('invalid_request');
+  const dissect = dissectFor(p);
+  if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
+  // THE route choice (native.js): the connected provider when the person has it and the agent named it, else the route's native engine.
+  const selection = await selectRoute(ctx, { route: p.route, provider: p.provider });
+  const toolName = p.tool ?? base.tool;
+  const tool = (await toolsOf(ctx, selection, providerTools)).find(t => t.name === toolName);
+  if (!tool) throw fail('provider_tool_not_found', 404);
+  if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
+  let prompt = p.prompt, route = base, answer = {}, readInputs = null, frozen = p.arguments;
+  if (preset) {
+    const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
+    const read = await presetFields(ctx, p, style);
+    const fields = read.fields;
+    answer = read.answer;
+    if (p.route === 'prop_grid') {
+      // The canvas is the shape of the cells (base + states): the dissect's square-cell check reads the same shape.
+      const cells = fields.states.length + 1;
+      if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
+      route = { ...base, args: { ...base.args, aspect_ratio: propGridShape(cells).aspect_ratio } };
+    }
+    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => {
+      const cleanVrb = subtractDialogue(tp.verbatim, tp.dialogue);
+      const cleanAct = subtractDialogue(tp.action, tp.dialogue) || cleanVrb || tp.action || tp.verbatim;
+      return { action: cleanAct, ...(tp.action && cleanVrb && cleanAct !== cleanVrb ? { verbatim: cleanVrb } : {}), ...(tp.shot ? { shot: tp.shot } : {}), ...(tp.time_of_day ? { time_of_day: tp.time_of_day } : {}), ...(tp.where ? { where: tp.where } : {}) };
+    }) : undefined;
+    // The photo line follows the inputs actually sent: the caller's, or the approved portrait read from the graph.
+    const chosen = await requestedInputs(ctx, p, answer);
+    readInputs = chosen;
+    const photo = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'photo');
+    const exploration = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'exploration');
+    const grounding = [...(p.inputs || []), ...chosen.requested].filter(i => i.step === 'grounding').length;
+    const style_image = [...(p.inputs || []), ...chosen.requested].some(i => i.step === 'style');
+    const groundingLegend = grounding ? await groundingLegendOf(ctx, p) : '';
+    prompt = presetPrompt(p.route, { ...fields, frames, photo, exploration, style_image, ...(grounding ? { grounding, groundingLegend } : {}) });
+    // A world's perspective is 16:9, whatever an older wave froze.
+    if (p.route === 'location_icon' && groundingLegend) {
+      route = { ...base, args: { ...base.args, aspect_ratio: WORLD_ASPECT } };
+      frozen = { ...p.arguments, params: { ...(p.arguments?.params ?? {}), aspect_ratio: WORLD_ASPECT } };
+    }
+  }
+  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, frozen, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  const { requested, waiting } = readInputs ?? await requestedInputs(ctx, p, answer);
+  const inputs = [];
+  // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
+  if (!waiting.length) {
+    // The service imports the cast template. A supplied portrait stays ahead of it as image 1; with none the template is image 1.
+    const template = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }] : [];
+    const ordered = [...requested.filter(i => template.length && i.step === 'photo'), ...template, ...requested.filter(i => !(template.length && i.step === 'photo'))];
+    for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null, role: i.role, also: p.workspace_id ? [p.workspace_id] : [] }), ...(i.node ? { node: i.node } : {}) });
+  }
+  const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
+  if (inputs.length) {
+    ioFor(selection.provider);
+    if (promptSchema(tool.inputSchema, medias_field)?.type !== 'array') throw fail('provider_medias_field_invalid');
+    if (medias_field.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args) !== undefined) throw fail('provider_medias_conflict');
+    args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.media_id })));
+  }
+  validateProviderArguments(tool, args);
+  const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
+  // A location or prop preset output is linked by its route (preset-links.js) unless the caller gives an association.
+  const found = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
+  // What made this: a rebuild wave reads it to find work an older process made.
+  const association = found && PROCESS_VERSIONS[p.route] ? { ...found, association_meta: { ...found.association_meta, made_with: PROCESS_VERSIONS[p.route] } } : found;
+  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
+    ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
+      kind: 'morpheus.provider_request/v2', provider: selection.provider, route: p.route, tool: toolName, tool_description: tool.description || '',
+      arguments: args, prompt_field: p.prompt_field, schema_hash: toolContractHash(tool),
+      // Nik 2026-10-31: every Nano Banana 2.1 image is made on Replicate (replicate-images.js) when REPLICATE_API_TOKEN is set.
+      ...(ctx.replicate && toolName === 'generate_image' && args.params?.model === NANO ? { dispatch: 'replicate' } : {}),
+      ...(selection.source === 'native' ? { native: nativeSpec(ctx, selection, { route: p.route, params: args.params ?? {}, seconds: route.per_second ? args.params?.duration ?? null : null }) } : {}),
+      ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
+      ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+      // Which video prompt preset and basis wrote a clip's prompt (tools/execution.js prepareClipItem, Nik 2026-10-31).
+      ...(p.video_prompt ? { video_prompt: p.video_prompt } : {}),
+      // The board a gated clip was approved under: the automatic extension is gated on the same board later.
+      ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
+      ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
+    } });
+  if (!waiting.length) return jobResult(job);
+  const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
+  return { ...jobResult(job, { waiting_parent: waiting }),
+    summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
+}
+
+const CLAIMED_JOB_STATES = new Set(['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed']);
+
+export async function executeProviderJob(ctx, p) {
+  enabled(ctx);
+  const existing = await execute(ctx, 'read', p);
+  // Never re-submit a previously claimed request, including an unknown outcome.
+  if (CLAIMED_JOB_STATES.has(existing.state)) return jobResult(existing);
+  if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for approval through Story Atom story_atom_approval; a plain chat yes is not approval' } });
+  // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
+  if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
+  storyAtomUp(ctx);
+  return withSession(ctx, existing.spec, async session => {
+    const tools = await session.tools();
+    const tool = tools.find(t => t.name === existing.spec.tool);
+    if (!tool || toolContractHash(tool) !== existing.spec.schema_hash) throw fail('provider_contract_changed', 409);
+    validateProviderArguments(tool, existing.spec.arguments);
+    // Inputs reach the provider only now, for an approved job, seconds before dispatch (signed URLs last five minutes).
+    const replicate = viaReplicate(ctx, existing.spec);
+    const bindings = await bridgeInputs(ctx, session, tools, existing, execute, replicate ? { upload: url => ctx.replicate.upload(url) } : {});
+    const args = dispatchArguments(existing.spec, bindings);
+    validateProviderArguments(tool, args);
+    // The Replicate input is checked here too (ratio, resolution, input count), so a refused shape never reaches the claim.
+    if (replicate) nanoBananaInput(args.params, inputUrls(args.params));
+    // Credentials, tool discovery, input binding and argument checks all happen BEFORE claiming.
+    // If the background queue runner claimed the job while this call was bridging inputs, return the current job state.
+    let claimed;
+    try {
+      claimed = await execute(ctx, 'claim', { project_id: p.project_id, job_id: p.job_id, expected_version: p.expected_version });
+    } catch (error) {
+      if (error.message === 'APPROVAL_REQUIRED' || error.message === 'REVISION_CONFLICT') {
+        const latest = await execute(ctx, 'read', p).catch(() => null);
+        if (latest && CLAIMED_JOB_STATES.has(latest.state)) return jobResult(latest);
+      }
+      throw error;
+    }
+    try {
+      const response = replicate ? await ctx.replicate.submit(args.params) : await session.call(claimed.spec.tool, args);
+      return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response: usageAtSubmit(ctx, claimed, response) }));
+    } catch {
+      // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
+      try {
+        return jobResult(await execute(ctx, 'uncertain', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id }));
+      } catch {
+        return { data: { ...jobView(claimed), reconciliation_required: true, receipt_persistence: 'unconfirmed' },
+          summary: 'Submission outcome could not be recorded. Do not resubmit; read this job and reconcile it after the lease expires.' };
+      }
+    }
+  });
+}
+
+const flagKind = (ctx, job, kind, message) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node: job.spec.association?.node ?? null, message });
+const flagFailure = (ctx, job, code) => flagKind(ctx, job, 'provider_failure',
+  'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Nothing was linked.');
+
+// 16: a job still running 15 minutes after its receipt is needs_check. It is never resubmitted; one flag says so.
+// The receipt time is the job's updated_at (set when the response was recorded). ctx.clock is injectable for tests.
+export const NEEDS_CHECK_MS = 15 * 60 * 1000;
+// Process-local until a persisted needs_check state exists (see the report): a restart may raise the flag once more.
+const needsCheckFlagged = new Set();
+
+// The fallback route on the same inputs: the job's own params (prompt, medias, ratio) with the route's fallback model and args.
+const fallbackArguments = job => ({ ...job.spec.arguments, params: { ...(job.spec.arguments.params || {}), ...providerArguments(job.spec.route, {}, { fallback: true }).arguments.params } });
+
+// 03 price rule (Lead decision): a fallback is covered by the original approval only when its route-table price is at most
+// the approved item's price. Both are priced on the arguments each job would submit. An unknown price is not covered.
+export function fallbackPrices(job, args) {
+  const route = routeOf(job.spec?.route);
+  const p = job.spec?.arguments?.params || {};
+  const routeDefault = Boolean(route && p.model === route.model && Object.entries(route.args || {}).every(([k, v]) => p[k] === v));
+  return { approved: tablePrice(p), fallback: tablePrice(args.params || {}), routeDefault };
+}
+const isCovered = ({ approved, fallback, routeDefault }) => approved !== null && fallback !== null && (fallback <= approved || Boolean(routeDefault));
+
+// A re-submission of the same frozen job (04, 03 retry once). The store creates the retry approved when the original approval
+// covers it, otherwise prepared (waiting for a fresh APPROVE). Only an approved retry is submitted, through the same gate as
+// any approved job. A job that is itself a retry never retries again, so a chain is at most two submissions. Returns
+// { retry, submitted } with submitted null while the retry waits. Throws when an approved retry cannot be submitted.
+async function resubmit(ctx, p, job, reason, args, covered) {
+  if (job.retry_of) throw Object.assign(fail('retry_exhausted', 409), { details: { job_id: job.job_id } });
+  const retry = await execute(ctx, 'prepare_retry', { project_id: p.project_id, retry_of: job.job_id, reason, covered, idempotency_key: 'retry-' + job.job_id,
+    spec: { ...job.spec, arguments: args } });
+  if (retry.state !== 'approved') return { retry, submitted: null };
+  // An uncovered retry must never stay approved: the queue would submit it at the higher price without a new APPROVE.
+  if (!covered) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { job_id: retry.job_id } });
+  }
+  let submitted;
+  try {
+    submitted = await executeProviderJob(ctx, { project_id: p.project_id, job_id: retry.job_id, expected_version: retry.version });
+  } catch (error) {
+    await execute(ctx, 'cancel', { project_id: p.project_id, job_id: retry.job_id }).catch(() => null);
+    throw error;
+  }
+  // The original is closed once its retry is submitted, so a later collect of it cannot run its checks or fallback again.
+  await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'superseded_by_retry' });
+  return { retry, submitted: { ...submitted, data: { ...submitted.data, retry_of: job.job_id, retry_reason: reason },
+    summary: `Job ${job.job_id} was re-submitted as ${retry.job_id} (${reason}). Collect the new job.` } };
+}
+
+// 16: the provider still runs after 15 minutes: needs_check, one flag, nothing else. Before that the job keeps polling.
+async function stillRunning(ctx, job, statuses, running) {
+  const elapsed = (ctx.clock ? ctx.clock() : Date.now()) - Date.parse(job.updated_at);
+  const provider = { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })) };
+  if (!(elapsed >= NEEDS_CHECK_MS)) return { ...jobResult(job, { ...provider, poll_after_seconds: 10 }),
+    summary: `The provider is still working (${running} of ${statuses.length} running). Nothing is stored yet.` };
+  if (!needsCheckFlagged.has(job.job_id)) {
+    await flagKind(ctx, job, 'needs_check', 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' has run at the provider for over 15 minutes. It was not resubmitted; check it at the provider.');
+    needsCheckFlagged.add(job.job_id);
+  }
+  return { ...jobResult(job, { ...provider, state: 'needs_check' }), summary: 'The provider has not finished after 15 minutes. Flagged for a check; nothing was resubmitted.' };
+}
+
+// The aspect ratio the job asked for (spec params aspect_ratio "W:H" gives W/H). Absent, 'auto' or malformed: no ratio check.
+export function expectedRatio(job) {
+  const m = /^(\d+):(\d+)$/.exec(job.spec.arguments?.params?.aspect_ratio ?? '');
+  return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+}
+
+// 03/04: a definite provider failure (never an unknown submit outcome) gets the route's fallback once, on the same inputs.
+// A fallback the approval does not cover (priced above the approved item, or the approval has lapsed) is prepared and
+// waits for a fresh APPROVE, with one flag that says why. If the fallback cannot start, or this job is already a retry,
+// the job fails and is flagged.
+async function failedAtProvider(ctx, p, job, code) {
+  const route = routeOf(job.spec.route);
+  let waiting = null;
+  if (expectedKind(job.spec.tool) !== 'image' && !job.retry_of && route?.fallback) {
+    const args = fallbackArguments(job);
+    const prices = fallbackPrices(job, args);
+    const covered = isCovered(prices);
+    try {
+      const { retry, submitted } = await resubmit(ctx, p, job, 'fallback', args, covered);
+      if (submitted) return submitted;
+      waiting = { retry, prices, covered };
+    } catch { /* the fallback did not start: the failure stands */ }
+  }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: code });
+  if (waiting) {
+    await flagKind(ctx, failed, 'provider_failure', fallbackWaitingMessage(job, code, waiting));
+    return { ...jobResult(failed, { fallback_job_id: waiting.retry.job_id, fallback_state: waiting.retry.state }),
+      summary: `Job ${job.job_id} failed at the provider. Its fallback ${waiting.retry.job_id} is prepared and waits for a fresh APPROVE.` };
+  }
+  await flagFailure(ctx, failed, code);
+  return jobResult(failed);
+}
+function fallbackWaitingMessage(job, code, { prices, covered }) {
+  const why = covered ? 'the original approval has lapsed'
+    : prices.approved === null || prices.fallback === null ? 'its price cannot be checked against the approved item'
+      : 'the fallback costs ' + prices.fallback + ' credits, above the approved item at ' + prices.approved;
+  return 'The ' + (job.spec.route || 'media') + ' job ' + job.job_id + ' failed at the provider (' + code + '). Its fallback was prepared, not submitted: '
+    + why + '. Nothing was linked; a fresh APPROVE is needed to run the fallback.';
+}
+
+// 03 AUTO CHECKS: an output that fails its checks is never stored. It is retried ONCE with the same frozen spec (the
+// output arrived, so the submit outcome is known); a retry that fails its checks too is flagged and stops.
+async function failedChecks(ctx, p, job, problems) {
+  const found = problems.map(x => x?.code ?? x).join(', ');
+  if (expectedKind(job.spec.tool) !== 'image') {
+    try {
+      const { submitted } = await resubmit(ctx, p, job, 'auto_check', job.spec.arguments, true);
+      if (submitted) return submitted;
+    } catch { /* no retry left or it could not start: stop below */ }
+  }
+  const failed = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'auto_check_failed' });
+  await flagKind(ctx, failed, 'auto_check_failed', 'The output of job ' + job.job_id + ' failed its checks (' + found + ') and was not stored.');
+  return jobResult(failed);
+}
+
+// After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
+// then download, verify, store and finalize every result, linked with the job's frozen association (in request order:
+// a slower older job lands in version history, never over a newer one). Then hand the links to Story Atom (held while it
+// is unreachable), and check a clip's dialogue.
+export async function collectProviderJob(ctx, p) {
+  let job = await execute(ctx, 'read', p);
+  const link = p.link !== false;
+  if (job.state === 'provider_failed' || job.state === 'ingested') return jobResult(job);
+  if (job.state !== 'response_received') throw fail('invalid_state', 409);
+  const io = ioFor(job.spec.provider);
+  const replicate = viaReplicate(ctx, job.spec);
+  const receipt = replicate ? payloadOf(job.response) : null;
+  const ids = replicate ? (isPredictionId(receipt?.job_id) ? [receipt.job_id] : []) : receiptJobIds(job.response).slice(0, io.maxJobs);
+  if (!ids.length) {
+    if (job.response?.isError) return failedAtProvider(ctx, p, job, 'provider_reported_error');
+    throw fail('provider_receipt_unrecognized', 502);
+  }
+  // A Replicate prediction is read with GET /v1/predictions/{id} (reads only); everything else with the provider's own status tool.
+  const statuses = replicate ? await ctx.replicate.statuses(ids) : await withSession(ctx, job.spec, async session => {
+    const poll = (await session.tools()).find(t => t.name === io.pollTool);
+    if (!poll) throw fail('provider_tool_not_found', 404);
+    const args = { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: Math.min(p.wait_seconds ?? 0, io.maxWaitSeconds) };
+    validateProviderArguments(poll, args);
+    return pollStatuses(await session.call(io.pollTool, args), ids);
+  });
+  const running = statuses.filter(s => s.state === 'running');
+  if (running.length) return stillRunning(ctx, job, statuses, running.length);
+  // A native job's id belongs to Morpheus Wire's own account: it is never offered to a person's provider as a reusable job id (provider-io.js).
+  const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: (job.spec.native ? 'native:' : '') + (n ? s.job_id + ':' + n : s.job_id), url })) : []));
+  if (!outputs.length) {
+    if (statuses.every(s => s.state === 'failed')) return failedAtProvider(ctx, p, job, 'provider_job_failed');
+    job = await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.job_id, error_code: 'provider_output_missing' });
+    await flagFailure(ctx, job, 'provider_output_missing');
+    return jobResult(job);
+  }
+  const kind = expectedKind(job.spec.tool);
+  // Every output is downloaded and checked before anything is stored: one failed check holds the whole job back.
+  const downloads = [];
+  const expectRatio = expectedRatio(job);
+  for (const out of outputs) downloads.push({ out, file: await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind, expectRatio }) });
+  const problems = downloads.flatMap(({ file }) => file.problems ?? []);
+  if (problems.length) return failedChecks(ctx, p, job, problems);
+  const media = [], links = [], files = [];
+  let associationError = null;
+  for (const [k, { out, file }] of downloads.entries()) {
+    const slot = await execute(ctx, 'ingest_reserve', { project_id: p.project_id, job_id: job.job_id, provider_job_id: out.provider_job_id,
+      filename: 'output_' + k + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size });
+    if (!slot.media_id) break; // another collector finished this job
+    if (slot.status === 'pending') await ctx.repo.store(slot.object_path, file.bytes, file.mime);
+    const done = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.job_id, media_id: slot.media_id, sha256: file.sha256,
+      width: file.width, height: file.height, source_host: file.source_host, link: link && k === 0 });
+    if (done.association_error) associationError = done.association_error;
+    if (done.association?.links) links.push(...done.association.links);
+    media.push(slot.media_id);
+    files.push({ media_id: slot.media_id, ...file });
+  }
+  job = media.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.job_id, media_ids: media }) : await execute(ctx, 'read', p);
+  const after = links.length ? await afterLink(ctx, p.project_id, links) : { held: false };
+  if (associationError) await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'link_failed', node: job.spec.association?.node ?? null,
+    message: 'The result of job ' + job.job_id + ' was stored but could not be linked (' + associationError + ').' });
+  let dissected = null;
+  // Stored without linking (link false): nothing is cut or linked either; the crops follow when it is linked and cut later.
+  if (job.spec.dissect && link && files[0] && job.state === 'ingested') {
+    try { dissected = await dissectAfterIngest(ctx, job, files[0]); }
+    catch (error) {
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'dissect_failed', node: job.spec.association?.node ?? null,
+        message: 'The result of job ' + job.job_id + ' was stored but could not be cut at its known lines (' + error.message + ').' });
+      dissected = { error: error.message };
+    }
+  }
+  const dialogue = ['clip', 'clip_extend'].includes(job.spec.route) && files[0] ? await checkClipDialogue(ctx, job, files[0]) : null;
+  const recomposed = job.state === 'ingested' && !associationError ? await recomposeEditedBoard(ctx, job) : null;
+  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected, ...(recomposed ? { recomposed } : {}) }),
+    summary: `Stored ${media.length} verified output${media.length === 1 ? '' : 's'}${links.length ? (after.held ? '; links held until Story Atom is back' : ' and linked them') : ''}.` };
+}
+
+// An edited storyboard frame takes its place on its board at once, the way a new storyboard composes its board. A failure is flagged; the edit stands.
+export async function recomposeEditedBoard(ctx, job, compose = composeBoardTool) {
+  const link = job.spec?.association;
+  const node = job.spec?.route === 'image_edit' && link?.role === 'frame' ? link.association_meta?.board_node : null;
+  if (!node || !job.workspace_id) return null;
+  try {
+    const { data } = await compose(ctx, { project_id: job.project_id, workspace_id: job.workspace_id, node });
+    return { board: node, media_id: data?.media_id ?? null };
+  } catch (error) {
+    await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'recompose_failed', node, message: 'The edited frame was saved, but its board could not be recomposed (' + error.message + ').' });
+    return { board: node, error: error.message };
+  }
+}
+const composeBoardTool = async (ctx, p) => {
+  const { composeTools } = await import('../tools/compose.js');
+  return composeTools.find(t => t.name === 'compose_director_board').run(ctx, p);
+};
+
+// Whisper check of a rendered clip, and its ONE automatic dialogue extension (03).
+export async function checkClipDialogue(ctx, job, file) {
+  const timePoints = job.spec.dialogue || [];
+  const record = (outcome, extra = {}) => execute(ctx, 'dialogue_check', { project_id: job.project_id, job_id: job.job_id, outcome, ...extra });
+  if (!timePoints.some(tp => (tp.lines || []).length)) { await record('complete', { struck: timePoints.map(t => t.time_point) }); return { outcome: 'complete', struck: timePoints.map(t => t.time_point) }; }
+  const flag = (kind, message, node = null) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node, message });
+  let transcript;
+  try {
+    if (!ctx.transcribe) throw fail('transcription_unavailable', 503);
+    transcript = await ctx.transcribe(file.bytes, file.mime);
+  } catch (error) {
+    await record('unavailable');
+    await flag('dialogue_check_unavailable', 'The dialogue of clip ' + file.media_id + ' could not be checked (' + error.message + ').');
+    return { outcome: 'unavailable' };
+  }
+  const result = compareDialogue(transcript, timePoints);
+  if (result.complete) { await record('complete', { struck: result.struck }); return { outcome: 'complete', struck: result.struck }; }
+  if (job.extension_of || job.spec.route === 'clip_extend') {
+    await record('flagged', { struck: result.struck, missing: result.missing });
+    await flag('dialogue_incomplete', STILL_MISSING, result.first_missing);
+    return { outcome: 'flagged', struck: result.struck, missing: result.missing };
+  }
+  try {
+    // The extension is a clip of the same board: it starts only while that board is still approved (it bypasses prepare).
+    await assertStoryboardApproved(ctx, { project_id: job.project_id, workspace_id: job.workspace_id ?? null, route: 'clip_extend',
+      node: job.spec.board ?? null, association: job.spec.association, inputs: job.spec.inputs ?? [] });
+    if (!ctx.trimTail) throw fail('trim_unavailable', 503);
+    const tail = await ctx.trimTail(file.bytes, EXTEND_TAIL_SECONDS);
+    const slot = await ctx.repo.media(ctx.owner, 'derive_clean_reserve', { project_id: job.project_id, of_media_id: file.media_id, kind: 'morpheus.clip_tail/v1',
+      filename: 'tail.mp4', mime_type: 'video/mp4', size: tail.length });
+    await ctx.repo.store(slot.object_path, tail, 'video/mp4');
+    await ctx.repo.media(ctx.owner, 'derive_finalize', { project_id: job.project_id, media_id: slot.media_id });
+    const route = routeOf('clip_extend');
+    const params = { ...(job.spec.arguments.params || {}), ...route.args, model: route.model, prompt: extensionPrompt(result.remaining, job.spec.tag_details) };
+    delete params.medias;
+    const inputs = [{ role: route.video_role, media_id: slot.media_id }];
+    const spec = { kind: 'morpheus.provider_request/v2', provider: job.spec.provider, route: 'clip_extend', tool: job.spec.tool, tool_description: job.spec.tool_description || '',
+      arguments: { ...job.spec.arguments, params: { ...params, medias: inputs.map(i => ({ role: i.role, value: i.media_id })) } }, schema_hash: job.spec.schema_hash,
+      inputs, medias_field: 'params.medias', dialogue: result.remaining, ...(job.spec.tag_details ? { tag_details: job.spec.tag_details } : {}),
+      ...(job.spec.native ? { native: { ...job.spec.native, route: 'clip_extend', estimate: { ...job.spec.native.estimate, credits: tablePrice({ model: route.model, ...route.args }, EXTEND_TAIL_SECONDS) } } } : {}),
+      ...(job.spec.association ? { association: { ...job.spec.association, slot: 'clip_extension' } } : {}) };
+    const extension = await execute(ctx, 'prepare_extension', { project_id: job.project_id, extension_of: job.job_id, idempotency_key: 'extend-' + job.job_id, spec });
+    await record('extended', { struck: result.struck, missing: result.missing });
+    return { outcome: 'extended', struck: result.struck, missing: result.missing, extension_job_id: extension.job_id };
+  } catch (error) {
+    await record('flagged', { struck: result.struck, missing: result.missing });
+    await flag('dialogue_incomplete', 'The dialogue of clip ' + file.media_id + ' is incomplete from ' + result.first_missing + ' and the automatic extension could not start (' + error.message + ').', result.first_missing);
+    return { outcome: 'flagged', struck: result.struck, missing: result.missing };
+  }
+}
+
+export const readProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'read', p));
+
+// A manual image retry creates a fresh frozen job only after a confirmed failure. It never dispatches;
+// the normal wave approval and one-shot execution claim remain the only paid submission path.
+export async function manualRetryImageJob(ctx, p) {
+  const original = await execute(ctx, 'read', p);
+  if (original.state !== 'provider_failed' || expectedKind(original.spec?.tool) !== 'image'
+    || (original.outputs || []).some(o => o.status === 'ready')) throw fail('manual_retry_unavailable', 409);
+  const retry = await ctx.repo.executionManualRetry(ctx.owner, { project_id: p.project_id, job_id: p.job_id });
+  return { ...jobResult(retry, { manual_retry_of: original.job_id }),
+    summary: `Prepared one manual image retry ${retry.job_id} for confirmed failure ${original.job_id}. It requires fresh approval and has not been submitted.` };
+}
+export const cancelProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'cancel', p));
+export const recoverProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'recover', p));
+// Rows that name a job (events, a wave's jobs and items) read back with that job's final prompt, from the job's stored spec (no second composition).
+// One read per distinct job; a job that cannot be read leaves final_prompt null rather than failing the listing.
+export async function withFinalPrompts(ctx, project_id, rows, jobIdOf = r => r.job_id) {
+  const ids = [...new Set(rows.map(jobIdOf).filter(Boolean))];
+  const prompts = new Map(await Promise.all(ids.map(async job_id => [job_id, await execute(ctx, 'read', { project_id, job_id }).then(j => finalPromptOf(j.spec), () => null)])));
+  return rows.map(r => ({ ...r, final_prompt: prompts.get(jobIdOf(r)) ?? null }));
+}
+export const executionUpdates = async (ctx, p) => {
+  const data = await execute(ctx, 'events', p);
+  return { data: { ...data, events: await withFinalPrompts(ctx, p.project_id, data.events ?? []) },
+  summary: 'Committed execution events. Advance the cursor only after applying them; read changed jobs for their current state.' };
+};

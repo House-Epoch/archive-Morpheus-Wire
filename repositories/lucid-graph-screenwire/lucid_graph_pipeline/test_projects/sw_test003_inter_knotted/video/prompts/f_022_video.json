@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_02",
+  "sequence_index": 22,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting insects_chirping. smoke_from_pod drifting in the air. clear falling Background: sunlight streaming through dense canopy. Camera: slow_pan. Smoke curls from the half-buried escape pod in a sun-dappled forest clearing, scorched earth radiating outward in a dark star pattern as silence replaces the shriek of impact. Lyra inside_crashed_pod, expression showing post_crash_daze (0.4), lying Held breath. AUDIO: clear, insects_chirping",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Smoke curls from the half-buried escape pod in a sun-dappled forest clearing, scorched earth radiating outward in a dark star pattern as silence replaces the shriek of impact",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

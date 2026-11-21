@@ -1,0 +1,1185 @@
+{
+  "scenario": "orchard",
+  "started_at": "2026-09-20T08:57:47.073Z",
+  "steps": [
+    {
+      "step": "initial_reading",
+      "operation": {
+        "id": "39b97599-2866-42f2-bc5a-02af02966781",
+        "operation_type": "knowledge.analyze",
+        "status": "succeeded",
+        "error_code": null,
+        "created_at": "2026-09-20T08:57:48.644Z",
+        "updated_at": "2026-09-20T09:00:20.406Z",
+        "result": {
+          "mode": "initial",
+          "events": 8,
+          "entities": 10,
+          "conflicts": 3,
+          "dialogues": 1,
+          "state_changes": 29,
+          "notebook_pages": 11,
+          "source_coverage": {
+            "chunks": 1,
+            "sources": 1,
+            "sections": 1,
+            "candidates": 1,
+            "story_pages": 0,
+            "scene_headings": 0
+          },
+          "contract_version": "4",
+          "knowledge_run_id": "50f80c80-0648-4592-a382-07af792e23c4",
+          "dialogue_candidates": 0,
+          "excluded_candidates": 0,
+          "notebook_iterations": 1,
+          "uncertain_candidates": 0,
+          "classified_candidates": 1,
+          "entities_bound_to_existing": 0
+        },
+        "knowledge_contract_version": "4",
+        "resume_eligible": false,
+        "estimated_cost_usd": "0.351184"
+      }
+    },
+    {
+      "step": "bible_after_reading",
+      "summary": {
+        "entities": [
+          {
+            "name": "Unknown box opener",
+            "kind": "cast",
+            "status": "unresolved",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Unknown person connected to the already-opened box.",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Unspecified identity (unknown)"
+            ],
+            "states": [],
+            "voice": {
+              "pace": "",
+              "notes": "",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "",
+              "core_traits": [],
+              "motivations": [],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "blue ribbon",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "ribbon"
+            ],
+            "dossier_kind": "prop",
+            "states": [
+              "Key tied to ribbon",
+              "Key carried on ribbon",
+              "Ribbon around wrist at departure"
+            ],
+            "capability": "attachable"
+          },
+          {
+            "name": "abandoned greenhouse",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "greenhouse"
+            ],
+            "dossier_kind": "location",
+            "states": [
+              "2017 greenhouse",
+              "Post-funeral remembered visit with intact panes",
+              "2044 abandoned state"
+            ],
+            "areas": [
+              "north door",
+              "southern panes",
+              "tree area"
+            ]
+          },
+          {
+            "name": "unsigned note",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "note"
+            ],
+            "dossier_kind": "prop",
+            "states": [
+              "Under the empty box",
+              "Handwriting unrecognized",
+              "In Nara's coat pocket"
+            ],
+            "capability": "stateful"
+          },
+          {
+            "name": "Nara Sen",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Central figure who receives the key, buries the box, and later discovers the empty box and note.",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Nara in 2017 (adolescent, fifteen)",
+              "Nara in 2044 (adult, forty-two)"
+            ],
+            "states": [
+              "School-uniform burial scene",
+              "2044 return in charcoal coat",
+              "Remembered later visit after funeral"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "The source does not state motives directly beyond her acts and remembered uncertainty.",
+              "core_traits": [
+                "limited-knowledge",
+                "persistent",
+                "remembering"
+              ],
+              "motivations": [
+                "returning to the burial place",
+                "examining the disturbed site"
+              ],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "Unknown note writer",
+            "kind": "cast",
+            "status": "unresolved",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Unknown writer of the unsigned note.",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Unspecified identity (unknown)"
+            ],
+            "states": [],
+            "voice": {
+              "pace": "",
+              "notes": "",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Not merged with the unknown opener because the source does not identify them as the same person.",
+              "core_traits": [],
+              "motivations": [],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "brass key",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "key"
+            ],
+            "dossier_kind": "prop",
+            "states": [
+              "Given to Nara",
+              "Tied to blue ribbon",
+              "Carried in 2044",
+              "Around her wrist at departure"
+            ],
+            "capability": "attachable"
+          },
+          {
+            "name": "central orange tree",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "orange tree"
+            ],
+            "dossier_kind": "location",
+            "states": [
+              "2017 burial site",
+              "2044 disturbed root site"
+            ],
+            "areas": [
+              "beneath the tree",
+              "two exposed roots"
+            ]
+          },
+          {
+            "name": "Iona Sen",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Grandmother who transfers the key, speaks the condition attached to the box, and withholds its contents.",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Iona in 2017 (unknown)",
+              "Iona as deceased by remembered funeral (unknown)"
+            ],
+            "states": [
+              "Key transfer and burial witness"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "Single quoted line only.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "The source gives no broader personality description.",
+              "core_traits": [
+                "withholding",
+                "initiating"
+              ],
+              "motivations": [],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "tin box",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [
+              "box"
+            ],
+            "dossier_kind": "prop",
+            "states": [
+              "Closed when buried",
+              "Not dug up on remembered later visit",
+              "Empty in 2044",
+              "Opened by unknown person"
+            ],
+            "capability": "stateful"
+          }
+        ],
+        "events": [
+          {
+            "seq": 0,
+            "title": "Nara enters the greenhouse and finds the box empty",
+            "time": "2044",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "age_branch",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara is presented in her 2044 life stage.",
+                "to_state_key": "nara_2044",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara is described wearing a charcoal coat.",
+                "to_state_key": "nara_state_2044_coat",
+                "from_state_key": null
+              },
+              {
+                "aspect": "location",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara enters the abandoned greenhouse through its north door.",
+                "to_state_key": null,
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "ba06ea22-5bc9-4762-b6f7-85e6e77255e1",
+                "entity_key": "brass_key",
+                "description": "The brass key is carried by Nara in 2044 on a blue ribbon.",
+                "to_state_key": "brass_key_state_carried_2044",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "29d8658e-cf39-4dc8-bc71-b9692d685d4d",
+                "entity_key": "blue_ribbon",
+                "description": "The blue ribbon is present with the brass key in 2044.",
+                "to_state_key": "blue_ribbon_state_key_carried_2044",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "fe065717-8005-4c55-a861-b8eac825a6a8",
+                "entity_key": "tin_box",
+                "description": "The tin box is found empty.",
+                "to_state_key": "tin_box_state_empty_2044",
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 1,
+            "title": "The greenhouse's southern panes are broken",
+            "time": "2044, during Nara's visit",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+                "entity_key": "abandoned_greenhouse",
+                "description": "The greenhouse is described with broken southern panes.",
+                "to_state_key": "greenhouse_state_2044_broken_panes",
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "title": "An unknown person had opened the box by 2044",
+            "time": "sometime before or by 2044",
+            "certainty": "inferred",
+            "state_changes": [
+              {
+                "aspect": "condition",
+                "entity_id": "fe065717-8005-4c55-a861-b8eac825a6a8",
+                "entity_key": "tin_box",
+                "description": "The tin box has been opened by an unknown person by 2044.",
+                "to_state_key": "tin_box_state_opened_by_unknown",
+                "from_state_key": "tin_box_state_closed_2017"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "title": "Iona gives Nara the brass key",
+            "time": "2017",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "age_branch",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara is presented in her 2017 life stage.",
+                "to_state_key": "nara_2017",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara is described in a school uniform.",
+                "to_state_key": "nara_state_2017_uniform",
+                "from_state_key": null
+              },
+              {
+                "aspect": "age_branch",
+                "entity_id": "e19e566d-eef2-4bd0-8594-960c277f8209",
+                "entity_key": "iona_sen",
+                "description": "Iona is present in the 2017 scene.",
+                "to_state_key": "iona_2017",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "ba06ea22-5bc9-4762-b6f7-85e6e77255e1",
+                "entity_key": "brass_key",
+                "description": "Iona places the brass key in Nara's hand.",
+                "to_state_key": "brass_key_state_given_2017",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara hears Iona's statement that the box is hers when she decides to leave.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "title": "Nara ties the key to a blue ribbon and buries the box",
+            "time": "2017, after the key transfer",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "ba06ea22-5bc9-4762-b6f7-85e6e77255e1",
+                "entity_key": "brass_key",
+                "description": "The brass key is tied to a blue ribbon.",
+                "to_state_key": "brass_key_state_tied_2017",
+                "from_state_key": "brass_key_state_given_2017"
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "29d8658e-cf39-4dc8-bc71-b9692d685d4d",
+                "entity_key": "blue_ribbon",
+                "description": "The blue ribbon is used to tie the key.",
+                "to_state_key": "blue_ribbon_state_tied_2017",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "fe065717-8005-4c55-a861-b8eac825a6a8",
+                "entity_key": "tin_box",
+                "description": "The tin box is closed when buried.",
+                "to_state_key": "tin_box_state_closed_2017",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "bd1bb661-901d-41ad-a1d1-04dfb3965237",
+                "entity_key": "central_orange_tree",
+                "description": "The burial site is established between two exposed roots under the tree.",
+                "to_state_key": "tree_state_2017_burial_site",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Iona does not tell Nara what the box contained.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "title": "Nara finds and examines the unsigned note",
+            "time": "2044, after finding the empty box",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "bd1bb661-901d-41ad-a1d1-04dfb3965237",
+                "entity_key": "central_orange_tree",
+                "description": "The roots at the burial site are now disturbed.",
+                "to_state_key": "tree_state_2044_disturbed",
+                "from_state_key": "tree_state_2017_burial_site"
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "55f13697-efb9-4453-a408-a78400276230",
+                "entity_key": "unsigned_note",
+                "description": "An unsigned note is under the empty box.",
+                "to_state_key": "unsigned_note_state_under_box",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "55f13697-efb9-4453-a408-a78400276230",
+                "entity_key": "unsigned_note",
+                "description": "Nara does not recognize the handwriting on the note.",
+                "to_state_key": "unsigned_note_state_unrecognized_hand",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara does not recognize the handwriting.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "title": "Nara remembers a second visit after her grandmother's funeral",
+            "time": "after her grandmother's funeral, in 2028 or 2029",
+            "certainty": "unknown",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara is presented in a remembered later-visit state.",
+                "to_state_key": "nara_state_post_funeral_memory",
+                "from_state_key": null
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+                "entity_key": "abandoned_greenhouse",
+                "description": "During the remembered visit, the southern panes are still intact.",
+                "to_state_key": "greenhouse_state_post_funeral_intact_panes",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "fe065717-8005-4c55-a861-b8eac825a6a8",
+                "entity_key": "tin_box",
+                "description": "Nara does not dig up the box on that visit.",
+                "to_state_key": "tin_box_state_undug_post_funeral",
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "title": "Nara pockets the note and leaves",
+            "time": "2044, at the end of the visit",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "possession",
+                "entity_id": "55f13697-efb9-4453-a408-a78400276230",
+                "entity_key": "unsigned_note",
+                "description": "Nara puts the unsigned note into her coat pocket.",
+                "to_state_key": "unsigned_note_state_in_pocket",
+                "from_state_key": "unsigned_note_state_under_box"
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "ba06ea22-5bc9-4762-b6f7-85e6e77255e1",
+                "entity_key": "brass_key",
+                "description": "The key remains on its ribbon around Nara's wrist.",
+                "to_state_key": "brass_key_state_wrist_2044",
+                "from_state_key": "brass_key_state_carried_2044"
+              },
+              {
+                "aspect": "appearance_state",
+                "entity_id": "29d8658e-cf39-4dc8-bc71-b9692d685d4d",
+                "entity_key": "blue_ribbon",
+                "description": "The ribbon remains around Nara's wrist with the key.",
+                "to_state_key": "blue_ribbon_state_wrist_2044",
+                "from_state_key": "blue_ribbon_state_key_carried_2044"
+              },
+              {
+                "aspect": "location",
+                "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+                "entity_key": "nara_sen",
+                "description": "Nara leaves the greenhouse through the north door.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          }
+        ],
+        "dialogues": [
+          {
+            "text": "The box is yours when you decide to leave,",
+            "speaker": "Iona Sen",
+            "candidate": false,
+            "event": "Iona gives Nara the brass key"
+          }
+        ],
+        "findings": [
+          {
+            "kind": "uncertainty",
+            "description": "The note is unsigned and undated, and Nara does not recognize the handwriting; the writer remains unknown."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "The identity of the person who opened the box is unknown."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "Nara cannot remember whether the second post-funeral visit was in 2028 or 2029."
+          }
+        ],
+        "claims": 11,
+        "relationships": [
+          "Nara Sen â†’ tin box: buries",
+          "Nara Sen â†’ Iona Sen: family",
+          "Unknown note writer â†’ unsigned note: writes",
+          "Iona Sen â†’ brass key: transfers_to"
+        ],
+        "notebook": [
+          {
+            "kind": "cast",
+            "title": "Iona Sen",
+            "iteration": 1,
+            "links": [
+              "nara_sen",
+              "brass_key",
+              "blue_ribbon",
+              "tin_box",
+              "central_orange_tree",
+              "abandoned_greenhouse",
+              "unsigned_note"
+            ],
+            "words": 313
+          },
+          {
+            "kind": "cast",
+            "title": "Nara Sen",
+            "iteration": 1,
+            "links": [
+              "iona_sen",
+              "abandoned_greenhouse",
+              "central_orange_tree",
+              "brass_key",
+              "blue_ribbon",
+              "tin_box",
+              "unsigned_note"
+            ],
+            "words": 387
+          },
+          {
+            "kind": "chronology",
+            "title": "Chronology of “The Glass Orchard”",
+            "iteration": 1,
+            "links": [
+              "nara_sen",
+              "iona_sen",
+              "abandoned_greenhouse",
+              "central_orange_tree",
+              "brass_key",
+              "blue_ribbon",
+              "tin_box",
+              "unsigned_note"
+            ],
+            "words": 434
+          },
+          {
+            "kind": "location",
+            "title": "Abandoned greenhouse",
+            "iteration": 1,
+            "links": [
+              "central_orange_tree",
+              "tin_box",
+              "unsigned_note",
+              "nara_sen",
+              "iona_sen"
+            ],
+            "words": 359
+          },
+          {
+            "kind": "location",
+            "title": "Central orange tree",
+            "iteration": 1,
+            "links": [
+              "abandoned_greenhouse",
+              "tin_box",
+              "unsigned_note",
+              "brass_key",
+              "nara_sen",
+              "iona_sen"
+            ],
+            "words": 319
+          },
+          {
+            "kind": "open_questions",
+            "title": "Open questions and ambiguities in “The Glass Orchard”",
+            "iteration": 1,
+            "links": [
+              "nara_sen",
+              "iona_sen",
+              "abandoned_greenhouse",
+              "brass_key",
+              "blue_ribbon",
+              "tin_box",
+              "unsigned_note"
+            ],
+            "words": 405
+          },
+          {
+            "kind": "prop",
+            "title": "Blue ribbon",
+            "iteration": 1,
+            "links": [
+              "brass_key",
+              "nara_sen",
+              "iona_sen",
+              "tin_box"
+            ],
+            "words": 317
+          },
+          {
+            "kind": "prop",
+            "title": "Brass key",
+            "iteration": 1,
+            "links": [
+              "blue_ribbon",
+              "tin_box",
+              "nara_sen",
+              "iona_sen",
+              "abandoned_greenhouse",
+              "central_orange_tree"
+            ],
+            "words": 350
+          },
+          {
+            "kind": "prop",
+            "title": "Tin box",
+            "iteration": 1,
+            "links": [
+              "brass_key",
+              "unsigned_note",
+              "central_orange_tree",
+              "abandoned_greenhouse",
+              "nara_sen",
+              "iona_sen"
+            ],
+            "words": 338
+          },
+          {
+            "kind": "prop",
+            "title": "Unsigned note",
+            "iteration": 1,
+            "links": [
+              "tin_box",
+              "nara_sen",
+              "abandoned_greenhouse",
+              "central_orange_tree"
+            ],
+            "words": 309
+          },
+          {
+            "kind": "tone_and_style",
+            "title": "Tone and style of “The Glass Orchard”",
+            "iteration": 1,
+            "links": [
+              "abandoned_greenhouse",
+              "tin_box",
+              "brass_key",
+              "blue_ribbon",
+              "unsigned_note",
+              "nara_sen",
+              "iona_sen",
+              "central_orange_tree"
+            ],
+            "words": 307
+          }
+        ],
+        "approval": {
+          "status": "none",
+          "snapshot_hash": "5bb82321b383d7995603d25987489f5cb5c94675863d9f04e28157e92c9302a2",
+          "blockers": [
+            "project_style_required"
+          ],
+          "open_items": 3,
+          "scope": {
+            "identities": 10,
+            "events": 8,
+            "dialogues": 1,
+            "open_findings": 3,
+            "candidate_dialogues": 0,
+            "unreviewed_identities": 0,
+            "style_revision_id": null
+          },
+          "latest": null
+        }
+      }
+    },
+    {
+      "step": "bible_approved",
+      "approval": {
+        "id": "2670d302-48b4-4cf3-ac04-90e4a4e465df",
+        "snapshot_hash": "92143eb5caf7a366ae99ad9f4ada9015a5e71eec508f6035a435c0bea89cbee4",
+        "acknowledged_open_items": 3,
+        "note": "Verification approval of the Glass Orchard Bible.",
+        "created_at": "2026-09-20T09:01:12.087Z"
+      }
+    },
+    {
+      "step": "proposal_drafted",
+      "proposal": {
+        "id": "d804d823-dd6a-472f-87bb-b1e532144cd3",
+        "revision_id": "acf531a7-0296-4c28-8fff-563d9fd15879",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+        "entity_revision_id": "ace6d9c5-bdca-4155-811f-cea64ef1c17f",
+        "operation_id": "d0b6edbb-46d1-4c09-b250-cdd35b3d9b31",
+        "instruction": "Her coat in 2044 should be deep forest green rather than charcoal. Keep everything else exactly as the source says.",
+        "status": "proposed",
+        "proposal": {
+          "voice": "",
+          "aliases": [],
+          "caution": "Source-grounded evidence still quotes the original charcoal wording, so any derived claims, event summaries, style notes, or reference text that mention the 2044 coat color will need regeneration to reflect this override.",
+          "dossier": {
+            "kind": "cast",
+            "voice": {
+              "pace": "",
+              "notes": "",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "The source does not state motives directly beyond her acts and remembered uncertainty.",
+              "core_traits": [
+                "limited-knowledge",
+                "persistent",
+                "remembering"
+              ],
+              "motivations": [
+                "returning to the burial place",
+                "examining the disturbed site"
+              ],
+              "temperament": "",
+              "emotional_tendencies": ""
+            },
+            "age_branches": [
+              {
+                "key": "nara_2017",
+                "label": "Nara in 2017",
+                "evidence": [
+                  {
+                    "quote": "fifteen-year-old Nara had stood under that same tree in a school uniform",
+                    "anchor_id": "c0001"
+                  }
+                ],
+                "appearance": "Under the tree in a school uniform.",
+                "life_stage": "adolescent",
+                "approximate_age": "fifteen"
+              },
+              {
+                "key": "nara_2044",
+                "label": "Nara in 2044",
+                "evidence": [
+                  {
+                    "quote": "Nara Sen, aged forty-two, entered the abandoned greenhouse through its north door. She wore a charcoal coat and carried a small brass key on a blue ribbon.",
+                    "anchor_id": "c0001"
+                  }
+                ],
+                "appearance": "Wears a deep forest green coat and carries a small brass key on a blue ribbon.",
+                "life_stage": "adult",
+                "approximate_age": "forty-two"
+              }
+            ],
+            "core_identity": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Central figure who receives the key, buries the box, and later discovers the empty box and note.",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "appearance_states": [
+              {
+                "key": "nara_state_2017_uniform",
+                "label": "School-uniform burial scene",
+                "trigger": "2017 burial scene",
+                "evidence": [
+                  {
+                    "quote": "fifteen-year-old Nara had stood under that same tree in a school uniform",
+                    "anchor_id": "c0001"
+                  },
+                  {
+                    "quote": "Nara tied the key to a blue ribbon. She buried the closed tin box between two exposed roots.",
+                    "anchor_id": "c0001"
+                  }
+                ],
+                "description": "In 2017 she stands under the same tree in a school uniform, receives the key, ties it to a blue ribbon, and buries the closed box.",
+                "age_branch_key": "nara_2017"
+              },
+              {
+                "key": "nara_state_2044_coat",
+                "label": "2044 return in deep forest green coat",
+                "trigger": "2044 return and departure",
+                "evidence": [
+                  {
+                    "quote": "She wore a charcoal coat and carried a small brass key on a blue ribbon.",
+                    "anchor_id": "c0001"
+                  },
+                  {
+                    "quote": "The key remained on its ribbon around her wrist.",
+                    "anchor_id": "c0001"
+                  }
+                ],
+                "description": "In 2044 she enters through the north door wearing a deep forest green coat and carrying the key on a blue ribbon; later the key remains around her wrist.",
+                "age_branch_key": "nara_2044"
+              },
+              {
+                "key": "nara_state_post_funeral_memory",
+                "label": "Remembered later visit after funeral",
+                "trigger": "remembered later visit",
+                "evidence": [
+                  {
+                    "quote": "She remembered a second visit after her grandmother's funeral, but could not remember whether it had been in 2028 or 2029.",
+                    "anchor_id": "c0001"
+                  },
+                  {
+                    "quote": "She had not dug up the box.",
+                    "anchor_id": "c0001"
+                  }
+                ],
+                "description": "She remembers a second visit after her grandmother's funeral, uncertainly dated to 2028 or 2029; on that visit she does not dig up the box.",
+                "age_branch_key": null
+              }
+            ]
+          },
+          "summary": "Central figure across 2017, a remembered later visit, and 2044; receives a key, buries the box, later returns and finds it empty.",
+          "rationale": "Applied the requested Bible change only to Nara's 2044 coat color. Updated the top-level appearance, the 2044 age-branch appearance, and the existing 2044 appearance state while leaving all other supplied facts unchanged.",
+          "unchanged": false,
+          "appearance": "In 2044 she wears a deep forest green coat and carries the key on a blue ribbon; in 2017 she is in a school uniform.",
+          "psychology": "Her knowledge is limited by withheld and missing information; she returns, searches, remembers, and keeps the note.",
+          "display_name": "Nara Sen"
+        },
+        "changes": [
+          "appearance: \"In 2044 she wears a charcoal coat and carries the key on a blue ribbon; in 2017 she is in a school uniform.\" → \"In 2044 she wears a deep forest green coat and carries the key on a blue ribbon; in 2017 she is in a school uniform.\"",
+          "dossier › age branches › Nara in 2017 › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"fifteen-year-old Nara had stood under that same tree in a school uniform\"}",
+          "dossier › age branches › Nara in 2017 › evidence: removed {\"quote\":\"fifteen-year-old Nara had stood under that same tree in a school uniform\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[311],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}",
+          "dossier › age branches › Nara in 2044 › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"Nara Sen, aged forty-two, entered the abandoned greenhouse through its north door. She wore a charcoal coat and carried a small brass key on a blue ribbon.\"}",
+          "dossier › age branches › Nara in 2044 › evidence: removed {\"quote\":\"Nara Sen, aged forty-two, entered the abandoned greenhouse through its north door. She wore a charcoal coat and carried a small brass key on a blue ribbon.\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[25],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}",
+          "dossier › age branches › Nara in 2044 › appearance: \"Wears a charcoal coat and carries a small brass key on a blue ribbon.\" → \"Wears a deep forest green coat and carries a small brass key on a blue ribbon.\"",
+          "dossier › appearance states: added 2044 return in deep forest green coat",
+          "dossier › appearance states: removed 2044 return in charcoal coat",
+          "dossier › appearance states › School-uniform burial scene › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"fifteen-year-old Nara had stood under that same tree in a school uniform\"}",
+          "dossier › appearance states › School-uniform burial scene › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"Nara tied the key to a blue ribbon. She buried the closed tin box between two exposed roots.\"}",
+          "dossier › appearance states › School-uniform burial scene › evidence: removed {\"quote\":\"fifteen-year-old Nara had stood under that same tree in a school uniform\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[311],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}",
+          "dossier › appearance states › School-uniform burial scene › evidence: removed {\"quote\":\"Nara tied the key to a blue ribbon. She buried the closed tin box between two exposed roots.\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[502],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}",
+          "dossier › appearance states › Remembered later visit after funeral › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"She remembered a second visit after her grandmother's funeral, but could not remember whether it had been in 2028 or 2029.\"}",
+          "dossier › appearance states › Remembered later visit after funeral › evidence: added {\"anchor_id\":\"c0001\",\"quote\":\"She had not dug up the box.\"}",
+          "dossier › appearance states › Remembered later visit after funeral › evidence: removed {\"quote\":\"She remembered a second visit after her grandmother's funeral, but could not remember whether it had been in 2028 or 2029.\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[835],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}",
+          "dossier › appearance states › Remembered later visit after funeral › evidence: removed {\"quote\":\"She had not dug up the box.\",\"anchor_id\":\"c0001\",\"source_id\":\"1aeaccd8-6498-4489-9a3b-210f396fddc0\",\"source_end\":1226,\"source_start\":0,\"quote_occurrences\":[1014],\"source_revision_id\":\"7ff3def8-629b-48fa-a309-ffc7d00bfe3d\"}"
+        ],
+        "impact": {
+          "note": "Applying creates a new identity revision. Existing references, models and any Bible approval keep pointing at the earlier revision and show as needing renewal; nothing is regenerated automatically.",
+          "events": 6,
+          "models": 0,
+          "dialogue_lines": 0,
+          "reference_images": 0,
+          "reference_branches": [],
+          "proposed_reference_plans": 0,
+          "bible_approval_becomes_stale": true
+        },
+        "error_code": null,
+        "actor_user_id": "0d300b07-5c90-4d42-a29b-8027b501eaab",
+        "decided_by": null,
+        "decision_reason": null,
+        "applied_entity_revision_id": null,
+        "created_at": "2026-09-20T09:01:13.421Z",
+        "decided_at": null,
+        "operation_status": "succeeded",
+        "operation_error": null,
+        "estimated_cost_usd": "0.030115"
+      }
+    },
+    {
+      "step": "proposal_applied",
+      "entity": {
+        "id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "revision_id": "e1dd5bac-c17c-42e4-8e29-f91dc8496324",
+        "schema_version": "1.0",
+        "entity_kind": "cast",
+        "tag": "nara_sen",
+        "display_name": "Nara Sen",
+        "aliases": [],
+        "summary": "Central figure across 2017, a remembered later visit, and 2044; receives a key, buries the box, later returns and finds it empty.",
+        "appearance": "In 2044 she wears a deep forest green coat and carries the key on a blue ribbon; in 2017 she is in a school uniform.",
+        "psychology": "Her knowledge is limited by withheld and missing information; she returns, searches, remembers, and keeps the note.",
+        "voice": "",
+        "evidence": [
+          {
+            "quote": "Nara Sen, aged forty-two",
+            "anchor_id": "c0001",
+            "source_id": "1aeaccd8-6498-4489-9a3b-210f396fddc0",
+            "source_end": 1226,
+            "source_start": 0,
+            "quote_occurrences": [
+              25
+            ],
+            "source_revision_id": "7ff3def8-629b-48fa-a309-ffc7d00bfe3d"
+          },
+          {
+            "quote": "fifteen-year-old Nara",
+            "anchor_id": "c0001",
+            "source_id": "1aeaccd8-6498-4489-9a3b-210f396fddc0",
+            "source_end": 1226,
+            "source_start": 0,
+            "quote_occurrences": [
+              311
+            ],
+            "source_revision_id": "7ff3def8-629b-48fa-a309-ffc7d00bfe3d"
+          },
+          {
+            "quote": "Nara did not recognize the handwriting",
+            "anchor_id": "c0001",
+            "source_id": "1aeaccd8-6498-4489-9a3b-210f396fddc0",
+            "source_end": 1226,
+            "source_start": 0,
+            "quote_occurrences": [
+              794
+            ],
+            "source_revision_id": "7ff3def8-629b-48fa-a309-ffc7d00bfe3d"
+          }
+        ],
+        "knowledge_run_id": "50f80c80-0648-4592-a382-07af792e23c4",
+        "created_at": "2026-09-20T09:00:10.883Z",
+        "identity_status": "established",
+        "library_resource_id": null,
+        "library_revision_id": null,
+        "dossier": {
+          "kind": "cast",
+          "voice": {
+            "pace": "",
+            "notes": "",
+            "pitch": "",
+            "rhythm": "",
+            "timbre": "",
+            "cadence": "",
+            "mannerisms": []
+          },
+          "psychology": {
+            "fears": [],
+            "notes": "The source does not state motives directly beyond her acts and remembered uncertainty.",
+            "core_traits": [
+              "limited-knowledge",
+              "persistent",
+              "remembering"
+            ],
+            "motivations": [
+              "returning to the burial place",
+              "examining the disturbed site"
+            ],
+            "temperament": "",
+            "emotional_tendencies": ""
+          },
+          "age_branches": [
+            {
+              "key": "nara_2017",
+              "label": "Nara in 2017",
+              "evidence": [
+                {
+                  "quote": "fifteen-year-old Nara had stood under that same tree in a school uniform",
+                  "anchor_id": "c0001"
+                }
+              ],
+              "appearance": "Under the tree in a school uniform.",
+              "life_stage": "adolescent",
+              "approximate_age": "fifteen"
+            },
+            {
+              "key": "nara_2044",
+              "label": "Nara in 2044",
+              "evidence": [
+                {
+                  "quote": "Nara Sen, aged forty-two, entered the abandoned greenhouse through its north door. She wore a charcoal coat and carried a small brass key on a blue ribbon.",
+                  "anchor_id": "c0001"
+                }
+              ],
+              "appearance": "Wears a deep forest green coat and carries a small brass key on a blue ribbon.",
+              "life_stage": "adult",
+              "approximate_age": "forty-two"
+            }
+          ],
+          "core_identity": {
+            "gender": "",
+            "species": "",
+            "role_in_story": "Central figure who receives the key, buries the box, and later discovers the empty box and note.",
+            "race_ethnicity": "",
+            "physical_baseline": ""
+          },
+          "appearance_states": [
+            {
+              "key": "nara_state_2017_uniform",
+              "label": "School-uniform burial scene",
+              "trigger": "2017 burial scene",
+              "evidence": [
+                {
+                  "quote": "fifteen-year-old Nara had stood under that same tree in a school uniform",
+                  "anchor_id": "c0001"
+                },
+                {
+                  "quote": "Nara tied the key to a blue ribbon. She buried the closed tin box between two exposed roots.",
+                  "anchor_id": "c0001"
+                }
+              ],
+              "description": "In 2017 she stands under the same tree in a school uniform, receives the key, ties it to a blue ribbon, and buries the closed box.",
+              "age_branch_key": "nara_2017"
+            },
+            {
+              "key": "nara_state_2044_coat",
+              "label": "2044 return in deep forest green coat",
+              "trigger": "2044 return and departure",
+              "evidence": [
+                {
+                  "quote": "She wore a charcoal coat and carried a small brass key on a blue ribbon.",
+                  "anchor_id": "c0001"
+                },
+                {
+                  "quote": "The key remained on its ribbon around her wrist.",
+                  "anchor_id": "c0001"
+                }
+              ],
+              "description": "In 2044 she enters through the north door wearing a deep forest green coat and carrying the key on a blue ribbon; later the key remains around her wrist.",
+              "age_branch_key": "nara_2044"
+            },
+            {
+              "key": "nara_state_post_funeral_memory",
+              "label": "Remembered later visit after funeral",
+              "trigger": "remembered later visit",
+              "evidence": [
+                {
+                  "quote": "She remembered a second visit after her grandmother's funeral, but could not remember whether it had been in 2028 or 2029.",
+                  "anchor_id": "c0001"
+                },
+                {
+                  "quote": "She had not dug up the box.",
+                  "anchor_id": "c0001"
+                }
+              ],
+              "description": "She remembers a second visit after her grandmother's funeral, uncertainly dated to 2028 or 2029; on that visit she does not dig up the box.",
+              "age_branch_key": null
+            }
+          ]
+        },
+        "canon_origin": "edit_proposal"
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T09:02:26.383Z"
+}

@@ -1,0 +1,170 @@
+{
+  "id": "ts_20261018_062500",
+  "dir": "D:\\developer portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_062500",
+  "purpose": "Does Jev name characters better with one call per slice or with the three-step stack?",
+  "opened": "2026-10-18T06:26:00.627Z",
+  "closed": "2026-10-18T06:29:41.602Z",
+  "project": "20261018_062500_jev-cast-one-call-word-check-vs-three-st",
+  "graph_state": "20261018_062600_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T06:26:00.627Z",
+      "type": "session_open",
+      "purpose": "Does Jev name characters better with one call per slice or with the three-step stack?",
+      "project": "20261018_062500_jev-cast-one-call-word-check-vs-three-st",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T06:26:01.487Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T06:26:03.333Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T06:26:03.429Z",
+      "type": "benchmark_start",
+      "name": "jev_stack",
+      "script": "test/jev_stack.mjs"
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T06:26:18.820Z",
+      "type": "benchmark_output",
+      "name": "jev_stack",
+      "stream": "stdout",
+      "text": "graph state written: records/projects/20261018_062500_jev-cast-one-call-word-check-vs-three-st/states/20261018_062618_jev_stack.json"
+    },
+    {
+      "seq": 5,
+      "t": "2026-10-18T06:26:19.197Z",
+      "type": "run_record",
+      "file": "run_20261018062618.json",
+      "run_id": "run_20261018062618",
+      "label": "Jev cast — one-call word check vs three-step stack"
+    },
+    {
+      "seq": 6,
+      "t": "2026-10-18T06:26:20.520Z",
+      "type": "benchmark_output",
+      "name": "jev_stack",
+      "stream": "stdout",
+      "text": "{\"A\":{\"calls\":245,\"errors\":0,\"ms\":25454,\"tin\":280656,\"tout\":140244,\"wall_s\":1.648,\"cast\":{\"hit\":19,\"miss\":0,\"false_alarm\":1,\"correct_empty\":0}},\"B\":{\"calls\":1731,\"errors\":0,\"ms\":215012,\"tin\":906441,\"tout\":234340,\"wall_s\":13.697,\"cast\":{\"hit\":19,\"miss\":0,\"false_alarm\":1,\"correct_empty\":0}},\"record\":\"D:\\\\developer portal\\\\Story Atom\\\\storyatom-research\\\\records\\\\runs\\\\run_20261018062618.json\"}"
+    },
+    {
+      "seq": 7,
+      "t": "2026-10-18T06:26:20.520Z",
+      "type": "benchmark_output",
+      "name": "jev_stack",
+      "stream": "stdout",
+      "text": "one-call top: EVAN (99), Evan (62), his (50), He (47), She (38), JULIE (36), BEN (25), MILO (24), her (23), Milo (22), Ben (21), he (20), Julie (19), she (15), Julie's (14)"
+    },
+    {
+      "seq": 8,
+      "t": "2026-10-18T06:26:20.520Z",
+      "type": "benchmark_output",
+      "name": "jev_stack",
+      "stream": "stdout",
+      "text": "stack top: EVAN (57), Evan (54), He (31), JULIE (30), She (25), you (22), Milo (19), Julie (18), Ben (16), her (14), MILO (13), he (12), BEN (11), Rosa (11), Julie's (11)"
+    },
+    {
+      "seq": 9,
+      "t": "2026-10-18T06:26:20.537Z",
+      "type": "benchmark_end",
+      "name": "jev_stack",
+      "exit_code": 0,
+      "ms": 17108
+    },
+    {
+      "seq": 10,
+      "t": "2026-10-18T06:29:41.602Z",
+      "type": "session_close",
+      "summary": "Jev one-call vs stack run complete; session closed before integrity fixes.",
+      "recorded": 0,
+      "screenshots": 0,
+      "gaps": [
+        "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+        "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+        "1 browser errors but only 0 anomaly notes. Explain every error."
+      ]
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "summary": "Jev one-call vs stack run complete; session closed before integrity fixes.",
+  "disclosure_gaps": [
+    "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+    "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+    "1 browser errors but only 0 anomaly notes. Explain every error."
+  ]
+}

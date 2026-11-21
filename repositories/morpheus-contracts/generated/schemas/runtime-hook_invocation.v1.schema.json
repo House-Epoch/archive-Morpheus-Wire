@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-hook_invocation.v1.schema.json",
+  "title": "runtime.hook_invocation/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.hook_invocation/1"
+    },
+    "invocationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "eventId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "definitionRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "pre",
+        "post",
+        "on_error"
+      ]
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "deliveryAttempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "inputDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "contract",
+    "invocationId",
+    "eventId",
+    "definitionRef",
+    "phase",
+    "projectId",
+    "runId",
+    "deliveryAttempt"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "test_run_id": "run_mcp_autonomous_1792286338200",
+  "timestamp": "2026-10-18T01:18:58.200Z",
+  "status": "PASSED",
+  "stage": "STAGE 3 MCP AGENT",
+  "total_duration_ms": 376,
+  "mcp_operations": {
+    "contract_latency_ms": 0,
+    "pack_latency_ms": 0,
+    "commit_latency_ms": 0,
+    "advance_latency_ms": 1,
+    "total_mcp_tool_duration_ms": 1
+  },
+  "harness_metrics": {
+    "active_context_tokens": 907,
+    "epistemic_mode": "unknowing",
+    "temporal_points_count": 2,
+    "l3_events_consolidated": 1
+  }
+}

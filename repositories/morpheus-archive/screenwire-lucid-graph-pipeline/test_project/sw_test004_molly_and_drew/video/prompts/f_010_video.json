@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: mirrored wall reflecting pirouettes, sunlit windows. Camera: tracking_left. Molly transitions from barre to center floor, pirouettes with arms sweeping wide — a half-beat behind but filled with heart, every gesture reaching. Molly pirouettes_across_floor_arms_sweep_wide_half_beat_behind_but_full_of_heart, expression showing focused_to_bright_joy (0.75) Building tension.",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly transitions from barre to center floor, pirouettes with arms sweeping wide — a half-beat behind but filled with heart, every gesture reaching",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_left"
+}

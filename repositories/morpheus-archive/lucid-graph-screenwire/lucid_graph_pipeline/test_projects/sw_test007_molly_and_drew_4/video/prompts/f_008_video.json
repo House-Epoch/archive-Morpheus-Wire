@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. oil_steam drifting in the air Background: Fryer baskets and stainless line. Camera: push_into_detail. Supervisor scans a fresh ticket while dumping golden fries into a paper-lined bowl, steam curling up around his face. Shift Supervisor (30s, Caucasian, male, average build, dark short hair, medium skin, wearing Diner uniform with apron, work clothes throughout Scene 1.) positioned at frame center reading_ticket, expression showing focused (0.5), looking at prop_ticket Blocking: Shift Supervisor start: frame center, standing, looking at prop_ticket. AUDIO: Speaking: \"Fries coming in hot. Give me five more cheesed-up smashers. Let's roll.\". Voice delivery: reading a ticket, Approving, matter-of-fact, measured tempo, normal projection. Ambient audio: Fryer hiss, paper crinkle",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_008_gen.png",
+  "dialogue_line": "Fries coming in hot. Give me five more cheesed-up smashers. Let's roll.",
+  "voice_delivery": "reading a ticket, Approving, matter-of-fact, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Supervisor scans a fresh ticket while dumping golden fries into a paper-lined bowl, steam curling up around his face",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

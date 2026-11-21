@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_103",
+  "scene_id": "scene_03",
+  "sequence_index": 103,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dead_silence Camera: static. Drew sits motionless on bench, hands on knees, utterly still in the grey morning light. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center sits_motionless_hands_on_knees, expression showing devastated_stillness (0.8), sitting, looking at floor Blocking: Drew start: frame center, facing three_quarter, sitting, looking at floor. Drew end: frame center, facing toward_camera, sitting, looking at internal. Release, exhale. AUDIO: dead_silence",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_103_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew sits motionless on bench, hands on knees, utterly still in the grey morning light",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

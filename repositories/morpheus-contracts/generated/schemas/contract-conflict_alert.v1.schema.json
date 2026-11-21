@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/contract-conflict_alert.v1.schema.json",
+  "title": "contract.conflict_alert/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "contract.conflict_alert/1"
+    },
+    "alertId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "checker",
+        "engine",
+        "model"
+      ]
+    },
+    "blocking": {
+      "type": "boolean",
+      "const": false
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "whereToFix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "primaryCardId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primaryCardType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primaryFacet": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conflictingCardId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conflictingCardType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conflictingFacet": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "primaryCardId",
+        "primaryCardType",
+        "primaryFacet"
+      ]
+    },
+    "howToFix": {
+      "type": "string",
+      "minLength": 1
+    },
+    "suggestedPatches": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "patch",
+              "replace",
+              "remove",
+              "add"
+            ]
+          },
+          "cardId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "facet": {
+            "type": "string",
+            "minLength": 1
+          },
+          "suggestedValueHint": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "operation",
+          "cardId",
+          "facet"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "alertId",
+    "projectId",
+    "origin",
+    "blocking",
+    "code",
+    "message",
+    "whereToFix",
+    "howToFix",
+    "suggestedPatches"
+  ]
+}

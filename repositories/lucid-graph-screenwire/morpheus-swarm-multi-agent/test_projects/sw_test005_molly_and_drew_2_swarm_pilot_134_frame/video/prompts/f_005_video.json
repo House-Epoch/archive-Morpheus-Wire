@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Kitchen line, fryer station behind. Camera: tracking_drew_spin. Drew spins with fist extended, the Shift Supervisor catches the fist bump without breaking stride, both grinning. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame left spins_extends_fist_for_bump, expression showing prideful_joy (0.8), looking at Shift Supervisor. Shift Supervisor (40s, male, weathered, experienced build, wearing Kitchen uniform, apron) positioned at frame right catches_fist_bump, expression showing approving_amusement (0.5), walking, looking at Drew Blocking: Drew start: frame left, facing profile_right, standing, looking at Shift Supervisor. Shift Supervisor start: frame right, facing profile_left, walking, looking at Drew. Shift Supervisor end: standing, looking at ticket_in_hand. Building tension. AUDIO: Speaking: \"Order up! Boom! I'm killing it, bro! I can see that. Nice pace, Drew. Keep it moving.\". Voice delivery: spinning triumphantly, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance. Ambient audio: Kitchen noise",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_005_gen.png",
+  "dialogue_line": "Order up! Boom! I'm killing it, bro! I can see that. Nice pace, Drew. Keep it moving.",
+  "voice_delivery": "spinning triumphantly, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew spins with fist extended, the Shift Supervisor catches the fist bump without breaking stride, both grinning",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking_drew_spin"
+}

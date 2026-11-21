@@ -1,0 +1,23 @@
+{
+  "project_id": "sw_c41644e6cc93dd23afc9",
+  "name": "v1.5 wizard verify local",
+  "status": "running",
+  "phase": "0",
+  "progress_pct": 0,
+  "creative_freedom": "balanced",
+  "scope": "short-film",
+  "frame_budget": 24,
+  "waves": [
+    "1",
+    "2",
+    "2.5",
+    "3",
+    "3.2",
+    "3.5",
+    "4"
+  ],
+  "created_at": "2026-08-10T14:16:56.959322+00:00",
+  "updated_at": "2026-08-10T14:16:57.684370+00:00",
+  "error": null,
+  "run": "019fec08-a61d-734d-895b-5c5da44cf86e"
+}

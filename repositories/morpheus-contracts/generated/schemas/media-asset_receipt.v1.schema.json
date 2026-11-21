@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-asset_receipt.v1.schema.json",
+  "title": "media.asset_receipt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.asset_receipt/1"
+    },
+    "assetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bucket": {
+      "type": "string",
+      "enum": [
+        "morpheus-sources",
+        "morpheus-assets",
+        "morpheus-deliveries",
+        "morpheus-shadow"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "mimeType": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "staged",
+        "linked",
+        "quarantined"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "assetId",
+    "projectId",
+    "bucket",
+    "sha256",
+    "byteLength",
+    "mimeType",
+    "status"
+  ]
+}

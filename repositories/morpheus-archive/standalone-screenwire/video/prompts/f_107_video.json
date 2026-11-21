@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_107",
+  "scene_id": "scene_03",
+  "sequence_index": 107,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, clear falling Camera: static. Drew strides out side door, straddles bike, snaps helmet buckle decisively, foot on pedal ready to launch. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame right straddles_bike_buckles_helmet, expression showing determined_resolve (0.8), looking at street. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame left continues_waxing, expression showing peaceful_pride (0.5), looking at prop_005_dodge_charger Blocking: Drew start: frame right, facing profile_left, standing, looking at street. Tyler start: frame left, facing away, standing, looking at prop_005_dodge_charger. Drew end: frame right, facing profile_left, standing, looking at Tyler. Tyler end: frame left, facing toward_camera, standing, looking at Drew. Building tension. AUDIO: clear",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_107_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew strides out side door, straddles bike, snaps helmet buckle decisively, foot on pedal ready to launch",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/spatial-capture_request.v1.schema.json",
+  "title": "spatial.capture_request/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "spatial.capture_request/1"
+    },
+    "captureId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bundleRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "passes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "clean_color",
+          "callout_color",
+          "depth",
+          "normal",
+          "object_id",
+          "camera_pose",
+          "tag_legend"
+        ]
+      }
+    },
+    "fpsNumerator": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fpsDenominator": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamps": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "captureId",
+    "bundleRevision",
+    "passes",
+    "fpsNumerator",
+    "fpsDenominator",
+    "timestamps"
+  ]
+}

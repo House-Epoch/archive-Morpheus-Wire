@@ -1,0 +1,85 @@
+{
+  "calls": 1715,
+  "errors": 0,
+  "wall_s": 15.323,
+  "p50_ms": 112,
+  "summary": {
+    "n_person": {
+      "answered": 245,
+      "positive_rate": 0.224,
+      "mean_p": 0.308,
+      "min": 0.001,
+      "max": 0.958,
+      "keyed_acc": 0.25,
+      "mean_p_true": 0.345,
+      "mean_p_false": 0.123,
+      "separation": 0.222
+    },
+    "n_character": {
+      "answered": 245,
+      "positive_rate": 0.11,
+      "mean_p": 0.198,
+      "min": 0,
+      "max": 0.889,
+      "keyed_acc": 0.05,
+      "mean_p_true": 0.158,
+      "mean_p_false": 0.121,
+      "separation": 0.037
+    },
+    "n_speaks": {
+      "answered": 245,
+      "positive_rate": 0.061,
+      "mean_p": 0.2,
+      "min": 0.001,
+      "max": 0.821,
+      "keyed_acc": 0.1,
+      "mean_p_true": 0.209,
+      "mean_p_false": 0.632,
+      "separation": -0.423
+    },
+    "n_named": {
+      "answered": 245,
+      "positive_rate": 0.114,
+      "mean_p": 0.203,
+      "min": 0,
+      "max": 0.905,
+      "keyed_acc": 0.1,
+      "mean_p_true": 0.162,
+      "mean_p_false": 0.081,
+      "separation": 0.081
+    },
+    "n_fields": {
+      "answered": 245,
+      "positive_rate": 0.086,
+      "mean_p": 0.211,
+      "min": 0.029,
+      "max": 0.834,
+      "keyed_acc": 0.05,
+      "mean_p_true": 0.175,
+      "mean_p_false": 0.187,
+      "separation": -0.012
+    },
+    "c_ab": {
+      "answered": 245,
+      "positive_rate": 0.429,
+      "mean_p": 0.493,
+      "min": 0.105,
+      "max": 0.949,
+      "keyed_acc": 0.4,
+      "mean_p_true": 0.477,
+      "mean_p_false": 0.678,
+      "separation": -0.201
+    },
+    "c_ab_short": {
+      "answered": 245,
+      "positive_rate": 0.645,
+      "mean_p": 0.585,
+      "min": 0.066,
+      "max": 0.937,
+      "keyed_acc": 0.4,
+      "mean_p_true": 0.519,
+      "mean_p_false": 0.731,
+      "separation": -0.212
+    }
+  }
+}

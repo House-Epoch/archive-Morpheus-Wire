@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_002",
+  "scene_id": "scene_01",
+  "sequence_index": 2,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: back-of-house corridor, stainless steel. Camera: continuous_tracking. Camera follows server in one continuous take from patio through screen door, past register, into kitchen corridor — she pins the order on the rail and it swings Building tension.",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Camera follows server in one continuous take from patio through screen door, past register, into kitchen corridor — she pins the order on the rail and it swings",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "continuous_tracking"
+}

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-retry_episode.v1.schema.json",
+  "title": "media.retry_episode/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.retry_episode/1"
+    },
+    "episodeId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "jobId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pinnedModelId": {
+      "type": "string",
+      "enum": [
+        "nano_banana_2_1",
+        "seedance_2_5",
+        "text2speech_v2"
+      ]
+    },
+    "initialAttemptCount": {
+      "type": "integer",
+      "const": 1
+    },
+    "retriesUsed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "maxRetries": {
+      "type": "integer",
+      "const": 2
+    },
+    "autoModelFallback": {
+      "type": "boolean",
+      "const": false
+    },
+    "terminalState": {
+      "type": "string",
+      "enum": [
+        "active",
+        "succeeded",
+        "gave_up"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "episodeId",
+    "jobId",
+    "pinnedModelId",
+    "initialAttemptCount",
+    "retriesUsed",
+    "maxRetries",
+    "autoModelFallback",
+    "terminalState"
+  ]
+}

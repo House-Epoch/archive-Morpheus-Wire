@@ -1,0 +1,47 @@
+{
+  "format": "storyatom.generation_packages.v1",
+  "families": ["frame"],
+  "package_count": 3,
+  "packages": [
+    {
+      "package_kind": "prop_base",
+      "package_id": "pkg_prop_motorcycle",
+      "prop_id": "prop_motorcycle",
+      "source_mode": "generated",
+      "description": "A period motorcycle.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "prop_variant",
+      "package_id": "pkg_prop_motorcycle_mode_motorcycle_in_motion",
+      "prop_id": "prop_motorcycle",
+      "variant_kind": "mode",
+      "variant_id": "mode_motorcycle_in_motion",
+      "parent_package_id": "pkg_prop_motorcycle",
+      "description": "The motorcycle in motion.",
+      "provider_ready": true
+    },
+    {
+      "package_kind": "frame",
+      "sequence": 1,
+      "frame_id": "frame_scene_0004_0001",
+      "container_id": "scene_0004",
+      "prompt": "Rider leans over the tank.",
+      "provider_ready": true,
+      "reference_bindings": {
+        "cast": [],
+        "presence": [],
+        "props": [
+          {
+            "prop_id": "prop_motorcycle",
+            "mode_id": "mode_motorcycle_in_motion"
+          }
+        ],
+        "places": [],
+        "place_views": [],
+        "carried": []
+      }
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,286 @@
+{
+  "suite": "T25",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "caseId": "t25-case-01-concept-to-scene",
+      "title": "Cold concept-to-scene discovery and first scene patch",
+      "scenarioKind": "concept_to_scene",
+      "projectId": "proj-t25-camelot",
+      "targetMedium": "film_cut",
+      "entrySkillQuery": { "role": "concierge" },
+      "startingSkillId": "storyhouse/intake-concept",
+      "nextSkillId": "storyhouse/scene-development",
+      "allowedOperations": [
+        "story.project.upsert",
+        "story.card.patch",
+        "connections.status.read",
+        "participation.set",
+        "story.scene.read",
+        "story.presentation.patch"
+      ],
+      "targetContract": "story.project/1",
+      "candidatePayload": {
+        "contract": "story.project/1",
+        "projectId": "proj-t25-camelot",
+        "ownerAuthId": "11111111-2222-4333-8444-555555555555",
+        "title": "Ever After Camelot",
+        "brief": {
+          "premise": "Arthur's hidden heir rediscovers Excalibur with a blind hermit's falcon.",
+          "mediums": ["film_cut", "comic_book"]
+        },
+        "revision": 1
+      },
+      "promptInputs": {
+        "styleSheetApproved": true,
+        "sceneLabel": "Rainy Stable Courtyard",
+        "dialogue": ["HERMIT: \"Listen to the silver falcon before you step.\""]
+      },
+      "shotProse": "Rain drums on the stable roof as the boy lowers the lantern toward the straw.",
+      "entityRefs": [
+        { "name": "Stable Boy", "entityKind": "character", "hasStateChange": false, "referenceType": "Character sheet" },
+        { "name": "Silver Falcon", "entityKind": "creature", "hasStateChange": false, "referenceType": "Character sheet" }
+      ],
+      "deepHandles": ["context.brief", "context.connections_masked"],
+      "availableContext": {
+        "context.brief": { "provenance": "authored", "data": { "look": "Live action, moody and mythic." } },
+        "context.connections_masked": {
+          "provenance": "authored",
+          "data": {
+            "contract": "studio.user_connection/1",
+            "connection_id": "conn-hf-01",
+            "owner_auth_id": "11111111-2222-4333-8444-555555555555",
+            "provider": "higgsfield_api_key",
+            "auth_mode": "api_key",
+            "connected": true,
+            "key_hint_last4": "9F2A",
+            "cli_command_ref": null,
+            "status": "connected",
+            "last_verified_at": "2026-11-17T11:30:00Z"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "t25-case-02-two-step-lexicon-and-dual-anchor",
+      "title": "Two-step Class Lexicon + 50-TP pool + Audio-First TTS time anchor",
+      "scenarioKind": "two_step_and_audio_anchor",
+      "projectId": "proj-t25-pier",
+      "targetMedium": "film_cut",
+      "entrySkillQuery": { "role": "orchestrator" },
+      "startingSkillId": "storyhouse/story-atom-two-step",
+      "nextSkillId": "storyhouse/dialogue-audio",
+      "allowedOperations": [
+        "story.comprehension.step1_lexicon",
+        "story.comprehension.step2_pool",
+        "story.time_point.patch",
+        "story.advisory.list",
+        "audio.tts.generate",
+        "audio.asr.verify"
+      ],
+      "targetContract": "story.time_point/1",
+      "candidatePayload": {
+        "contract": "story.time_point/1",
+        "tp_id": "tp_0002",
+        "ordinal": 2,
+        "token_count": 24,
+        "source_text": "\"Do not leave before the tide turns,\" Elena warns quietly.",
+        "duration_seconds": 4.4,
+        "duration_source": "measured_audio",
+        "timeAnchorMode": "audio_first_tts",
+        "audio_anchor_asset_id": "asset_tts_0002",
+        "timing_group_ref": "tg_pier_01",
+        "sequence_ref": "seq_01",
+        "sequence_boundary": "continues",
+        "location_entity_id": "ent_01JH8Z9X2M4K6P7Q8R9S0T1V2X",
+        "present_entity_ids": ["ent_01JH8Z9X2M4K6P7Q8R9S0T1V2W"],
+        "mentioned_entity_ids": [],
+        "action_summary": "Elena delivers a quiet warning at the pier.",
+        "dialogue": [
+          {
+            "utterance_ref": "utt_01",
+            "utterance_boundary": "complete",
+            "speaker_turn_ref": "turn_01",
+            "speaker_turn_boundary": "complete",
+            "speaker_entity_id": "ent_01JH8Z9X2M4K6P7Q8R9S0T1V2W",
+            "delivery_mode": "physically_spoken",
+            "text": "Do not leave before the tide turns",
+            "tp_spans": ["tp_0002"]
+          }
+        ]
+      },
+      "promptInputs": {
+        "styleSheetApproved": true,
+        "poolSize": 50,
+        "step1Effort": "medium",
+        "step2Effort": "low",
+        "timeAnchorMode": "audio_first_tts"
+      },
+      "shotProse": "Elena lifts her lantern as tidewater slaps the pilings.",
+      "entityRefs": [
+        { "name": "Elena", "entityKind": "character", "hasStateChange": false, "referenceType": "Character sheet" }
+      ],
+      "deepHandles": ["context.tp_pool_window", "context.class_lexicon"],
+      "availableContext": {
+        "context.tp_pool_window": { "provenance": "provisional", "data": { "corePoolSize": 50, "marginEachSide": 3 } },
+        "context.class_lexicon": { "provenance": "authored", "data": { "frozenPrefixDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }
+      }
+    },
+    {
+      "caseId": "t25-case-03-revision-and-conflict-repair",
+      "title": "Autonomous conflict detection and whereToFix/howToFix self-repair",
+      "scenarioKind": "missing_input_and_conflict_repair",
+      "projectId": "proj-t25-alley",
+      "targetMedium": "film_cut",
+      "entrySkillQuery": { "role": "worker" },
+      "startingSkillId": "storyhouse/continuity-revision",
+      "nextSkillId": "storyhouse/reference-creation",
+      "allowedOperations": [
+        "story.card.read",
+        "story.card.patch",
+        "story.dependencies.inspect",
+        "review.receipt.write",
+        "review.correction.emit"
+      ],
+      "targetContract": "story.card_patch/1",
+      "candidatePayload": {
+        "contract": "story.card_patch/1",
+        "projectId": "proj-t25-alley",
+        "targetKind": "card",
+        "targetId": "state_mara_alley",
+        "operation": "patch",
+        "expectedRevision": 3,
+        "facets": {
+          "wear": ["muddy_hem", "sleeve_tear"]
+        }
+      },
+      "seededConflictInput": {
+        "wardrobeCards": [
+          {
+            "cardId": "wardrobe_summer_dress",
+            "entityId": "mara",
+            "garment": "sleeveless navy linen dress"
+          }
+        ],
+        "stateCards": [
+          {
+            "cardId": "state_mara_alley",
+            "entityId": "mara",
+            "wardrobeCardId": "wardrobe_summer_dress",
+            "wear": ["muddy_hem", "sleeve_tear"]
+          }
+        ]
+      },
+      "promptInputs": {
+        "styleSheetApproved": true,
+        "sceneLabel": "Alley Confrontation"
+      },
+      "shotProse": "Mara pulls the wet hem clear of the puddle as rain streaks the flagstones.",
+      "entityRefs": [
+        { "name": "Mara", "entityKind": "character", "hasStateChange": true, "referenceType": "State reference" }
+      ],
+      "deepHandles": ["context.impact_graph", "context.progression_timeline"],
+      "availableContext": {
+        "context.impact_graph": { "provenance": "authored", "data": { "affectedShots": ["shot_alley_01"] } },
+        "context.progression_timeline": { "provenance": "authored", "data": { "occurrence": "act2_alley" } }
+      }
+    },
+    {
+      "caseId": "t25-case-04-comic-correction-and-flipbook",
+      "title": "Native 2:3 comic composition, Graphical Correction overlay, and Voiced Flipbook",
+      "scenarioKind": "comic_correction_and_flipbook",
+      "projectId": "proj-t25-comic",
+      "targetMedium": "comic_book",
+      "entrySkillQuery": { "medium": "comic_book" },
+      "startingSkillId": "storyhouse/comic-composition",
+      "nextSkillId": "storyhouse/dialogue-audio",
+      "allowedOperations": [
+        "story.presentation.patch",
+        "media.shot_packet.compile",
+        "media.comic_patch.apply",
+        "media.flipbook.compile"
+      ],
+      "targetContract": "media.comic_balloon_patch/1",
+      "candidatePayload": {
+        "contract": "media.comic_balloon_patch/1",
+        "patch_id": "patch-001",
+        "projectId": "proj-t25-comic",
+        "outputWorkspaceId": "ws-comic-01",
+        "page_shot_id": "page-001",
+        "patch_mode": "graphical_override",
+        "balloon_bbox": { "x": 120, "y": 84, "width": 320, "height": 110, "unit": "px" },
+        "infill_mode": "clean_infill",
+        "normalized_text": "DO NOT LEAVE BEFORE THE TIDE TURNS.",
+        "font_spec": {
+          "family": "Manrope",
+          "size_px": 18,
+          "weight": "bold",
+          "style": "normal",
+          "align": "center",
+          "color": "#111111",
+          "line_height": 1.25
+        },
+        "contrast_ok": true,
+        "balloon_type": "speech",
+        "reading_order": 1,
+        "speaker_entity_id": "ent_01JH8Z9X2M4K6P7Q8R9S0T1V2W"
+      },
+      "promptInputs": {
+        "styleSheetApproved": true,
+        "aspectRatio": "2:3",
+        "dialogue": ["ELENA: \"Do not leave before the tide turns.\""]
+      },
+      "shotProse": "Three vertical panels track Elena stepping onto the pier with her raised lantern.",
+      "entityRefs": [
+        { "name": "Elena", "entityKind": "character", "hasStateChange": false, "referenceType": "Character sheet" }
+      ],
+      "deepHandles": ["context.comic_page_ocr", "context.dialogue_lines"],
+      "availableContext": {
+        "context.comic_page_ocr": { "provenance": "provisional", "data": { "detectedMismatch": "garbled_balloon_1" } },
+        "context.dialogue_lines": { "provenance": "authored", "data": { "line1": "Do not leave before the tide turns." } }
+      }
+    },
+    {
+      "caseId": "t25-case-05-interrupted-resume-and-profile-switch",
+      "title": "Interrupted resume on pinned skill version with bounded pagination and profile switch",
+      "scenarioKind": "interrupted_resume_and_profile_switch",
+      "projectId": "proj-t25-resume",
+      "targetMedium": "film_cut",
+      "entrySkillQuery": { "role": "concierge" },
+      "startingSkillId": "storyhouse/room-coordination",
+      "nextSkillId": "storyhouse/scene-development",
+      "pinnedVersion": "1.0.1",
+      "switchProfileTo": "delegate",
+      "allowedOperations": [
+        "room.packet.dispatch",
+        "session.checkpoint.save",
+        "session.handoff.commit",
+        "participation.set"
+      ],
+      "targetContract": "runtime.room_work_packet/1",
+      "candidatePayload": {
+        "contract": "runtime.room_work_packet/1",
+        "packetId": "pkt-resume-01",
+        "projectId": "proj-t25-resume",
+        "roomId": "room-t25-05",
+        "role": "worker",
+        "allowedOperations": ["story.scene.read", "story.card.patch"],
+        "secretFree": true
+      },
+      "promptInputs": {
+        "styleSheetApproved": true,
+        "resumedFromCheckpoint": 2
+      },
+      "shotProse": "Elena pauses beside the wooden gate while Kai checks the lock.",
+      "entityRefs": [
+        { "name": "Elena", "entityKind": "character", "hasStateChange": false, "referenceType": "Character sheet" }
+      ],
+      "deepHandles": ["context.room_events", "context.checkpoint_state", "context.active_workers"],
+      "availableContext": {
+        "context.room_events": { "provenance": "authored", "data": { "lastSeq": 14 } },
+        "context.checkpoint_state": { "provenance": "authored", "data": { "attempt": 2, "step": "scene-development" } },
+        "context.active_workers": { "provenance": "authored", "data": { "count": 1 } }
+      }
+    }
+  ]
+}

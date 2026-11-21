@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_045",
+  "scene_id": "scene_02",
+  "sequence_index": 45,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dust_motes_in_doorway_light Camera: handheld. Drew stands backlit in doorway, chest heaving, face radiant with news. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center stands_in_doorway_chest_heaving_radiant, expression showing breathless_elation (0.95), looking at cast_004_tyler Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_004_tyler. Building tension. AUDIO: Speaking: \"She said YES!!!\". Voice delivery: breathless, exploding with joy, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance. Ambient audio: dust_motes_in_doorway_light",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_045_gen.png",
+  "dialogue_line": "She said YES!!!",
+  "voice_delivery": "breathless, exploding with joy, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew stands backlit in doorway, chest heaving, face radiant with news",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "handheld"
+}

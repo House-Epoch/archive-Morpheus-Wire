@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_02",
+  "sequence_index": 46,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark windshield, streetlamp stripes. Camera: static. Serena grips the wheel asking why — Drew insists it was just a game — Serena says he doesn't get it, slams out of the car, leaving Drew alone in the dark. Drew sits_arms_crossed_chin_down_insists_it_was_a_game, expression showing defensive_confusion (0.7), sitting, eyes downward. Serena grips_wheel_asks_why_tells_drew_he_doesnt_get_it_slams_door_exits, expression showing exhausted_frustration_love (0.85), sitting, eyes at_drew Speaking: \"Drew... why?\" (gripping steering wheel, measured pain) Release, exhale. AUDIO: Speaking: \"Drew... why?\" (gripping steering wheel, measured pain)",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Drew... why?",
+  "action_summary": "Serena grips the wheel asking why — Drew insists it was just a game — Serena says he doesn't get it, slams out of the car, leaving Drew alone in the dark",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

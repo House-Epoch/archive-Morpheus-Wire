@@ -1,0 +1,59 @@
+{
+  "animation_grammar": [
+    "Hold bodies; hands do story; hold camera; cuts. Mara places key palm-down; says measured \"Keep this until morning.\"; hip-led exit left door, no look back. Ivo looks down, meets eyes, says concise \"I will be here.\"; right hand extends only after eye contact; lifts into RIGHT hand AFTER both lines; remains, gaze follows exit then forward. Key on counter through both lines; Mara then wood then Ivo right hand; no early pickup, hand swap, duplicate. Clerk keeps stacking; six dockworkers keep silent quay crossing even if cropped. Exact lines only; no extra speech/VO/swell."
+  ],
+  "camera_grammar": [
+    "Level; OS for lines; hold. Geo: Mara left, Ivo behind right, clerk behind Ivo, door left, window right, lamp above. Full/wide establish all. Medium OS Mara then Ivo lines. Close/detail key place, rest, lift. After full left-door exit, optional remaining view; END close/detail same key+plain blue tag in Ivo RIGHT hand. Close may crop clerk/crowd; they still work. Modest lenses. Eyelines across counter; after exit Ivo may glance left door then forward. No look-to-camera."
+  ],
+  "forbidden_treatments": [
+    "No titles/captions/watermarks/plate labels/203 STORAGE/panels/callouts/ID-plate underwear. Never xtr_clerk_harbour. Dockworkers not speakers or interior extras. No second key, lettered tag, left-hand take, pickup before Ivo's line, key left after take. No electric light, engines, neon, extra practicals, decorative light, flare, slow-mo. No new characters/locations/props/dialogue/events or look-to-camera. Do not collapse clerk, dockworkers, left-door exit, or final held-key close. End on key in Ivo right hand, not medium of Ivo alone. Mix warm brass with wood ground only on the key."
+  ],
+  "grade_intent": [
+    "Warm lamp vs cooler window dusk. Hard on counter, soft through glass. Human skin, brown wood, brass. No teal-orange, bleach, HDR. Accents local."
+  ],
+  "lighting_grammar": [
+    "One brass oil lamp only warm source, fixed above counter, directed on wood; else dim void. No fill, rim, decorative or electric light. Window cool dusk. Quay evening: no mast lights, cranes, powered vessels, engines; no invented skyline. Faces/hands readable; key narrow brass highlight. Clerk/dockworkers weaker cooler light."
+  ],
+  "medium": "Live-action cinematic naturalism. Photographic dusk interior; readable faces, hands, key. Not illustration.",
+  "output_color_space": "Rec.709",
+  "palette_roles": [
+    {
+      "color_intent": "Matte brown wood, cool dusk quay.",
+      "name": "wood dusk",
+      "role_id": "palette_ground",
+      "swatch_hex": "#6B4A32",
+      "usage": "Counter, walls, quay. Mix warm accent only on the key."
+    },
+    {
+      "color_intent": "Mara olive, Ivo ruddy, clerk pale under lamp.",
+      "name": "lamp skin",
+      "role_id": "palette_flesh",
+      "swatch_hex": "#C4A07A",
+      "usage": "Faces and hands."
+    },
+    {
+      "color_intent": "Brass; blue coat/tag; red scarf; cream apron.",
+      "name": "accents",
+      "role_id": "palette_accent",
+      "swatch_hex": "#C4A35A",
+      "usage": "Lamp/key; Mara coat; one unlettered tag; Ivo scarf both states; clerk apron."
+    },
+    {
+      "color_intent": "Warm specular on entrusted key.",
+      "name": "key highlight",
+      "role_id": "palette_signal",
+      "swatch_hex": "#E8C97A",
+      "usage": "Key on wood and lifted. Not flare."
+    },
+    {
+      "color_intent": "Brown-black remainder.",
+      "name": "void",
+      "role_id": "palette_void",
+      "swatch_hex": "#1C1814",
+      "usage": "Door recess, corners, beyond lamp."
+    }
+  ],
+  "shape_material_grammar": [
+    "ID plates: face/hair/skin/body only. Mara left in blue coat, trousers under coat, quay boots, bare-headed through place, speech, left-door exit. Ivo behind right in charcoal wool coat, red scarf, trousers, boots both states; right hand only takes/holds key; holding plate=hand/key, ignore navy. cast_clerk behind Ivo in cream apron over shirt, trousers, boots, stacking cups; never xtr_clerk_harbour. Six silent distant dockworkers, salt-dulled work clothes, quay beyond window. Wood counter L-R, left door, right window, cups, one brass oil lamp; exclude desk lamp, OPEN sign, register, shelves, electric pendant; don't move door/counter/people/window. One small brass key + one plain unlettered round blue tag: on wood under lamp, then Ivo right hand, tag hanging."
+  ]
+}

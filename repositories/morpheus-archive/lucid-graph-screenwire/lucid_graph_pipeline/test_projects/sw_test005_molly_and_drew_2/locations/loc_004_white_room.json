@@ -1,0 +1,25 @@
+{
+  "locationId": "loc_004_white_room",
+  "name": "The White Room — Wedding Dress Shop",
+  "description": "White everywhere. Wedding dresses hang from racks like sleeping ghosts — tulle, satin, lace — catching afternoon light from storefront windows. Air smells of gardenias and new fabric. Front desk with jewelry boxes. Large fitting mirror framed in white molding. Bell over the door.",
+  "atmosphere": "Bright, airy, sacred. A place where dreams are tried on and taken home. White light suffusing everything.",
+  "narrativePurpose": "The proposal site; the reunion site in Scene 3. Full-circle symbol — where they begin and where they choose to run.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "Bright, romantic, culminating in the proposal",
+    "scene_03": "Bittersweet — same space, now a place of secret reunion and escape plan"
+  },
+  "directions": {
+    "north": "Storefront windows, sunlight pouring in, glass door with bell",
+    "south": "Back of shop, more dress racks, storage",
+    "east": "Large fitting mirror framed in white molding, where brides pose",
+    "west": "Front counter with jewelry boxes, register",
+    "exterior": null
+  }
+}

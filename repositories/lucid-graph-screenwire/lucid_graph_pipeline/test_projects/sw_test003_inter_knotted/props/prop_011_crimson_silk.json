@@ -1,0 +1,14 @@
+{
+  "propId": "prop_011_crimson_silk",
+  "name": "Crimson Silk Bolt",
+  "description": "Deep crimson dupioni silk bolt on the wall rack. Challenging material, prone to fraying, demanding care. Rich deep color spreading like spilled sunset.",
+  "narrativeSignificance": "Lyra's choice — 'It feels like courage.' Becomes the dress.",
+  "scenesUsed": [
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_003_lyra",
+    "cast_002_petey"
+  ]
+}

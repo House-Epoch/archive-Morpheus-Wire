@@ -1,0 +1,24 @@
+{
+  "castId": "cast_002_lin",
+  "name": "Lin",
+  "physicalDescription": "A Chinese man in his mid 20s, lean and wiry from daily work with plants. Warm sun-touched skin, black hair tied back simply. Soil-stained gentle fingers — the same hands that bind wilting stems with precise care.",
+  "personality": "Gentle, devoted, unaware — absorbed in the quiet art of cultivation",
+  "role": "supporting",
+  "arcSummary": "Quietly content → awakened by Mei's letter → awed recognition at the door",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "love_interest",
+      "description": "Unaware of Mei until the letter; then overwhelmed by her declaration"
+    }
+  ],
+  "wardrobe": "Simple cotton tunic with rolled sleeves, a damp work apron over it. Practical, humble, honest clothes. No adornment.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Reads aloud softly, testing words against silence. Voice breaks at the edges. Gentle, unhurried."
+}

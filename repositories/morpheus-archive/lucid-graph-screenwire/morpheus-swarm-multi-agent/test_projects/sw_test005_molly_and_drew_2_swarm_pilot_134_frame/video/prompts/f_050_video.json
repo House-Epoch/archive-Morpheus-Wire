@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_02",
+  "sequence_index": 20,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Tent walls with huge dancing shadows. Camera: handheld_sway. Drew sings Elvis into a toy karaoke mic with dramatic hand gestures while Molly covers her mouth laughing, their shadows huge on the tent walls. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame left singing_elvis_into_toy_mic_gesturing, expression showing performative_joy (0.9), sitting, looking at Molly. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame right covering_mouth_laughing_eyes_streaming, expression showing helpless_laughter (0.9), sitting, looking at Drew Blocking: Drew start: frame left, facing toward_molly, sitting, looking at Molly. Molly start: frame right, facing toward_drew, sitting, looking at Drew. Drew end: frame left, facing toward_door, sitting, looking at cast_003_greg. Molly end: frame center, facing toward_door, sitting, looking at cast_003_greg. The moment everything changes. AUDIO: Drew singing Elvis, muffled giggles",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_050_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew sings Elvis into a toy karaoke mic with dramatic hand gestures while Molly covers her mouth laughing, their shadows huge on the tent walls",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld_sway"
+}

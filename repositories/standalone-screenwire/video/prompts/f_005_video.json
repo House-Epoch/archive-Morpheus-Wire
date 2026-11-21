@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, smoke_steam drifting in the air Camera: static. Drew shouts order callout over kitchen chaos, chest puffed with pride, voice booming. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing sweatband, grease-streaked apron) positioned at frame center shouts_order_callout, expression showing triumphant_joy (0.8), looking at pickup_window Blocking: Drew start: frame center, facing toward_camera, standing, looking at pickup_window. Drew end: frame center, facing away, standing, looking at grill. Building tension. AUDIO: Speaking: \"Seven smash burgers! Coming in hot!\". Voice delivery: explosive, triumphant, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, loud projection, medium distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_005_gen.png",
+  "dialogue_line": "Seven smash burgers! Coming in hot!",
+  "voice_delivery": "explosive, triumphant, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, loud projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew shouts order callout over kitchen chaos, chest puffed with pride, voice booming",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

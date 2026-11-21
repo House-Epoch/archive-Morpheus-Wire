@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-time_graph_batch.v1.schema.json#worker_input",
+  "title": "story.time_graph_batch/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.time_graph_batch/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "frozenLexiconRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "combinedPrefixDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "coreTpRange": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        }
+      ],
+      "items": false
+    },
+    "marginTpRange": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^tp_[0-9]{4,}$"
+        }
+      ],
+      "items": false
+    },
+    "timePoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tp_id": {
+            "type": "string",
+            "pattern": "^tp_[0-9]{4,}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "token_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "source_text": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "duration_source": {
+            "type": "string",
+            "enum": [
+              "model_estimate",
+              "user_edit",
+              "workspace_override",
+              "measured_audio",
+              "media_observed"
+            ]
+          },
+          "timeAnchorMode": {
+            "type": "string",
+            "enum": [
+              "opus_context",
+              "audio_first_tts",
+              "supplied_audio"
+            ]
+          },
+          "audio_anchor_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "duration_range": {
+            "type": "array",
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            ],
+            "items": false
+          },
+          "duration_assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timing_group_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sequence_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sequence_boundary": {
+            "type": "string",
+            "enum": [
+              "starts",
+              "continues",
+              "ends",
+              "complete",
+              "unknown"
+            ]
+          },
+          "location_entity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "present_entity_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          "mentioned_entity_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+            }
+          },
+          "action_summary": {
+            "type": "string"
+          },
+          "relationships": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "subject_entity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "predicate": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "object_entity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "temporal_scope": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uncertainty": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "evidence_tps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^tp_[0-9]{4,}$"
+                  }
+                }
+              },
+              "required": [
+                "subject_entity_id",
+                "predicate",
+                "object_entity_id",
+                "temporal_scope",
+                "uncertainty",
+                "evidence_tps"
+              ]
+            }
+          },
+          "dialogue": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "utterance_ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "utterance_boundary": {
+                  "type": "string",
+                  "enum": [
+                    "starts",
+                    "continues",
+                    "ends",
+                    "complete",
+                    "unknown"
+                  ]
+                },
+                "speaker_turn_ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "speaker_turn_boundary": {
+                  "type": "string",
+                  "enum": [
+                    "starts",
+                    "continues",
+                    "ends",
+                    "complete",
+                    "unknown"
+                  ]
+                },
+                "speaker_entity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "delivery_mode": {
+                  "type": "string",
+                  "enum": [
+                    "narration",
+                    "voiceover",
+                    "thought",
+                    "quoted_speech",
+                    "physically_spoken"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "tp_spans": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^tp_[0-9]{4,}$"
+                  }
+                }
+              },
+              "required": [
+                "utterance_ref",
+                "utterance_boundary",
+                "speaker_turn_ref",
+                "speaker_turn_boundary",
+                "speaker_entity_id",
+                "delivery_mode",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tp_id",
+          "ordinal",
+          "duration_seconds",
+          "duration_source",
+          "timeAnchorMode",
+          "sequence_ref",
+          "sequence_boundary",
+          "present_entity_ids",
+          "mentioned_entity_ids",
+          "action_summary",
+          "dialogue"
+        ],
+        "if": {
+          "properties": {
+            "timeAnchorMode": {
+              "enum": [
+                "audio_first_tts",
+                "supplied_audio"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "audio_anchor_asset_id"
+          ],
+          "properties": {
+            "audio_anchor_asset_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "modelIssues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tpIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^tp_[0-9]{4,}$"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "tpIds"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "sourceId",
+    "frozenLexiconRevision",
+    "combinedPrefixDigest",
+    "coreTpRange",
+    "marginTpRange",
+    "timePoints"
+  ]
+}

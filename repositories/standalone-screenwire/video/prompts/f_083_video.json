@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_083",
+  "scene_id": "scene_02",
+  "sequence_index": 83,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Julie argues Molly's maturity and their commitment — Greg insists age doesn't matter, Julie challenges whether feelings matter. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame right argues_mollys_maturity_voice_rising, expression showing fierce_advocacy (0.85), looking at Greg. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame left argues_back_jaw_tight, expression showing rigid_defensive (0.8), looking at Julie Blocking: Julie start: frame right, facing toward_greg, standing, looking at Greg. Greg start: frame left, facing toward_julie, standing, looking at Julie. Greg end: frame center, facing toward_julie, standing, looking at Julie. Building tension. AUDIO: Speaking: \"Oh, trust me, I know, Greg. I'm the one that's with her every day. And she's not a child anymore. She's twenty-seven years old, and she understands a lot more than you think. It doesn't matter how old she is. Do her feelings matter to you? Huh? When she was born, we made a commitment to each other that we would give her every opportunity any other child gets. Isn't there some way we can support her — I DO support her! That's why I have to protect her! She's talking about MARRIAGE, Julie! He gave her a TOY RING.\". Voice delivery: stepping closer, steady conviction, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_083_gen.png",
+  "dialogue_line": "Oh, trust me, I know, Greg. I'm the one that's with her every day. And she's not a child anymore. She's twenty-seven years old, and she understands a lot more than you think. It doesn't matter how old she is. Do her feelings matter to you? Huh? When she was born, we made a commitment to each other that we would give her every opportunity any other child gets. Isn't there some way we can support her — I DO support her! That's why I have to protect her! She's talking about MARRIAGE, Julie! He gave her a TOY RING.",
+  "voice_delivery": "stepping closer, steady conviction, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, normal projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Julie argues Molly's maturity and their commitment — Greg insists age doesn't matter, Julie challenges whether feelings matter",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

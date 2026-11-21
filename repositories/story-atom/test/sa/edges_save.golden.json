@@ -1,0 +1,1424 @@
+{
+  "memory": {
+    "sa_nodes": [
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 1"
+        },
+        "id": "character_person_1",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 1",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 10"
+        },
+        "id": "character_person_10",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 10",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0010"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 11"
+        },
+        "id": "character_person_11",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 11",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0011"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 12"
+        },
+        "id": "character_person_12",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 12",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0012"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 2"
+        },
+        "id": "character_person_2",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 2",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0002"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 3"
+        },
+        "id": "character_person_3",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 3",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0003"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 4"
+        },
+        "id": "character_person_4",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 4",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0004"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 5"
+        },
+        "id": "character_person_5",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 5",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0005"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 6"
+        },
+        "id": "character_person_6",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 6",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0006"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 7"
+        },
+        "id": "character_person_7",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 7",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0007"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 8"
+        },
+        "id": "character_person_8",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 8",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0008"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 9"
+        },
+        "id": "character_person_9",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 9",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0009"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "notes": "born_from: [\"time_point_0001\"]"
+        },
+        "id": "action_beat_2",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 2",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0002"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_1",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 1",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_10",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 10",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0010"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_11",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 11",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0011"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_12",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 12",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0012"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_3",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 3",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0003"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_4",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 4",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0004"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_5",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 5",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0005"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_6",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 6",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0006"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_7",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 7",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0007"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_8",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 8",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0008"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_9",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 9",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0009"
+        ],
+        "version": 1
+      }
+    ],
+    "sa_edges": [
+      {
+        "child_id": "action_beat_1",
+        "parent_id": "character_nobody",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "pending"
+      },
+      {
+        "child_id": "action_beat_10",
+        "parent_id": "character_person_10",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_11",
+        "parent_id": "character_person_11",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_12",
+        "parent_id": "character_person_12",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_3",
+        "parent_id": "character_person_3",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_4",
+        "parent_id": "character_person_4",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_5",
+        "parent_id": "character_person_5",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_6",
+        "parent_id": "character_person_6",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_7",
+        "parent_id": "character_person_7",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_8",
+        "parent_id": "character_person_8",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_9",
+        "parent_id": "character_person_9",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      }
+    ],
+    "sa_flags": [
+      {
+        "id": "flag_000001",
+        "kind": "empty_optional_field",
+        "message": "character_person_1: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_1",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000002",
+        "kind": "empty_optional_field",
+        "message": "character_person_2: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_2",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000003",
+        "kind": "empty_optional_field",
+        "message": "character_person_3: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_3",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000004",
+        "kind": "empty_optional_field",
+        "message": "character_person_4: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_4",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000005",
+        "kind": "empty_optional_field",
+        "message": "character_person_5: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_5",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000006",
+        "kind": "empty_optional_field",
+        "message": "character_person_6: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_6",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000007",
+        "kind": "empty_optional_field",
+        "message": "character_person_7: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_7",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000008",
+        "kind": "empty_optional_field",
+        "message": "character_person_8: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_8",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000009",
+        "kind": "empty_optional_field",
+        "message": "character_person_9: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_9",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000010",
+        "kind": "empty_optional_field",
+        "message": "character_person_10: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_10",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000011",
+        "kind": "empty_optional_field",
+        "message": "character_person_11: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_11",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000012",
+        "kind": "empty_optional_field",
+        "message": "character_person_12: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_12",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000013",
+        "kind": "empty_optional_field",
+        "message": "action_beat_1: optional fields left empty: description, confidence",
+        "node": "action_beat_1",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000014",
+        "kind": "empty_optional_field",
+        "message": "action_beat_2: optional fields left empty: description, confidence",
+        "node": "action_beat_2",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000015",
+        "kind": "empty_optional_field",
+        "message": "action_beat_3: optional fields left empty: description, confidence",
+        "node": "action_beat_3",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000016",
+        "kind": "empty_optional_field",
+        "message": "action_beat_4: optional fields left empty: description, confidence",
+        "node": "action_beat_4",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000017",
+        "kind": "empty_optional_field",
+        "message": "action_beat_5: optional fields left empty: description, confidence",
+        "node": "action_beat_5",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000018",
+        "kind": "empty_optional_field",
+        "message": "action_beat_6: optional fields left empty: description, confidence",
+        "node": "action_beat_6",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000019",
+        "kind": "empty_optional_field",
+        "message": "action_beat_7: optional fields left empty: description, confidence",
+        "node": "action_beat_7",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000020",
+        "kind": "empty_optional_field",
+        "message": "action_beat_8: optional fields left empty: description, confidence",
+        "node": "action_beat_8",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000021",
+        "kind": "empty_optional_field",
+        "message": "action_beat_9: optional fields left empty: description, confidence",
+        "node": "action_beat_9",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000022",
+        "kind": "empty_optional_field",
+        "message": "action_beat_10: optional fields left empty: description, confidence",
+        "node": "action_beat_10",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000023",
+        "kind": "empty_optional_field",
+        "message": "action_beat_11: optional fields left empty: description, confidence",
+        "node": "action_beat_11",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000024",
+        "kind": "empty_optional_field",
+        "message": "action_beat_12: optional fields left empty: description, confidence",
+        "node": "action_beat_12",
+        "source": "system",
+        "status": "open"
+      }
+    ]
+  },
+  "commit": {
+    "sa_nodes": [
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 1"
+        },
+        "id": "character_person_1",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 1",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 10"
+        },
+        "id": "character_person_10",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 10",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0010"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 11"
+        },
+        "id": "character_person_11",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 11",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0011"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 12"
+        },
+        "id": "character_person_12",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 12",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0012"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 2"
+        },
+        "id": "character_person_2",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 2",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0002"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 3"
+        },
+        "id": "character_person_3",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 3",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0003"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 4"
+        },
+        "id": "character_person_4",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 4",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0004"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 5"
+        },
+        "id": "character_person_5",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 5",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0005"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 6"
+        },
+        "id": "character_person_6",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 6",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0006"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 7"
+        },
+        "id": "character_person_7",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 7",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0007"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 8"
+        },
+        "id": "character_person_8",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 8",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0008"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "appearance": "look 9"
+        },
+        "id": "character_person_9",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Person 9",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0009"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {
+          "notes": "born_from: [\"time_point_0001\"]"
+        },
+        "id": "action_beat_2",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 2",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0002"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_1",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 1",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_10",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 10",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0010"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_11",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 11",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0011"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_12",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 12",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0012"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_3",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 3",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0003"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_4",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 4",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0004"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_5",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 5",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0005"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_6",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 6",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0006"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_7",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 7",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0007"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_8",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 8",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0008"
+        ],
+        "version": 1
+      },
+      {
+        "confidence": null,
+        "description": null,
+        "fields": {},
+        "id": "action_beat_9",
+        "kind": "action",
+        "level": 6,
+        "media": [],
+        "name": "beat 9",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0009"
+        ],
+        "version": 1
+      }
+    ],
+    "sa_edges": [
+      {
+        "child_id": "action_beat_1",
+        "parent_id": "character_nobody",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "pending"
+      },
+      {
+        "child_id": "action_beat_10",
+        "parent_id": "character_person_10",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_11",
+        "parent_id": "character_person_11",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_12",
+        "parent_id": "character_person_12",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_3",
+        "parent_id": "character_person_3",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_4",
+        "parent_id": "character_person_4",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_5",
+        "parent_id": "character_person_5",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_6",
+        "parent_id": "character_person_6",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_7",
+        "parent_id": "character_person_7",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_8",
+        "parent_id": "character_person_8",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      },
+      {
+        "child_id": "action_beat_9",
+        "parent_id": "character_person_9",
+        "parent_kind": "characters",
+        "relation": "born_from",
+        "status": "resolved"
+      }
+    ],
+    "sa_flags": [
+      {
+        "id": "flag_000001",
+        "kind": "empty_optional_field",
+        "message": "character_person_1: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_1",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000002",
+        "kind": "empty_optional_field",
+        "message": "character_person_2: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_2",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000003",
+        "kind": "empty_optional_field",
+        "message": "character_person_3: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_3",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000004",
+        "kind": "empty_optional_field",
+        "message": "character_person_4: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_4",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000005",
+        "kind": "empty_optional_field",
+        "message": "character_person_5: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_5",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000006",
+        "kind": "empty_optional_field",
+        "message": "character_person_6: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_6",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000007",
+        "kind": "empty_optional_field",
+        "message": "character_person_7: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_7",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000008",
+        "kind": "empty_optional_field",
+        "message": "character_person_8: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_8",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000009",
+        "kind": "empty_optional_field",
+        "message": "character_person_9: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_9",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000010",
+        "kind": "empty_optional_field",
+        "message": "character_person_10: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_10",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000011",
+        "kind": "empty_optional_field",
+        "message": "character_person_11: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_11",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000012",
+        "kind": "empty_optional_field",
+        "message": "character_person_12: optional fields left empty: description, confidence, marks, identity_of",
+        "node": "character_person_12",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000013",
+        "kind": "empty_optional_field",
+        "message": "action_beat_1: optional fields left empty: description, confidence",
+        "node": "action_beat_1",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000014",
+        "kind": "empty_optional_field",
+        "message": "action_beat_2: optional fields left empty: description, confidence",
+        "node": "action_beat_2",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000015",
+        "kind": "empty_optional_field",
+        "message": "action_beat_3: optional fields left empty: description, confidence",
+        "node": "action_beat_3",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000016",
+        "kind": "empty_optional_field",
+        "message": "action_beat_4: optional fields left empty: description, confidence",
+        "node": "action_beat_4",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000017",
+        "kind": "empty_optional_field",
+        "message": "action_beat_5: optional fields left empty: description, confidence",
+        "node": "action_beat_5",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000018",
+        "kind": "empty_optional_field",
+        "message": "action_beat_6: optional fields left empty: description, confidence",
+        "node": "action_beat_6",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000019",
+        "kind": "empty_optional_field",
+        "message": "action_beat_7: optional fields left empty: description, confidence",
+        "node": "action_beat_7",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000020",
+        "kind": "empty_optional_field",
+        "message": "action_beat_8: optional fields left empty: description, confidence",
+        "node": "action_beat_8",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000021",
+        "kind": "empty_optional_field",
+        "message": "action_beat_9: optional fields left empty: description, confidence",
+        "node": "action_beat_9",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000022",
+        "kind": "empty_optional_field",
+        "message": "action_beat_10: optional fields left empty: description, confidence",
+        "node": "action_beat_10",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000023",
+        "kind": "empty_optional_field",
+        "message": "action_beat_11: optional fields left empty: description, confidence",
+        "node": "action_beat_11",
+        "source": "system",
+        "status": "open"
+      },
+      {
+        "id": "flag_000024",
+        "kind": "empty_optional_field",
+        "message": "action_beat_12: optional fields left empty: description, confidence",
+        "node": "action_beat_12",
+        "source": "system",
+        "status": "open"
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_02",
+  "sequence_index": 1,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting tv_flicker. none drifting in the air Background: Front door, hallway entrance, family photos on wall. Front door at back, hallway entrance, family photos on wall. TV playing quietly. Camera: static. Tyler and Katie sit on the couch watching TV, a calm domestic evening in Drew's living room. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing Scene 2: shirtless on couch with Katie. Scene 3 driveway: shirtless, waxing car. Scene 3 kitchen: grease-stained mechanic's uniform.) sitting_watching_tv, expression showing relaxed (0.3), sitting. Katie (early 20s, female, blonde hair, wearing Casual loungewear — on the couch with Tyler) sitting_watching_tv, expression showing relaxed (0.3), sitting Held breath. AUDIO: tv_flicker, TV audio low, house settling",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_031_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tyler and Katie sit on the couch watching TV, a calm domestic evening in Drew's living room",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

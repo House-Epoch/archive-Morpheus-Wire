@@ -1,0 +1,17 @@
+{
+  "castId": "cast_009_sales_lady",
+  "name": "Sales Lady",
+  "physicalDescription": "Polished woman in her 30s, professional appearance for bridal shop.",
+  "personality": "Professional, smooth",
+  "role": "background",
+  "arcSummary": "Functional â€” no arc",
+  "relationships": [],
+  "wardrobe": "Professional bridal shop attire: tasteful dress, heels",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_03"
+  ],
+  "dialogueLineCount": 1,
+  "voiceNotes": "Polished, professional warmth",
+  "stateVariants": {}
+}

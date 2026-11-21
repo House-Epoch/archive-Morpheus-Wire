@@ -1,0 +1,48 @@
+{
+  "case": "masked-courier",
+  "partial": false,
+  "source": "source.txt",
+  "tests": "Costume alter ego (same body). The persona is talked about while the performer is on screen out of costume; a radio voice is heard and never seen; a temporary state (rain-soaked) must not enter base identity.",
+  "cast": [
+    {"key": "mara", "name": "Mara Quill", "accept": ["Mara"], "base_not": ["mask", "oilskin", "silver", "soaked", "wet"]},
+    {"key": "oren", "name": "Oren Vale", "accept": ["Oren"]},
+    {"key": "dace", "name": "Inspector Dace", "accept": ["Dace"]},
+    {"key": "tess", "name": "Tess", "accept": ["Control", "Tess (V.O.)"]}
+  ],
+  "personas": [
+    {"key": "lamplighter", "name": "The Lamplighter", "accept": ["Lamplighter"], "performer": "mara", "physical": "same_body",
+     "revealed_quote": "fits the mask over the upper half of her face"}
+  ],
+  "not_cast": ["Greta Garbo", "Oren's wife"],
+  "places": [
+    {"key": "depot", "name": "Tram Depot", "accept": ["Depot"], "parent": null},
+    {"key": "workshop", "name": "Workshop", "accept": ["Tram Depot Workshop", "Depot Workshop"], "parent": "depot"},
+    {"key": "locker_room", "name": "Locker Room", "accept": ["Tram Depot Locker Room", "Depot Locker Room"], "parent": "depot"},
+    {"key": "canal_line", "name": "Canal Line", "accept": ["Canal"], "parent": null},
+    {"key": "footbridge", "name": "Footbridge", "accept": ["Canal Line Footbridge", "Canal Footbridge"], "parent": "canal_line"}
+  ],
+  "not_places": ["Lisbon", "the locks"],
+  "props": [
+    {"key": "switch_key", "name": "brass switch key", "accept": ["switch key", "brass key"]},
+    {"key": "wrench", "name": "wrench", "accept": []},
+    {"key": "tin_mug", "name": "tin mug", "accept": ["mug"]}
+  ],
+  "checkpoints": [
+    {"id": "c1", "quote": "lies under tram No. 9 with a wrench", "visible": ["mara"], "not_visible": ["lamplighter"],
+     "place": "workshop", "wardrobe": {"mara": ["grey coverall"]}, "holding": {"mara": ["wrench"]}},
+    {"id": "c2", "quote": "They say the Lamplighter was on the Canal Line again", "visible": ["oren", "mara"], "not_visible": ["lamplighter"],
+     "place": "workshop", "speaker": {"line": "They say the Lamplighter was on the Canal Line again", "who": "oren"}},
+    {"id": "c3", "quote": "Number 9 back in service tonight or not?", "visible": ["oren", "mara"], "not_visible": ["tess"],
+     "speaker": {"line": "Number 9 back in service tonight or not?", "who": "tess"}},
+    {"id": "c4", "quote": "She pockets a BRASS SWITCH KEY from the tool tray", "visible": ["mara", "oren"], "holding": {"mara": ["switch_key"]}},
+    {"id": "c5", "quote": "fits the mask over the upper half of her face", "visible": ["mara"], "not_visible": ["oren"], "place": "locker_room"},
+    {"id": "c6", "quote": "THE LAMPLIGHTER strides onto the footbridge", "visible": ["lamplighter"], "not_visible": ["mara", "oren"],
+     "place": "footbridge", "wardrobe": {"lamplighter": ["oilskin", "mask"]}, "state": {"lamplighter": ["soaked"]},
+     "holding": {"lamplighter": ["switch_key"]}},
+    {"id": "c7", "quote": "Somebody who used to work in Lisbon", "visible": ["lamplighter", "dace"], "place": "footbridge",
+     "speaker": {"line": "Somebody who used to work in Lisbon", "who": "lamplighter"}},
+    {"id": "c8", "quote": "Only the brass switch key is left in the lamp post", "visible": ["dace"], "not_visible": ["lamplighter", "mara"]},
+    {"id": "c9", "quote": "Mara, back in the grey coverall, hair still wet", "visible": ["mara", "oren"], "not_visible": ["lamplighter"],
+     "place": "workshop", "wardrobe": {"mara": ["grey coverall"]}, "wardrobe_not": {"mara": ["oilskin", "mask"]}, "state": {"mara": ["wet"]}}
+  ]
+}

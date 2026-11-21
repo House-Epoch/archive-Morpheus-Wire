@@ -1,0 +1,51 @@
+{
+  "name": "callmesh",
+  "version": "1.0.0",
+  "description": "Agent Callmesh router and hub: per-provider drivers for Claude, Codex, Antigravity (agy), Grok, Kimi and Muse CLIs, session lifecycle, background jobs, agent rooms, and an extension playbook for adding new agent CLIs.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "callmesh": "./dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"const f=require('fs');for(const p of ['process/windows-job-helper.ps1','process/execution-policy.schema.json','process/execution-context.schema.json','rooms/opstead-profiles.json','rooms/opstead-contract-catalog.json'])f.copyFileSync('src/'+p,'dist/'+p)\"",
+    "test": "npm run build && node dist/tests/run-suite.js",
+    "doctor": "node dist/cli/index.js doctor",
+    "maintain": "node dist/cli/index.js maintain",
+    "serve": "node dist/cli/index.js serve"
+  },
+  "keywords": [
+    "cli",
+    "router",
+    "agent",
+    "claude",
+    "codex",
+    "agy",
+    "grok",
+    "kimi",
+    "muse",
+    "adapter"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  }
+}

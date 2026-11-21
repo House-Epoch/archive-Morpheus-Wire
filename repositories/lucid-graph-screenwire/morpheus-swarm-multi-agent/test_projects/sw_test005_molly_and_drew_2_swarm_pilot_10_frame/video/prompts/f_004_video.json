@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_004",
+  "scene_id": "scene_01",
+  "sequence_index": 4,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred grill surface, kitchen haze. Camera: tracking_hands. Drew's hands slap cheese onto patties in rapid succession, then the loaded tray slides across steel to the service window with a clatter. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) slaps_cheese_slides_tray, expression showing focused_joy (0.7), looking at grill_surface Blocking: Drew start: standing, looking at grill_surface. Drew end: frame left, facing profile_right, standing, looking at cast_008_shift_supervisor. Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_004_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew's hands slap cheese onto patties in rapid succession, then the loaded tray slides across steel to the service window with a clatter",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "tracking_hands"
+}

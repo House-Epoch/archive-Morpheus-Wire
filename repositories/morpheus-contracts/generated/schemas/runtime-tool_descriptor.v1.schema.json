@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-tool_descriptor.v1.schema.json",
+  "title": "runtime.tool_descriptor/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.tool_descriptor/1"
+    },
+    "toolName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aliasOf": {
+      "type": "string",
+      "minLength": 1
+    },
+    "deprecated": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effectClass": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write_domain",
+        "external_effect"
+      ]
+    },
+    "inputSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "jobScopedOnly": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contract",
+    "toolName",
+    "version",
+    "effectClass",
+    "inputSchemaRef",
+    "outputSchemaRef"
+  ]
+}

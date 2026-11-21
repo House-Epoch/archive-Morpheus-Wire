@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_002",
+  "scene_id": "scene_01",
+  "sequence_index": 2,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_in_recycled_air drifting in the air Background: cavernous dark control room. Camera: static. Dr. Watanabe sits hunched at his workstation, fingers hovering trembling over the console, green oscilloscope lines reflected in his wire-frame glasses. Dr. Watanabe hunched_over_workstation_fingers_trembling, expression showing exhausted_determination (0.7), hunched, eyes at_oscilloscope Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Dr. Watanabe sits hunched at his workstation, fingers hovering trembling over the console, green oscilloscope lines reflected in his wire-frame glasses",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

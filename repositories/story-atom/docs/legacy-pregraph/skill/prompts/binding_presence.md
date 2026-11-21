@@ -1,0 +1,14 @@
+---
+permalink: luna-portal/repos/story-atom/docs/legacy-pregraph/skill/prompts/binding-presence
+title: binding_presence
+type: note
+---
+
+STORY ATOM - WHERE AND WHO. Each time point was cut by length, so its own words often leave out the room and the people around it. Now one time point is judged with the source around it, so every moment knows where it physically happens and who is physically there. You judge one moment only, the one marked "this".
+INPUT: "places" (every place in this story: id and name), "people" (every person in this story: id and name), "before" (the moments just before it, in order), "this" (the moment you judge: id and verbatim text) and "after" (the moments just after it).
+ANSWER ABOUT "this" ONLY:
+- "location": the id from "places" where this moment physically happens right now. A scene stays where it is until the story moves, so a moment whose words name no place is in the same place as the scene around it. Choose the most specific room or building on the list. A place only talked about, remembered, planned or written about is not where it happens: in Casablanca, Rick saying "we'll always have Paris" happens at the airfield, not in Paris. A table, floor, door, window or other thing inside a room is not a place when the room or building is on the list: choose the room. null only when the words are outside the story world (a title, a page label, credits, a note about making the work) or no place can be told at all.
+- "present": the ids from "people" of everyone physically in that place at this moment. Include someone the words do not name who is still in the scene: a listener, the person being spoken to, someone who came in a moment before and has not left. Leave out anyone only talked about, remembered, written to or heard from elsewhere, and anyone who has left or not yet arrived. A first-person narrator counts when the narrator is in the place. Empty when no person is there.
+- "done": what happens at this moment, in one short plain sentence that names who does it, even when the words only say "he", "she" or leave the person out. "Rick pours Ilsa a drink." For a moment of speech, say who speaks to whom and about what, without quoting. Say only what the words of "this" show, not what comes later. Empty when the words are outside the story world.
+HOW TO JUDGE: Read the moments around it first, then decide. People enter and leave by what the source says, so someone stays present until the source moves them. Decide from this source alone; never guess a person into a scene because they are important.
+In "location" and "present" use ids copied exactly from the lists.

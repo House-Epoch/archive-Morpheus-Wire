@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_038",
+  "scene_id": "scene_03",
+  "sequence_index": 38,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting sizzling_frying. grill_smoke_steam drifting in the air Background: lantern-lit market. Camera: static. Lyra's nose twitches, all four ears snapping forward locked on the scent — the takoyaki vendor flips golden fritters as steam rises in fragrant curls, bonito flakes dancing. Lyra nose_twitches_all_four_ears_snap_forward_body_tenses, expression showing focused_predatory_curiosity (0.8). Petey follows_lyras_gaze_to_takoyaki, expression showing amused_warmth (0.5) Speaking: \"What is that smell? It's savory, and sweet, and oceanic?\" (almost reverent) Building tension. AUDIO: Speaking: \"What is that smell? It's savory, and sweet, and oceanic?\" (almost reverent). sizzling_frying",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "What is that smell? It's savory, and sweet, and oceanic?",
+  "action_summary": "Lyra's nose twitches, all four ears snapping forward locked on the scent — the takoyaki vendor flips golden fritters as steam rises in fragrant curls, bonito flakes dancing",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

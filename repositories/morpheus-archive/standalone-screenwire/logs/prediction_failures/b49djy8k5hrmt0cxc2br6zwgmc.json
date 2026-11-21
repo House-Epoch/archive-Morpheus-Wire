@@ -1,0 +1,12 @@
+{
+  "prediction_id": "b49djy8k5hrmt0cxc2br6zwgmc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u6e05\u6668\uff0cSuburban driveway. Tyler's Dodge Charger under fitted cover. Trash can at curb. Side door to house. Morning light.\u3002Pre-dawn blue silence -> morning sunlight\u3002Tyler\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728shakes_head_smirks_returns_to_car\uff0c\u8868\u60c5amused_affection\uff0c\u76ee\u5149\u671d\u5411prop_005_dodge_charger\u3002music_continuing\u3002direct_morning_sun\u7684\u5f3a\u70c8\u7684warm_golden\u5149\u4ece\u5934\u9876\u7167\u5c04\u3002Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. \u7ec7\u7269\u8936\u76b1\u4e0e\u78e8\u635f\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:21:11.176074"
+}

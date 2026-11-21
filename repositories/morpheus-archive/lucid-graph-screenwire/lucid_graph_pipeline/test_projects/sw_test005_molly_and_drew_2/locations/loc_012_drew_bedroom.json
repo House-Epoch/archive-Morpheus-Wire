@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_012_drew_bedroom",
+  "name": "Drew's Bedroom",
+  "description": "A young man's bedroom. Bench press in the corner with modest weights. Posters on walls. Cheap blinds casting stripe shadows. Phone dent in the drywall. Duffel bag on the bed. Closet with the Hawaiian shirt.",
+  "atmosphere": "Morning light through blinds, the aftermath of a sleepless night, then determination.",
+  "narrativePurpose": "Drew's preparation montage — suiting up for the mission to rescue Molly",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "Morning frustration → electric determination"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

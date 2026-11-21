@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_114",
+  "scene_id": "scene_03",
+  "sequence_index": 114,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: tracking. Drew throws peace sign high, grins wide, and launches bike forward down driveway. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center peace_sign_launches_forward, expression showing triumphant_joy (0.95), sitting, looking at cast_004_tyler Blocking: Drew start: frame center, facing profile_right, sitting, looking at cast_004_tyler. The moment everything changes. AUDIO: Speaking: \"Peace out, baby bro!\". Voice delivery: grinning, launching forward, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_114_gen.png",
+  "dialogue_line": "Peace out, baby bro!",
+  "voice_delivery": "grinning, launching forward, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew throws peace sign high, grins wide, and launches bike forward down driveway",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking"
+}

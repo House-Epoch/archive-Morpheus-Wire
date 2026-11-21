@@ -1,0 +1,17 @@
+{
+  "castId": "cast_008_shift_supervisor",
+  "name": "Shift Supervisor",
+  "physicalDescription": "Weathered kitchen veteran with a creased grin",
+  "personality": "Experienced, approving, professional",
+  "role": "background",
+  "arcSummary": "",
+  "relationships": [],
+  "wardrobe": "Kitchen uniform, apron",
+  "firstAppearance": null,
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "",
+  "stateVariants": {}
+}

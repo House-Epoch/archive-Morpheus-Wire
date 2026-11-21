@@ -1,0 +1,30 @@
+{
+  "known_entity_ids": [
+    "cast_mara",
+    "cast_guard",
+    "prop_key"
+  ],
+  "known_chr_ids": [
+    "chr_0001",
+    "chr_0002",
+    "chr_0003"
+  ],
+  "known_frame_ids": [
+    "frame_0001",
+    "frame_0002"
+  ],
+  "known_artifact_ids": [
+    "asset_mara_identity",
+    "asset_guard_identity",
+    "asset_key_identity",
+    "asset_frame_0001",
+    "asset_frame_0002"
+  ],
+  "accepted_artifact_ids": [
+    "asset_mara_identity",
+    "asset_guard_identity",
+    "asset_key_identity",
+    "asset_frame_0001",
+    "asset_frame_0002"
+  ]
+}

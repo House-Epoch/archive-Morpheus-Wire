@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_02",
+  "sequence_index": 43,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_stretching Camera: slow_push. Lin reading_aloud_touching_orchid_petal, expression showing drawn_in_moved Building tension. AUDIO: Speaking: \"I have watched you love your flowers in every way, and I have come to know my love through you.\". AUDIO: lantern_flame_stretching",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

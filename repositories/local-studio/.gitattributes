@@ -1,0 +1,13 @@
+*.sh text eol=lf
+docs/morpheus_wire_v0.2.1.md -whitespace
+# Frozen package-smoke graphs were captured with CRLF output. Their raw source
+# hashes are part of the trace contract, so force the same bytes on every OS;
+# supplied-branch sentinels remain LF.
+tests/fixtures/storyatom_package_smoke/*/story_atom/*/graph/*.json text eol=crlf
+tests/fixtures/storyatom_package_smoke/orchid_reference_contract_20260818/smoke_assets/*.txt text eol=crlf
+tests/fixtures/storyatom_package_smoke/orchid_confident_short_film_20260818/smoke_assets/*.txt text eol=lf
+# The vendor pin is read by /bin/sh in the image build; keep it LF everywhere.
+vendors/STORY_ATOM_REF text eol=lf
+agent_prompts/agents/frame_director_agent/*.md text eol=lf
+agent_prompts/agents/video_director_agent/*.md text eol=lf
+docs/02-redesign/ms-handoff/** text eol=lf

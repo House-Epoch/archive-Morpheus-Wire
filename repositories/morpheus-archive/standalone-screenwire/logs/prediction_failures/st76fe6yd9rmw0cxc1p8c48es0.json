@@ -1,0 +1,12 @@
+{
+  "prediction_id": "st76fe6yd9rmw0cxc1p8c48es0",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. Late 20s Caucasian male, stocky athletic build. Brown short messy slightly sweaty hair. Light skin. Wearing a grease-streaked apron over a work shirt, jeans, fanny pack on hip, sneakers. Single character only. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:35:05.668760"
+}

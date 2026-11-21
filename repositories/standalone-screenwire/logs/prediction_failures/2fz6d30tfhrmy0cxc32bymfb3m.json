@@ -1,0 +1,12 @@
+{
+  "prediction_id": "2fz6d30tfhrmy0cxc32bymfb3m",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Molly's House \u00e2\u20ac\u201d Backyard: Moonlit backyard. Garden shed to the right with a ladder leaning against it. Coiled hose. Second-story window glowing warm above.. Blue-silver moonlight, quiet night, crickets. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.586963"
+}

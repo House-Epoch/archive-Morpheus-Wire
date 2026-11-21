@@ -1,0 +1,12 @@
+{
+  "propId": "prop_006_karaoke_mic",
+  "name": "Toy Karaoke Microphone",
+  "description": "Toy karaoke mic. Drew grips it like a real mic, performing Elvis.",
+  "narrativeSignificance": "The Elvis serenade instrument. Clatters to floor when Greg bursts in.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

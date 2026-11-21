@@ -1,0 +1,12 @@
+{
+  "prediction_id": "3ae2fv0tfhrmr0cxc31szry0pc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. early 20s Caucasian female slim build. blonde long loose, casual hair. light skin. Wearing Casual: comfortable top, jeans. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:09:16.999088"
+}

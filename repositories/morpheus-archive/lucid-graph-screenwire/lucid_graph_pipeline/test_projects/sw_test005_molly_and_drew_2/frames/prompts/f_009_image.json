@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_009",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。夜色深沉，A bustling diner kitchen running at full tilt. Flat-top grill dominates the center station. Fryer baskets rattle, ticket printer chatters. Amber light from the grill, steam rising in lazy curls. Grease-streaked surfaces, steel bowls, dangling tickets.。Controlled chaos — hot, loud, energetic. The amber glow of the grill cuts through kitchen steam.。Drew正在bobs_to_rhythm_steam_rising，表情pure_joy_in_flow。Shift Supervisor正在shakes_head_laughing，表情amused_impressed。空气中steam_haze在光线中漂浮。kitchen_bustle_celebration。背景：Full kitchen -- dish pit, fryer, prep stations, staff celebrating。体积感的warm_amber光线。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_008_shift_supervisor_ref.png",
+    "locations/primary/loc_001_snow_white_kitchen.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_009_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_171",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。正午阳光，Bridal shop exterior and parking lot. Glass door, bright sunlight. Side door for staff. Parking spaces with a gleaming black Dodge Charger.。Full sun, heat shimmer on asphalt, chrome reflections。Drew位于画面中央正在tosses_backpack_lays_dress_reverently，表情careful_reverence，目光朝向prop_008_wedding_dress。full_sun的强烈的warm_golden光从头顶照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_escape_ref.png",
+    "locations/primary/loc_005b_white_room_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_171_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

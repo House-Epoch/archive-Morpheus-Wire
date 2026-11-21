@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Story Atom — Project Selection</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">LL</span>
+      <div>
+        <strong>Story Atom</strong>
+        <span class="brand-sub">Project sandbox</span>
+      </div>
+    </div>
+    <nav class="topnav">
+      <a class="active" href="/">Projects</a>
+      <a href="#intake">New project</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="card wide" id="projects">
+      <h1>Project selection</h1>
+      <p class="lede">Open an existing sandbox or create a new intake.</p>
+      {% if projects %}
+      <table class="project-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Wave</th>
+            <th>Progress</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in projects %}
+          <tr>
+            <td>
+              <a href="/projects/{{ p.project_id }}">{{ p.name }}</a>
+              <div class="mono tiny">{{ p.project_id }}</div>
+            </td>
+            <td><span class="pill {{ p.status }}">{{ p.status }}</span></td>
+            <td>{{ p.phase or '—' }}</td>
+            <td>{{ p.progress_pct or 0 }}%</td>
+            <td class="actions-cell">
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=map">Map</a>
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=gates">Gates</a>
+              {% if p.has_wiki %}
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=wiki">Wiki</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No projects yet. Create one below.</p>
+      {% endif %}
+    </section>
+
+    <section class="card" id="intake">
+      <h2>New project</h2>
+      <p class="lede">
+        Upload the source. Wave 0 coordinates it, waves 1–7 read it, wave 8 renders the
+        document map, <code>project_graph.json</code> and <code>project_wiki.pdf</code>.
+      </p>
+      <form action="/submit" method="post" enctype="multipart/form-data">
+        <label>
+          Project name
+          <input type="text" name="name" required placeholder="my-story" />
+        </label>
+        <label>
+          Creative freedom
+          <select name="creative_freedom">
+            <option value="strict">Strict — nothing the source did not contain</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="creative">Creative</option>
+          </select>
+        </label>
+        <label>
+          Scope
+          <select name="scope">
+            <option value="full-feature" selected>Full feature</option>
+            <option value="feature-length">Feature length</option>
+            <option value="short-film">Short film</option>
+            <option value="trailer">Trailer — wave 4 ends the branch</option>
+            <option value="comic">Comic — pages, then panels</option>
+          </select>
+        </label>
+        <label>
+          Frame budget
+          <input type="number" name="frame_budget" min="0" step="1"
+                 placeholder="leave blank for no budget" />
+          <small>How many rendered frames this cut is made at. It caps beats at
+          wave 5 and nothing else: 400 buys 300 beats, divided by the scenes wave 4
+          actually cuts and spent one scene at a time. The index at wave 3 has no
+          ceiling. A target, never a gate — nothing is trimmed or failed to make
+          the total come out.</small>
+        </label>
+        <label>
+          Waves
+          <select name="waves">
+            <option value="all" selected>All: 1 through 8</option>
+            <option value="1">Wave 1 — the ground</option>
+            <option value="1,2">Through wave 2 — entities</option>
+            <option value="1,2,2.5">Through 2.5 — the dialogue vocabulary</option>
+            <option value="1,2,2.5,3">Through wave 3 — the six lenses</option>
+            <option value="1,2,2.5,3,3.2,3.5">Through 3.5 — the last scope-independent wave</option>
+            <option value="1,2,2.5,3,3.2,3.5,4">Through wave 4 — the medium branches</option>
+          </select>
+        </label>
+        <label>
+          Gate at
+          <input type="text" name="gate" placeholder="{{ gate_default }}" />
+          <span class="muted tiny">
+            Comma-separated waves, or <code>none</code>. The 3.5 gate is the one that pays
+            for itself: about twenty calls above it, hundreds to thousands below.
+          </span>
+        </label>
+        <label>
+          Source files (txt, md/markdown, json, pdf, docx, png, jpeg, webp)
+          <input type="file" name="files" multiple required accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <button type="submit">Start the run</button>
+      </form>
+      <p class="foot">API: <code>POST /v1/projects</code> · Health: <code>GET /health</code> · List: <code>GET /v1/projects</code></p>
+    </section>
+  </main>
+</body>
+</html>

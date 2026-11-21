@@ -1,0 +1,22 @@
+{
+  "castId": "cast_004_lyron",
+  "name": "Commander Lyron",
+  "physicalDescription": "Massive adult Lyran male, imposing frame fills doorways, golden fur darker than Lyra's, large four-fingered hands, ceremonial robes with large draping sleeves, regal bearing",
+  "personality": "Imposing, paternal, commanding",
+  "role": "supporting",
+  "arcSummary": "Protective father -> Reluctant accepter of daughter's independence",
+  "relationships": [
+    {
+      "target": "cast_003_lyra",
+      "type": "kinship",
+      "description": "Father to Lyra; protective, eventually yielding to her determination"
+    }
+  ],
+  "wardrobe": "Ceremonial robes with large draping sleeves — formal military-diplomatic attire befitting a Lyran commander",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Deep resonant rumble; formal diplomatic register; softens with paternal affection; firm command voice"
+}

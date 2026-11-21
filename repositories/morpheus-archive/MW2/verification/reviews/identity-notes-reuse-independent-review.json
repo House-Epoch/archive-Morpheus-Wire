@@ -1,0 +1,340 @@
+{
+  "audit": "Independent exact-source identity and bounded notes reuse review",
+  "status": "PASS",
+  "audited_at": "2026-09-20T05:55:16.991Z",
+  "read_only": true,
+  "provider_calls": false,
+  "database_mutations": false,
+  "prior_operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+  "project_id": "ccf774b0-b0f1-4fc2-9a8a-2d07de9943da",
+  "read_at": "2026-09-20T05:55:16.868Z",
+  "prior_status": "blocked",
+  "prior_error_code": "v3_validation_failed:v3_identities:invalid_source_quote",
+  "reservation": {
+    "held_usd": "0.000000",
+    "accounted_estimate_usd": "0.619460"
+  },
+  "structure_checks": {
+    "sources": true,
+    "sections": true,
+    "chunks": true,
+    "candidates": true,
+    "dialogue_batches": true
+  },
+  "source_checks": {
+    "all_exact_source_anchors_present": true,
+    "all_source_text_exact": true,
+    "joined_source_matches_retained": true,
+    "old_manifest_hash_matches": true,
+    "selection_pins_old_manifest": true,
+    "only_notes_selected": true,
+    "all_six_notes_eligible": true,
+    "new_manifest_hash_changes": true
+  },
+  "rejected_scope_variants": {
+    "changed_revision": true,
+    "changed_text": true,
+    "wrong_tenant": true,
+    "wrong_project": true
+  },
+  "selected_notes": {
+    "from_operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+    "knowledge_run_id": "5d3535fd-e57e-46c1-88dc-3c130c83f955",
+    "source_manifest_hash": "bc4a7f1d79b28fd88a521e416fc4fac8265c93b3cc25bba58dba6817b9185a7e",
+    "checkpoints": [
+      {
+        "stage_key": "v3_notes_c0001",
+        "checkpoint_id": "17a6a350-b7ac-4020-800c-c93b63fa6abf",
+        "content_hash": "259cb179552a5b65140bc0a4fee943e32f789b0d74fc07ec62946f1e9d5867e3",
+        "provider_call_id": "de601f17-2901-4314-b47e-19349d78c55a",
+        "provider_request_hash": "cb180c76bf24f3595c7e1b9caa7ec83d8fff63e90c62f7dfcd3df32991a9221e"
+      },
+      {
+        "stage_key": "v3_notes_c0002",
+        "checkpoint_id": "8f279dd2-a5b0-4a16-8a2f-342f8a52e5d5",
+        "content_hash": "ff38abcf6107ee5ba72dd587c7a8fa9b865e5b2c2b55c82cb3b345c25055947e",
+        "provider_call_id": "7fb170f3-eb41-4826-ba16-c529ab12ce6e",
+        "provider_request_hash": "bd361d20b86d2a1855a1be6614ad9e8031ed73d3f3c116960206ceb4890848a4"
+      },
+      {
+        "stage_key": "v3_notes_c0003",
+        "checkpoint_id": "b3e00369-c917-4fb0-894b-249ec70725cc",
+        "content_hash": "84ca63150a6f38d9b90a00f5a473c332164f0adf517c0bd27a91826e44beed73",
+        "provider_call_id": "2a127d85-2b2e-420a-833f-91f08ea2c1f1",
+        "provider_request_hash": "54d4b5dcc2ec498b521868ebf1f6561916480787e8535ceeb4d1dc3aa54a10a5"
+      },
+      {
+        "stage_key": "v3_notes_c0004",
+        "checkpoint_id": "005c6573-0718-4bb3-a403-e55a753b2833",
+        "content_hash": "bdce86abfb09d5046fb678fa70964e7798d034dbbbd5495dc527ecae47be7c10",
+        "provider_call_id": "5ecdc3be-beaa-4ea8-a838-04b7d4028b15",
+        "provider_request_hash": "a7fe9a4dfa4f22ef070aa67afb59b18d346b4d03fa09deef16b3e23afb2ced51"
+      },
+      {
+        "stage_key": "v3_notes_c0005",
+        "checkpoint_id": "4879c72b-48bd-48a2-aea7-0e5763a19380",
+        "content_hash": "e947f64f82174772caf5aa6ecbde8bcad35fe516e5b37bab514774a48d997b54",
+        "provider_call_id": "bfb1eb07-266b-45af-8a88-57f380f8451f",
+        "provider_request_hash": "db64206a0db2efa0186df08eb1af25c402c79ebf53b7039a5f4ae872327c75e4"
+      },
+      {
+        "stage_key": "v3_notes_c0006",
+        "checkpoint_id": "deeb1706-6b4a-41fe-bec1-e96a8faebab7",
+        "content_hash": "d89981a282e9a664005b93cb2014aa957b46e27773c49fad5a1f3ef3066074e9",
+        "provider_call_id": "8f20a4ec-867d-49d8-9bbd-2220ed6efd36",
+        "provider_request_hash": "5780ef5df02ab2655e9c34adb2fa1f5aa60946b3282dccc9e9eedc5ed20a2210"
+      }
+    ]
+  },
+  "raw_identity_input_utf8_bytes": 137496,
+  "new_plan": {
+    "normal_calls": 25,
+    "repair_calls_maximum": 25,
+    "output_token_ceiling": 176000,
+    "output_component_ceiling_usd": 2.64,
+    "input_cost_note": "Input tokens (including the complete exact source in global identity extraction) and any single bounded repair per stage are additional. Every dispatch is checked against the explicitly authorized operation cap using a conservative input-byte bound; this output-only ceiling is not a full cost quote."
+  },
+  "actual_failed_output_diagnostics": [
+    {
+      "stage": "v3_identities",
+      "validation_errors": [
+        "invalid_source_quote"
+      ],
+      "invalid_count": 10,
+      "expected_invalid_count": 10,
+      "diagnostics_preserve_payload": true,
+      "path_fields_present": true,
+      "diagnostics": {
+        "invalid_evidence_count": 10,
+        "evidence_errors": [
+          {
+            "path": "entities[0].evidence[4]",
+            "entity_key": "lyra",
+            "display_name": "Lyra",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0002",
+            "quote": "One day, I want to be just like him",
+            "exact_matching_anchor_ids": [
+              "c0001"
+            ]
+          },
+          {
+            "path": "entities[1].evidence[6]",
+            "entity_key": "kirya",
+            "display_name": "Kirya",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "I’ll train. I’ll earn passage. I’ll find a ship",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[2].evidence[5]",
+            "entity_key": "bok",
+            "display_name": "Bok",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "Then I’ll follow",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[20].evidence[0]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "We’re not letting her leave without seeing the Fall.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[20].evidence[1]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Twin Moon Falls? Today?",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[21].evidence[0]",
+            "entity_key": "sunroot_shelf",
+            "display_name": "Sunroot Shelf",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "At midday they reach Sunroot Shelf",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[0]",
+            "entity_key": "orchard_district",
+            "display_name": "orchard district",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "the “maintained bridge” ends after the “orchard district”",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[29].evidence[1]",
+            "entity_key": "green_jacket",
+            "display_name": "green jacket",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0003",
+            "quote": "called it Kirya’s",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[31].evidence[2]",
+            "entity_key": "climbing_rope",
+            "display_name": "climbing rope",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Descent continues “by crystal, rope, and root”",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[38].evidence[1]",
+            "entity_key": "unnamed_sea_creature",
+            "display_name": "unidentified sea creature",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "No local name.",
+            "exact_matching_anchor_ids": []
+          }
+        ],
+        "valid_anchor_ids": [
+          "c0001",
+          "c0002",
+          "c0003",
+          "c0004",
+          "c0005",
+          "c0006"
+        ],
+        "repair_instruction": "For each identified evidence field, consult exact_source_anchors. Choose an exact contiguous source quotation supporting the same entity/fact and copy its matching anchor_id. An empty exact_matching_anchor_ids list means the supplied text occurs in no source anchor; do not preserve or normalize that quotation. Do not delete a grounded entity merely to avoid repairing its evidence."
+      }
+    },
+    {
+      "stage": "v3_identities_repair",
+      "validation_errors": [
+        "invalid_source_quote"
+      ],
+      "invalid_count": 8,
+      "expected_invalid_count": 8,
+      "diagnostics_preserve_payload": true,
+      "path_fields_present": true,
+      "diagnostics": {
+        "invalid_evidence_count": 8,
+        "evidence_errors": [
+          {
+            "path": "entities[1].evidence[6]",
+            "entity_key": "kirya",
+            "display_name": "Kirya",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "I’ll train. I’ll earn passage. I’ll find a ship",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[2].evidence[5]",
+            "entity_key": "bok",
+            "display_name": "Bok",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "Then I’ll follow",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[0]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "We’re not letting her leave without seeing the Fall.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[23].evidence[1]",
+            "entity_key": "twin_moon_falls",
+            "display_name": "Twin Moon Falls",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "Twin Moon Falls? Today?",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[24].evidence[0]",
+            "entity_key": "sunroot_shelf",
+            "display_name": "Sunroot Shelf",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "The oceans glow.",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[31].evidence[1]",
+            "entity_key": "green_jacket",
+            "display_name": "green jacket",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0003",
+            "quote": "called it Kirya’s",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[40].evidence[0]",
+            "entity_key": "travel_coat",
+            "display_name": "travel coat",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0005",
+            "quote": "repairing Lyra’s travel coat",
+            "exact_matching_anchor_ids": []
+          },
+          {
+            "path": "entities[45].evidence[1]",
+            "entity_key": "unnamed_sea_creature",
+            "display_name": "unidentified sea creature",
+            "code": "invalid_source_quote",
+            "anchor_id": "c0004",
+            "quote": "No local name.",
+            "exact_matching_anchor_ids": []
+          }
+        ],
+        "valid_anchor_ids": [
+          "c0001",
+          "c0002",
+          "c0003",
+          "c0004",
+          "c0005",
+          "c0006"
+        ],
+        "repair_instruction": "For each identified evidence field, consult exact_source_anchors. Choose an exact contiguous source quotation supporting the same entity/fact and copy its matching anchor_id. An empty exact_matching_anchor_ids list means the supplied text occurs in no source anchor; do not preserve or normalize that quotation. Do not delete a grounded entity merely to avoid repairing its evidence."
+      }
+    }
+  ],
+  "reviewed_file_hashes": {
+    "apps/api/src/knowledge-identity-evidence.ts": "23591b92be718156f552a8bf9de066e74db860db41f5fc043ce9976503b1a271",
+    "apps/api/src/knowledge-notes-reuse.ts": "ef6ce590fb25b76e0ca67209c5e31cb175e76e52704d008b589da2e52c6026f9",
+    "apps/api/src/knowledge-v3.ts": "6c38c8531166a1e4182df2c57f9d3bc0e6694abc8437943e64c4c817cc380c1d",
+    "apps/api/src/knowledge-v3-plan.ts": "178025e2b4e24e9252ae836d2105ae1f509173869374dc29b781d151b5b05bc9",
+    "apps/api/src/knowledge-analysis-plan.ts": "74409a02c038c098389e45dd3dd20b931110451d25ebb45f34e27103bea72626",
+    "apps/api/src/knowledge.ts": "1b4d489b098d861522217d5fb99cbd932e8796ead4eccb91bfde6d449c4554b3"
+  },
+  "limits": [
+    "Read-only eligibility was exercised against actual retained source and settled failed operation. No fresh operation was created.",
+    "Raw exact source reaches identity and repair through the shared input object; original evidence validation remains exact, and diagnostics do not modify the rejected outputs.",
+    "This verifies source/tenant/reuse mechanics, not future provider output or Bible semantic acceptance."
+  ],
+  "section_evidence_review": {
+    "exact_raw_source_required": true,
+    "briefs_are_context_only": true,
+    "applied_to": [
+      "events",
+      "claims",
+      "relationships",
+      "findings"
+    ],
+    "current_chunk_only": true
+  },
+  "focused_tests": {
+    "files": 4,
+    "command": "npm run test --workspace @mw2/api -- knowledge-v3.test.ts knowledge-v3.database.test.ts provider.test.ts",
+    "passed": 21
+  }
+}

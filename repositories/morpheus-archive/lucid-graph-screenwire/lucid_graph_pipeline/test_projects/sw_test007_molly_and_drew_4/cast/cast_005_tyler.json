@@ -1,0 +1,48 @@
+{
+  "castId": "cast_005_tyler",
+  "name": "Tyler",
+  "physicalDescription": "Early 20s male, lean fit build, medium messy brown hair, light skin",
+  "personality": "Laid-back, loyal, amused",
+  "role": "supporting",
+  "arcSummary": "Amused sibling to helpless witness",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "detail": "Younger brother"
+    },
+    {
+      "target": "cast_007_katie",
+      "type": "romantic",
+      "detail": "Girlfriend"
+    }
+  ],
+  "wardrobe": "Casual clothes in Scene 2. Shirtless for car waxing Scene 3. Grease-stained mechanic uniform for work morning.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Casual, bro-energy, supportive. Genuine affection for Drew. Devastation when car is stolen.",
+  "stateVariants": {
+    "home_casual": {
+      "stateTag": "home_casual",
+      "description": "Casual clothes — t-shirt, shorts or jeans, sneakers, on couch with Katie",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_005_tyler_home_casual_ref.png",
+      "triggerFrame": null
+    },
+    "car_wax": {
+      "stateTag": "car_wax",
+      "description": "Shirtless, shorts, sneakers, outdoors in sun, microfiber cloth in hand",
+      "derivedFrom": "base",
+      "imagePath": null,
+      "triggerFrame": null
+    },
+    "mechanic": {
+      "stateTag": "mechanic",
+      "description": "Grease-stained mechanic uniform with name patch over breast pocket, work boots",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_005_tyler_mechanic_ref.png",
+      "triggerFrame": null
+    }
+  }
+}

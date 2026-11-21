@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_029",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在places decisive stone at intersection deep in his territory — CLICK — cuts his formation in two，表情cold precision — the killing blow。Min Zhu正在blinks, refocuses, traces line of influence from Mei's stone, sees dead territory，表情SHOCK — fantasy shattering, reality snapping back。前景：black stone at intersection — the killing move。中景：Go board: white formations severed。远景：Min Zhu blinking, refocusing。street_murmur_returning_building_creak。oil_lamps_reality_restored的摇曳的warm_yellow_SNAP光环境光均匀照射，sharp_contrast_after_fantasy。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Fujifilm Eterna 500T. Dramatic emphasis. 石面风化纹理，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_003_min_zhu_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_003_go_board.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_029_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

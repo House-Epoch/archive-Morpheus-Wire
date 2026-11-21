@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_02",
+  "sequence_index": 30,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes_in_golden_light drifting in the air Background: arched windows with golden light streaming in. Camera: static. Petey looks up from his cutting table as the bell chimes — his eyes meet Lyra's in the doorway, golden fur lit by afternoon sun, a suspended moment of recognition before she steps inside. Lyra stands_in_doorway_golden_fur_drinking_sunlight_steps_inside, expression showing hope_and_weariness (0.6), eyes at_petey. Petey looks_up_as_bell_chimes_breath_catches, expression showing startled_recognition (0.6), eyes at_lyra Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey looks up from his cutting table as the bell chimes — his eyes meet Lyra's in the doorway, golden fur lit by afternoon sun, a suspended moment of recognition before she steps inside",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "2tbjtjgt8nrmt0cxc329dnsxy4",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Ballet Studio: Sunlit dance studio with tall windows. Hardwood floors glowing warm. Full-wall mirrors doubling the room into infinity. Barre along one wall. Powder motes drifting in light beams.. Soft piano score, powder motes like slow snow, warm sunlight through tall windows. Mood: energetic, lyrical, romantic, joyful. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.642642"
+}

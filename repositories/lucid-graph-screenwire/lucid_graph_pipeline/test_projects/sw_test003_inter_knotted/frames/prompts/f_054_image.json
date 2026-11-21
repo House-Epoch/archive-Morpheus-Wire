@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_054",
+  "prompt": "同一场景，保持环境光线一致。，Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.。Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.。Petey身穿button-down shirt rolled sleeves，trousers正在hunched_over_sewing_machine_stitching_bodice_gusset_collar，表情devoted_concentration。前景：needle through crimson silk，cold tea cup。中景：Petey hunched over machine。远景：mannequin with dress taking shape。空气中fabric_dust在光线中漂浮。sewing_machine_whirring。worklamp_and_sewing_machine_light的柔和的warm_yellow_lamp光从左侧照射，warm_focused_pool。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Character-object interaction. 织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_054_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

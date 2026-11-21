@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_072",
+  "scene_id": "scene_03",
+  "sequence_index": 72,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, engine_roar_at_end Background: parking lot, White Room exterior, bright sky. Camera: dynamic_coverage. Molly emerges and they greet each other — Drew struts and poses, loads the car with a flourish, they slide in, share a silent beat, then the Charger roars to life. Drew greets_molly_struts_poses_loads_car_opens_door_elvis_hip_swivel_slides_in_engine_roars, expression showing showman_joy (1.0), eyes at_molly. Molly emerges_with_backpack_garment_bag_greets_drew_laughs_at_poses_slides_into_charger, expression showing radiant_joy (1.0), eyes at_drew Speaking: \"Hi baby!\" (face lighting up with pure joy at seeing Drew) The moment everything changes. AUDIO: Speaking: \"Hi baby!\" (face lighting up with pure joy at seeing Drew). engine_roar_at_end",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Hi baby!",
+  "action_summary": "Molly emerges and they greet each other — Drew struts and poses, loads the car with a flourish, they slide in, share a silent beat, then the Charger roars to life",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "dynamic_coverage"
+}

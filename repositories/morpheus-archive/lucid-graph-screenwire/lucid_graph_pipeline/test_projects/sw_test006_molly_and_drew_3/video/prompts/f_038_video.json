@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_038",
+  "scene_id": "scene_01",
+  "sequence_index": 38,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, applause_movement Background: White dresses on racks, soft light everywhere, mirrors reflecting the couple and applauding crowd. Staff and customers applauding, someone whistling. Camera: slow_pull_back. Camera pulls back as staff and customers erupt in applause â€” Molly laughs into Drew's chest, hiding her face, surrounded by white dresses and joy. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing clean work shirt, jeans) positioned at frame center holds_molly_grinning_broadly, expression showing triumphant_bliss (1.0), looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center laughs_into_drews_chest_hiding_face, expression showing overwhelmed_joy_hiding (1.0), looking at Drew Blocking: Drew start: frame center, facing toward_molly, standing, looking at Molly. Molly start: frame center, facing toward_drew, standing, looking at Drew. Resolution settling. AUDIO: applause_movement, Applause, whistling, Molly's muffled laughter",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_038_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Camera pulls back as staff and customers erupt in applause â€” Molly laughs into Drew's chest, hiding her face, surrounded by white dresses and joy",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pull_back"
+}

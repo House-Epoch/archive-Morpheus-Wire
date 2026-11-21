@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_033",
+  "scene_id": "scene_02",
+  "sequence_index": 33,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: fabric bolts, golden light. Camera: static. Petey kneels to measure from waist to floor, discovering her natural high-heel ankle stance and incredibly dense calf musculature — his hand brushes golden fur, breathless: 'Your musculature is remarkable'. Lyra stands_while_petey_measures_looks_down_at_him_kneeling, expression showing curious_cautious (0.5), eyes downward_at_petey. Petey kneels_measures_waist_to_floor_hand_brushes_calf_breathless, expression showing breathless_wonder (0.7), kneeling, eyes at_ankle_calf Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey kneels to measure from waist to floor, discovering her natural high-heel ankle stance and incredibly dense calf musculature — his hand brushes golden fur, breathless: 'Your musculature is remarkable'",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

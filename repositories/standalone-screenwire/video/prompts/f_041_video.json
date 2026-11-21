@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_02",
+  "sequence_index": 41,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, bike_wobbling_arms_wide Background: Open sky above, suburban street below, golden light blazing. Neighbor watering garden looks up. Camera: tracking. Drew throws arms wide off handlebars, shouting to the sky in reckless euphoria while bike wobbles. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center arms_thrown_wide_shouting_to_sky, expression showing ecstatic_abandon (1.0), sitting, looking at sky Blocking: Drew start: frame center, facing toward_camera, sitting, looking at sky. Drew end: frame center, facing away, running, looking at front_door. The moment everything changes. AUDIO: Speaking: \"She said YES! I'm getting married! I'M GETTING MARRIED!!! WOO-HOOOOOOO!\". Voice delivery: shouting to the sky, arms thrown wide, reckless, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, far distance. Ambient audio: bike_wobbling_arms_wide, Drew's voice echoing, wind, bike wheels",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_041_gen.png",
+  "dialogue_line": "She said YES! I'm getting married! I'M GETTING MARRIED!!! WOO-HOOOOOOO!",
+  "voice_delivery": "shouting to the sky, arms thrown wide, reckless, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, far distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew throws arms wide off handlebars, shouting to the sky in reckless euphoria while bike wobbles",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking"
+}

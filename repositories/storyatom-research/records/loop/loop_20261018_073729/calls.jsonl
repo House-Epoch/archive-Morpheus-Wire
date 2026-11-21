@@ -1,0 +1,13 @@
+{"at":"2026-10-18T07:37:29.748Z","tool":"start","time_points":172,"windows":5}
+{"at":"2026-10-18T07:37:53.893Z","job":"P1_point","window":1,"targets":"T_0001..T_0040","time_points":40,"ms":24134,"finds":199,"answer_chars":15029}
+{"at":"2026-10-18T07:38:18.770Z","job":"P1_point","window":2,"targets":"T_0041..T_0080","time_points":40,"ms":24869,"finds":231,"answer_chars":16213}
+{"at":"2026-10-18T07:38:40.764Z","job":"P1_point","window":3,"targets":"T_0081..T_0120","time_points":40,"ms":21982,"finds":206,"answer_chars":15147}
+{"at":"2026-10-18T07:39:04.026Z","job":"P1_point","window":4,"targets":"T_0121..T_0160","time_points":40,"ms":23250,"finds":232,"answer_chars":16313}
+{"at":"2026-10-18T07:39:14.229Z","job":"P1_point","window":5,"targets":"T_0161..T_0172","time_points":12,"ms":10190,"finds":70,"answer_chars":5117}
+{"at":"2026-10-18T07:39:32.151Z","job":"P2_canon","window":1,"targets":"T_0001..T_0040","time_points":40,"ms":17907,"finds":197,"answer_chars":15726}
+{"at":"2026-10-18T07:39:51.011Z","job":"P2_canon","window":2,"targets":"T_0041..T_0080","time_points":40,"ms":18849,"finds":221,"answer_chars":16499}
+{"at":"2026-10-18T07:40:08.259Z","job":"P2_canon","window":3,"ms":17236,"rejected":"missing time points: T_0081, T_0082, T_0083, T_0084, T_0085, T_0086, T_0087, T_0088, T_0089, T_0090, T_0091, T_0092, T_0093, T_0094, T_0095, T_0096, T_0097, T_0098, T_0099, T_0100, T_0101, T_0102, T_0103, T_0104, T_0105, T_0106, T_0107, T_0108, T_0109, T_0110, T_0111, T_0112, T_0113, T_0114, T_0115, T_0116, T_0117, T_0118, T_0119, T_0120"}
+{"at":"2026-10-18T07:40:25.930Z","job":"P2_canon","window":3,"targets":"T_0081..T_0120","time_points":40,"ms":34905,"finds":203,"answer_chars":15857}
+{"at":"2026-10-18T07:40:34.585Z","job":"P2_canon","window":4,"ms":8644,"rejected":"missing time points: T_0121, T_0122, T_0123, T_0124, T_0125, T_0126, T_0127, T_0128, T_0129, T_0130, T_0131, T_0132, T_0133, T_0134, T_0135, T_0136, T_0137, T_0138, T_0139, T_0140, T_0141, T_0142, T_0143, T_0144, T_0145, T_0146, T_0147, T_0148, T_0149, T_0150, T_0151, T_0152, T_0153, T_0154, T_0155, T_0156, T_0157, T_0158, T_0159, T_0160"}
+{"at":"2026-10-18T07:40:54.610Z","job":"P2_canon","window":4,"targets":"T_0121..T_0160","time_points":40,"ms":28666,"finds":228,"answer_chars":16512}
+{"at":"2026-10-18T07:41:02.673Z","job":"P2_canon","window":5,"targets":"T_0161..T_0172","time_points":12,"ms":8048,"finds":70,"answer_chars":5369}

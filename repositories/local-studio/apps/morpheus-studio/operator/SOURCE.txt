@@ -1,0 +1,29 @@
+Poured copy of the Morpheus Wire Web Studio operator and UI.
+
+Source repo:   House-Epoch/morpheuswire-homepage (main)
+Commit:        4337d81f4185540032c9b7f4812d584926448c6f
+Subject:       fix: surface trailer save failures and repair build check
+Poured on:     2026-11-02
+
+Mapped paths:
+  studio/                          -> apps/morpheus-studio/operator/
+  src/studio/                      -> apps/morpheus-studio/src/cloud-studio/studio/
+  src/vendor/                      -> apps/morpheus-studio/src/cloud-studio/vendor/
+  src/brand.ts                     -> apps/morpheus-studio/src/cloud-studio/brand.ts
+  src/hosts.ts                     -> apps/morpheus-studio/src/cloud-studio/hosts.ts
+  src/MediaProviders.tsx           -> apps/morpheus-studio/src/cloud-studio/MediaProviders.tsx
+  src/ConnectorGrid.tsx            -> apps/morpheus-studio/src/cloud-studio/ConnectorGrid.tsx
+  src/styles.css                   -> apps/morpheus-studio/src/cloud-studio/styles.css
+  src/studio-room.css              -> apps/morpheus-studio/src/cloud-studio/studio-room.css
+
+Two-way vendor sync & MCP architecture:
+  - npm run studio:status          Compare operator/ + src/cloud-studio/ against _source/morpheuswire-homepage
+  - npm run studio:pull            3-way merge upstream morpheuswire-homepage changes into Local Studio
+  - npm run studio:export-patch    Export unified git diff mapped back to morpheuswire-homepage paths (studio/, src/...)
+  - Unified MCP surface:           In-app chat (cli-route -> POST /studio-mcp/:turn) and external CLI agents
+                                   (POST /studio-mcp and /studio-api/external/*) share modelTools(),
+                                   studioInstructionDocument(), and executeExternalTool().
+  - 100% local SQLite storage:     ~/.morpheuswire/studio.sqlite3 (createSqliteDb + createSqliteClient) and
+                                   ~/.morpheuswire/story-atom.sqlite3 (sa-sqlite-store).
+  - Cloud boundary:                Only OAuth sign-in (/oauth/*) and provider key proxy (/studio-api/serve/<provider>/*)
+                                   reach morpheuswire.io; all graph, chat, wallet, journal, and media operations stay local.

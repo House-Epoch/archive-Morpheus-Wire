@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_089",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。夜色深沉，Dim living room with single lamp on. Staircase rises along back wall to second-floor balcony overlooking the room. Family photos climb the wall alongside the steps. Hardwood floor.。Dim lamplight, echoing space, staircase creating vertical drama。Molly位于frame_top_center正在yanks_ring_off_holds_up_throws_it，表情fierce_defiance_tears_streaming，目光朝向Greg。Greg位于frame_bottom正在reaches_up_gentle_posture_softening，表情anguished_reaching，目光朝向Molly。ring_arcing_through_air。lamp_catching_ring的柔和的warm_single_lamp光从左侧照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_confrontation_ref.png",
+    "cast/composites/cast_003_greg_ref.png",
+    "locations/primary/loc_013_molly_living_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_089_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

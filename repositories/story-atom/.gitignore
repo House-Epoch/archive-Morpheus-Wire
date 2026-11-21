@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build artifacts and caches
+dist/
+dist-sdk/
+.vite-temp/
+*.tsbuildinfo
+
+# Environment and sensitive data
+.env
+.env*.local
+*.log
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Story Atom runtime data
+story-atom-data/
+
+.worktrees/
+.dev-local-store.json*

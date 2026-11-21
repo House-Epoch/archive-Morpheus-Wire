@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_061",
+  "scene_id": "scene_03",
+  "sequence_index": 61,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dense rows of white dresses receding. Camera: slow_tracking_then_static. Molly glides between wedding dresses — Drew's voice whispers from behind a rack where he crouches hidden in tulle, then pulls her in. Drew crouches_behind_rack_half_hidden_by_tulle_whispers_pulls_molly_in, expression showing desperate_hope (0.8), crouching, eyes peeking_through_gowns. Molly glides_between_dresses_hears_voice_turns_gets_pulled_in_by_drew, expression showing surprised_relief (0.8), walking, eyes searching_then_at_drew Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly glides between wedding dresses — Drew's voice whispers from behind a rack where he crouches hidden in tulle, then pulls her in",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_tracking_then_static"
+}

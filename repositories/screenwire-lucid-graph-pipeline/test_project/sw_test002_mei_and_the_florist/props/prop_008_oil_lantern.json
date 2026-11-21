@@ -1,0 +1,14 @@
+{
+  "propId": "prop_008_oil_lantern",
+  "name": "Lin's Oil Lantern",
+  "description": "Single oil lantern on Lin's work table. Flame stretched tall in still air. The warm eye in the growing dark.",
+  "narrativeSignificance": "Lin's beacon — the light that draws Mei across the street. Warm gold through door slats.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_lin"
+  ]
+}

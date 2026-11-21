@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_159",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 清晨，Small clean kitchen. Magnets on fridge, chore chart on wall. Coffee pot, toaster. Key rack by door.。Bright morning, domestic routine。Tyler位于画面中央正在pops_poptarts_pours_coffee_grimaces_adds_sugar，表情routine_neutral，目光朝向coffee_cup。前景：toaster with Pop-Tarts。中景：Tyler at counter with coffee。远景：Fridge with magnets, chore chart on wall。toaster_clicking_coffee_pouring。背景：Small clean kitchen — fridge magnets, chore chart, morning light through window。foreground: counter with toaster。midground: Tyler at coffee。kitchen_window_morning_light的强烈的warm_morning光环境光均匀照射，soft_bright。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_004_tyler_work_morning_ref.png",
+    "locations/primary/loc_016_drew_kitchen.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_159_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

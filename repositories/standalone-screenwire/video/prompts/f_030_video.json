@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_01",
+  "sequence_index": 30,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push_in. Drew tells Molly she looks like an angel, voice dropping soft and awed, then presents bouquet with a tiny bow. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing clean work shirt, jeans) positioned at frame left presents_flowers_with_bow, expression showing tender_awe (0.8), looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right takes_flowers_presses_face_into_petals, expression showing melting_warmth (0.7), looking at Drew Blocking: Drew start: frame left, facing toward_molly, standing, looking at Molly. Molly start: frame right, facing toward_drew, standing, looking at Drew. Drew end: frame left, facing toward_molly, standing, looking at Molly. Molly end: frame right, facing toward_drew, standing, looking at Drew. Building tension. AUDIO: Speaking: \"Sorry. I couldn't help it. You look like an Angel. For you, my lady. Oh, Drew... they're perfect!\". Voice delivery: soft, awed, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_030_gen.png",
+  "dialogue_line": "Sorry. I couldn't help it. You look like an Angel. For you, my lady. Oh, Drew... they're perfect!",
+  "voice_delivery": "soft, awed, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew tells Molly she looks like an angel, voice dropping soft and awed, then presents bouquet with a tiny bow",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

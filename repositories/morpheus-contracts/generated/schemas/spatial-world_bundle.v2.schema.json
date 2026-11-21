@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/spatial-world_bundle.v2.schema.json",
+  "title": "spatial.world_bundle/2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "spatial.world_bundle/2"
+    },
+    "bundleId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bundleRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "contentDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "units": {
+      "type": "string",
+      "const": "meters"
+    },
+    "sceneLanguageVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assetManifest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "logicalName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "mimeType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "logicalName",
+          "sha256",
+          "mimeType",
+          "byteLength"
+        ]
+      }
+    },
+    "entityBindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "localInstanceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opaqueEntityRef": {
+            "type": "string",
+            "minLength": 1
+          },
+          "representationRevision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "localInstanceId",
+          "opaqueEntityRef",
+          "representationRevision"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "bundleId",
+    "bundleRevision",
+    "contentDigest",
+    "units",
+    "sceneLanguageVersion",
+    "assetManifest",
+    "entityBindings"
+  ]
+}

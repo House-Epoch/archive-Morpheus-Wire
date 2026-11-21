@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/studio-preference.v1.schema.json",
+  "title": "studio.preference/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "studio.preference/1"
+    },
+    "ownerAuthId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountSelectionMode": {
+      "type": "string",
+      "enum": [
+        "byo_key",
+        "higgsfield_connector",
+        "cli_subscription"
+      ]
+    },
+    "reducedMotion": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contract",
+    "ownerAuthId",
+    "accountSelectionMode"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_011_crash_site",
+  "name": "Forest Clearing Crash Site",
+  "description": "Small clearing in towering verdant Hokkaidō forest. Emergency pod half-buried in shallow crater, heat shields glowing dull angry red, smoke curling from ruptured seams. Scorched earth in dark star pattern. Sunlight pouring through canopy in dappled green and gold.",
+  "atmosphere": "Profound ringing silence after metallic shriek of impact. Thick with scent of rich soil, blooming flowers, clean living green. Cool humid air. Insect chirping, leaves rustling, distant water murmuring.",
+  "narrativePurpose": "Lyra's first contact with Earth — sensory overwhelm, pure joy, freedom",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "day"
+  ],
+  "moodPerScene": {
+    "scene_02": "ecstatic, sensory overwhelm, liberation"
+  }
+}

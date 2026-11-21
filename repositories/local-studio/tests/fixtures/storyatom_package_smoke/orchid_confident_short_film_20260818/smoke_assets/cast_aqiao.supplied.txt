@@ -1,0 +1,4 @@
+SMOKE SUPPLIED CAST REFERENCE
+entity_id=cast_aqiao
+identity_authority=supplied_image
+media_execution=disabled

@@ -1,0 +1,2383 @@
+[
+ {
+  "tp": "TP_0001",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "SOMETHING ABOUT JULIE A feature screenplay Story by Nik Screenplay developed with Luna Second draft"
+ },
+ {
+  "tp": "TP_0002",
+  "control": [
+   "EVAN"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN V.O Everybod"
+  ],
+  "dialogue": "EVAN V.O Everybod"
+ },
+ {
+  "tp": "TP_0003",
+  "control": [
+   "funny"
+  ],
+  "adversarial": [
+   "funny"
+  ],
+  "neighbour": [
+   "funny At the"
+  ],
+  "dialogue": "funny At the ti"
+ },
+ {
+  "tp": "TP_0004",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "funny At the time everybody had a fucking opinion about how we should INT THE LAST LIGHT BAR"
+ },
+ {
+  "tp": "TP_0005",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0006",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "LAST LIGHT"
+ },
+ {
+  "tp": "TP_0007",
+  "control": [
+   "LAST"
+  ],
+  "adversarial": [
+   "LAST"
+  ],
+  "neighbour": [
+   "LAST LIGHT has"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0008",
+  "control": [
+   "32"
+  ],
+  "adversarial": [
+   "32"
+  ],
+  "neighbour": [
+   "MERCER 32 carries"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0009",
+  "control": [
+   "radar"
+  ],
+  "adversarial": [
+   "radar"
+  ],
+  "neighbour": [
+   "radar that clocks",
+   "warm self-deprecating everyman",
+   "energy of a",
+   "compulsive radar that"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0010",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0011",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0012",
+  "control": [
+   "coaster"
+  ],
+  "adversarial": [
+   "coaster"
+  ],
+  "neighbour": [
+   "coaster parallel to",
+   "himself doing it"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0013",
+  "control": [
+   "himself",
+   "self catches",
+   "26",
+   "quick"
+  ],
+  "adversarial": [
+   "himself",
+   "self",
+   "catches",
+   "26"
+  ],
+  "neighbour": [
+   "himself to crook",
+   "catches the whole",
+   "GRANT 26 catches"
+  ],
+  "dialogue": "himself to crook the coaster a fraction of an inch back MILO GRANT 26 catches"
+ },
+ {
+  "tp": "TP_0014",
+  "control": [
+   "whole"
+  ],
+  "adversarial": [
+   "whole"
+  ],
+  "neighbour": [
+   "whole"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0015",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0016",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0017",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0018",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0019",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "36 arrives with an apron over a school-fundraiser T-shirt She tea"
+ },
+ {
+  "tp": "TP_0020",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "ROSA VEGA 36 arrives with an apron over"
+ },
+ {
+  "tp": "TP_0021",
+  "control": [
+   "one"
+  ],
+  "adversarial": [
+   "one"
+  ],
+  "neighbour": [
+   "one job allows"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0022",
+  "control": [
+   "faster"
+  ],
+  "adversarial": [
+   "faster"
+  ],
+  "neighbour": [
+   "faster I'm right"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0023",
+  "control": [
+   "never"
+  ],
+  "adversarial": [
+   "OMER never"
+  ],
+  "neighbour": [
+   "who has never"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0024",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0025",
+  "control": [
+   "woman"
+  ],
+  "adversarial": [
+   "woman"
+  ],
+  "neighbour": [
+   "woman EVAN Is"
+  ],
+  "dialogue": "woman EVAN Is"
+ },
+ {
+  "tp": "TP_0026",
+  "control": [
+   "funny"
+  ],
+  "adversarial": [
+   "funny"
+  ],
+  "neighbour": [
+   "funny"
+  ],
+  "dialogue": "funny EVAN You said that about the last one"
+ },
+ {
+  "tp": "TP_0027",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0028",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0029",
+  "control": [
+   "You go In"
+  ],
+  "adversarial": [
+   "You go In"
+  ],
+  "neighbour": [
+   "MILO In soc"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0030",
+  "control": [
+   "You"
+  ],
+  "adversarial": [
+   "You"
+  ],
+  "neighbour": [
+   "Ben BEN You",
+   "EVAN I",
+   "upstairs MILO In",
+   "socks Your entire"
+  ],
+  "dialogue": "You"
+ },
+ {
+  "tp": "TP_0031",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0032",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0033",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0034",
+  "control": [
+   "racks"
+  ],
+  "adversarial": [
+   "racks"
+  ],
+  "neighbour": [
+   "racks glasses wit"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0035",
+  "control": [
+   "commercial"
+  ],
+  "adversarial": [
+   "commercial"
+  ],
+  "neighbour": [
+   "commercial dishwasher",
+   "counter beside the",
+   "racks glasses with",
+   "ducks in to"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0036",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0037",
+  "control": [
+   "MILO"
+  ],
+  "adversarial": [
+   "MILO"
+  ],
+  "neighbour": [
+   "MILO It's ten-thirty"
+  ],
+  "dialogue": "MILO"
+ },
+ {
+  "tp": "TP_0038",
+  "control": [
+   "ROSA teachers between"
+  ],
+  "adversarial": [
+   "between"
+  ],
+  "neighbour": [
+   "standing between th"
+  ],
+  "dialogue": "between th"
+ },
+ {
+  "tp": "TP_0039",
+  "control": [
+   "Milo"
+  ],
+  "adversarial": [
+   "Milo"
+  ],
+  "neighbour": [
+   "Milo Grilled cheese"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0040",
+  "control": [
+   "Rosa"
+  ],
+  "adversarial": [
+   "Rosa"
+  ],
+  "neighbour": [
+   "Rosa lands the"
+  ],
+  "dialogue": "Rosa lands the plat"
+ },
+ {
+  "tp": "TP_0041",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0042",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0043",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "So when"
+ },
+ {
+  "tp": "TP_0044",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0045",
+  "control": [
+   "Tomorrow"
+  ],
+  "adversarial": [
+   "Tomorrow"
+  ],
+  "neighbour": [
+   "Tomorrow actually Older"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0046",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0047",
+  "control": [
+   "EVAN"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN She's seventy"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0048",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0049",
+  "control": [
+   "tomorrow"
+  ],
+  "adversarial": [
+   "tomorrow"
+  ],
+  "neighbour": [
+   "tomorrow was going"
+  ],
+  "dialogue": "tomorrow was going to"
+ },
+ {
+  "tp": "TP_0050",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "VAN V.O It wasn't a bad life I just knew exactly what tomorrow was going to look like He flips the neon sign off The room goes dark EXT CORNER"
+ },
+ {
+  "tp": "TP_0051",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0052",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0053",
+  "control": [
+   "OFFICER"
+  ],
+  "adversarial": [
+   "OFFICER"
+  ],
+  "neighbour": [
+   "OFFICER REED—early thirties"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0054",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0055",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0056",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0057",
+  "control": [
+   "EVAN"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN Tell"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0058",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0059",
+  "control": [
+   "EXT"
+  ],
+  "adversarial": [
+   "EXT"
+  ],
+  "neighbour": [
+   "EXT THE LAST"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0060",
+  "control": [
+   "EXT"
+  ],
+  "adversarial": [
+   "EXT"
+  ],
+  "neighbour": [
+   "EXT THE LAST"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0061",
+  "control": [
+   "JUNE",
+   "BELL"
+  ],
+  "adversarial": [
+   "JUNE",
+   "BELL"
+  ],
+  "neighbour": [
+   "exterior stairs JUNE",
+   "BELL",
+   "apparently seventy-something follows",
+   "cannot"
+  ],
+  "dialogue": "Neat gray curls Sturdy shoes"
+ },
+ {
+  "tp": "TP_0062",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0063",
+  "control": [
+   "landing room Just"
+  ],
+  "adversarial": [
+   "landing"
+  ],
+  "neighbour": [
+   "landing serves two"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0064",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0065",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0066",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0067",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0068",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0069",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0070",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0071",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0072",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Not"
+ },
+ {
+  "tp": "TP_0073",
+  "control": [
+   "EVAN Not key"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0074",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0075",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0076",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0077",
+  "control": [
+   "Okay",
+   "EVAN Great",
+   "door door between",
+   "let enjoy Cl"
+  ],
+  "adversarial": [
+   "Okay",
+   "EVAN",
+   "Great",
+   "door"
+  ],
+  "neighbour": [
+   "Okay Great I'm"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0078",
+  "control": [
+   "JUNE"
+  ],
+  "adversarial": [
+   "JUNE"
+  ],
+  "neighbour": [
+   "JUNE Lovely He"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0079",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0080",
+  "control": [
+   "INT"
+  ],
+  "adversarial": [
+   "INT"
+  ],
+  "neighbour": [
+   "INT EVAN'S APARTMENT"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0081",
+  "control": [
+   "note EVENING"
+  ],
+  "adversarial": [
+   "note"
+  ],
+  "neighbour": [
+   "path A note",
+   "EVENING"
+  ],
+  "dialogue": "note FOR EVAN JUNE Two little hearts He looks at June's closed door Picks up the pie INT THE LAST LIGHT BAR"
+ },
+ {
+  "tp": "TP_0082",
+  "control": [
+   "INT LAST EVENING"
+  ],
+  "adversarial": [
+   "INT LAST"
+  ],
+  "neighbour": [
+   "INT"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0083",
+  "control": [
+   "fucked Who made"
+  ],
+  "adversarial": [
+   "fucked Who made"
+  ],
+  "neighbour": [
+   "Who",
+   "made"
+  ],
+  "dialogue": "Who"
+ },
+ {
+  "tp": "TP_0084",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0085",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0086",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0087",
+  "control": [
+   "INT"
+  ],
+  "adversarial": [
+   "INT"
+  ],
+  "neighbour": [
+   "INT THE LAST"
+  ],
+  "dialogue": "LAST LIGHT BAR"
+ },
+ {
+  "tp": "TP_0088",
+  "control": [
+   "EVAN INT LAST"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN"
+  ],
+  "dialogue": "EVAN"
+ },
+ {
+  "tp": "TP_0089",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0090",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Tell"
+ },
+ {
+  "tp": "TP_0091",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "chalkboard"
+ },
+ {
+  "tp": "TP_0092",
+  "control": [
+   "apparently"
+  ],
+  "adversarial": [
+   "V.O apparently"
+  ],
+  "neighbour": [
+   "apparently in a"
+  ],
+  "dialogue": "apparently in a"
+ },
+ {
+  "tp": "TP_0093",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0094",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0095",
+  "control": [
+   "LAST"
+  ],
+  "adversarial": [
+   "LAST"
+  ],
+  "neighbour": [
+   "LAST LIGHT BAR",
+   "NIGHT Several days"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0096",
+  "control": [
+   "Evan opens JULIE",
+   "appearing",
+   "twenty-nine",
+   "waves"
+  ],
+  "adversarial": [
+   "Evan",
+   "opens",
+   "JULIE",
+   "appearing"
+  ],
+  "neighbour": [
+   "Evan",
+   "opens JULIE appearing",
+   "twenty-nine pauses in",
+   "Chestnut-brown waves over"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0097",
+  "control": [
+   "nine"
+  ],
+  "adversarial": [
+   "nine"
+  ],
+  "neighbour": [
+   "nine pauses"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0098",
+  "control": [
+   "She"
+  ],
+  "adversarial": [
+   "She"
+  ],
+  "neighbour": [
+   "back She ha"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0099",
+  "control": [
+   "gravitational"
+  ],
+  "adversarial": [
+   "gravitational"
+  ],
+  "neighbour": [
+   "gravitational pull—stunning enough",
+   "eve"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0100",
+  "control": [
+   "Monroe Then"
+  ],
+  "adversarial": [
+   "Then",
+   "Monroe"
+  ],
+  "neighbour": [
+   "Then she looks"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0101",
+  "control": [
+   "flashes"
+  ],
+  "adversarial": [
+   "flashes"
+  ],
+  "neighbour": [
+   "flashes a wide",
+   "zero-vanity grin at",
+   "Then she looks",
+   "Cameron"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0102",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "continues hol"
+ },
+ {
+  "tp": "TP_0103",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0104",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0105",
+  "control": [
+   "tap",
+   "Mesmerized",
+   "rim pint glass",
+   "his Milo"
+  ],
+  "adversarial": [
+   "tap",
+   "Mesmerized",
+   "rim"
+  ],
+  "neighbour": [
+   "napkins—leaving the tap"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0106",
+  "control": [
+   "MILO"
+  ],
+  "adversarial": [
+   "MILO"
+  ],
+  "neighbour": [
+   "MILO Yep Got"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0107",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0108",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0109",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0110",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "scientific operation"
+ },
+ {
+  "tp": "TP_0111",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0112",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "MILO Cover"
+ },
+ {
+  "tp": "TP_0113",
+  "control": [
+   "Milo"
+  ],
+  "adversarial": [
+   "Milo"
+  ],
+  "neighbour": [
+   "Milo winks at"
+  ],
+  "dialogue": "Milo winks at Julie and slides down the bar to greet the regulars"
+ },
+ {
+  "tp": "TP_0114",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0115",
+  "control": [
+   "Julie"
+  ],
+  "adversarial": [
+   "Julie"
+  ],
+  "neighbour": [
+   "taps gives Julie",
+   "nod and steps",
+   "Julie",
+   "ng up"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0116",
+  "control": [
+   "Julie"
+  ],
+  "adversarial": [
+   "Julie"
+  ],
+  "neighbour": [
+   "Julie"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0117",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0118",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0119",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0120",
+  "control": [
+   "Okay"
+  ],
+  "adversarial": [
+   "Okay"
+  ],
+  "neighbour": [
+   "Okay I'll have"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0121",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0122",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0123",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0124",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0125",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0126",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0127",
+  "control": [
+   "can risk Evan"
+  ],
+  "adversarial": [
+   "Evan"
+  ],
+  "neighbour": [
+   "thirty seconds Evan"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0128",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0129",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0130",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0131",
+  "control": [
+   "MERCER"
+  ],
+  "adversarial": [
+   "MERCER"
+  ],
+  "neighbour": [
+   "EVAN MERCER JULIE"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0132",
+  "control": [
+   "feels"
+  ],
+  "adversarial": [
+   "feels"
+  ],
+  "neighbour": [
+   "feels like somewhere"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0133",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Yeah They do She takes another bite and gets a strand of melted chedda"
+ },
+ {
+  "tp": "TP_0134",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0135",
+  "control": [
+   "laughs"
+  ],
+  "adversarial": [
+   "laughs"
+  ],
+  "neighbour": [
+   "laughs at herself"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0136",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0137",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0138",
+  "control": [
+   "probably"
+  ],
+  "adversarial": [
+   "probably panic"
+  ],
+  "neighbour": [
+   "probably panic and"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0139",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0140",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0141",
+  "control": [
+   "she's"
+  ],
+  "adversarial": [
+   "telling Julie she's",
+   "Julie's",
+   "telling This ridiculous",
+   "EVAN girl"
+  ],
+  "neighbour": [
+   "Julie she's ridiculous",
+   "Julie's visit last"
+  ],
+  "dialogue": "telling"
+ },
+ {
+  "tp": "TP_0142",
+  "control": [
+   "gorgeous",
+   "Julie"
+  ],
+  "adversarial": [
+   "gorgeous",
+   "Julie"
+  ],
+  "neighbour": [
+   "gorgeous Funny too",
+   "Julie she's ridiculous"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0143",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0144",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0145",
+  "control": [
+   "entrance—and drops fast"
+  ],
+  "adversarial": [
+   "drops"
+  ],
+  "neighbour": [
+   "drops"
+  ],
+  "dialogue": "hell"
+ },
+ {
+  "tp": "TP_0146",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "violently from the floor SHUT UP BEN Did you drop a contact You don't wear contacts EVAN It's h"
+ },
+ {
+  "tp": "TP_0147",
+  "control": [
+   "SHUT"
+  ],
+  "adversarial": [
+   "SHUT squinting",
+   "EVAN her"
+  ],
+  "neighbour": [
+   "SHUT UP"
+  ],
+  "dialogue": "SHUT"
+ },
+ {
+  "tp": "TP_0148",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0149",
+  "control": [
+   "low perspective lady"
+  ],
+  "adversarial": [
+   "low perspective lady"
+  ],
+  "neighbour": [
+   "perspective we only"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0150",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0151",
+  "control": [
+   "Evan"
+  ],
+  "adversarial": [
+   "Evan"
+  ],
+  "neighbour": [
+   "Evan That's"
+  ],
+  "dialogue": "bargain CD racks toward the stockroom door His sneaker"
+ },
+ {
+  "tp": "TP_0152",
+  "control": [
+   "d sneaker BUY"
+  ],
+  "adversarial": [
+   "d",
+   "sneaker"
+  ],
+  "neighbour": [
+   "d knees behind"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0153",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0154",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0155",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0156",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0157",
+  "control": [
+   "BEN"
+  ],
+  "adversarial": [
+   "BEN"
+  ],
+  "neighbour": [
+   "BEN Is that",
+   "single LP BEN",
+   "LAST LIGHT BAR",
+   "THAT EVENING"
+  ],
+  "dialogue": "single LP BEN Is that all I can get for you today ma'am INT THE LAST LIGHT BAR"
+ },
+ {
+  "tp": "TP_0158",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0159",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0160",
+  "control": [
+   "Neither"
+  ],
+  "adversarial": [
+   "Neither"
+  ],
+  "neighbour": [
+   "Neither of you"
+  ],
+  "dialogue": "Honestly I would"
+ },
+ {
+  "tp": "TP_0161",
+  "control": [
+   "No was BEN"
+  ],
+  "adversarial": [
+   "BEN"
+  ],
+  "neighbour": [
+   "was me BEN"
+  ],
+  "dialogue": "BEN"
+ },
+ {
+  "tp": "TP_0162",
+  "control": [
+   "What opener Not"
+  ],
+  "adversarial": [
+   "opener"
+  ],
+  "neighbour": [
+   "bottle opener"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0163",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "EVAN"
+ },
+ {
+  "tp": "TP_0164",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0165",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Oh my GOD Loud Whole-room loud Julie stops in the wooden doorway—chestnut hair caught"
+ },
+ {
+  "tp": "TP_0166",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0167",
+  "control": [
+   "wearing"
+  ],
+  "adversarial": [
+   "wearing"
+  ],
+  "neighbour": [
+   "wearing a fitted"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0168",
+  "control": [
+   "early for somet"
+  ],
+  "adversarial": [
+   "early"
+  ],
+  "neighbour": [
+   "early for somet"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0169",
+  "control": [
+   "grins"
+  ],
+  "adversarial": [
+   "grins"
+  ],
+  "neighbour": [
+   "it Julie grins"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0170",
+  "control": [
+   "normally Ben"
+  ],
+  "adversarial": [
+   "normally"
+  ],
+  "neighbour": [
+   "normally quieter It"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0171",
+  "control": [
+   "Ben both hands"
+  ],
+  "adversarial": [
+   "both"
+  ],
+  "neighbour": [
+   "both hands on"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0172",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Behind her Ben puts"
+ },
+ {
+  "tp": "TP_0173",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "NIGHT WEEKS LATER Low rafters Rain drumming on"
+ },
+ {
+  "tp": "TP_0174",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0175",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0176",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0177",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0178",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0179",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0180",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0181",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0182",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0183",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0184",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0185",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "into the"
+ },
+ {
+  "tp": "TP_0186",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0187",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0188",
+  "control": [
+   "brain"
+  ],
+  "adversarial": [
+   "brain"
+  ],
+  "neighbour": [
+   "brain reads",
+   "redhead",
+   "untidy dark curls",
+   "outside a motel"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0189",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0190",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0191",
+  "control": [
+   "Near-misses"
+  ],
+  "adversarial": [
+   "Near-misses"
+  ],
+  "neighbour": [
+   "Near-misses of Evan's"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0192",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0193",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Evan What was that EVAN Nothing I'm okay Just knocked s"
+ },
+ {
+  "tp": "TP_0194",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0195",
+  "control": [
+   "pages wrong"
+  ],
+  "adversarial": [
+   "pages wrong diff",
+   "DANIEL close Another",
+   "No Looks across",
+   "A looked like"
+  ],
+  "neighbour": [
+   "open pages",
+   "page A diff",
+   "wrong Another page",
+   "labeled DANIEL He"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0196",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0197",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0198",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0199",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0200",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0201",
+  "control": [
+   "photographic Not Julie—the"
+  ],
+  "adversarial": [
+   "photographic",
+   "Not",
+   "Julie Julie—the",
+   "woman"
+  ],
+  "neighbour": [
+   "photographic",
+   "Not",
+   "Julie—the",
+   "Julie"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0202",
+  "control": [
+   "posed Julie"
+  ],
+  "adversarial": [
+   "posed"
+  ],
+  "neighbour": [
+   "posed for a"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0203",
+  "control": [
+   "Evan's"
+  ],
+  "adversarial": [
+   "Evan's"
+  ],
+  "neighbour": [
+   "Evan's exact face"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0204",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0205",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0206",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0207",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0208",
+  "control": [
+   "EVAN"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN Hey Sorr"
+  ],
+  "dialogue": "EVAN Hey Sorr"
+ },
+ {
+  "tp": "TP_0209",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0210",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "Julie reaches down and takes the journal from his hands Her voice is warm completely"
+ },
+ {
+  "tp": "TP_0211",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0212",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0213",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0214",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0215",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0216",
+  "control": [
+   "frightened"
+  ],
+  "adversarial": [
+   "frightened"
+  ],
+  "neighbour": [
+   "gets frightened af"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0217",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0218",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0219",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0220",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0221",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0222",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "EVAN Pie"
+ },
+ {
+  "tp": "TP_0223",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0224",
+  "control": [
+   "EVAN"
+  ],
+  "adversarial": [
+   "EVAN"
+  ],
+  "neighbour": [
+   "EVAN"
+  ],
+  "dialogue": "O.S You okay EVAN Yeah Just a second He lunges for the front door She catches him with almost no effort A sharp CLICK close to his neck His"
+ },
+ {
+  "tp": "TP_0225",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0226",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0227",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0228",
+  "control": [
+   "not",
+   "OWEN",
+   "EVAN"
+  ],
+  "adversarial": [
+   "not",
+   "OWEN",
+   "EVAN"
+  ],
+  "neighbour": [
+   "not",
+   "1856 case OWEN",
+   "you I",
+   "case OWEN EVAN"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0229",
+  "control": [
+   "You"
+  ],
+  "adversarial": [
+   "You"
+  ],
+  "neighbour": [
+   "You opened your"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0230",
+  "control": [
+   "June"
+  ],
+  "adversarial": [
+   "June"
+  ],
+  "neighbour": [
+   "June That was"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0231",
+  "control": [
+   "OFFICER giving",
+   "double-tap stop They're"
+  ],
+  "adversarial": [
+   "giving"
+  ],
+  "neighbour": [
+   "giving you spac"
+  ],
+  "dialogue": "giving"
+ },
+ {
+  "tp": "TP_0232",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": "OFFICER REED"
+ },
+ {
+  "tp": "TP_0233",
+  "control": [
+   "NIGHT"
+  ],
+  "adversarial": [
+   "NIGHT"
+  ],
+  "neighbour": [
+   "NIGHT"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0234",
+  "control": [
+   "EVAN June",
+   "the same",
+   "Julie",
+   "Julie"
+  ],
+  "adversarial": [
+   "EVAN",
+   "June",
+   "same",
+   "the"
+  ],
+  "neighbour": [
+   "EVAN",
+   "June",
+   "same",
+   "the"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0235",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0236",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0237",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0238",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0239",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0240",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0241",
+  "control": [],
+  "adversarial": [],
+  "neighbour": [],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0242",
+  "control": [
+   "EXT"
+  ],
+  "adversarial": [
+   "EXT"
+  ],
+  "neighbour": [
+   "EXT THE LAST"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0243",
+  "control": [
+   "Reed's",
+   "onto",
+   "small",
+   "van Officer plea"
+  ],
+  "adversarial": [
+   "Reed's",
+   "onto",
+   "small",
+   "plea"
+  ],
+  "neighbour": [
+   "Reed's pale blue",
+   "eyes FLICKER into",
+   "A small plea",
+   "Officer Reed's pale"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0244",
+  "control": [
+   "Reed's"
+  ],
+  "adversarial": [
+   "Reed's"
+  ],
+  "neighbour": [
+   "Reed's pale blue",
+   "familiar flick of"
+  ],
+  "dialogue": null
+ },
+ {
+  "tp": "TP_0245",
+  "control": [
+   "flick BLACK"
+  ],
+  "adversarial": [
+   "flick BLACK"
+  ],
+  "neighbour": [
+   "flick of her"
+  ],
+  "dialogue": null
+ }
+]

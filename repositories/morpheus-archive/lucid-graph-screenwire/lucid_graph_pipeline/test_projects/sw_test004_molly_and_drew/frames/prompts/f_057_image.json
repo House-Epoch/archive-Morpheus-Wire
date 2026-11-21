@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_057",
+  "prompt": "清晨，Suburban driveway. Dodge Charger under car cover. Portable speaker on hood. Trash can at curb. Bright morning sunlight.。Bright morning sun, music blasting, car-polishing ritual。Drew正在straddles_bike_buckles_helmet，表情determined_purpose。Tyler正在waxes_charger_shirtless_with_reverent_circular_strokes，表情reverent_focus，目光at_car_paint。前景：Tyler shirtless, wax cloth on Charger hood。中景：Drew on bike buckling helmet。远景：driveway, house exterior, bright sky。music_from_portable_speaker。direct_overhead_sunlight的强烈的bright_midmorning_sun光从头顶照射，hard_shadows_under_car_and_bodies。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_005_tyler_ref.png",
+    "locations/primary/loc_015_drew_driveway.png",
+    "props/generated/prop_004_drews_bike.png",
+    "props/generated/prop_005_dodge_charger.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_057_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

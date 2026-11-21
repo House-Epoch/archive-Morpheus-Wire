@@ -1,0 +1,12 @@
+{
+  "propId": "prop_008_wedding_dress",
+  "name": "Wedding Dress",
+  "description": "White wedding dress on padded hanger. Taken from shop for elopement.",
+  "narrativeSignificance": "Fairy-tale made real — going to her own wedding with dress in hand.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_molly"
+  ]
+}

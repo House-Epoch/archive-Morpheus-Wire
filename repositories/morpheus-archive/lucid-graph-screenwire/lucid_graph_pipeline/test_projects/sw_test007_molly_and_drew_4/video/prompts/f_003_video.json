@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. screen door swing. steam drifting in the air Background: Screen door foreground, ticket wheel midground, kitchen glow beyond. Camera: tracking. Single tracking move follows server through screen door, past the spinning ticket wheel, into the smoke-bright kitchen AUDIO: screen door swing, Screen door slap, rising kitchen clatter",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_003_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Single tracking move follows server through screen door, past the spinning ticket wheel, into the smoke-bright kitchen",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking"
+}

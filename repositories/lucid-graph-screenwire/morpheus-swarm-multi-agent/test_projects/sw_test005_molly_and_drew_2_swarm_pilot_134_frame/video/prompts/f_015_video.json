@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_015",
+  "scene_id": "scene_01",
+  "sequence_index": 15,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Claw machine interior, dark arcade behind. Camera: static. The claw drops a capsule -- Drew tears it open to find a bouncy ball, stares at it flatly, then tosses it over his shoulder without looking. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center opens_capsule_tosses_bouncy_ball, expression showing flat_disappointment (0.3), looking at bouncy_ball_in_hand Blocking: Drew start: frame center, facing toward_camera, standing, looking at bouncy_ball_in_hand. Drew end: standing, looking at coin_slot. Release, exhale. AUDIO: Speaking: \"Still not it.\". Voice delivery: flat, tossing ball over shoulder, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_015_gen.png",
+  "dialogue_line": "Still not it.",
+  "voice_delivery": "flat, tossing ball over shoulder, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "The claw drops a capsule -- Drew tears it open to find a bouncy ball, stares at it flatly, then tosses it over his shoulder without looking",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

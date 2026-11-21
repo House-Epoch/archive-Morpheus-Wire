@@ -1,0 +1,8717 @@
+[
+ {
+  "tp": "TP_0001",
+  "cast": {
+   "flag": 0.1898,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.518,
+   "words": [
+    "SOMETHING",
+    "Second",
+    "16"
+   ]
+  },
+  "location": {
+   "flag": 0.304,
+   "words": [
+    "SOMETHING",
+    "ABOUT",
+    "JULIE",
+    "screenplay",
+    "Story",
+    "Second",
+    "16"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.64,
+   "words": [
+    "Second",
+    "16"
+   ]
+  },
+  "action": {
+   "flag": 0.1709,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0002",
+  "cast": {
+   "flag": 0.755,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.1711,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1447,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.685,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.87,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0003",
+  "cast": {
+   "flag": 0.697,
+   "words": [
+    "EVAN",
+    "funny"
+   ]
+  },
+  "prop": {
+   "flag": 0.1788,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1087,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.883,
+   "words": [
+    "laugh",
+    "funny"
+   ]
+  },
+  "action": {
+   "flag": 0.291,
+   "words": [
+    "laugh",
+    "funny"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0004",
+  "cast": {
+   "flag": 0.393,
+   "words": [
+    "met",
+    "EVAN",
+    "funny"
+   ]
+  },
+  "prop": {
+   "flag": 0.174,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1141,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.351,
+   "words": [
+    "funny"
+   ]
+  },
+  "action": {
+   "flag": 0.1139,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0005",
+  "cast": {
+   "flag": 0.402,
+   "words": [
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.276,
+   "words": [
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.7,
+   "words": [
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.224,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.1786,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0006",
+  "cast": {
+   "flag": 0.452,
+   "words": [
+    "ore",
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.864,
+   "words": [
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.368,
+   "words": [
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.426,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.1034,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0007",
+  "cast": {
+   "flag": 0.679,
+   "words": [
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.954,
+   "words": [
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.711,
+   "words": [
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.442,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.919,
+   "words": [
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0008",
+  "cast": {
+   "flag": 0.96,
+   "words": [
+    "32"
+   ]
+  },
+  "prop": {
+   "flag": 0.207,
+   "words": [
+    "32"
+   ]
+  },
+  "location": {
+   "flag": 0.157,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.317,
+   "words": [
+    "32",
+    "drinks"
+   ]
+  },
+  "action": {
+   "flag": 0.1662,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0009",
+  "cast": {
+   "flag": 0.84,
+   "words": [
+    "warm",
+    "energy",
+    "radar"
+   ]
+  },
+  "prop": {
+   "flag": 0.1259,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1347,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.377,
+   "words": [
+    "radar"
+   ]
+  },
+  "action": {
+   "flag": 0.1812,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0010",
+  "cast": {
+   "flag": 0.414,
+   "words": [
+    "laughs"
+   ]
+  },
+  "prop": {
+   "flag": 0.1111,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0825,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0923,
+   "words": []
+  },
+  "action": {
+   "flag": 0.551,
+   "words": [
+    "laughs",
+    "cust"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0011",
+  "cast": {
+   "flag": 0.1836,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.817,
+   "words": [
+    "Without"
+   ]
+  },
+  "location": {
+   "flag": 0.216,
+   "words": [
+    "Without"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1329,
+   "words": []
+  },
+  "action": {
+   "flag": 0.922,
+   "words": [
+    "Without"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0012",
+  "cast": {
+   "flag": 0.962,
+   "words": [
+    "coaster",
+    "aligns",
+    "himself",
+    "forces",
+    "crook",
+    "bac"
+   ]
+  },
+  "prop": {
+   "flag": 0.758,
+   "words": [
+    "coaster",
+    "aligns",
+    "catches",
+    "himself",
+    "forces",
+    "bac"
+   ]
+  },
+  "location": {
+   "flag": 0.1644,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1261,
+   "words": []
+  },
+  "action": {
+   "flag": 0.741,
+   "words": [
+    "coaster",
+    "aligns",
+    "catches",
+    "himself",
+    "forces",
+    "crook"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0013",
+  "cast": {
+   "flag": 0.984,
+   "words": [
+    "himself"
+   ]
+  },
+  "prop": {
+   "flag": 0.465,
+   "words": [
+    "himself"
+   ]
+  },
+  "location": {
+   "flag": 0.261,
+   "words": [
+    "himself"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.467,
+   "words": [
+    "himself"
+   ]
+  },
+  "action": {
+   "flag": 0.24,
+   "words": [
+    "himself"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0014",
+  "cast": {
+   "flag": 0.566,
+   "words": [
+    "whole",
+    "MILO"
+   ]
+  },
+  "prop": {
+   "flag": 0.472,
+   "words": [
+    "whole",
+    "MILO"
+   ]
+  },
+  "location": {
+   "flag": 0.0686,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1798,
+   "words": []
+  },
+  "action": {
+   "flag": 0.398,
+   "words": [
+    "whole",
+    "MILO"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0015",
+  "cast": {
+   "flag": 0.435,
+   "words": [
+    "aware",
+    "EVAN",
+    "salt"
+   ]
+  },
+  "prop": {
+   "flag": 0.856,
+   "words": [
+    "aware",
+    "EVAN",
+    "salt"
+   ]
+  },
+  "location": {
+   "flag": 0.395,
+   "words": [
+    "aware",
+    "EVAN",
+    "salt"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1723,
+   "words": []
+  },
+  "action": {
+   "flag": 0.332,
+   "words": [
+    "aware",
+    "EVAN",
+    "salt"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0016",
+  "cast": {
+   "flag": 0.403,
+   "words": [
+    "EVAN",
+    "weird",
+    "MAN",
+    "checks"
+   ]
+  },
+  "prop": {
+   "flag": 0.916,
+   "words": [
+    "EVAN",
+    "weird"
+   ]
+  },
+  "location": {
+   "flag": 0.1266,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.359,
+   "words": [
+    "EVAN",
+    "weird"
+   ]
+  },
+  "action": {
+   "flag": 0.302,
+   "words": [
+    "EVAN",
+    "weird",
+    "MAN",
+    "checks"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0017",
+  "cast": {
+   "flag": 0.22,
+   "words": [
+    "coaster",
+    "asked",
+    "another",
+    "whiskey"
+   ]
+  },
+  "prop": {
+   "flag": 0.34,
+   "words": [
+    "And",
+    "coaster",
+    "asked",
+    "another",
+    "whiskey"
+   ]
+  },
+  "location": {
+   "flag": 0.137,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.275,
+   "words": [
+    "And",
+    "coaster",
+    "asked",
+    "another",
+    "whiskey"
+   ]
+  },
+  "action": {
+   "flag": 0.341,
+   "words": [
+    "coaster",
+    "asked",
+    "another",
+    "whiskey"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0018",
+  "cast": {
+   "flag": 0.316,
+   "words": [
+    "Okay"
+   ]
+  },
+  "prop": {
+   "flag": 0.327,
+   "words": [
+    "Okay"
+   ]
+  },
+  "location": {
+   "flag": 0.1715,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.289,
+   "words": [
+    "Okay"
+   ]
+  },
+  "action": {
+   "flag": 0.1873,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0019",
+  "cast": {
+   "flag": 0.416,
+   "words": [
+    "in",
+    "Milo",
+    "ROSA",
+    "36"
+   ]
+  },
+  "prop": {
+   "flag": 0.643,
+   "words": [
+    "in",
+    "Milo",
+    "ROSA",
+    "36"
+   ]
+  },
+  "location": {
+   "flag": 0.295,
+   "words": [
+    "in",
+    "Milo",
+    "ROSA",
+    "36"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.691,
+   "words": [
+    "in",
+    "Milo",
+    "Okay",
+    "ROSA",
+    "36"
+   ]
+  },
+  "action": {
+   "flag": 0.536,
+   "words": [
+    "in",
+    "Milo",
+    "ROSA",
+    "36"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0020",
+  "cast": {
+   "flag": 0.386,
+   "words": [
+    "ROSA"
+   ]
+  },
+  "prop": {
+   "flag": 0.9,
+   "words": [
+    "ROSA"
+   ]
+  },
+  "location": {
+   "flag": 0.264,
+   "words": [
+    "ROSA"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.244,
+   "words": [
+    "ROSA"
+   ]
+  },
+  "action": {
+   "flag": 0.1108,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0021",
+  "cast": {
+   "flag": 0.705,
+   "words": [
+    "one",
+    "job",
+    "half"
+   ]
+  },
+  "prop": {
+   "flag": 0.316,
+   "words": [
+    "one",
+    "half"
+   ]
+  },
+  "location": {
+   "flag": 0.259,
+   "words": [
+    "one",
+    "job",
+    "half"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.524,
+   "words": [
+    "one",
+    "half"
+   ]
+  },
+  "action": {
+   "flag": 0.263,
+   "words": [
+    "one",
+    "job",
+    "half"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0022",
+  "cast": {
+   "flag": 0.672,
+   "words": [
+    "faster"
+   ]
+  },
+  "prop": {
+   "flag": 0.1682,
+   "words": []
+  },
+  "location": {
+   "flag": 0.114,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.362,
+   "words": [
+    "faster"
+   ]
+  },
+  "action": {
+   "flag": 0.335,
+   "words": [
+    "faster"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0023",
+  "cast": {
+   "flag": 0.862,
+   "words": [
+    "never"
+   ]
+  },
+  "prop": {
+   "flag": 0.786,
+   "words": [
+    "OMER",
+    "ROSA",
+    "never"
+   ]
+  },
+  "location": {
+   "flag": 0.379,
+   "words": [
+    "OMER",
+    "never"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.434,
+   "words": [
+    "never"
+   ]
+  },
+  "action": {
+   "flag": 0.436,
+   "words": [
+    "never"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0024",
+  "cast": {
+   "flag": 0.1045,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.0807,
+   "words": []
+  },
+  "location": {
+   "flag": 0.054,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.239,
+   "words": [
+    "rmanent",
+    "found"
+   ]
+  },
+  "action": {
+   "flag": 0.323,
+   "words": [
+    "rmanent",
+    "found",
+    "woman"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0025",
+  "cast": {
+   "flag": 0.837,
+   "words": [
+    "woman"
+   ]
+  },
+  "prop": {
+   "flag": 0.689,
+   "words": [
+    "woman"
+   ]
+  },
+  "location": {
+   "flag": 0.331,
+   "words": [
+    "woman"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.717,
+   "words": [
+    "woman"
+   ]
+  },
+  "action": {
+   "flag": 0.206,
+   "words": [
+    "woman"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0026",
+  "cast": {
+   "flag": 0.888,
+   "words": [
+    "date",
+    "funny"
+   ]
+  },
+  "prop": {
+   "flag": 0.707,
+   "words": [
+    "date",
+    "funny",
+    "last"
+   ]
+  },
+  "location": {
+   "flag": 0.1328,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.589,
+   "words": [
+    "date",
+    "funny"
+   ]
+  },
+  "action": {
+   "flag": 0.0606,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0027",
+  "cast": {
+   "flag": 0.337,
+   "words": [
+    "liked"
+   ]
+  },
+  "prop": {
+   "flag": 0.29,
+   "words": [
+    "liked"
+   ]
+  },
+  "location": {
+   "flag": 0.1875,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.398,
+   "words": [
+    "funny",
+    "liked"
+   ]
+  },
+  "action": {
+   "flag": 0.1011,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0028",
+  "cast": {
+   "flag": 0.367,
+   "words": [
+    "She",
+    "liked"
+   ]
+  },
+  "prop": {
+   "flag": 0.205,
+   "words": [
+    "liked"
+   ]
+  },
+  "location": {
+   "flag": 0.211,
+   "words": [
+    "She",
+    "liked"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.396,
+   "words": [
+    "liked"
+   ]
+  },
+  "action": {
+   "flag": 0.331,
+   "words": [
+    "liked"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0029",
+  "cast": {
+   "flag": 0.884,
+   "words": [
+    "Evan",
+    "In"
+   ]
+  },
+  "prop": {
+   "flag": 0.1409,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1847,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.34,
+   "words": [
+    "point",
+    "You",
+    "go",
+    "In"
+   ]
+  },
+  "action": {
+   "flag": 0.32,
+   "words": [
+    "point",
+    "Evan",
+    "EVAN",
+    "go",
+    "In"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0030",
+  "cast": {
+   "flag": 0.6,
+   "words": [
+    "You"
+   ]
+  },
+  "prop": {
+   "flag": 0.451,
+   "words": [
+    "You"
+   ]
+  },
+  "location": {
+   "flag": 0.263,
+   "words": [
+    "You"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.783,
+   "words": [
+    "You",
+    "commute"
+   ]
+  },
+  "action": {
+   "flag": 0.488,
+   "words": [
+    "You",
+    "commute"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0031",
+  "cast": {
+   "flag": 0.307,
+   "words": [
+    "EVAN",
+    "Sixteen",
+    "don't",
+    "birthday"
+   ]
+  },
+  "prop": {
+   "flag": 0.2,
+   "words": [
+    "EVAN",
+    "Sixteen",
+    "don't"
+   ]
+  },
+  "location": {
+   "flag": 0.1316,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.354,
+   "words": [
+    "EVAN",
+    "Sixteen",
+    "don't",
+    "birthday"
+   ]
+  },
+  "action": {
+   "flag": 0.328,
+   "words": [
+    "ute",
+    "EVAN",
+    "Sixteen",
+    "don't",
+    "birthday"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0032",
+  "cast": {
+   "flag": 0.1483,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1866,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0474,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1069,
+   "words": []
+  },
+  "action": {
+   "flag": 0.244,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0033",
+  "cast": {
+   "flag": 0.136,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1217,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1915,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0899,
+   "words": []
+  },
+  "action": {
+   "flag": 0.353,
+   "words": [
+    "could",
+    "LAST",
+    "Rosa"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0034",
+  "cast": {
+   "flag": 0.972,
+   "words": [
+    "Rosa",
+    "racks"
+   ]
+  },
+  "prop": {
+   "flag": 0.798,
+   "words": [
+    "Rosa",
+    "racks"
+   ]
+  },
+  "location": {
+   "flag": 0.528,
+   "words": [
+    "CONTINUOUS",
+    "Rosa",
+    "racks"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.303,
+   "words": [
+    "CONTINUOUS",
+    "Rosa"
+   ]
+  },
+  "action": {
+   "flag": 0.916,
+   "words": [
+    "Rosa",
+    "racks"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0035",
+  "cast": {
+   "flag": 0.688,
+   "words": [
+    "counter",
+    "commercial"
+   ]
+  },
+  "prop": {
+   "flag": 0.334,
+   "words": [
+    "counter",
+    "commercial",
+    "Milo"
+   ]
+  },
+  "location": {
+   "flag": 0.395,
+   "words": [
+    "commercial"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.0843,
+   "words": []
+  },
+  "action": {
+   "flag": 0.409,
+   "words": [
+    "counter",
+    "commercial",
+    "racks",
+    "Milo"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0036",
+  "cast": {
+   "flag": 0.1565,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1625,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0973,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1367,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1415,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0037",
+  "cast": {
+   "flag": 0.797,
+   "words": [
+    "another",
+    "round",
+    "MILO"
+   ]
+  },
+  "prop": {
+   "flag": 0.869,
+   "words": [
+    "round",
+    "MILO",
+    "ROSA"
+   ]
+  },
+  "location": {
+   "flag": 0.1971,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.728,
+   "words": [
+    "MILO"
+   ]
+  },
+  "action": {
+   "flag": 0.55,
+   "words": [
+    "another",
+    "round",
+    "MILO",
+    "ROSA"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0038",
+  "cast": {
+   "flag": 0.753,
+   "words": [
+    "between"
+   ]
+  },
+  "prop": {
+   "flag": 0.402,
+   "words": [
+    "ROSA",
+    "teachers",
+    "standing",
+    "between"
+   ]
+  },
+  "location": {
+   "flag": 0.1372,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.37,
+   "words": [
+    "ROSA",
+    "teachers",
+    "between"
+   ]
+  },
+  "action": {
+   "flag": 0.1445,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0039",
+  "cast": {
+   "flag": 0.593,
+   "words": [
+    "Milo"
+   ]
+  },
+  "prop": {
+   "flag": 0.087,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0494,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0216,
+   "words": []
+  },
+  "action": {
+   "flag": 0.954,
+   "words": [
+    "Milo",
+    "Grilled",
+    "only",
+    "standing"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0040",
+  "cast": {
+   "flag": 0.917,
+   "words": [
+    "Rosa"
+   ]
+  },
+  "prop": {
+   "flag": 0.793,
+   "words": [
+    "Rosa"
+   ]
+  },
+  "location": {
+   "flag": 0.676,
+   "words": [
+    "Rosa"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.696,
+   "words": [
+    "Rosa"
+   ]
+  },
+  "action": {
+   "flag": 0.951,
+   "words": [
+    "Rosa"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0041",
+  "cast": {
+   "flag": 0.241,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.1925,
+   "words": []
+  },
+  "location": {
+   "flag": 0.862,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.224,
+   "words": [
+    "INT",
+    "LAST",
+    "CONTINUOUS"
+   ]
+  },
+  "action": {
+   "flag": 0.27,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0042",
+  "cast": {
+   "flag": 0.1387,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.268,
+   "words": [
+    "COUPLE",
+    "swapping"
+   ]
+  },
+  "location": {
+   "flag": 0.234,
+   "words": [
+    "COUPLE",
+    "swapping"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1277,
+   "words": []
+  },
+  "action": {
+   "flag": 0.456,
+   "words": [
+    "COUPLE"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0043",
+  "cast": {
+   "flag": 0.258,
+   "words": [
+    "COUPLE",
+    "swapping",
+    "So"
+   ]
+  },
+  "prop": {
+   "flag": 0.1826,
+   "words": []
+  },
+  "location": {
+   "flag": 0.282,
+   "words": [
+    "So"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.51,
+   "words": [
+    "COUPLE",
+    "swapping",
+    "So"
+   ]
+  },
+  "action": {
+   "flag": 0.302,
+   "words": [
+    "COUPLE",
+    "So"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0044",
+  "cast": {
+   "flag": 0.436,
+   "words": [
+    "bar",
+    "Evan",
+    "BEN"
+   ]
+  },
+  "prop": {
+   "flag": 0.352,
+   "words": [
+    "bar",
+    "Evan",
+    "Tomorrow"
+   ]
+  },
+  "location": {
+   "flag": 0.284,
+   "words": [
+    "bar",
+    "Evan",
+    "Tomorrow"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.489,
+   "words": [
+    "bar",
+    "Evan",
+    "Tomorrow"
+   ]
+  },
+  "action": {
+   "flag": 0.265,
+   "words": [
+    "bar",
+    "Tomorrow"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0045",
+  "cast": {
+   "flag": 0.667,
+   "words": [
+    "Tomorrow"
+   ]
+  },
+  "prop": {
+   "flag": 0.526,
+   "words": [
+    "Tomorrow"
+   ]
+  },
+  "location": {
+   "flag": 0.362,
+   "words": [
+    "Tomorrow"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.211,
+   "words": [
+    "Tomorrow"
+   ]
+  },
+  "action": {
+   "flag": 0.22,
+   "words": [
+    "Tomorrow",
+    "Mrs"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0046",
+  "cast": {
+   "flag": 0.454,
+   "words": [
+    "Mrs",
+    "Bell",
+    "you",
+    "a"
+   ]
+  },
+  "prop": {
+   "flag": 0.227,
+   "words": [
+    "Mrs",
+    "Bell",
+    "you",
+    "a"
+   ]
+  },
+  "location": {
+   "flag": 0.277,
+   "words": [
+    "Mrs",
+    "you",
+    "a"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1526,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0923,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0047",
+  "cast": {
+   "flag": 0.6,
+   "words": [
+    "era",
+    "EVAN",
+    "LATER"
+   ]
+  },
+  "prop": {
+   "flag": 0.449,
+   "words": [
+    "era",
+    "EVAN",
+    "LATER"
+   ]
+  },
+  "location": {
+   "flag": 0.293,
+   "words": [
+    "era",
+    "EVAN",
+    "LATER"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.364,
+   "words": [
+    "EVAN",
+    "LATER"
+   ]
+  },
+  "action": {
+   "flag": 0.852,
+   "words": [
+    "EVAN",
+    "LATER"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0048",
+  "cast": {
+   "flag": 0.372,
+   "words": [
+    "Go",
+    "LATER",
+    "CLOSING",
+    "drawer"
+   ]
+  },
+  "prop": {
+   "flag": 0.212,
+   "words": [
+    "Go",
+    "LATER",
+    "CLOSING",
+    "drawer"
+   ]
+  },
+  "location": {
+   "flag": 0.618,
+   "words": [
+    "Go",
+    "LATER",
+    "CLOSING",
+    "drawer"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1929,
+   "words": []
+  },
+  "action": {
+   "flag": 0.351,
+   "words": [
+    "Go",
+    "LATER",
+    "CLOSING",
+    "drawer"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0049",
+  "cast": {
+   "flag": 0.688,
+   "words": [
+    "tomorrow"
+   ]
+  },
+  "prop": {
+   "flag": 0.1569,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1004,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.648,
+   "words": [
+    "tomorrow"
+   ]
+  },
+  "action": {
+   "flag": 0.499,
+   "words": [
+    "tomorrow"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0050",
+  "cast": {
+   "flag": 0.429,
+   "words": [
+    "VAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.466,
+   "words": [
+    "VAN"
+   ]
+  },
+  "location": {
+   "flag": 0.767,
+   "words": [
+    "VAN",
+    "V.O",
+    "EXT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.487,
+   "words": [
+    "VAN"
+   ]
+  },
+  "action": {
+   "flag": 0.742,
+   "words": [
+    "VAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0051",
+  "cast": {
+   "flag": 0.1759,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.274,
+   "words": [
+    "Earlier",
+    "flyer"
+   ]
+  },
+  "location": {
+   "flag": 0.239,
+   "words": [
+    "flyer"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.2,
+   "words": [
+    "Earlier",
+    "flyer"
+   ]
+  },
+  "action": {
+   "flag": 0.299,
+   "words": [
+    "flyer"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0052",
+  "cast": {
+   "flag": 0.0496,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1396,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1836,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.06,
+   "words": []
+  },
+  "action": {
+   "flag": 0.279,
+   "words": [
+    "idle"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0053",
+  "cast": {
+   "flag": 0.792,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "prop": {
+   "flag": 0.511,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "location": {
+   "flag": 0.353,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.252,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "action": {
+   "flag": 0.442,
+   "words": [
+    "OFFICER"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0054",
+  "cast": {
+   "flag": 0.304,
+   "words": [
+    "ordinance"
+   ]
+  },
+  "prop": {
+   "flag": 0.1498,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1117,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1717,
+   "words": []
+  },
+  "action": {
+   "flag": 0.211,
+   "words": [
+    "ordinance"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0055",
+  "cast": {
+   "flag": 0.437,
+   "words": [
+    "eans",
+    "out",
+    "ordinance",
+    "structural"
+   ]
+  },
+  "prop": {
+   "flag": 0.265,
+   "words": [
+    "eans",
+    "ordinance",
+    "structural"
+   ]
+  },
+  "location": {
+   "flag": 0.24,
+   "words": [
+    "eans",
+    "out",
+    "ordinance",
+    "no",
+    "Evan",
+    "structural"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.432,
+   "words": [
+    "structural"
+   ]
+  },
+  "action": {
+   "flag": 0.621,
+   "words": [
+    "eans",
+    "out",
+    "ordinance",
+    "Evan",
+    "structural"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0056",
+  "cast": {
+   "flag": 0.301,
+   "words": [
+    "more"
+   ]
+  },
+  "prop": {
+   "flag": 0.414,
+   "words": [
+    "one",
+    "more"
+   ]
+  },
+  "location": {
+   "flag": 0.201,
+   "words": [
+    "more"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.426,
+   "words": [
+    "more"
+   ]
+  },
+  "action": {
+   "flag": 0.676,
+   "words": [
+    "one",
+    "more"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0057",
+  "cast": {
+   "flag": 0.604,
+   "words": [
+    "REED",
+    "EVAN",
+    "two"
+   ]
+  },
+  "prop": {
+   "flag": 0.273,
+   "words": [
+    "EVAN",
+    "two"
+   ]
+  },
+  "location": {
+   "flag": 0.1787,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1772,
+   "words": []
+  },
+  "action": {
+   "flag": 0.24,
+   "words": [
+    "EVAN",
+    "two"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0058",
+  "cast": {
+   "flag": 0.234,
+   "words": [
+    "two",
+    "She",
+    "studies"
+   ]
+  },
+  "prop": {
+   "flag": 0.1065,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0471,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0508,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0729,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0059",
+  "cast": {
+   "flag": 0.561,
+   "words": [
+    "EXT"
+   ]
+  },
+  "prop": {
+   "flag": 0.548,
+   "words": [
+    "EXT"
+   ]
+  },
+  "location": {
+   "flag": 0.268,
+   "words": [
+    "EXT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.207,
+   "words": [
+    "EXT"
+   ]
+  },
+  "action": {
+   "flag": 0.1734,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0060",
+  "cast": {
+   "flag": 0.659,
+   "words": [
+    "EXT"
+   ]
+  },
+  "prop": {
+   "flag": 0.633,
+   "words": [
+    "EXT"
+   ]
+  },
+  "location": {
+   "flag": 0.1888,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.206,
+   "words": [
+    "EXT"
+   ]
+  },
+  "action": {
+   "flag": 0.45,
+   "words": [
+    "EXT"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0061",
+  "cast": {
+   "flag": 0.983,
+   "words": [
+    "carries",
+    "JUNE",
+    "BELL",
+    "apparently",
+    "follows",
+    "Neat"
+   ]
+  },
+  "prop": {
+   "flag": 0.929,
+   "words": [
+    "JUNE",
+    "BELL",
+    "apparently",
+    "Neat"
+   ]
+  },
+  "location": {
+   "flag": 0.246,
+   "words": [
+    "fternoon",
+    "JUNE",
+    "BELL"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.201,
+   "words": [
+    "fternoon",
+    "carries",
+    "Neat"
+   ]
+  },
+  "action": {
+   "flag": 0.482,
+   "words": [
+    "carries",
+    "JUNE",
+    "BELL"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0062",
+  "cast": {
+   "flag": 0.362,
+   "words": [
+    "landing",
+    "two"
+   ]
+  },
+  "prop": {
+   "flag": 0.831,
+   "words": [
+    "landing",
+    "two"
+   ]
+  },
+  "location": {
+   "flag": 0.566,
+   "words": [
+    "landing",
+    "two"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1073,
+   "words": []
+  },
+  "action": {
+   "flag": 0.434,
+   "words": [
+    "landing",
+    "two"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0063",
+  "cast": {
+   "flag": 0.745,
+   "words": [
+    "landing",
+    "room",
+    "Just"
+   ]
+  },
+  "prop": {
+   "flag": 0.473,
+   "words": [
+    "landing",
+    "room",
+    "Just"
+   ]
+  },
+  "location": {
+   "flag": 0.868,
+   "words": [
+    "landing",
+    "room",
+    "Just"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.297,
+   "words": [
+    "landing",
+    "room",
+    "Just"
+   ]
+  },
+  "action": {
+   "flag": 0.246,
+   "words": [
+    "landing"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0064",
+  "cast": {
+   "flag": 0.331,
+   "words": [
+    "rental",
+    "room",
+    "elbow",
+    "Did"
+   ]
+  },
+  "prop": {
+   "flag": 0.369,
+   "words": [
+    "rental",
+    "room",
+    "Did"
+   ]
+  },
+  "location": {
+   "flag": 0.357,
+   "words": [
+    "rental",
+    "room",
+    "Did"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.473,
+   "words": [
+    "room",
+    "elbow",
+    "Did"
+   ]
+  },
+  "action": {
+   "flag": 0.537,
+   "words": [
+    "room",
+    "elbow",
+    "Did"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0065",
+  "cast": {
+   "flag": 0.1882,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.444,
+   "words": [
+    "soap",
+    "sale",
+    "She"
+   ]
+  },
+  "location": {
+   "flag": 0.259,
+   "words": [
+    "sale",
+    "She"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.434,
+   "words": [
+    "Your",
+    "soap",
+    "sale",
+    "She",
+    "a"
+   ]
+  },
+  "action": {
+   "flag": 0.315,
+   "words": [
+    "soap",
+    "sale",
+    "She",
+    "a"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0066",
+  "cast": {
+   "flag": 0.1765,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.409,
+   "words": [
+    "EVAN",
+    "Okay",
+    "Whatever's",
+    "sale"
+   ]
+  },
+  "location": {
+   "flag": 0.394,
+   "words": [
+    "EVAN",
+    "Okay",
+    "Whatever's",
+    "sale",
+    "APARTMENT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.227,
+   "words": [
+    "Okay"
+   ]
+  },
+  "action": {
+   "flag": 0.161,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0067",
+  "cast": {
+   "flag": 0.1049,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.267,
+   "words": [
+    "REAR",
+    "APARTMENT",
+    "Bare",
+    "not"
+   ]
+  },
+  "location": {
+   "flag": 0.451,
+   "words": [
+    "REAR",
+    "APARTMENT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1123,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1105,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0068",
+  "cast": {
+   "flag": 0.272,
+   "words": [
+    "June",
+    "brought",
+    "almost"
+   ]
+  },
+  "prop": {
+   "flag": 0.353,
+   "words": [
+    "brought",
+    "almost"
+   ]
+  },
+  "location": {
+   "flag": 0.221,
+   "words": [
+    "June",
+    "brought"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.0834,
+   "words": []
+  },
+  "action": {
+   "flag": 0.697,
+   "words": [
+    "brought",
+    "one",
+    "Evan",
+    "almost"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0069",
+  "cast": {
+   "flag": 0.274,
+   "words": [
+    "can"
+   ]
+  },
+  "prop": {
+   "flag": 0.099,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1981,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1755,
+   "words": []
+  },
+  "action": {
+   "flag": 0.248,
+   "words": [
+    "can"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0070",
+  "cast": {
+   "flag": 0.1451,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.292,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.192,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.245,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.244,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0071",
+  "cast": {
+   "flag": 0.432,
+   "words": [
+    "finish",
+    "need",
+    "Such",
+    "good",
+    "face",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.898,
+   "words": [
+    "finish",
+    "need",
+    "good",
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.347,
+   "words": [
+    "finish",
+    "need",
+    "Such",
+    "good",
+    "face",
+    "EVAN"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.357,
+   "words": [
+    "finish",
+    "need",
+    "good",
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.1427,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0072",
+  "cast": {
+   "flag": 0.403,
+   "words": [
+    "good",
+    "Not"
+   ]
+  },
+  "prop": {
+   "flag": 0.296,
+   "words": [
+    "good",
+    "Not"
+   ]
+  },
+  "location": {
+   "flag": 0.293,
+   "words": [
+    "good",
+    "Not"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.543,
+   "words": [
+    "good",
+    "Not"
+   ]
+  },
+  "action": {
+   "flag": 0.1657,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0073",
+  "cast": {
+   "flag": 0.506,
+   "words": [
+    "EVAN",
+    "Not",
+    "single",
+    "key"
+   ]
+  },
+  "prop": {
+   "flag": 0.315,
+   "words": [
+    "EVAN",
+    "Not",
+    "JUNE",
+    "single",
+    "brass",
+    "key"
+   ]
+  },
+  "location": {
+   "flag": 0.234,
+   "words": [
+    "EVAN",
+    "Not",
+    "live",
+    "JUNE",
+    "single",
+    "brass",
+    "key"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.401,
+   "words": [
+    "EVAN",
+    "Not",
+    "JUNE",
+    "single"
+   ]
+  },
+  "action": {
+   "flag": 0.336,
+   "words": [
+    "EVAN",
+    "Not",
+    "single",
+    "brass",
+    "key"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0074",
+  "cast": {
+   "flag": 0.374,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  },
+  "prop": {
+   "flag": 0.436,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  },
+  "location": {
+   "flag": 0.229,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.478,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  },
+  "action": {
+   "flag": 0.257,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0075",
+  "cast": {
+   "flag": 0.3,
+   "words": [
+    "She",
+    "slips",
+    "her",
+    "gently",
+    "turns",
+    "tr"
+   ]
+  },
+  "prop": {
+   "flag": 0.1541,
+   "words": []
+  },
+  "location": {
+   "flag": 0.222,
+   "words": [
+    "She",
+    "slips",
+    "gently",
+    "tr"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.228,
+   "words": [
+    "slips",
+    "gently",
+    "tr"
+   ]
+  },
+  "action": {
+   "flag": 0.5,
+   "words": [
+    "gently",
+    "tr"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0076",
+  "cast": {
+   "flag": 0.373,
+   "words": [
+    "gently",
+    "her",
+    "revolving",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.1259,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1395,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.259,
+   "words": [
+    "gently",
+    "revolving",
+    "EVAN",
+    "Okay"
+   ]
+  },
+  "action": {
+   "flag": 0.362,
+   "words": [
+    "gently",
+    "turns",
+    "her",
+    "polite",
+    "revolving",
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0077",
+  "cast": {
+   "flag": 0.76,
+   "words": [
+    "EVAN",
+    "Okay",
+    "between"
+   ]
+  },
+  "prop": {
+   "flag": 0.314,
+   "words": [
+    "EVAN",
+    "Okay",
+    "between"
+   ]
+  },
+  "location": {
+   "flag": 0.1771,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1839,
+   "words": []
+  },
+  "action": {
+   "flag": 0.672,
+   "words": [
+    "Okay",
+    "between"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0078",
+  "cast": {
+   "flag": 0.733,
+   "words": [
+    "JUNE",
+    "Lovely"
+   ]
+  },
+  "prop": {
+   "flag": 0.334,
+   "words": [
+    "JUNE",
+    "Lovely",
+    "gets",
+    "make"
+   ]
+  },
+  "location": {
+   "flag": 0.1098,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.609,
+   "words": [
+    "every",
+    "JUNE",
+    "Lovely",
+    "gets",
+    "make",
+    "something"
+   ]
+  },
+  "action": {
+   "flag": 0.526,
+   "words": [
+    "every",
+    "JUNE",
+    "Lovely",
+    "gets",
+    "make"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0079",
+  "cast": {
+   "flag": 0.45,
+   "words": [
+    "you",
+    "don't"
+   ]
+  },
+  "prop": {
+   "flag": 0.421,
+   "words": [
+    "you"
+   ]
+  },
+  "location": {
+   "flag": 0.417,
+   "words": [
+    "you"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.4,
+   "words": [
+    "you",
+    "don't"
+   ]
+  },
+  "action": {
+   "flag": 0.451,
+   "words": [
+    "you",
+    "don't"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0080",
+  "cast": {
+   "flag": 0.846,
+   "words": [
+    "INT",
+    "EVENING",
+    "note"
+   ]
+  },
+  "prop": {
+   "flag": 0.204,
+   "words": [
+    "INT",
+    "APARTMENT",
+    "EVENING",
+    "note"
+   ]
+  },
+  "location": {
+   "flag": 0.384,
+   "words": [
+    "INT",
+    "EVENING",
+    "note"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1441,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1312,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0081",
+  "cast": {
+   "flag": 0.562,
+   "words": [
+    "note",
+    "EVENING"
+   ]
+  },
+  "prop": {
+   "flag": 0.558,
+   "words": [
+    "note",
+    "INT",
+    "EVENING",
+    "bar"
+   ]
+  },
+  "location": {
+   "flag": 0.355,
+   "words": [
+    "note",
+    "INT",
+    "EVENING",
+    "bar",
+    "cuts"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.481,
+   "words": [
+    "note"
+   ]
+  },
+  "action": {
+   "flag": 0.899,
+   "words": [
+    "note"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0082",
+  "cast": {
+   "flag": 0.827,
+   "words": [
+    "INT",
+    "LAST",
+    "fucked"
+   ]
+  },
+  "prop": {
+   "flag": 0.403,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.371,
+   "words": [
+    "INT",
+    "LAST",
+    "EVENING"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.246,
+   "words": [
+    "INT",
+    "LAST",
+    "EVENING",
+    "You",
+    "fucked"
+   ]
+  },
+  "action": {
+   "flag": 0.886,
+   "words": [
+    "INT",
+    "LAST",
+    "EVENING",
+    "You",
+    "fucked"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0083",
+  "cast": {
+   "flag": 0.675,
+   "words": [
+    "Who"
+   ]
+  },
+  "prop": {
+   "flag": 0.792,
+   "words": [
+    "Who"
+   ]
+  },
+  "location": {
+   "flag": 0.371,
+   "words": [
+    "Who"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.422,
+   "words": [
+    "Who"
+   ]
+  },
+  "action": {
+   "flag": 0.778,
+   "words": [
+    "Who"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0084",
+  "cast": {
+   "flag": 0.475,
+   "words": [
+    "Who"
+   ]
+  },
+  "prop": {
+   "flag": 0.487,
+   "words": [
+    "Who"
+   ]
+  },
+  "location": {
+   "flag": 0.301,
+   "words": [
+    "Who"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.525,
+   "words": [
+    "Who"
+   ]
+  },
+  "action": {
+   "flag": 0.629,
+   "words": [
+    "Who"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0085",
+  "cast": {
+   "flag": 0.374,
+   "words": [
+    "Give",
+    "Something",
+    "peppery",
+    "Annoying"
+   ]
+  },
+  "prop": {
+   "flag": 0.275,
+   "words": [
+    "Give",
+    "Something",
+    "Annoying"
+   ]
+  },
+  "location": {
+   "flag": 0.09,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.357,
+   "words": [
+    "Give",
+    "Something",
+    "peppery",
+    "Annoying"
+   ]
+  },
+  "action": {
+   "flag": 0.266,
+   "words": [
+    "Give"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0086",
+  "cast": {
+   "flag": 0.424,
+   "words": [
+    "tastes",
+    "MILO",
+    "That's",
+    "EVAN",
+    "INT",
+    "looks"
+   ]
+  },
+  "prop": {
+   "flag": 0.327,
+   "words": [
+    "peppery",
+    "tastes",
+    "MILO",
+    "That's",
+    "good",
+    "EVAN",
+    "INT",
+    "looks",
+    "in"
+   ]
+  },
+  "location": {
+   "flag": 0.1877,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.424,
+   "words": [
+    "tastes",
+    "That's",
+    "good",
+    "INT",
+    "looks",
+    "down"
+   ]
+  },
+  "action": {
+   "flag": 0.231,
+   "words": [
+    "tastes",
+    "That's",
+    "EVAN",
+    "INT",
+    "looks",
+    "in"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0087",
+  "cast": {
+   "flag": 0.59,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.479,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.207,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.548,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.1648,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0088",
+  "cast": {
+   "flag": 0.607,
+   "words": [
+    "EVAN",
+    "INT"
+   ]
+  },
+  "prop": {
+   "flag": 0.389,
+   "words": [
+    "EVAN",
+    "kidding",
+    "INT",
+    "LAST",
+    "AFTERNOON",
+    "This",
+    "getting"
+   ]
+  },
+  "location": {
+   "flag": 0.232,
+   "words": [
+    "EVAN",
+    "INT",
+    "LAST",
+    "This",
+    "getting"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.709,
+   "words": [
+    "EVAN",
+    "INT",
+    "AFTERNOON",
+    "getting"
+   ]
+  },
+  "action": {
+   "flag": 0.132,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0089",
+  "cast": {
+   "flag": 0.407,
+   "words": [
+    "Ben",
+    "This",
+    "you've"
+   ]
+  },
+  "prop": {
+   "flag": 0.372,
+   "words": [
+    "This",
+    "you've"
+   ]
+  },
+  "location": {
+   "flag": 0.1756,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.445,
+   "words": [
+    "This",
+    "you've"
+   ]
+  },
+  "action": {
+   "flag": 0.218,
+   "words": [
+    "This",
+    "Tell",
+    "you've"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0090",
+  "cast": {
+   "flag": 0.277,
+   "words": [
+    "BEN",
+    "Tell",
+    "you've",
+    "met",
+    "Evan",
+    "Shut",
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.354,
+   "words": [
+    "BEN",
+    "Tell",
+    "you've",
+    "met",
+    "Evan",
+    "Shut",
+    "INT",
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.129,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.534,
+   "words": [
+    "Tell",
+    "Shut",
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.332,
+   "words": [
+    "BEN",
+    "Tell",
+    "met",
+    "Shut",
+    "INT",
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0091",
+  "cast": {
+   "flag": 0.392,
+   "words": [
+    "EVAN",
+    "Shut",
+    "INT",
+    "chalkboard"
+   ]
+  },
+  "prop": {
+   "flag": 0.1996,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1931,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.578,
+   "words": [
+    "INT",
+    "LAST",
+    "chalkboard"
+   ]
+  },
+  "action": {
+   "flag": 0.443,
+   "words": [
+    "chalkboard"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0092",
+  "cast": {
+   "flag": 0.594,
+   "words": [
+    "apparently"
+   ]
+  },
+  "prop": {
+   "flag": 0.226,
+   "words": [
+    "apparently"
+   ]
+  },
+  "location": {
+   "flag": 0.1736,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.733,
+   "words": [
+    "apparently"
+   ]
+  },
+  "action": {
+   "flag": 0.439,
+   "words": [
+    "V.O",
+    "apparently"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0093",
+  "cast": {
+   "flag": 0.1888,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.24,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.0951,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.291,
+   "words": [
+    "EVAN",
+    "V.O",
+    "apparently",
+    "opened"
+   ]
+  },
+  "action": {
+   "flag": 0.1509,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0094",
+  "cast": {
+   "flag": 0.278,
+   "words": [
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.0855,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1062,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.208,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.0724,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0095",
+  "cast": {
+   "flag": 0.847,
+   "words": [
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.315,
+   "words": [
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.31,
+   "words": [
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.4,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.365,
+   "words": [
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0096",
+  "cast": {
+   "flag": 0.973,
+   "words": [
+    "Evan",
+    "opens",
+    "JULIE",
+    "appearing",
+    "waves"
+   ]
+  },
+  "prop": {
+   "flag": 0.429,
+   "words": [
+    "Evan",
+    "opens",
+    "JULIE",
+    "appearing"
+   ]
+  },
+  "location": {
+   "flag": 0.227,
+   "words": [
+    "Evan",
+    "opens",
+    "JULIE"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1804,
+   "words": []
+  },
+  "action": {
+   "flag": 0.677,
+   "words": [
+    "opens"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0097",
+  "cast": {
+   "flag": 0.858,
+   "words": [
+    "nine"
+   ]
+  },
+  "prop": {
+   "flag": 0.427,
+   "words": [
+    "nine"
+   ]
+  },
+  "location": {
+   "flag": 0.1512,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0382,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1965,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0098",
+  "cast": {
+   "flag": 0.952,
+   "words": [
+    "She"
+   ]
+  },
+  "prop": {
+   "flag": 0.367,
+   "words": [
+    "She"
+   ]
+  },
+  "location": {
+   "flag": 0.1876,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.223,
+   "words": [
+    "rimmed",
+    "She"
+   ]
+  },
+  "action": {
+   "flag": 0.372,
+   "words": [
+    "She"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0099",
+  "cast": {
+   "flag": 0.875,
+   "words": [
+    "eve",
+    "top",
+    "gravitational"
+   ]
+  },
+  "prop": {
+   "flag": 0.494,
+   "words": [
+    "top",
+    "gravitational",
+    "pullover"
+   ]
+  },
+  "location": {
+   "flag": 0.231,
+   "words": [
+    "eve",
+    "top",
+    "gravitational",
+    "pullover"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1752,
+   "words": []
+  },
+  "action": {
+   "flag": 0.296,
+   "words": [
+    "top",
+    "gravitational"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0100",
+  "cast": {
+   "flag": 0.836,
+   "words": [
+    "Monroe"
+   ]
+  },
+  "prop": {
+   "flag": 0.27,
+   "words": [
+    "Monroe",
+    "gr"
+   ]
+  },
+  "location": {
+   "flag": 0.1893,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1505,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1809,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0101",
+  "cast": {
+   "flag": 0.887,
+   "words": [
+    "flashes",
+    "grin"
+   ]
+  },
+  "prop": {
+   "flag": 0.324,
+   "words": [
+    "Then",
+    "flashes",
+    "grin"
+   ]
+  },
+  "location": {
+   "flag": 0.216,
+   "words": [
+    "flashes"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.123,
+   "words": []
+  },
+  "action": {
+   "flag": 0.279,
+   "words": [
+    "flashes",
+    "grin"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0102",
+  "cast": {
+   "flag": 0.407,
+   "words": [
+    "Cameron",
+    "DOOR-HOLDER",
+    "continues"
+   ]
+  },
+  "prop": {
+   "flag": 0.53,
+   "words": [
+    "Cameron",
+    "DOOR-HOLDER",
+    "continues"
+   ]
+  },
+  "location": {
+   "flag": 0.1924,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.656,
+   "words": [
+    "Cameron",
+    "DOOR-HOLDER",
+    "continues"
+   ]
+  },
+  "action": {
+   "flag": 0.413,
+   "words": [
+    "Cameron",
+    "DOOR-HOLDER",
+    "continues"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0103",
+  "cast": {
+   "flag": 0.1537,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.413,
+   "words": [
+    "seem",
+    "immediately",
+    "DOOR-HOLDER",
+    "holding",
+    "nobody"
+   ]
+  },
+  "location": {
+   "flag": 0.1619,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.254,
+   "words": [
+    "immediately",
+    "holding",
+    "nobody"
+   ]
+  },
+  "action": {
+   "flag": 0.504,
+   "words": [
+    "immediately",
+    "impossibly",
+    "DOOR-HOLDER",
+    "holding",
+    "nobody"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0104",
+  "cast": {
+   "flag": 0.384,
+   "words": [
+    "Mesmerized"
+   ]
+  },
+  "prop": {
+   "flag": 0.213,
+   "words": [
+    "Mesmerized"
+   ]
+  },
+  "location": {
+   "flag": 0.1971,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.449,
+   "words": [
+    "mid-pour",
+    "Mesmerized"
+   ]
+  },
+  "action": {
+   "flag": 0.774,
+   "words": [
+    "Mesmerized"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0105",
+  "cast": {
+   "flag": 0.749,
+   "words": [
+    "rim",
+    "Mesmerized",
+    "tap"
+   ]
+  },
+  "prop": {
+   "flag": 0.1415,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1313,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0997,
+   "words": []
+  },
+  "action": {
+   "flag": 0.312,
+   "words": [
+    "Mesmerized",
+    "tap"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0106",
+  "cast": {
+   "flag": 0.849,
+   "words": [
+    "steps",
+    "right",
+    "down",
+    "tap",
+    "Milo",
+    "MILO",
+    "Yep"
+   ]
+  },
+  "prop": {
+   "flag": 0.56,
+   "words": [
+    "steps",
+    "right",
+    "tap",
+    "Milo",
+    "The",
+    "MILO",
+    "Yep"
+   ]
+  },
+  "location": {
+   "flag": 0.306,
+   "words": [
+    "steps",
+    "right",
+    "tap",
+    "Milo",
+    "The",
+    "MILO",
+    "Yep"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.336,
+   "words": [
+    "MILO"
+   ]
+  },
+  "action": {
+   "flag": 0.82,
+   "words": [
+    "MILO"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0107",
+  "cast": {
+   "flag": 0.409,
+   "words": [
+    "tap"
+   ]
+  },
+  "prop": {
+   "flag": 0.678,
+   "words": [
+    "tap"
+   ]
+  },
+  "location": {
+   "flag": 0.343,
+   "words": [
+    "drain",
+    "tap",
+    "MILO"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.369,
+   "words": [
+    "tap"
+   ]
+  },
+  "action": {
+   "flag": 0.913,
+   "words": [
+    "tap"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0108",
+  "cast": {
+   "flag": 0.202,
+   "words": [
+    "lready"
+   ]
+  },
+  "prop": {
+   "flag": 0.1923,
+   "words": []
+  },
+  "location": {
+   "flag": 0.258,
+   "words": [
+    "lready",
+    "leaning",
+    "bar",
+    "tap",
+    "off"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1866,
+   "words": []
+  },
+  "action": {
+   "flag": 0.681,
+   "words": [
+    "lready",
+    "leaning",
+    "tap",
+    "off"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0109",
+  "cast": {
+   "flag": 0.376,
+   "words": [
+    "Evan",
+    "beer"
+   ]
+  },
+  "prop": {
+   "flag": 0.1121,
+   "words": []
+  },
+  "location": {
+   "flag": 0.246,
+   "words": [
+    "counter",
+    "Evan",
+    "JULIE",
+    "coffee",
+    "Except",
+    "worse—at",
+    "beer"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1203,
+   "words": []
+  },
+  "action": {
+   "flag": 0.588,
+   "words": [
+    "beer"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0110",
+  "cast": {
+   "flag": 0.317,
+   "words": [
+    "Honestly",
+    "scientific"
+   ]
+  },
+  "prop": {
+   "flag": 0.57,
+   "words": [
+    "Honestly",
+    "scientific"
+   ]
+  },
+  "location": {
+   "flag": 0.1564,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.226,
+   "words": [
+    "Honestly",
+    "scientific"
+   ]
+  },
+  "action": {
+   "flag": 0.588,
+   "words": [
+    "Honestly",
+    "scientific"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0111",
+  "cast": {
+   "flag": 0.276,
+   "words": [
+    "Honestly"
+   ]
+  },
+  "prop": {
+   "flag": 0.41,
+   "words": [
+    "Honestly"
+   ]
+  },
+  "location": {
+   "flag": 0.707,
+   "words": [
+    "Honestly"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.324,
+   "words": [
+    "Honestly"
+   ]
+  },
+  "action": {
+   "flag": 0.618,
+   "words": [
+    "Honestly",
+    "testing",
+    "scientific",
+    "operation",
+    "TWO"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0112",
+  "cast": {
+   "flag": 0.355,
+   "words": [
+    "front",
+    "TWO",
+    "MILO",
+    "in"
+   ]
+  },
+  "prop": {
+   "flag": 0.44,
+   "words": [
+    "front",
+    "TWO",
+    "LOCAL",
+    "REGULARS",
+    "MILO",
+    "Cover"
+   ]
+  },
+  "location": {
+   "flag": 0.228,
+   "words": [
+    "front",
+    "MILO",
+    "in"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.237,
+   "words": [
+    "front",
+    "TWO",
+    "MILO",
+    "Cover",
+    "in",
+    "very"
+   ]
+  },
+  "action": {
+   "flag": 0.792,
+   "words": [
+    "front",
+    "TWO",
+    "MILO",
+    "in",
+    "very"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0113",
+  "cast": {
+   "flag": 0.76,
+   "words": [
+    "Milo"
+   ]
+  },
+  "prop": {
+   "flag": 0.45,
+   "words": [
+    "Milo"
+   ]
+  },
+  "location": {
+   "flag": 0.424,
+   "words": [
+    "Milo"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.508,
+   "words": [
+    "Milo"
+   ]
+  },
+  "action": {
+   "flag": 0.248,
+   "words": [
+    "Milo"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0114",
+  "cast": {
+   "flag": 0.454,
+   "words": [
+    "Milo",
+    "Evan"
+   ]
+  },
+  "prop": {
+   "flag": 0.386,
+   "words": [
+    "Milo",
+    "Evan",
+    "nod"
+   ]
+  },
+  "location": {
+   "flag": 0.1939,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.238,
+   "words": [
+    "Milo",
+    "winks",
+    "Evan",
+    "nod"
+   ]
+  },
+  "action": {
+   "flag": 0.554,
+   "words": [
+    "winks",
+    "down",
+    "Evan",
+    "apologetic",
+    "nod",
+    "steps"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0115",
+  "cast": {
+   "flag": 0.595,
+   "words": [
+    "Julie",
+    "nod"
+   ]
+  },
+  "prop": {
+   "flag": 0.1121,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0903,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.223,
+   "words": [
+    "Julie",
+    "nod"
+   ]
+  },
+  "action": {
+   "flag": 0.727,
+   "words": [
+    "nod"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0116",
+  "cast": {
+   "flag": 0.813,
+   "words": [
+    "Julie",
+    "her"
+   ]
+  },
+  "prop": {
+   "flag": 0.31,
+   "words": [
+    "Julie",
+    "her"
+   ]
+  },
+  "location": {
+   "flag": 0.209,
+   "words": [
+    "Julie",
+    "her"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.22,
+   "words": [
+    "Julie",
+    "watches"
+   ]
+  },
+  "action": {
+   "flag": 0.219,
+   "words": [
+    "Julie"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0117",
+  "cast": {
+   "flag": 0.309,
+   "words": [
+    "glamorous",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.476,
+   "words": [
+    "glamorous",
+    "beside",
+    "JULIE",
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.254,
+   "words": [
+    "glamorous",
+    "right",
+    "beside",
+    "JULIE",
+    "EVAN"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.187,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1732,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0118",
+  "cast": {
+   "flag": 0.326,
+   "words": [
+    "or",
+    "feed",
+    "EVAN",
+    "Depends",
+    "strongly",
+    "EVAN",
+    "Then",
+    "kitchen",
+    "JULIE"
+   ]
+  },
+  "prop": {
+   "flag": 0.1635,
+   "words": []
+  },
+  "location": {
+   "flag": 0.637,
+   "words": [
+    "or",
+    "feed",
+    "EVAN",
+    "Depends",
+    "EVAN",
+    "kitchen"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.333,
+   "words": [
+    "or",
+    "feed",
+    "EVAN",
+    "Depends",
+    "strongly",
+    "EVAN",
+    "Then",
+    "kitchen",
+    "JULIE"
+   ]
+  },
+  "action": {
+   "flag": 0.1262,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0119",
+  "cast": {
+   "flag": 0.267,
+   "words": [
+    "kitchen",
+    "JULIE"
+   ]
+  },
+  "prop": {
+   "flag": 0.214,
+   "words": [
+    "actually",
+    "EVAN",
+    "kitchen",
+    "Standing",
+    "up",
+    "Usually",
+    "so"
+   ]
+  },
+  "location": {
+   "flag": 0.304,
+   "words": [
+    "EVAN",
+    "kitchen",
+    "JULIE",
+    "Standing",
+    "up",
+    "counter",
+    "laugh"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.4,
+   "words": [
+    "kitchen",
+    "JULIE",
+    "Standing",
+    "so"
+   ]
+  },
+  "action": {
+   "flag": 0.801,
+   "words": [
+    "kitchen",
+    "Standing",
+    "up"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0120",
+  "cast": {
+   "flag": 0.708,
+   "words": [
+    "Usually",
+    "so",
+    "laughs—a",
+    "Okay"
+   ]
+  },
+  "prop": {
+   "flag": 0.205,
+   "words": [
+    "Usually",
+    "so",
+    "joke",
+    "JULIE",
+    "Okay"
+   ]
+  },
+  "location": {
+   "flag": 0.1887,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.438,
+   "words": [
+    "so",
+    "laughs—a",
+    "joke",
+    "JULIE",
+    "Okay"
+   ]
+  },
+  "action": {
+   "flag": 0.1404,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0121",
+  "cast": {
+   "flag": 0.269,
+   "words": [
+    "JULIE",
+    "Okay"
+   ]
+  },
+  "prop": {
+   "flag": 0.21,
+   "words": [
+    "decided",
+    "JULIE",
+    "Okay",
+    "sitting",
+    "Milo",
+    "smooths"
+   ]
+  },
+  "location": {
+   "flag": 0.268,
+   "words": [
+    "JULIE",
+    "Okay",
+    "sitting"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1064,
+   "words": []
+  },
+  "action": {
+   "flag": 0.936,
+   "words": [
+    "decided",
+    "JULIE",
+    "Okay",
+    "sitting",
+    "smooths"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0122",
+  "cast": {
+   "flag": 0.1597,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1906,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1727,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1146,
+   "words": []
+  },
+  "action": {
+   "flag": 0.503,
+   "words": [
+    "plate",
+    "Evan",
+    "spoon",
+    "no"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0123",
+  "cast": {
+   "flag": 0.0895,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1111,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0939,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1058,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1556,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0124",
+  "cast": {
+   "flag": 0.309,
+   "words": [
+    "LATER"
+   ]
+  },
+  "prop": {
+   "flag": 0.1487,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1389,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1551,
+   "words": []
+  },
+  "action": {
+   "flag": 0.309,
+   "words": [
+    "LATER"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0125",
+  "cast": {
+   "flag": 0.364,
+   "words": [
+    "Evan"
+   ]
+  },
+  "prop": {
+   "flag": 0.425,
+   "words": [
+    "Evan"
+   ]
+  },
+  "location": {
+   "flag": 0.243,
+   "words": [
+    "Evan"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.46,
+   "words": [
+    "Evan",
+    "half-sandwich"
+   ]
+  },
+  "action": {
+   "flag": 0.1939,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0126",
+  "cast": {
+   "flag": 0.227,
+   "words": [
+    "yours",
+    "EVAN",
+    "working",
+    "One"
+   ]
+  },
+  "prop": {
+   "flag": 0.137,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0787,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.222,
+   "words": [
+    "yours",
+    "EVAN",
+    "eat",
+    "working"
+   ]
+  },
+  "action": {
+   "flag": 0.22,
+   "words": [
+    "working"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0127",
+  "cast": {
+   "flag": 0.602,
+   "words": [
+    "can",
+    "risk",
+    "Evan"
+   ]
+  },
+  "prop": {
+   "flag": 0.473,
+   "words": [
+    "Evan"
+   ]
+  },
+  "location": {
+   "flag": 0.1943,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.303,
+   "words": [
+    "look",
+    "can",
+    "risk",
+    "Evan"
+   ]
+  },
+  "action": {
+   "flag": 0.272,
+   "words": [
+    "can",
+    "risk",
+    "Evan"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0128",
+  "cast": {
+   "flag": 0.306,
+   "words": [
+    "think",
+    "risk",
+    "automatically"
+   ]
+  },
+  "prop": {
+   "flag": 0.264,
+   "words": [
+    "risk",
+    "automatically"
+   ]
+  },
+  "location": {
+   "flag": 0.214,
+   "words": [
+    "think",
+    "risk"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1298,
+   "words": []
+  },
+  "action": {
+   "flag": 0.864,
+   "words": [
+    "risk",
+    "automatically"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0129",
+  "cast": {
+   "flag": 0.1098,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1565,
+   "words": []
+  },
+  "location": {
+   "flag": 0.111,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.099,
+   "words": []
+  },
+  "action": {
+   "flag": 0.306,
+   "words": [
+    "smiles"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0130",
+  "cast": {
+   "flag": 0.212,
+   "words": [
+    "little",
+    "smiles",
+    "license"
+   ]
+  },
+  "prop": {
+   "flag": 0.344,
+   "words": [
+    "little",
+    "smiles",
+    "license"
+   ]
+  },
+  "location": {
+   "flag": 0.232,
+   "words": [
+    "little",
+    "smiles",
+    "license"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1717,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1626,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0131",
+  "cast": {
+   "flag": 0.569,
+   "words": [
+    "MERCER",
+    "Six",
+    "feels"
+   ]
+  },
+  "prop": {
+   "flag": 0.244,
+   "words": [
+    "MERCER",
+    "Six",
+    "feels"
+   ]
+  },
+  "location": {
+   "flag": 0.37,
+   "words": [
+    "MERCER",
+    "Six",
+    "feels"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.491,
+   "words": [
+    "MERCER",
+    "Six",
+    "like",
+    "feels"
+   ]
+  },
+  "action": {
+   "flag": 0.1608,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0132",
+  "cast": {
+   "flag": 0.61,
+   "words": [
+    "feels"
+   ]
+  },
+  "prop": {
+   "flag": 0.1305,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1365,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.714,
+   "words": [
+    "feels"
+   ]
+  },
+  "action": {
+   "flag": 0.0919,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0133",
+  "cast": {
+   "flag": 0.462,
+   "words": [
+    "Yeah"
+   ]
+  },
+  "prop": {
+   "flag": 0.1179,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1495,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.783,
+   "words": [
+    "back",
+    "Yeah"
+   ]
+  },
+  "action": {
+   "flag": 0.235,
+   "words": [
+    "soft",
+    "Yeah"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0134",
+  "cast": {
+   "flag": 0.362,
+   "words": [
+    "She",
+    "laughs",
+    "without"
+   ]
+  },
+  "prop": {
+   "flag": 0.073,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1307,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1703,
+   "words": []
+  },
+  "action": {
+   "flag": 0.703,
+   "words": [
+    "Yeah",
+    "laughs",
+    "without"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0135",
+  "cast": {
+   "flag": 0.968,
+   "words": [
+    "laughs",
+    "herself"
+   ]
+  },
+  "prop": {
+   "flag": 0.35,
+   "words": [
+    "herself"
+   ]
+  },
+  "location": {
+   "flag": 0.234,
+   "words": [
+    "laughs",
+    "herself"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.245,
+   "words": [
+    "laughs",
+    "herself"
+   ]
+  },
+  "action": {
+   "flag": 0.1536,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0136",
+  "cast": {
+   "flag": 0.447,
+   "words": [
+    "laughs",
+    "Good"
+   ]
+  },
+  "prop": {
+   "flag": 0.1737,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1395,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.543,
+   "words": [
+    "laughs"
+   ]
+  },
+  "action": {
+   "flag": 0.571,
+   "words": [
+    "laughs"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0137",
+  "cast": {
+   "flag": 0.234,
+   "words": [
+    "worried"
+   ]
+  },
+  "prop": {
+   "flag": 0.1813,
+   "words": []
+  },
+  "location": {
+   "flag": 0.23,
+   "words": [
+    "worried"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.239,
+   "words": [
+    "worried"
+   ]
+  },
+  "action": {
+   "flag": 0.1036,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0138",
+  "cast": {
+   "flag": 0.861,
+   "words": [
+    "probably"
+   ]
+  },
+  "prop": {
+   "flag": 0.357,
+   "words": [
+    "probably"
+   ]
+  },
+  "location": {
+   "flag": 0.1963,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.331,
+   "words": [
+    "probably"
+   ]
+  },
+  "action": {
+   "flag": 0.521,
+   "words": [
+    "probably"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0139",
+  "cast": {
+   "flag": 0.22,
+   "words": [
+    "Ben's",
+    "idea"
+   ]
+  },
+  "prop": {
+   "flag": 0.442,
+   "words": [
+    "Ben's"
+   ]
+  },
+  "location": {
+   "flag": 0.318,
+   "words": [
+    "Ben's",
+    "idea"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1166,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0917,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0140",
+  "cast": {
+   "flag": 0.318,
+   "words": [
+    "ORDS",
+    "NEXT"
+   ]
+  },
+  "prop": {
+   "flag": 0.42,
+   "words": [
+    "ORDS",
+    "NEXT",
+    "telling"
+   ]
+  },
+  "location": {
+   "flag": 0.1817,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1464,
+   "words": []
+  },
+  "action": {
+   "flag": 0.167,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0141",
+  "cast": {
+   "flag": 0.945,
+   "words": [
+    "telling",
+    "Julie",
+    "she's",
+    "ridiculous"
+   ]
+  },
+  "prop": {
+   "flag": 0.337,
+   "words": [
+    "telling",
+    "Julie",
+    "she's",
+    "ridiculous"
+   ]
+  },
+  "location": {
+   "flag": 0.2,
+   "words": [
+    "telling",
+    "Julie",
+    "ridiculous"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.588,
+   "words": [
+    "telling",
+    "she's",
+    "ridiculous"
+   ]
+  },
+  "action": {
+   "flag": 0.237,
+   "words": [
+    "telling",
+    "Julie",
+    "ridiculous"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0142",
+  "cast": {
+   "flag": 0.601,
+   "words": [
+    "Julie",
+    "gorgeous"
+   ]
+  },
+  "prop": {
+   "flag": 0.343,
+   "words": [
+    "Julie",
+    "gorgeous"
+   ]
+  },
+  "location": {
+   "flag": 0.1975,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.658,
+   "words": [
+    "Julie",
+    "gorgeous"
+   ]
+  },
+  "action": {
+   "flag": 0.228,
+   "words": [
+    "Julie",
+    "gorgeous"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0143",
+  "cast": {
+   "flag": 0.0676,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.0971,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0569,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1822,
+   "words": []
+  },
+  "action": {
+   "flag": 0.476,
+   "words": [
+    "front"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0144",
+  "cast": {
+   "flag": 0.218,
+   "words": [
+    "EVAN",
+    "nearly"
+   ]
+  },
+  "prop": {
+   "flag": 0.537,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.409,
+   "words": [
+    "does",
+    "EVAN",
+    "You",
+    "front",
+    "Evan",
+    "glances",
+    "behind",
+    "nearly",
+    "takes"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1818,
+   "words": []
+  },
+  "action": {
+   "flag": 0.844,
+   "words": [
+    "EVAN",
+    "front",
+    "nearly"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0145",
+  "cast": {
+   "flag": 0.87,
+   "words": [
+    "drops",
+    "fast",
+    "Evan",
+    "BEN",
+    "hell"
+   ]
+  },
+  "prop": {
+   "flag": 0.1071,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1115,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.827,
+   "words": [
+    "drops",
+    "Evan",
+    "BEN",
+    "hell"
+   ]
+  },
+  "action": {
+   "flag": 0.342,
+   "words": [
+    "drops",
+    "fast",
+    "Evan",
+    "BEN",
+    "hell"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0146",
+  "cast": {
+   "flag": 0.423,
+   "words": [
+    "Evan",
+    "violently"
+   ]
+  },
+  "prop": {
+   "flag": 0.1056,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1702,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.719,
+   "words": [
+    "violently",
+    "SHUT"
+   ]
+  },
+  "action": {
+   "flag": 0.798,
+   "words": [
+    "violently",
+    "SHUT"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0147",
+  "cast": {
+   "flag": 0.654,
+   "words": [
+    "SHUT",
+    "EVAN",
+    "squinting"
+   ]
+  },
+  "prop": {
+   "flag": 0.557,
+   "words": [
+    "SHUT",
+    "squinting"
+   ]
+  },
+  "location": {
+   "flag": 0.433,
+   "words": [
+    "SHUT",
+    "BEN",
+    "her",
+    "squinting"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.486,
+   "words": [
+    "SHUT",
+    "EVAN",
+    "her",
+    "squinting"
+   ]
+  },
+  "action": {
+   "flag": 0.513,
+   "words": [
+    "SHUT",
+    "BEN",
+    "her",
+    "squinting"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0148",
+  "cast": {
+   "flag": 0.1679,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.091,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1238,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1113,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0833,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0149",
+  "cast": {
+   "flag": 0.681,
+   "words": [
+    "low",
+    "perspective",
+    "see",
+    "old",
+    "lady"
+   ]
+  },
+  "prop": {
+   "flag": 0.257,
+   "words": [
+    "low",
+    "perspective",
+    "only",
+    "see",
+    "old",
+    "lady"
+   ]
+  },
+  "location": {
+   "flag": 0.1775,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.239,
+   "words": [
+    "low",
+    "perspective",
+    "only",
+    "see",
+    "Ben's",
+    "slowly",
+    "An",
+    "old"
+   ]
+  },
+  "action": {
+   "flag": 0.248,
+   "words": [
+    "low",
+    "perspective",
+    "old",
+    "lady"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0150",
+  "cast": {
+   "flag": 0.402,
+   "words": [
+    "older",
+    "normal"
+   ]
+  },
+  "prop": {
+   "flag": 0.1192,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1441,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.377,
+   "words": [
+    "older",
+    "Act",
+    "normal",
+    "Eva"
+   ]
+  },
+  "action": {
+   "flag": 0.631,
+   "words": [
+    "Act",
+    "normal"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0151",
+  "cast": {
+   "flag": 0.902,
+   "words": [
+    "Evan",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.26,
+   "words": [
+    "Evan",
+    "EVAN",
+    "bargain"
+   ]
+  },
+  "location": {
+   "flag": 0.208,
+   "words": [
+    "Evan",
+    "EVAN",
+    "bargain"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.352,
+   "words": [
+    "retail",
+    "EVAN",
+    "Act",
+    "bargain"
+   ]
+  },
+  "action": {
+   "flag": 0.933,
+   "words": [
+    "Evan",
+    "EVAN",
+    "Act",
+    "bargain"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0152",
+  "cast": {
+   "flag": 0.758,
+   "words": [
+    "sneaker"
+   ]
+  },
+  "prop": {
+   "flag": 0.865,
+   "words": [
+    "sneaker"
+   ]
+  },
+  "location": {
+   "flag": 0.1545,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1357,
+   "words": []
+  },
+  "action": {
+   "flag": 0.914,
+   "words": [
+    "d",
+    "sneaker"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0153",
+  "cast": {
+   "flag": 0.209,
+   "words": [
+    "counter"
+   ]
+  },
+  "prop": {
+   "flag": 0.81,
+   "words": [
+    "counter"
+   ]
+  },
+  "location": {
+   "flag": 0.507,
+   "words": [
+    "counter"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1537,
+   "words": []
+  },
+  "action": {
+   "flag": 0.372,
+   "words": [
+    "counter"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0154",
+  "cast": {
+   "flag": 0.1648,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.0952,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1835,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1351,
+   "words": []
+  },
+  "action": {
+   "flag": 0.235,
+   "words": [
+    "glimpse",
+    "panic"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0155",
+  "cast": {
+   "flag": 0.261,
+   "words": [
+    "panic"
+   ]
+  },
+  "prop": {
+   "flag": 0.1632,
+   "words": []
+  },
+  "location": {
+   "flag": 0.333,
+   "words": [
+    "panic"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.231,
+   "words": [
+    "panic"
+   ]
+  },
+  "action": {
+   "flag": 0.884,
+   "words": [
+    "panic"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0156",
+  "cast": {
+   "flag": 0.272,
+   "words": [
+    "GO",
+    "THEN",
+    "shadow"
+   ]
+  },
+  "prop": {
+   "flag": 0.208,
+   "words": [
+    "GO",
+    "shadow"
+   ]
+  },
+  "location": {
+   "flag": 0.328,
+   "words": [
+    "GO",
+    "THEN",
+    "shadow"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.303,
+   "words": [
+    "GO",
+    "THEN"
+   ]
+  },
+  "action": {
+   "flag": 0.361,
+   "words": [
+    "GO",
+    "shadow"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0157",
+  "cast": {
+   "flag": 0.753,
+   "words": [
+    "shadow",
+    "single",
+    "LP",
+    "BEN",
+    "INT",
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.597,
+   "words": [
+    "single",
+    "LP",
+    "BEN",
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.341,
+   "words": [
+    "shadow",
+    "single",
+    "LP",
+    "BEN",
+    "INT",
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.771,
+   "words": [
+    "single",
+    "LP",
+    "BEN",
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.149,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0158",
+  "cast": {
+   "flag": 0.421,
+   "words": [
+    "LAST"
+   ]
+  },
+  "prop": {
+   "flag": 0.662,
+   "words": [
+    "LAST"
+   ]
+  },
+  "location": {
+   "flag": 0.331,
+   "words": [
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.34,
+   "words": [
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.098,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0159",
+  "cast": {
+   "flag": 0.1205,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.0947,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0554,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.396,
+   "words": [
+    "Both"
+   ]
+  },
+  "action": {
+   "flag": 0.0629,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0160",
+  "cast": {
+   "flag": 0.513,
+   "words": [
+    "Neither"
+   ]
+  },
+  "prop": {
+   "flag": 0.27,
+   "words": [
+    "Neither",
+    "took",
+    "Honestly"
+   ]
+  },
+  "location": {
+   "flag": 0.0808,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.619,
+   "words": [
+    "Neither"
+   ]
+  },
+  "action": {
+   "flag": 0.1746,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0161",
+  "cast": {
+   "flag": 0.594,
+   "words": [
+    "No",
+    "me",
+    "BEN"
+   ]
+  },
+  "prop": {
+   "flag": 0.1958,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1245,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.519,
+   "words": [
+    "No",
+    "that",
+    "was",
+    "me",
+    "BEN",
+    "You're"
+   ]
+  },
+  "action": {
+   "flag": 0.25,
+   "words": [
+    "No",
+    "that",
+    "was",
+    "me",
+    "BEN",
+    "You're"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0162",
+  "cast": {
+   "flag": 0.79,
+   "words": [
+    "up",
+    "too",
+    "What",
+    "woman",
+    "opener",
+    "MILO",
+    "Not"
+   ]
+  },
+  "prop": {
+   "flag": 0.845,
+   "words": [
+    "too",
+    "What",
+    "EVAN",
+    "opener",
+    "MILO",
+    "Not"
+   ]
+  },
+  "location": {
+   "flag": 0.42,
+   "words": [
+    "too",
+    "What",
+    "in",
+    "EVAN",
+    "opener",
+    "MILO",
+    "Not"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.459,
+   "words": [
+    "opener",
+    "MILO"
+   ]
+  },
+  "action": {
+   "flag": 0.372,
+   "words": [
+    "opener"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0163",
+  "cast": {
+   "flag": 0.387,
+   "words": [
+    "EVAN",
+    "Not"
+   ]
+  },
+  "prop": {
+   "flag": 0.593,
+   "words": [
+    "EVAN",
+    "Not"
+   ]
+  },
+  "location": {
+   "flag": 0.1847,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.405,
+   "words": [
+    "EVAN",
+    "Not",
+    "all",
+    "trapped"
+   ]
+  },
+  "action": {
+   "flag": 0.295,
+   "words": [
+    "EVAN",
+    "Not"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0164",
+  "cast": {
+   "flag": 0.35,
+   "words": [
+    "Nobody",
+    "all",
+    "opens"
+   ]
+  },
+  "prop": {
+   "flag": 0.1153,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1191,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.206,
+   "words": [
+    "Nobody",
+    "all",
+    "workplace",
+    "opens"
+   ]
+  },
+  "action": {
+   "flag": 0.237,
+   "words": [
+    "Nobody",
+    "all",
+    "workplace",
+    "opens"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0165",
+  "cast": {
+   "flag": 0.412,
+   "words": [
+    "ucination",
+    "opens",
+    "Oh",
+    "Loud"
+   ]
+  },
+  "prop": {
+   "flag": 0.236,
+   "words": [
+    "ucination",
+    "opens",
+    "Oh",
+    "Loud",
+    "Julie"
+   ]
+  },
+  "location": {
+   "flag": 0.316,
+   "words": [
+    "ucination",
+    "door",
+    "opens",
+    "Loud"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.52,
+   "words": [
+    "opens",
+    "Oh",
+    "Loud"
+   ]
+  },
+  "action": {
+   "flag": 0.245,
+   "words": [
+    "opens",
+    "Oh",
+    "Loud"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0166",
+  "cast": {
+   "flag": 0.476,
+   "words": [
+    "Julie",
+    "stops"
+   ]
+  },
+  "prop": {
+   "flag": 0.281,
+   "words": [
+    "Julie",
+    "stops"
+   ]
+  },
+  "location": {
+   "flag": 0.271,
+   "words": [
+    "Loud",
+    "Julie",
+    "doorway—chestnut"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.627,
+   "words": [
+    "stops"
+   ]
+  },
+  "action": {
+   "flag": 0.477,
+   "words": [
+    "Julie",
+    "stops"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0167",
+  "cast": {
+   "flag": 0.703,
+   "words": [
+    "wearing"
+   ]
+  },
+  "prop": {
+   "flag": 0.1462,
+   "words": []
+  },
+  "location": {
+   "flag": 0.103,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0437,
+   "words": []
+  },
+  "action": {
+   "flag": 0.678,
+   "words": [
+    "wearing",
+    "thumbs"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0168",
+  "cast": {
+   "flag": 0.552,
+   "words": [
+    "early"
+   ]
+  },
+  "prop": {
+   "flag": 0.1788,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1769,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.216,
+   "words": [
+    "early"
+   ]
+  },
+  "action": {
+   "flag": 0.376,
+   "words": [
+    "early"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0169",
+  "cast": {
+   "flag": 0.758,
+   "words": [
+    "grins"
+   ]
+  },
+  "prop": {
+   "flag": 0.1393,
+   "words": []
+  },
+  "location": {
+   "flag": 0.191,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.38,
+   "words": [
+    "grins"
+   ]
+  },
+  "action": {
+   "flag": 0.1443,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0170",
+  "cast": {
+   "flag": 0.854,
+   "words": [
+    "normally",
+    "Ben"
+   ]
+  },
+  "prop": {
+   "flag": 0.1733,
+   "words": []
+  },
+  "location": {
+   "flag": 0.175,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.275,
+   "words": [
+    "normally",
+    "Ben"
+   ]
+  },
+  "action": {
+   "flag": 0.1709,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0171",
+  "cast": {
+   "flag": 0.524,
+   "words": [
+    "both",
+    "hands"
+   ]
+  },
+  "prop": {
+   "flag": 0.1762,
+   "words": []
+  },
+  "location": {
+   "flag": 0.275,
+   "words": [
+    "both",
+    "hands"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.639,
+   "words": [
+    "both",
+    "hands"
+   ]
+  },
+  "action": {
+   "flag": 0.814,
+   "words": [
+    "both"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0172",
+  "cast": {
+   "flag": 0.48,
+   "words": [
+    "Behind",
+    "Ben",
+    "NIGHT"
+   ]
+  },
+  "prop": {
+   "flag": 0.246,
+   "words": [
+    "Behind",
+    "Ben",
+    "NIGHT"
+   ]
+  },
+  "location": {
+   "flag": 0.397,
+   "words": [
+    "bar",
+    "JULIE",
+    "Behind",
+    "Ben",
+    "INT",
+    "ATTIC",
+    "NIGHT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.446,
+   "words": [
+    "bar",
+    "Behind",
+    "Ben",
+    "INT",
+    "ATTIC",
+    "NIGHT"
+   ]
+  },
+  "action": {
+   "flag": 0.388,
+   "words": [
+    "Behind",
+    "Ben",
+    "NIGHT"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0173",
+  "cast": {
+   "flag": 0.468,
+   "words": [
+    "NIGHT"
+   ]
+  },
+  "prop": {
+   "flag": 0.37,
+   "words": [
+    "NIGHT"
+   ]
+  },
+  "location": {
+   "flag": 0.49,
+   "words": [
+    "INT",
+    "NIGHT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.346,
+   "words": [
+    "NIGHT"
+   ]
+  },
+  "action": {
+   "flag": 0.278,
+   "words": [
+    "NIGHT"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0174",
+  "cast": {
+   "flag": 0.1327,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.308,
+   "words": [
+    "drumming",
+    "Evan",
+    "arrives",
+    "finds",
+    "kitch"
+   ]
+  },
+  "location": {
+   "flag": 0.305,
+   "words": [
+    "drumming",
+    "Evan"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.0497,
+   "words": []
+  },
+  "action": {
+   "flag": 0.23,
+   "words": [
+    "drumming",
+    "Evan",
+    "arrives",
+    "finds",
+    "kitch"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0175",
+  "cast": {
+   "flag": 0.1855,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.642,
+   "words": [
+    "Evan",
+    "arrives"
+   ]
+  },
+  "location": {
+   "flag": 0.251,
+   "words": [
+    "Evan",
+    "arrives"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.2,
+   "words": [
+    "Evan",
+    "arrives",
+    "fixer's"
+   ]
+  },
+  "action": {
+   "flag": 0.539,
+   "words": [
+    "Evan",
+    "arrives"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0176",
+  "cast": {
+   "flag": 0.0577,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.266,
+   "words": [
+    "back",
+    "fixer's",
+    "loose",
+    "flashlight"
+   ]
+  },
+  "location": {
+   "flag": 0.1316,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1747,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1842,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0177",
+  "cast": {
+   "flag": 0.0977,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1433,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0797,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.06,
+   "words": []
+  },
+  "action": {
+   "flag": 0.339,
+   "words": [
+    "patch",
+    "flashlight",
+    "notices",
+    "steel",
+    "if",
+    "flashing"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0178",
+  "cast": {
+   "flag": 0.1091,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.701,
+   "words": [
+    "looks",
+    "drip"
+   ]
+  },
+  "location": {
+   "flag": 0.226,
+   "words": [
+    "if",
+    "looks",
+    "drip"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.0943,
+   "words": []
+  },
+  "action": {
+   "flag": 0.259,
+   "words": [
+    "looks"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0179",
+  "cast": {
+   "flag": 0.1757,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.382,
+   "words": [
+    "open",
+    "toolbox",
+    "looks"
+   ]
+  },
+  "location": {
+   "flag": 0.175,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.314,
+   "words": [
+    "open",
+    "toolbox",
+    "looks"
+   ]
+  },
+  "action": {
+   "flag": 0.496,
+   "words": [
+    "looks"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0180",
+  "cast": {
+   "flag": 0.229,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.582,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.139,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1703,
+   "words": []
+  },
+  "action": {
+   "flag": 0.793,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0181",
+  "cast": {
+   "flag": 0.463,
+   "words": [
+    "across",
+    "Tests",
+    "against"
+   ]
+  },
+  "prop": {
+   "flag": 0.495,
+   "words": [
+    "across",
+    "Tests",
+    "against"
+   ]
+  },
+  "location": {
+   "flag": 0.232,
+   "words": [
+    "across",
+    "Tests",
+    "against"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1393,
+   "words": []
+  },
+  "action": {
+   "flag": 0.94,
+   "words": [
+    "across",
+    "Tests",
+    "against"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0182",
+  "cast": {
+   "flag": 0.0411,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1018,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0494,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0463,
+   "words": []
+  },
+  "action": {
+   "flag": 0.386,
+   "words": [
+    "Water"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0183",
+  "cast": {
+   "flag": 0.308,
+   "words": [
+    "falls"
+   ]
+  },
+  "prop": {
+   "flag": 0.1164,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0992,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0622,
+   "words": []
+  },
+  "action": {
+   "flag": 0.874,
+   "words": [
+    "falls"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0184",
+  "cast": {
+   "flag": 0.335,
+   "words": [
+    "stretches",
+    "sole",
+    "falls"
+   ]
+  },
+  "prop": {
+   "flag": 0.346,
+   "words": [
+    "stretches",
+    "sole",
+    "falls"
+   ]
+  },
+  "location": {
+   "flag": 0.1449,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0859,
+   "words": []
+  },
+  "action": {
+   "flag": 0.958,
+   "words": [
+    "sole"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0185",
+  "cast": {
+   "flag": 0.149,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.952,
+   "words": [
+    "into",
+    "hammer",
+    "CLANGS",
+    "JOURNAL",
+    "photographs"
+   ]
+  },
+  "location": {
+   "flag": 0.268,
+   "words": [
+    "into",
+    "CLANGS",
+    "box",
+    "JOURNAL",
+    "photographs"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.725,
+   "words": [
+    "into",
+    "box",
+    "photographs"
+   ]
+  },
+  "action": {
+   "flag": 0.896,
+   "words": [
+    "CLANGS",
+    "photographs"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0186",
+  "cast": {
+   "flag": 0.1946,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.873,
+   "words": [
+    "JOURNAL",
+    "opens",
+    "photographs",
+    "kneels"
+   ]
+  },
+  "location": {
+   "flag": 0.292,
+   "words": [
+    "JOURNAL",
+    "opens",
+    "kneels"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.247,
+   "words": [
+    "kneels"
+   ]
+  },
+  "action": {
+   "flag": 0.868,
+   "words": [
+    "kneels"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0187",
+  "cast": {
+   "flag": 0.231,
+   "words": [
+    "kneels"
+   ]
+  },
+  "prop": {
+   "flag": 0.1707,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1116,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1104,
+   "words": []
+  },
+  "action": {
+   "flag": 0.316,
+   "words": [
+    "kneels"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0188",
+  "cast": {
+   "flag": 0.712,
+   "words": [
+    "brain",
+    "reads",
+    "same",
+    "redhead"
+   ]
+  },
+  "prop": {
+   "flag": 0.689,
+   "words": [
+    "brain",
+    "reads",
+    "standing"
+   ]
+  },
+  "location": {
+   "flag": 0.37,
+   "words": [
+    "brain",
+    "reads",
+    "same",
+    "with",
+    "standing",
+    "beside",
+    "redhead",
+    "outside"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.313,
+   "words": [
+    "brain"
+   ]
+  },
+  "action": {
+   "flag": 0.324,
+   "words": [
+    "brain",
+    "reads"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0189",
+  "cast": {
+   "flag": 0.395,
+   "words": [
+    "untidy",
+    "dark"
+   ]
+  },
+  "prop": {
+   "flag": 0.485,
+   "words": [
+    "untidy",
+    "dark"
+   ]
+  },
+  "location": {
+   "flag": 0.681,
+   "words": [
+    "untidy",
+    "dark",
+    "angles"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1716,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1648,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0190",
+  "cast": {
+   "flag": 0.405,
+   "words": [
+    "different"
+   ]
+  },
+  "prop": {
+   "flag": 0.457,
+   "words": [
+    "different",
+    "men—slightly"
+   ]
+  },
+  "location": {
+   "flag": 0.369,
+   "words": [
+    "different",
+    "men—slightly"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.279,
+   "words": [
+    "different"
+   ]
+  },
+  "action": {
+   "flag": 0.458,
+   "words": [
+    "different"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0191",
+  "cast": {
+   "flag": 0.615,
+   "words": [
+    "Near-misses"
+   ]
+  },
+  "prop": {
+   "flag": 0.429,
+   "words": [
+    "Near-misses"
+   ]
+  },
+  "location": {
+   "flag": 0.1163,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.358,
+   "words": [
+    "different",
+    "men—slightly",
+    "archetype",
+    "Near-misses"
+   ]
+  },
+  "action": {
+   "flag": 0.63,
+   "words": [
+    "Near-misses"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0192",
+  "cast": {
+   "flag": 0.0801,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.0767,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0645,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1855,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0688,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0193",
+  "cast": {
+   "flag": 0.408,
+   "words": [
+    "Evan"
+   ]
+  },
+  "prop": {
+   "flag": 0.297,
+   "words": [
+    "Evan"
+   ]
+  },
+  "location": {
+   "flag": 0.317,
+   "words": [
+    "Evan"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.795,
+   "words": [
+    "Evan"
+   ]
+  },
+  "action": {
+   "flag": 0.599,
+   "words": [
+    "Evan"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0194",
+  "cast": {
+   "flag": 0.217,
+   "words": [
+    "O.S",
+    "Evan",
+    "waits"
+   ]
+  },
+  "prop": {
+   "flag": 0.217,
+   "words": [
+    "JULIE",
+    "O.S",
+    "waits"
+   ]
+  },
+  "location": {
+   "flag": 0.216,
+   "words": [
+    "JULIE",
+    "O.S"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.499,
+   "words": [
+    "O.S",
+    "Evan",
+    "EVAN",
+    "waits"
+   ]
+  },
+  "action": {
+   "flag": 0.358,
+   "words": [
+    "JULIE",
+    "O.S",
+    "waits"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0195",
+  "cast": {
+   "flag": 0.642,
+   "words": [
+    "pages",
+    "close",
+    "wrong",
+    "diff"
+   ]
+  },
+  "prop": {
+   "flag": 0.548,
+   "words": [
+    "pages",
+    "close",
+    "wrong",
+    "diff"
+   ]
+  },
+  "location": {
+   "flag": 0.261,
+   "words": [
+    "pages",
+    "close",
+    "wrong",
+    "diff"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.212,
+   "words": [
+    "pages",
+    "close",
+    "wrong",
+    "diff"
+   ]
+  },
+  "action": {
+   "flag": 0.312,
+   "words": [
+    "pages",
+    "close",
+    "wrong",
+    "diff"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0196",
+  "cast": {
+   "flag": 0.452,
+   "words": [
+    "Graham",
+    "younger"
+   ]
+  },
+  "prop": {
+   "flag": 0.1604,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1668,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1933,
+   "words": []
+  },
+  "action": {
+   "flag": 0.82,
+   "words": [
+    "Graham",
+    "younger"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0197",
+  "cast": {
+   "flag": 0.1138,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.1327,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0818,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1389,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1883,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0198",
+  "cast": {
+   "flag": 0.309,
+   "words": [
+    "Both",
+    "September"
+   ]
+  },
+  "prop": {
+   "flag": 0.281,
+   "words": [
+    "Both",
+    "September"
+   ]
+  },
+  "location": {
+   "flag": 0.1911,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.253,
+   "words": [
+    "Both",
+    "September"
+   ]
+  },
+  "action": {
+   "flag": 0.1829,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0199",
+  "cast": {
+   "flag": 0.347,
+   "words": [
+    "Different",
+    "unwraps"
+   ]
+  },
+  "prop": {
+   "flag": 0.25,
+   "words": [
+    "unwraps"
+   ]
+  },
+  "location": {
+   "flag": 0.0901,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.0737,
+   "words": []
+  },
+  "action": {
+   "flag": 0.1677,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0200",
+  "cast": {
+   "flag": 0.199,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.838,
+   "words": [
+    "yet",
+    "every",
+    "entry",
+    "photographic",
+    "case"
+   ]
+  },
+  "location": {
+   "flag": 0.313,
+   "words": [
+    "yet",
+    "every",
+    "photographic",
+    "case"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.205,
+   "words": [
+    "yet",
+    "every",
+    "entry"
+   ]
+  },
+  "action": {
+   "flag": 0.1836,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0201",
+  "cast": {
+   "flag": 0.902,
+   "words": [
+    "photographic",
+    "Not"
+   ]
+  },
+  "prop": {
+   "flag": 0.3,
+   "words": [
+    "photographic",
+    "Not"
+   ]
+  },
+  "location": {
+   "flag": 0.1524,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.222,
+   "words": [
+    "photographic",
+    "Not"
+   ]
+  },
+  "action": {
+   "flag": 0.1624,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0202",
+  "cast": {
+   "flag": 0.875,
+   "words": [
+    "posed",
+    "Julie",
+    "same"
+   ]
+  },
+  "prop": {
+   "flag": 0.0801,
+   "words": []
+  },
+  "location": {
+   "flag": 0.21,
+   "words": [
+    "posed",
+    "Julie",
+    "Not",
+    "same"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.269,
+   "words": [
+    "posed",
+    "Julie",
+    "same"
+   ]
+  },
+  "action": {
+   "flag": 0.431,
+   "words": [
+    "posed",
+    "Julie",
+    "Not",
+    "same"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0203",
+  "cast": {
+   "flag": 0.877,
+   "words": [
+    "Evan's"
+   ]
+  },
+  "prop": {
+   "flag": 0.64,
+   "words": [
+    "Evan's"
+   ]
+  },
+  "location": {
+   "flag": 0.323,
+   "words": [
+    "Evan's"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.345,
+   "words": [
+    "Evan's",
+    "exact"
+   ]
+  },
+  "action": {
+   "flag": 0.646,
+   "words": [
+    "Evan's"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0204",
+  "cast": {
+   "flag": 0.402,
+   "words": [
+    "near-miss",
+    "Inside",
+    "OWEN"
+   ]
+  },
+  "prop": {
+   "flag": 0.449,
+   "words": [
+    "OWEN"
+   ]
+  },
+  "location": {
+   "flag": 0.308,
+   "words": [
+    "near-miss",
+    "Inside",
+    "OWEN"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.212,
+   "words": [
+    "near-miss",
+    "Inside",
+    "OWEN"
+   ]
+  },
+  "action": {
+   "flag": 0.664,
+   "words": [
+    "near-miss",
+    "OWEN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0205",
+  "cast": {
+   "flag": 0.417,
+   "words": [
+    "Inside",
+    "VIDEO"
+   ]
+  },
+  "prop": {
+   "flag": 0.275,
+   "words": [
+    "Inside"
+   ]
+  },
+  "location": {
+   "flag": 0.277,
+   "words": [
+    "Inside",
+    "VIDEO"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1778,
+   "words": []
+  },
+  "action": {
+   "flag": 0.458,
+   "words": [
+    "Inside",
+    "VIDEO"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0206",
+  "cast": {
+   "flag": 0.174,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.347,
+   "words": [
+    "VIDEO"
+   ]
+  },
+  "location": {
+   "flag": 0.355,
+   "words": [
+    "VIDEO"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.157,
+   "words": []
+  },
+  "action": {
+   "flag": 0.285,
+   "words": [
+    "VIDEO"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0207",
+  "cast": {
+   "flag": 0.274,
+   "words": [
+    "Evan",
+    "startles—and"
+   ]
+  },
+  "prop": {
+   "flag": 0.261,
+   "words": [
+    "Evan",
+    "startles—and"
+   ]
+  },
+  "location": {
+   "flag": 0.227,
+   "words": [
+    "Evan",
+    "startles—and"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.292,
+   "words": [
+    "startles—and"
+   ]
+  },
+  "action": {
+   "flag": 0.464,
+   "words": [
+    "shot",
+    "startles—and"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0208",
+  "cast": {
+   "flag": 0.803,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.365,
+   "words": [
+    "Evan",
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.307,
+   "words": [
+    "Evan",
+    "EVAN"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.631,
+   "words": [
+    "Evan",
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.623,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0209",
+  "cast": {
+   "flag": 0.1737,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.255,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.1377,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.569,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.776,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0210",
+  "cast": {
+   "flag": 0.374,
+   "words": [
+    "Julie"
+   ]
+  },
+  "prop": {
+   "flag": 0.1524,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1432,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.855,
+   "words": [
+    "Julie"
+   ]
+  },
+  "action": {
+   "flag": 0.744,
+   "words": [
+    "Julie"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0211",
+  "cast": {
+   "flag": 0.424,
+   "words": [
+    "unbothered",
+    "JULIE",
+    "Oh",
+    "at"
+   ]
+  },
+  "prop": {
+   "flag": 0.1892,
+   "words": []
+  },
+  "location": {
+   "flag": 0.208,
+   "words": [
+    "unbothered",
+    "JULIE",
+    "fine",
+    "at"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.386,
+   "words": [
+    "unbothered",
+    "JULIE",
+    "Oh",
+    "at"
+   ]
+  },
+  "action": {
+   "flag": 0.1999,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0212",
+  "cast": {
+   "flag": 0.244,
+   "words": [
+    "fine",
+    "just",
+    "old",
+    "project",
+    "little",
+    "couple"
+   ]
+  },
+  "prop": {
+   "flag": 0.186,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1837,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.316,
+   "words": [
+    "fine"
+   ]
+  },
+  "action": {
+   "flag": 0.1443,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0213",
+  "cast": {
+   "flag": 0.296,
+   "words": [
+    "Kinda"
+   ]
+  },
+  "prop": {
+   "flag": 0.254,
+   "words": [
+    "Kinda"
+   ]
+  },
+  "location": {
+   "flag": 0.181,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.277,
+   "words": [
+    "EVAN",
+    "Kinda"
+   ]
+  },
+  "action": {
+   "flag": 0.222,
+   "words": [
+    "Kinda"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0214",
+  "cast": {
+   "flag": 0.328,
+   "words": [
+    "almost",
+    "old",
+    "stare"
+   ]
+  },
+  "prop": {
+   "flag": 0.1639,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1581,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.313,
+   "words": [
+    "almost",
+    "old"
+   ]
+  },
+  "action": {
+   "flag": 0.1456,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0215",
+  "cast": {
+   "flag": 0.317,
+   "words": [
+    "old",
+    "photographs",
+    "INT",
+    "NIGHT"
+   ]
+  },
+  "prop": {
+   "flag": 0.307,
+   "words": [
+    "old",
+    "photographs",
+    "INT",
+    "NIGHT"
+   ]
+  },
+  "location": {
+   "flag": 0.319,
+   "words": [
+    "old",
+    "INT",
+    "NIGHT"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.3,
+   "words": [
+    "old",
+    "photographs",
+    "cold",
+    "INT",
+    "NIGHT",
+    "Evan"
+   ]
+  },
+  "action": {
+   "flag": 0.26,
+   "words": [
+    "old",
+    "NIGHT"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0216",
+  "cast": {
+   "flag": 0.566,
+   "words": [
+    "NIGHT",
+    "frightened"
+   ]
+  },
+  "prop": {
+   "flag": 0.236,
+   "words": [
+    "NIGHT",
+    "frightened",
+    "af"
+   ]
+  },
+  "location": {
+   "flag": 0.76,
+   "words": [
+    "NIGHT",
+    "frightened",
+    "af"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.33,
+   "words": [
+    "NIGHT",
+    "frightened"
+   ]
+  },
+  "action": {
+   "flag": 0.514,
+   "words": [
+    "frightened"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0217",
+  "cast": {
+   "flag": 0.235,
+   "words": [
+    "video"
+   ]
+  },
+  "prop": {
+   "flag": 0.277,
+   "words": [
+    "video"
+   ]
+  },
+  "location": {
+   "flag": 0.1561,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.274,
+   "words": [
+    "video",
+    "slept",
+    "end"
+   ]
+  },
+  "action": {
+   "flag": 0.1548,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0218",
+  "cast": {
+   "flag": 0.1723,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.263,
+   "words": [
+    "waited",
+    "end",
+    "Nobody"
+   ]
+  },
+  "location": {
+   "flag": 0.1587,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1417,
+   "words": []
+  },
+  "action": {
+   "flag": 0.0912,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0219",
+  "cast": {
+   "flag": 0.462,
+   "words": [
+    "porch",
+    "June",
+    "useful",
+    "June"
+   ]
+  },
+  "prop": {
+   "flag": 0.585,
+   "words": [
+    "porch",
+    "June",
+    "useful",
+    "June"
+   ]
+  },
+  "location": {
+   "flag": 0.166,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1605,
+   "words": []
+  },
+  "action": {
+   "flag": 0.782,
+   "words": [
+    "porch",
+    "June",
+    "Nobody"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0220",
+  "cast": {
+   "flag": 0.269,
+   "words": [
+    "startled"
+   ]
+  },
+  "prop": {
+   "flag": 0.415,
+   "words": [
+    "startled"
+   ]
+  },
+  "location": {
+   "flag": 0.326,
+   "words": [
+    "startled"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.1633,
+   "words": []
+  },
+  "action": {
+   "flag": 0.641,
+   "words": [
+    "startled"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0221",
+  "cast": {
+   "flag": 0.439,
+   "words": [
+    "OFFICER",
+    "Sour"
+   ]
+  },
+  "prop": {
+   "flag": 0.864,
+   "words": [
+    "OFFICER",
+    "Sour"
+   ]
+  },
+  "location": {
+   "flag": 0.42,
+   "words": [
+    "OFFICER",
+    "Sour"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.426,
+   "words": [
+    "affic",
+    "stop",
+    "OFFICER",
+    "FLASH",
+    "SHIRT",
+    "tongue",
+    "Sour"
+   ]
+  },
+  "action": {
+   "flag": 0.479,
+   "words": [
+    "OFFICER",
+    "Sour"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0222",
+  "cast": {
+   "flag": 0.238,
+   "words": [
+    "EVAN",
+    "video"
+   ]
+  },
+  "prop": {
+   "flag": 0.634,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "location": {
+   "flag": 0.241,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.488,
+   "words": [
+    "EVAN",
+    "video"
+   ]
+  },
+  "action": {
+   "flag": 0.784,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0223",
+  "cast": {
+   "flag": 0.33,
+   "words": [
+    "Pie",
+    "second",
+    "lunges"
+   ]
+  },
+  "prop": {
+   "flag": 0.297,
+   "words": [
+    "Pie",
+    "second",
+    "lunges"
+   ]
+  },
+  "location": {
+   "flag": 0.1473,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.239,
+   "words": [
+    "Pie",
+    "second",
+    "lunges"
+   ]
+  },
+  "action": {
+   "flag": 0.905,
+   "words": [
+    "Pie",
+    "second",
+    "lunges"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0224",
+  "cast": {
+   "flag": 0.687,
+   "words": [
+    "JULIE",
+    "O.S",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.392,
+   "words": [
+    "JULIE",
+    "O.S",
+    "EVAN",
+    "She",
+    "catches",
+    "CLICK"
+   ]
+  },
+  "location": {
+   "flag": 0.215,
+   "words": [
+    "JULIE",
+    "O.S",
+    "EVAN",
+    "catches"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.494,
+   "words": [
+    "JULIE",
+    "O.S",
+    "second",
+    "catches",
+    "CLICK",
+    "close"
+   ]
+  },
+  "action": {
+   "flag": 0.958,
+   "words": [
+    "JULIE",
+    "O.S",
+    "EVAN",
+    "second",
+    "catches",
+    "CLICK"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0225",
+  "cast": {
+   "flag": 0.489,
+   "words": [
+    "catches"
+   ]
+  },
+  "prop": {
+   "flag": 0.447,
+   "words": [
+    "catches",
+    "Evan"
+   ]
+  },
+  "location": {
+   "flag": 0.293,
+   "words": [
+    "catches"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.599,
+   "words": [
+    "catches",
+    "Evan"
+   ]
+  },
+  "action": {
+   "flag": 0.923,
+   "words": [
+    "catches",
+    "Evan"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0226",
+  "cast": {
+   "flag": 0.409,
+   "words": [
+    "Those",
+    "men"
+   ]
+  },
+  "prop": {
+   "flag": 0.1608,
+   "words": []
+  },
+  "location": {
+   "flag": 0.439,
+   "words": [
+    "Those",
+    "men"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.286,
+   "words": [
+    "Those",
+    "men"
+   ]
+  },
+  "action": {
+   "flag": 0.799,
+   "words": [
+    "Those",
+    "men"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0227",
+  "cast": {
+   "flag": 0.215,
+   "words": [
+    "Julie",
+    "enters",
+    "1856"
+   ]
+  },
+  "prop": {
+   "flag": 0.276,
+   "words": [
+    "Julie",
+    "enters",
+    "1856"
+   ]
+  },
+  "location": {
+   "flag": 0.201,
+   "words": [
+    "Julie",
+    "enters",
+    "1856"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.3,
+   "words": [
+    "Julie",
+    "enters",
+    "like",
+    "opens",
+    "1856"
+   ]
+  },
+  "action": {
+   "flag": 0.398,
+   "words": [
+    "Julie",
+    "enters",
+    "JULIE",
+    "won't",
+    "like",
+    "opens",
+    "1856"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0228",
+  "cast": {
+   "flag": 0.624,
+   "words": [
+    "OWEN",
+    "not"
+   ]
+  },
+  "prop": {
+   "flag": 0.486,
+   "words": [
+    "OWEN",
+    "not"
+   ]
+  },
+  "location": {
+   "flag": 0.1972,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.411,
+   "words": [
+    "OWEN",
+    "not",
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.299,
+   "words": [
+    "OWEN",
+    "not"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0229",
+  "cast": {
+   "flag": 0.78,
+   "words": [
+    "your",
+    "EVAN",
+    "You",
+    "opened",
+    "June",
+    "That"
+   ]
+  },
+  "prop": {
+   "flag": 0.308,
+   "words": [
+    "your",
+    "EVAN",
+    "You",
+    "opened",
+    "June",
+    "And"
+   ]
+  },
+  "location": {
+   "flag": 0.38,
+   "words": [
+    "your",
+    "EVAN",
+    "You",
+    "opened",
+    "June",
+    "And"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.406,
+   "words": [
+    "You",
+    "opened",
+    "June",
+    "That",
+    "sure",
+    "And"
+   ]
+  },
+  "action": {
+   "flag": 0.306,
+   "words": [
+    "your",
+    "EVAN",
+    "You",
+    "opened",
+    "June",
+    "That"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0230",
+  "cast": {
+   "flag": 0.859,
+   "words": [
+    "June",
+    "same",
+    "double-tap"
+   ]
+  },
+  "prop": {
+   "flag": 0.355,
+   "words": [
+    "June",
+    "same",
+    "double-tap"
+   ]
+  },
+  "location": {
+   "flag": 0.182,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.258,
+   "words": [
+    "June",
+    "same",
+    "double-tap"
+   ]
+  },
+  "action": {
+   "flag": 0.773,
+   "words": [
+    "double-tap"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0231",
+  "cast": {
+   "flag": 0.769,
+   "words": [
+    "rhythmic",
+    "double-tap",
+    "June",
+    "They're",
+    "giving"
+   ]
+  },
+  "prop": {
+   "flag": 0.337,
+   "words": [
+    "rhythmic",
+    "taps",
+    "double-tap",
+    "June",
+    "They're",
+    "giving"
+   ]
+  },
+  "location": {
+   "flag": 0.208,
+   "words": [
+    "rhythmic",
+    "taps",
+    "double-tap",
+    "June",
+    "They're",
+    "giving"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.585,
+   "words": [
+    "giving"
+   ]
+  },
+  "action": {
+   "flag": 0.899,
+   "words": [
+    "rhythmic",
+    "taps",
+    "double-tap",
+    "June",
+    "They're",
+    "giving"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0232",
+  "cast": {
+   "flag": 0.285,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "prop": {
+   "flag": 0.233,
+   "words": [
+    "OFFICER",
+    "giving",
+    "INT"
+   ]
+  },
+  "location": {
+   "flag": 0.1514,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.64,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  "action": {
+   "flag": 0.1599,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0233",
+  "cast": {
+   "flag": 0.922,
+   "words": [
+    "Who",
+    "jurisdiction",
+    "INT",
+    "INTERVIEW",
+    "ROOM",
+    "NIGHT",
+    "EVAN",
+    "Julie"
+   ]
+  },
+  "prop": {
+   "flag": 0.1426,
+   "words": []
+  },
+  "location": {
+   "flag": 0.12,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.247,
+   "words": [
+    "to",
+    "Who",
+    "jurisdiction",
+    "over",
+    "ROOM",
+    "NIGHT",
+    "EVAN",
+    "It's",
+    "Julie"
+   ]
+  },
+  "action": {
+   "flag": 0.2,
+   "words": [
+    "Who",
+    "jurisdiction",
+    "ROOM",
+    "NIGHT",
+    "EVAN",
+    "It's",
+    "Julie"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0234",
+  "cast": {
+   "flag": 0.892,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.238,
+   "words": [
+    "EVAN",
+    "June"
+   ]
+  },
+  "location": {
+   "flag": 0.1402,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.259,
+   "words": [
+    "EVAN"
+   ]
+  },
+  "action": {
+   "flag": 0.267,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0235",
+  "cast": {
+   "flag": 0.362,
+   "words": [
+    "June"
+   ]
+  },
+  "prop": {
+   "flag": 0.255,
+   "words": [
+    "June"
+   ]
+  },
+  "location": {
+   "flag": 0.1893,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.316,
+   "words": [
+    "June",
+    "DR"
+   ]
+  },
+  "action": {
+   "flag": 0.1815,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0236",
+  "cast": {
+   "flag": 0.449,
+   "words": [
+    "believe",
+    "EVAN"
+   ]
+  },
+  "prop": {
+   "flag": 0.1977,
+   "words": []
+  },
+  "location": {
+   "flag": 0.0835,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.313,
+   "words": [
+    "believe",
+    "EVAN",
+    "Because"
+   ]
+  },
+  "action": {
+   "flag": 0.56,
+   "words": [
+    "EVAN"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0237",
+  "cast": {
+   "flag": 0.368,
+   "words": [
+    "Because",
+    "real"
+   ]
+  },
+  "prop": {
+   "flag": 0.1333,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1346,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.362,
+   "words": [
+    "Because",
+    "real"
+   ]
+  },
+  "action": {
+   "flag": 0.396,
+   "words": [
+    "Because",
+    "real"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0238",
+  "cast": {
+   "flag": 0.418,
+   "words": [
+    "EVAN",
+    "Credits"
+   ]
+  },
+  "prop": {
+   "flag": 0.298,
+   "words": [
+    "EVAN",
+    "Credits"
+   ]
+  },
+  "location": {
+   "flag": 0.207,
+   "words": [
+    "EVAN",
+    "Credits"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.491,
+   "words": [
+    "Credits"
+   ]
+  },
+  "action": {
+   "flag": 0.17,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0239",
+  "cast": {
+   "flag": 0.1384,
+   "words": []
+  },
+  "prop": {
+   "flag": 0.461,
+   "words": [
+    "NT",
+    "LAST",
+    "Credits"
+   ]
+  },
+  "location": {
+   "flag": 0.1867,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.333,
+   "words": [
+    "NT",
+    "Credits"
+   ]
+  },
+  "action": {
+   "flag": 0.207,
+   "words": [
+    "Credits"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0240",
+  "cast": {
+   "flag": 0.281,
+   "words": [
+    "bodycam",
+    "CASE",
+    "Thank",
+    "Russo"
+   ]
+  },
+  "prop": {
+   "flag": 0.343,
+   "words": [
+    "Thank"
+   ]
+  },
+  "location": {
+   "flag": 0.437,
+   "words": [
+    "bodycam",
+    "Thank"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.344,
+   "words": [
+    "Thank"
+   ]
+  },
+  "action": {
+   "flag": 0.1718,
+   "words": []
+  }
+ },
+ {
+  "tp": "TP_0241",
+  "cast": {
+   "flag": 0.213,
+   "words": [
+    "EXT"
+   ]
+  },
+  "prop": {
+   "flag": 0.1956,
+   "words": []
+  },
+  "location": {
+   "flag": 0.1416,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1866,
+   "words": []
+  },
+  "action": {
+   "flag": 0.29,
+   "words": [
+    "her",
+    "REED",
+    "Thank",
+    "stands",
+    "EXT",
+    "LAST"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0242",
+  "cast": {
+   "flag": 0.654,
+   "words": [
+    "EXT",
+    "LAST",
+    "DAY",
+    "Reed",
+    "momentarily"
+   ]
+  },
+  "prop": {
+   "flag": 0.56,
+   "words": [
+    "stands",
+    "EXT",
+    "LAST",
+    "DAY",
+    "Reed",
+    "momentarily"
+   ]
+  },
+  "location": {
+   "flag": 0.648,
+   "words": [
+    "EXT",
+    "LAST"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.231,
+   "words": [
+    "EXT",
+    "LAST"
+   ]
+  },
+  "action": {
+   "flag": 0.546,
+   "words": [
+    "stands",
+    "EXT",
+    "LAST",
+    "DAY",
+    "momentarily"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0243",
+  "cast": {
+   "flag": 0.957,
+   "words": [
+    "sunny",
+    "Officer",
+    "Reed's",
+    "into",
+    "small",
+    "plea"
+   ]
+  },
+  "prop": {
+   "flag": 0.898,
+   "words": [
+    "Reed's",
+    "small",
+    "plea"
+   ]
+  },
+  "location": {
+   "flag": 0.344,
+   "words": [
+    "onto",
+    "sunny",
+    "Officer",
+    "Reed's",
+    "small",
+    "plea"
+   ]
+  },
+  "dialogue": {
+   "flag": 0.332,
+   "words": [
+    "Reed's",
+    "small"
+   ]
+  },
+  "action": {
+   "flag": 0.316,
+   "words": [
+    "Officer",
+    "Reed's",
+    "into",
+    "small",
+    "plea"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0244",
+  "cast": {
+   "flag": 0.902,
+   "words": [
+    "Reed's",
+    "familiar",
+    "unhurriedl"
+   ]
+  },
+  "prop": {
+   "flag": 0.218,
+   "words": [
+    "Reed's",
+    "familiar",
+    "unhurriedl"
+   ]
+  },
+  "location": {
+   "flag": 0.0793,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.1411,
+   "words": []
+  },
+  "action": {
+   "flag": 0.263,
+   "words": [
+    "familiar",
+    "unhurriedl"
+   ]
+  }
+ },
+ {
+  "tp": "TP_0245",
+  "cast": {
+   "flag": 0.84,
+   "words": [
+    "flick",
+    "BLACK"
+   ]
+  },
+  "prop": {
+   "flag": 0.278,
+   "words": [
+    "flick"
+   ]
+  },
+  "location": {
+   "flag": 0.1571,
+   "words": []
+  },
+  "dialogue": {
+   "flag": 0.231,
+   "words": [
+    "flick",
+    "joins",
+    "morning",
+    "BLACK"
+   ]
+  },
+  "action": {
+   "flag": 0.321,
+   "words": [
+    "flick"
+   ]
+  }
+ }
+]

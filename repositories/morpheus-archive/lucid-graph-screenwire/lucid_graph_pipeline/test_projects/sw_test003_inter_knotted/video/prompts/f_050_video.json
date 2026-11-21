@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_03",
+  "sequence_index": 50,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: quiet night street. Camera: subtle_drift. Lyra turns at the hotel entrance — 'Thank you for seeing me' — Petey adjusts his glasses with a genuine smile as she opens the door, a moment suspended between them. Lyra turns_at_entrance_thanks_for_seeing_me_opens_door, expression showing grateful_soft_love (0.9). Petey adjusts_glasses_genuine_smile_my_pleasure, expression showing genuine_warmth (0.7) Speaking: \"Thank you, Petey. For everything. For seeing me.\" (soft, carrying everything) The moment everything changes. AUDIO: Speaking: \"Thank you, Petey. For everything. For seeing me.\" (soft, carrying everything)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Thank you, Petey. For everything. For seeing me.",
+  "action_summary": "Lyra turns at the hotel entrance — 'Thank you for seeing me' — Petey adjusts his glasses with a genuine smile as she opens the door, a moment suspended between them",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

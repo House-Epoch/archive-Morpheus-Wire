@@ -1,0 +1,452 @@
+P0005-Q1 The Last Fall
+P0017-Q1 I told you the High Forest throws the best parties!
+P0018-Q1 Yeah!
+P0018-Q2 You got me!
+P0020-Q1 Lyra - wait!
+P0024-Q1 This place is great!
+P0025-Q1 You say that about anywhere with food and drums.
+P0026-Q1 Then more places should have food and drums!
+P0033-Q1 You are a menace,
+P0034-Q1 I'm adapting to local culture.
+P0035-Q1 Their local culture includes watching where you put your feet.
+P0044-Q1 Again!
+P0045-Q1 After you learn the first one!
+P0052-Q1 Lyra!
+P0052-Q2 Don't eat all the smoked river fish!
+P0053-Q1 Then stop making them delicious!
+P0055-Q1 Commander Alsire's daughter hasn't slowed down since she learned to walk.
+P0057-Q1 She's slowed down.
+P0059-Q1 Only while eating.
+P0061-Q1 You know people usually come to parties to talk.
+P0062-Q1 I talk.
+P0063-Q1 You challenge food, dance floors, and basic public safety.
+P0064-Q1 That's still communication.
+P0076-Q1 If Bok doesn't ask tonight,
+P0076-Q2 he'll wait until we're old.
+P0079-Q1 Perfect,
+P0082-Q1 What happened?
+P0084-Q1 The dessert line!
+P0085-Q1 They're serving moonfruit cakes?
+P0090-Q1 almost figured out the hard part.
+P0101-Q1 It's getting late,
+P0101-Q2 How about we call it?
+P0102-Q1 You bet. Let's get outta here.
+P0104-Q1 You can tell them I looooved your party!
+P0105-Q1 She means we loved it. She just gets dramatic when she's tired.
+P0106-Q1 I get honest when I'm tired.
+P0111-Q1 Good night, everyone!
+P0114-Q1 Until we're old.
+P0115-Q1 Go reinforce something.
+P0116-Q1 Your courage?
+P0124-Q1 You did eat all of it.
+P0125-Q1 No.
+P0126-Q1 Lyra.
+P0127-Q1 Some of this is technically for tomorrow.
+P0131-Q1 We should come again next season.
+P0132-Q1 Definitely,
+P0140-Q1 So... you and Bok have been together a lot lately. Aaaare you two, like, a thing?
+P0141-Q1 A thing?
+P0142-Q1 You know he's been after you since we were pups. It's sad, really.
+P0143-Q1 Nyyya, we've been talking. I don't know.
+P0143-Q2 He's so noble.
+P0145-Q1 He reminds me too much of my father,
+P0145-Q2 But still...
+P0146-Q1 Ooooh, yes. Who wouldn't want your daddy?
+P0148-Q1 Stop!
+P0149-Q1 Commander Alsire,
+P0149-Q2 The mane. The shoulders. The heroic stare into distances only he can see. Those claws -
+P0150-Q1 I will push you off this bridge.
+P0151-Q1 You'd miss me.
+P0152-Q1 Not immediately.
+P0155-Q1 Speaking of your father... any word from him?
+P0157-Q1 Not lately.
+P0161-Q1 How long?
+P0162-Q1 A few months.
+P0163-Q1 Lyra.
+P0164-Q1 More than a few.
+P0166-Q1 He's busy,
+P0166-Q2 Some frontier dispute, then a rescue convoy, then a survey mission beyond the relay. The messages don't always reach Lyr in order. Sometimes three arrive at once.
+P0167-Q1 And sometimes none arrive.
+P0168-Q1 That's the job.
+P0170-Q1 Do you miss him?
+P0171-Q1 Of course.
+P0172-Q1 Are you angry?
+P0173-Q1 Sometimes. Then he comes home with some impossible story, and I remember why he goes.
+P0175-Q1 One day, I want to be just like him,
+P0175-Q2 Exploring the stars. Rescuing planets. Discovering new cultures. Meeting new species. Never a boring day - always something new right around the corner.
+P0177-Q1 You've been planning this forever.
+P0178-Q1 Maybe.
+P0183-Q1 I want to know why the oceans glow,
+P0185-Q1 Not what the old songs say. I want to know the real reason. I want to stand at the edge during the deepest tide and watch the light wake up under my feet. I want to know what lives above the clouds on worlds where no one has ever touched the ground.
+P0187-Q1 I want to see creatures nobody has names for. I want to hear languages that don't use sound. I want to know if every forest smells different. If rain tastes different beneath another sun. If there are places where the stars look close enough to gather.
+P0188-Q1 You have been planning this forever.
+P0189-Q1 Only since I learned there was somewhere else to go.
+P0190-Q1 Not happy just partying and being the heiress, are you?
+P0191-Q1 I don't think I could have as much fun if I knew there was more and I never went to see it.
+P0193-Q1 Then go.
+P0195-Q1 Whenever the chance comes,
+P0195-Q2 Go.
+P0196-Q1 You make it sound easy.
+P0197-Q1 No. I make it sound necessary.
+P0198-Q1 And what will you do?
+P0199-Q1 If you go, you know I'll follow you.
+P0205-Q1 Anyhow,
+P0205-Q2 So long, girlie. Scratch ya tomorrow.
+P0206-Q1 See you!
+P0215-Q1 That hum...
+P0215-Q2 Where is it coming from?
+P0223-Q1 Dad?
+P0249-Q1 Lyra.
+P0251-Q1 Dad!
+P0256-Q1 I know,
+P0265-Q1 Still breathing?
+P0266-Q1 Maybe.
+P0267-Q1 I may need one rib back.
+P0268-Q1 You have others.
+P0270-Q1 You've grown.
+P0271-Q1 You always say that.
+P0272-Q1 You keep doing it.
+P0273-Q1 What happened here?
+P0274-Q1 Docking disagreement.
+P0275-Q1 With another ship?
+P0276-Q1 With a door.
+P0277-Q1 Did you win?
+P0278-Q1 Decisively.
+P0279-Q1 The door required replacement.
+P0291-Q1 Proof,
+P0291-Q2 that the forest wanted me to have this.
+P0292-Q1 The forest has excellent judgment.
+P0298-Q1 Why not?
+P0299-Q1 Because it was the size of this room.
+P0300-Q1 So?
+P0301-Q1 Oh, honey. Sorry for the intrusion. We thought we would surprise you. I couldn't find your tea.
+P0302-Q1 Third shelf,
+P0302-Q2 Behind the bitter leaves so Kirya doesn't drink it all.
+P0303-Q1 Here, Mom, take this out. It's ready. Two Ciep plums, right? Is that how he likes it?
+P0304-Q1 You remembered.
+P0305-Q1 Somebody has to.
+P0311-Q1 It smells wonderful, Lyra. Thank you.
+P0311-Q2 Forgive me for the sudden appearance. A rather pressing issue has come up.
+P0314-Q1 Is something wrong?
+P0314-Q2 Everything here has been quiet. Are you okay?
+P0315-Q1 You needn't worry, dear,
+P0315-Q2 Your father has a new assignment. We have discussed it and have wonderful news.
+P0316-Q1 Assignment?
+P0316-Q2 Tell me it is close this time. Six months?
+P0318-Q1 A new planet has been approved for settlement in the Maglo system. Lyr is the nearest inhabited world, which makes us the natural point of support. I have been assigned to the colony's founding expedition.
+P0319-Q1 So you came home to leave again.
+P0320-Q1 I came home because the assignment changes something.
+P0321-Q1 I spoke with the council yesterday. I will be inheriting the role of High Priestess of Ohe. I will be away from home often for quite a while.
+P0323-Q1 If you're here to tell me it's officially time for me to take care of myself, Mom, you are kind of late for that.
+P0328-Q1 No, Lyra,
+P0328-Q2 We know you have been on your own for quite some time. That is part of why we believe you are ready.
+P0330-Q1 The colony cruiser is civilian sustained. It will carry builders, researchers, families, pilots, medics, and students. It is not a military deployment. That creates a unique opportunity.
+P0332-Q1 You can come with me.
+P0337-Q1 You're joking, right?
+P0338-Q1 I am not.
+P0339-Q1 Yes!
+P0339-Q2 Yes, I want to go!
+P0341-Q1 Are you sure?
+P0341-Q2 It has only just been offered.
+P0342-Q1 I am sure. I was sure before anyone asked me.
+P0343-Q1 There are conditions.
+P0344-Q1 I accept them.
+P0345-Q1 You have not heard them.
+P0346-Q1 I accept them carefully.
+P0348-Q1 When? Where do we meet the cruiser? What do I need? Do I get a uniform? Are there observation decks? How close can we go to the engines?
+P0349-Q1 One question at a time.
+P0350-Q1 Which one?
+P0351-Q1 Sit.
+P0359-Q1 This is a rare set of circumstances,
+P0359-Q2 But there are matters I must warn you about.
+P0360-Q1 Okay, okay. I get it. This is a privilege. I'll do what you say. I'll be on my best behavior. You have no clue how much I really, really wanted this.
+P0361-Q1 That is exactly why I need you to listen.
+P0363-Q1 Space is not a story,
+P0363-Q2 The distances are real. Help can be days away. Sometimes longer. The colony will be unfinished. The work will be difficult, and there will be people aboard who have left everything behind.
+P0364-Q1 I can work.
+P0365-Q1 I know.
+P0366-Q1 I can learn.
+P0367-Q1 I know that too.
+P0369-Q1 Then listen to the last condition before you answer again.
+P0375-Q1 The cruiser will not return directly,
+P0375-Q2 Its route continues through the outer systems before circling back to Lyr.
+P0377-Q1 How long?
+P0379-Q1 Six years.
+P0382-Q1 Six... months?
+P0383-Q1 Years.
+P0387-Q1 It's a six-year journey,
+P0390-Q1 WHAAAT?!
+P0394-Q1 Six years?
+P0394-Q2 Six actual years? Six Lyr years? Six full circles?
+P0395-Q1 Those are all the same six years,
+P0396-Q1 That is too many ways to say something terrible!
+P0405-Q1 Mostly,
+P0409-Q1 You don't have to decide tonight,
+P0411-Q1 When do you leave?
+P0412-Q1 The shuttle departs the morning after next.
+P0413-Q1 So I get tomorrow.
+P0414-Q1 You get tomorrow,
+P0414-Q2 We leave at dawn the day after.
+P0417-Q1 I need air.
+P0419-Q1 Let her go.
+P0438-Q1 You are terrible at sneaking away,
+P0442-Q1 How did you know?
+P0443-Q1 Your mother came to my window.
+P0444-Q1 That feels like cheating.
+P0447-Q1 So...
+P0449-Q1 Six years.
+P0450-Q1 Yeah.
+P0451-Q1 You still going?
+P0453-Q1 I have to.
+P0455-Q1 Scared?
+P0457-Q1 I don't know. I've never even left Lyr.
+P0457-Q2 I don't know what I'm scared of yet.
+P0459-Q1 That's inconvenient.
+P0460-Q1 What is?
+P0461-Q1 It would be easier to fight if it had a name.
+P0462-Q1 I'll name it when I meet it.
+P0463-Q1 Make it something ugly.
+P0464-Q1 Obviously.
+P0466-Q1 You know,
+P0466-Q2 if you don't come back, I'm stealing your room.
+P0470-Q1 You already steal my clothes.
+P0471-Q1 They fit me better.
+P0472-Q1 You stretch them.
+P0473-Q1 I improve them.
+P0476-Q1 When do you leave?
+P0477-Q1 The morning after next.
+P0479-Q1 So we get tomorrow?
+P0480-Q1 All of it. A whole day to say goodbye and make sure I understand what I'm choosing.
+P0483-Q1 So that was our last party.
+P0487-Q1 We would've done something different,
+P0488-Q1 No.
+P0488-Q2 You would have tried too hard to remember everything. I would have spent the whole night pretending I wasn't upset. Bok would have stared at you from a corner with tragic dignity.
+P0489-Q1 He does not stare at me.
+P0491-Q1 What?
+P0492-Q1 Nothing. Six years may actually be enough time for you to notice.
+P0497-Q1 Come on.
+P0498-Q1 Where?
+P0499-Q1 Home. You need to pack.
+P0501-Q1 And sleep.
+P0503-Q1 Then meet me at the east bridge after breakfast.
+P0504-Q1 Why?
+P0505-Q1 Because I refuse to let you leave Lyr with your last memory being your father explaining civilian travel law.
+P0506-Q1 It was very informative.
+P0507-Q1 East bridge. After breakfast. Wear trail shoes.
+P0508-Q1 Kirya -
+P0509-Q1 Do you trust me?
+P0511-Q1 Always.
+P0512-Q1 Good. Bring water.
+P0514-Q1 I thought we had all of tomorrow for the dramatic goodbye,
+P0515-Q1 We do. This is practice.
+P0516-Q1 You're squeezing the air out of me.
+P0517-Q1 Practical safety test. Space might do this.
+P0519-Q1 After breakfast. If you're late, I'm taking your room immediately.
+P0529-Q1 You can bring one personal case.
+P0530-Q1 This is one case.
+P0531-Q1 It cannot weigh more than you.
+P0532-Q1 That's an unreasonable definition of personal.
+P0534-Q1 Kirya's,
+P0535-Q1 I know.
+P0536-Q1 It used to be mine.
+P0537-Q1 I know that too.
+P0538-Q1 You are certain?
+P0541-Q1 No,
+P0543-Q1 I'm not certain about leaving.
+P0543-Q2 I'm certain about going.
+P0545-Q1 Try to rest,
+P0546-Q1 I told Kirya I'd meet her in the morning.
+P0547-Q1 Of course you do.
+P0552-Q1 Why do you have rope?
+P0553-Q1 For climbing.
+P0554-Q1 What are we climbing?
+P0555-Q1 Something that requires rope.
+P0556-Q1 That answer made everything worse.
+P0557-Q1 Good. You're awake.
+P0559-Q1 Are we going alone?
+P0560-Q1 No.
+P0565-Q1 What?
+P0566-Q1 Get dressed,
+P0567-Q1 Why?
+P0568-Q1 Lyra is leaving for six years.
+P0570-Q1 That was cruel.
+P0571-Q1 It was efficient.
+P0573-Q1 Six years?
+P0574-Q1 Good morning.
+P0575-Q1 Six years?
+P0576-Q1 Apparently that's today's favorite number.
+P0579-Q1 Come on,
+P0579-Q2 We're not letting her leave without seeing the Fall.
+P0583-Q1 Twin Moon Falls?
+P0583-Q2 Today?
+P0584-Q1 Is there a better day?
+P0585-Q1 The lower crystal trail will still be wet.
+P0586-Q1 That's why I brought you.
+P0587-Q1 For my expert trail knowledge?
+P0588-Q1 To fall first and show us where it's slippery.
+P0589-Q1 See? A perfect team.
+P0590-Q1 You really agreed to go?
+P0591-Q1 Yes.
+P0592-Q1 For six years.
+P0593-Q1 You can stop saying it.
+P0594-Q1 I don't think I can.
+P0595-Q1 Process your feelings while walking. We have a long way to go.
+P0599-Q1 Do our parents know we're doing this?
+P0600-Q1 Lyra's father knows she had somewhere to be.
+P0601-Q1 That is not what I asked.
+P0602-Q1 Then stop asking questions you don't want answered.
+P0611-Q1 How have I never been here?
+P0612-Q1 You run past things,
+P0613-Q1 I notice things.
+P0614-Q1 You noticed the dessert line from three terraces away.
+P0615-Q1 Exactly. Exceptional awareness.
+P0620-Q1 Do not jump,
+P0621-Q1 I wasn't going to.
+P0622-Q1 You looked like you were going to.
+P0623-Q1 I was appreciating the possibility.
+P0624-Q1 If she jumps, grab the pack. It has the food.
+P0625-Q1 I can hear you.
+P0626-Q1 Good. Don't jump.
+P0633-Q1 We cross one at a time.
+P0635-Q1 One at a time,
+P0642-Q1 You know,
+P0642-Q2 if the goal is to leave Lyr tomorrow, surviving today should be part of the plan.
+P0643-Q1 I survived.
+P0644-Q1 By luck.
+P0645-Q1 Luck is just skill that hasn't explained itself.
+P0646-Q1 That is the worst thing you've ever said.
+P0657-Q1 Wet.
+P0658-Q1 Excellent.
+P0659-Q1 That was not approval.
+P0661-Q1 Clear!
+P0663-Q1 Wait.
+P0664-Q1 For what?
+P0665-Q1 So you don't tear half your clothes before leaving the planet.
+P0666-Q1 You planned for crystal slides?
+P0667-Q1 I planned for you.
+P0669-Q1 If you two start being strange up there, I am coming back!
+P0674-Q1 Boring,
+P0675-Q1 Alive,
+P0689-Q1 Beautiful,
+P0689-Q2 A fearless interstellar explorer. Defeated by a flower.
+P0690-Q1 I was ambushed.
+P0691-Q1 By pollen.
+P0692-Q1 Write an accurate report.
+P0703-Q1 The oceans glow,
+P0704-Q1 You already knew that.
+P0705-Q1 Knowing isn't the same as seeing.
+P0706-Q1 The current carries light-spores from the deep reefs.
+P0707-Q1 You knew why?
+P0708-Q1 There are books.
+P0709-Q1 You could have told me last night.
+P0710-Q1 You did not ask me last night.
+P0711-Q1 I announced it to the forest.
+P0712-Q1 I wasn't in the forest.
+P0713-Q1 He was at the party. Staring at -
+P0718-Q1 What was that?
+P0719-Q1 No local name,
+P0721-Q1 Then I found one already.
+P0727-Q1 How would you catch both of us?
+P0728-Q1 I would make a very persuasive effort.
+P0731-Q1 Those make your tongue numb.
+P0732-Q1 How numb?
+P0733-Q1 You cannot speak for an hour.
+P0735-Q1 Do not even think about it.
+P0743-Q1 Almost there.
+P0750-Q1 Don't,
+P0751-Q1 I haven't done anything.
+P0752-Q1 You are thinking about making it swing.
+P0753-Q1 I was thinking about the structural rhythm.
+P0754-Q1 Lyra.
+P0765-Q1 Ready?
+P0767-Q1 No.
+P0780-Q1 Why is it called the Last Fall?
+P0781-Q1 Because it is the last fresh water to leave the high forest before the sea.
+P0782-Q1 And because after you see it, every other waterfall is disappointing.
+P0784-Q1 Thank you,
+P0793-Q1 That doesn't stay,
+P0794-Q1 I know.
+P0804-Q1 You can ask,
+P0805-Q1 Ask what?
+P0806-Q1 Whatever you've been trying to ask since you woke up.
+P0808-Q1 It wasn't since I woke up.
+P0813-Q1 I've been trying to ask for years.
+P0818-Q1 Bok...
+P0819-Q1 I know you're going.
+P0819-Q2 I know you decided before anyone could talk you out of it. I am not asking you to stay.
+P0821-Q1 I love you. I think I always have. Since we were pups. Maybe before I knew what it meant.
+P0823-Q1 I care about you,
+P0823-Q2 More than I knew how to say. Maybe more than I let myself notice.
+P0826-Q1 But my mind is made up. I can't ask you to wait six years. I can't leave you with words I don't know how to keep.
+P0827-Q1 You don't have to ask.
+P0828-Q1 Bok.
+P0829-Q1 I just needed you to know. Once. Before you went somewhere I couldn't say it.
+P0831-Q1 Then I know.
+P0838-Q1 We should go,
+P0838-Q2 My shuttle leaves at first light.
+P0839-Q1 I know.
+P0844-Q1 Then I'll follow.
+P0862-Q1 You know... I'm following you too.
+P0863-Q1 You hate traveling.
+P0864-Q1 I hate missing my best friend more.
+P0865-Q1 You complained for an hour about coming to High Forest.
+P0866-Q1 That bridge was crowded. Space has no crowds.
+P0867-Q1 Space has colony ships.
+P0868-Q1 Then I will complain magnificently.
+P0869-Q1 You can't just decide to follow me.
+P0870-Q1 You did.
+P0871-Q1 I was invited.
+P0872-Q1 Details. I'll train. I'll earn passage. I'll find a ship. Wherever you go, I'll get there as soon as I can.
+P0876-Q1 Careful. You smell like wet cliff.
+P0880-Q1 This is humiliating,
+P0881-Q1 You love it,
+P0889-Q1 Vacuum?
+P0890-Q1 Your mother's packing list.
+P0892-Q1 I'll see you in the morning,
+P0893-Q1 Morning.
+P0895-Q1 Sleep.
+P0896-Q1 You first.
+P0897-Q1 I have to choose which of your clothes become mine.
+P0898-Q1 Touch the green jacket and I will turn the shuttle around.
+P0899-Q1 Safe travels, then.
+P0903-Q1 You're covered in gold,
+P0904-Q1 A flower attacked me.
+P0905-Q1 Wash first. Then come sit with me.
+P0912-Q1 Are you angry that I'm going?
+P0913-Q1 No.
+P0914-Q1 You can be.
+P0915-Q1 I am many things. Angry is not one of them.
+P0916-Q1 Afraid?
+P0917-Q1 Yes. Proud. Jealous, perhaps. Relieved that you have found your road. Grieved that it begins tomorrow. Love rarely arrives as one feeling at a time.
+P0919-Q1 Your father inspires you.
+P0920-Q1 He does.
+P0921-Q1 He inspired me too. That is one of the reasons I loved him. He could look beyond the horizon and make the unknown sound as though it were waiting for us personally.
+P0923-Q1 But inspiration is not the same as understanding.
+P0925-Q1 Travel gives every day to the traveler,
+P0925-Q2 New work. New danger. New people. New skies. The one who stays receives the same room, the same empty chair, and the same question each morning: Is today the day they come home?
+P0930-Q1 The hardest part of loving someone who travels is realizing that time moves differently for the one who stays.
+P0932-Q1 For your father, the months fill themselves. For us, we feel the shape of what is missing. He does not mean to forget. Travelers rarely do. But birthdays become transmissions sent late. Old jokes lose their moment. A room changes. A person changes. Then the traveler returns carrying wonders and is surprised that home did not remain exactly where they left it.
+P0933-Q1 I don't want to do that to you.
+P0934-Q1 You will,
+P0934-Q2 And we will do it to you. Life here will continue. Yours will continue elsewhere. Love does not prevent that. It asks us to forgive it.
+P0936-Q1 Then how do people keep doing this?
+P0938-Q1 By remembering that distance is not abandonment. By returning honestly. By letting the people we love become someone new.
+P0940-Q1 And by sending your mother more messages than your father does.
+P0941-Q1 I can do that.
+P0942-Q1 Good.
+P0957-Q1 Return honestly,
+P0958-Q1 I will.
+P0960-Q1 Six years,
+P0961-Q1 You ruined it.
+P0962-Q1 I had to say it once more.
+P0963-Q1 I'll come back before you learn better jokes.
+P0964-Q1 Then hurry.
+P0972-Q1 Bring me something weird!
+P0973-Q1 That is not specific enough!
+P0974-Q1 You'll know it when it bites you!
+P0975-Q1 You are not getting a biting present!
+P0976-Q1 Then don't come back!
+P0988-Q1 We're flying!
+P0989-Q1 We have not reached the difficult part.
+P0990-Q1 This is already the best part!
+P1011-Q1 Dad...

@@ -1,0 +1,1273 @@
+{
+  "projectId": "sw_lg_003_inter_knotted",
+  "projectName": "Inter Knotted - Episode 1: The Signal",
+  "version": 4,
+  "status": "phase_2_complete",
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-04T00:00:00Z"
+    },
+    "phase_1": {
+      "status": "complete",
+      "completedAt": "2026-04-04T20:43:19.469271+00:00"
+    },
+    "phase_2": {
+      "status": "complete",
+      "completedAt": "2026-04-04T21:24:44.425266+00:00"
+    },
+    "phase_3": {
+      "status": "ready"
+    }
+  },
+  "cast": [
+    {
+      "castId": "cast_001_watanabe",
+      "name": "Dr. Watanabe",
+      "role": "supporting",
+      "profilePath": "cast/cast_001_watanabe.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_002_petey",
+      "name": "Petey",
+      "role": "protagonist",
+      "profilePath": "cast/cast_002_petey.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_003_lyra",
+      "name": "Lyra",
+      "role": "protagonist",
+      "profilePath": "cast/cast_003_lyra.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_004_lyron",
+      "name": "Commander Lyron",
+      "role": "supporting",
+      "profilePath": "cast/cast_004_lyron.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_005_masles",
+      "name": "Masles",
+      "role": "supporting",
+      "profilePath": "cast/cast_005_masles.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_006_ssiwo",
+      "name": "Ssiwo",
+      "role": "supporting",
+      "profilePath": "cast/cast_006_ssiwo.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_007_sushi_chef",
+      "name": "Sushi Chef",
+      "role": "supporting",
+      "profilePath": "cast/cast_007_sushi_chef.json",
+      "compositePath": null,
+      "voiceProfilePath": null
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_001_observatory",
+      "name": "Mikasa Radio Observatory",
+      "profilePath": "locations/loc_001_observatory.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_002_petey_shop",
+      "name": "Petey's Tailor Shop",
+      "profilePath": "locations/loc_002_petey_shop.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_003_park_bench",
+      "name": "Park Bench Under Cherry Tree",
+      "profilePath": "locations/loc_003_park_bench.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_004_armada_space",
+      "name": "Magna Armada (Exterior)",
+      "profilePath": "locations/loc_004_armada_space.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_005_lyra_quarters",
+      "name": "Lyra's Quarters (Starlight Weaver)",
+      "profilePath": "locations/loc_005_lyra_quarters.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_006_flight_deck",
+      "name": "Starlight Weaver Flight Deck",
+      "profilePath": "locations/loc_006_flight_deck.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_007_docking_ramp",
+      "name": "Starlight Weaver Docking Ramp",
+      "profilePath": "locations/loc_007_docking_ramp.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_008_cargo_hold",
+      "name": "Starlight Weaver Cargo Hold",
+      "profilePath": "locations/loc_008_cargo_hold.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_009_ship_corridor",
+      "name": "Starlight Weaver Corridor",
+      "profilePath": "locations/loc_009_ship_corridor.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_010_escape_pod",
+      "name": "Emergency Atmosphere Diver Pod",
+      "profilePath": "locations/loc_010_escape_pod.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_011_crash_site",
+      "name": "Forest Clearing Crash Site",
+      "profilePath": "locations/loc_011_crash_site.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_012_hotel_room",
+      "name": "Lyra's Hotel Room",
+      "profilePath": "locations/loc_012_hotel_room.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_013_mall",
+      "name": "Mall Clothing Store",
+      "profilePath": "locations/loc_013_mall.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_014_street",
+      "name": "Mall Street / City Street",
+      "profilePath": "locations/loc_014_street.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_015_evening_market",
+      "name": "Old District Evening Market",
+      "profilePath": "locations/loc_015_evening_market.json",
+      "primaryImagePath": null
+    },
+    {
+      "locationId": "loc_016_sushi_restaurant",
+      "name": "Sushi Restaurant",
+      "profilePath": "locations/loc_016_sushi_restaurant.json",
+      "primaryImagePath": null
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_001_oscilloscope",
+      "name": "Oscilloscope Console",
+      "profilePath": "props/prop_001_oscilloscope.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_002_recorder",
+      "name": "Digital Recorder",
+      "profilePath": "props/prop_002_recorder.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_003_cold_tea",
+      "name": "Cold Cup of Tea",
+      "profilePath": "props/prop_003_cold_tea.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_004_tv",
+      "name": "Shop Television",
+      "profilePath": "props/prop_004_tv.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_005_lyra_outfit",
+      "name": "Lyra's Earth Outfit",
+      "profilePath": "props/prop_005_lyra_outfit.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_006_earth_magazines",
+      "name": "Earth Magazines",
+      "profilePath": "props/prop_006_earth_magazines.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_007_escape_pod",
+      "name": "Emergency Atmosphere Diver Pod",
+      "profilePath": "props/prop_007_escape_pod.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_008_credit_card_phone",
+      "name": "Credit Card and Phone",
+      "profilePath": "props/prop_008_credit_card_phone.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_009_measuring_tape",
+      "name": "Petey's Measuring Tape",
+      "profilePath": "props/prop_009_measuring_tape.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_010_sketchbook",
+      "name": "Petey's Sketchbook",
+      "profilePath": "props/prop_010_sketchbook.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_011_crimson_silk",
+      "name": "Crimson Silk Bolt",
+      "profilePath": "props/prop_011_crimson_silk.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_012_crimson_dress",
+      "name": "Completed Crimson Dress",
+      "profilePath": "props/prop_012_crimson_dress.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_013_chopsticks",
+      "name": "Chopsticks (Otoro Moment)",
+      "profilePath": "props/prop_013_chopsticks.json",
+      "imagePath": null
+    },
+    {
+      "propId": "prop_014_petey_glasses",
+      "name": "Petey's Wire-Rimmed Glasses",
+      "profilePath": "props/prop_014_petey_glasses.json",
+      "imagePath": null
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "f_001",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Storm-lashed night. Rain hammers reinforced observatory windows in relentless sheets. Antenna array pulses rhythmically, skeletal metal fingers reaching into storm-tossed darkness. Lightning splits sky, revealing primeval mountain landscape \u00e2\u20ac\u201d ancient, rain-slicked, indifferent to the small human structure at its base.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Rain hammers the reinforced observatory windows in relentless sheets. Each droplet catches the faint, rhythmic pulse of the antenna array.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_002",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Green phosphorescent glow from oscilloscope displays casting wan light across cavernous control room. Dr. Watanabe hunched over workstation, small island of light in surrounding dark. Wire-frame glasses reflect green waveform lines. Cold tea beside keyboard, steam long surrendered. Scent of ozone, old paper, overworked electronics.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Dr. Watanabe Watanabe sits hunched over his workstation, a small island of light in the surrounding dark. His wire-frame glasses reflect the green lines.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_003",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Green oscilloscope waveform shifts. A flicker \u00e2\u20ac\u201d faint but persistent \u00e2\u20ac\u201d blossoming slowly, deliberately across the display. A sequence of prime numbers, clean and unmistakable, rising from chaotic cosmic static: 2. 3. 5. 7. 11. 13.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The waveform shifts. A sequence of prime numbers, clean and unmistakable, rising from chaotic static: 2. 3. 5. 7. 11. 13.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_004",
+      "sceneId": "scene_01",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Watanabe's fingers fly across keys with desperate fumbling precision. Reboots primary receiver. Checks power cables with shaking hands. Each time pattern returns \u00e2\u20ac\u201d clearer, stronger, more insistent. Palm presses flat against console edge, steadying himself.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He runs a diagnostic. Fingers fly across keys with desperate, fumbling precision. He reboots the primary receiver. Each time, the pattern returns.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_005",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Audio output fills the room. A symphony of alien voices \u00e2\u20ac\u201d crystal bell trilling, deep guttural thrums vibrating through floorboards into bones. Clicks, whistles, melodic hums weaving into a tapestry of utterly alien yet breathtakingly beautiful sound.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "A symphony. A chorus of alien voices \u00e2\u20ac\u201d high-pitched trilling like crystal bells. Deep, guttural thrums that vibrate through the floorboards.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_006",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "Watanabe rises from chair. Tears blur dancing green lines on monitor. Hands hang at sides, useless, surrendered. He reaches for small antiquated digital recorder on desk. Fingers close around it.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Watanabe rises from his chair. Tears blur the dancing green lines on the monitor. He reaches for the small, antiquated digital recorder.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_007",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_001_observatory",
+      "propIds": [],
+      "narrativeBeat": "ECU on Watanabe's face. Tears reflecting green oscilloscope light. Eyes wide \u00e2\u20ac\u201d wonder and crushing weight of history. Voice breaking into recorder: 'This is Dr. Watanabe...' Then looks directly into camera. Steadies. 'I shall now respond.' Screen reflecting awe fades to black.",
+      "isDialogue": true,
+      "dialogueRef": "d_001",
+      "sourceText": "This is Dr. Watanabe Watanabe, Mikasa Radio Observatory... I shall now respond.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_008",
+      "sceneId": "scene_01",
+      "formulaTag": "F17",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "TITLE CARD: THREE YEARS LATER. Television screen fills frame \u00e2\u20ac\u201d news anchor delivers: 'Thirty days until the first official extraterrestrial delegation arrives.' Graphics flash: THE MAGNA COALITION. Cut to warm buttery late afternoon light through arched windows of Petey's shop.",
+      "isDialogue": true,
+      "dialogueRef": "d_003",
+      "sourceText": "TITLE CARD: THREE YEARS LATER. News anchor: Thirty days until the first official extraterrestrial delegation arrives.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_009",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Warm buttery afternoon light slanting through arched windows, dust motes drifting like sprites. Bolts of fabric sentinel along wall. Petey at cutting table scarred by generations. Wire-rimmed glasses catch fading light. Hand reaches up \u00e2\u20ac\u201d TV screen goes dark. Click. Silence fills shop, settling into grain of old wood. He folds indigo broadcloth with reverent hands.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Petey stands at his cutting table. His hand reaches up. The screen goes dark. Click. Silence fills the shop.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_010",
+      "sceneId": "scene_01",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_003_park_bench",
+      "propIds": [],
+      "narrativeBeat": "Cool evening air. Petey in cardigan pulled tight. Quiet town \u00e2\u20ac\u201d crickets chirping. Walking his usual route: past weathered moss-covered shrine, along murmuring river, through manicured park with hedges. Deepening sky above.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Petey steps into the cool evening air. He walks his usual route \u00e2\u20ac\u201d past the old weathered shrine, along the gently flowing river.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_011",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_003_park_bench",
+      "propIds": [],
+      "narrativeBeat": "Petey on bench beneath cherry tree. Cool smooth wood against spine. Green leaves rustling. Stars emerging \u00e2\u20ac\u201d shy pinpricks becoming brilliant diamonds on velvet black. Orion's belt, Cassiopeia, ethereal Milky Way. Tonight they feel closer \u00e2\u20ac\u201d each star a promise. He removes glasses, polishes lenses, puts them back. Faint smile. Stars twinkle back \u00e2\u20ac\u201d silent conspirators.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Stars emerge. Tonight, they feel different. Closer. He removes his glasses. Polishes the lenses. A faint curve touches his lips.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_012",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_004_armada_space",
+      "propIds": [],
+      "narrativeBeat": "Deep space void. Magna Armada drifts like luminous whales in synchronized formation. U-Class cruisers with gaping frontal hangars shielded by shimmering iridescent force fields pulsing with soft rhythmic light. Stepped pyramid quarters crowned by ring command decks. Seed-like patrol ships darting in balletic choreography.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The armada drifts through the void like a school of luminous whales, their massive forms gliding in synchronized formation.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_013",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_005_lyra_quarters",
+      "propIds": [],
+      "narrativeBeat": "False window showing sakura road in simulated breeze. Lyra sprawled on half-moon cushion, golden fur, legs kicked up, tail swishing restlessly. Black shorts and white crop t-shirt. Magazines scattered on floor. Ceiling projector plays Earth novella \u00e2\u20ac\u201d she mouths along. Wall panel beeps sharp. Ears flick in annoyance.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Lyra sprawls on a half-moon cushion, golden-furred legs kicked up, tail swishing with restless energy. Black shorts and white crop t-shirt.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_014",
+      "sceneId": "scene_01",
+      "formulaTag": "F05",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_004_lyron"
+      ],
+      "locationId": "loc_005_lyra_quarters",
+      "propIds": [],
+      "narrativeBeat": "Lyron's massive imposing face on comm screen. Lyra's ears perked with electric hope, body tensing. Council sending team, Lyron captaining. 'Do you think I could volunteer?' Warning: 'Little space, too much for you.' Ears flatten, tail stills mid-swish.",
+      "isDialogue": true,
+      "dialogueRef": "d_004",
+      "sourceText": "Lyron: The council is sending a way team. I am captaining. Lyra: Do you think I could volunteer? Lyron: I fear it's too much for you.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_015",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_004_lyron"
+      ],
+      "locationId": "loc_005_lyra_quarters",
+      "propIds": [],
+      "narrativeBeat": "ECU Lyra's face \u00e2\u20ac\u201d cracking, raw. 'I can't stand space. Let me go with you.' Lyron firm: 'Stay here.' Lyra: 'I can't believe you.' Lyron softens: 'It's for your good, littleling.' Screen dark. Ears droop. Flops back, tail thumping angry rhythm. Novella plays mockingly above.",
+      "isDialogue": true,
+      "dialogueRef": "d_006",
+      "sourceText": "I can't stand space. Let me go with you. Lyron: Stay here. It's for your good, littleling.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_016",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_004_lyron",
+        "cast_005_masles",
+        "cast_006_ssiwo"
+      ],
+      "locationId": "loc_006_flight_deck",
+      "propIds": [],
+      "narrativeBeat": "Flight deck humming with efficiency. Gleaming surfaces under cool ambient light. Ssiwo's four purple arms working control panels with hypnotic fluidity. Masles slides into co-pilot's chair \u00e2\u20ac\u201d black fur, silver eyes. Lyron enters from portway \u00e2\u20ac\u201d massive frame, ceremonial robes. Red light blinks on console \u00e2\u20ac\u201d video feed shows Lyra blocking docking ramp.",
+      "isDialogue": true,
+      "dialogueRef": "d_010",
+      "sourceText": "Ssiwo moves with hypnotic fluidity. Masles slides into the co-pilot's chair. Lyron enters. A red light blinks \u00e2\u20ac\u201d video feed of Lyra blocking the docking ramp.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_017",
+      "sceneId": "scene_01",
+      "formulaTag": "F06",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_004_lyron"
+      ],
+      "locationId": "loc_007_docking_ramp",
+      "propIds": [],
+      "narrativeBeat": "Industrial hangar. Ramp hisses open with hydraulic hum. Lyron fills doorway above. Lyra below on grated metal, feet tapping anxious rhythm, black shorts and crop t-shirt out of place. Passionate: 'It is not in your place to tell me what I can't do!' Low angle on Lyron. Lyra softens, steps closer, pleading eyes, hopeful tail swish.",
+      "isDialogue": true,
+      "dialogueRef": "d_012",
+      "sourceText": "It is not in your place to tell me what I can't do! I want to see Earth more than anyone here!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_018",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_004_lyron"
+      ],
+      "locationId": "loc_007_docking_ramp",
+      "propIds": [],
+      "narrativeBeat": "Lyron sees fire in her eyes, determination, the primal need. Sees himself, sees her mother. Fond resigned sigh: 'Very well, littling.' Lyra's eyes wide, ears perk, tentative tail wag. 'Really?!' He turns: 'Why are you dressed like that?' She grins triumphant, rushes past aboard. Ramp retracts, portholes seal, gyro core spins blue.",
+      "isDialogue": true,
+      "dialogueRef": "d_013",
+      "sourceText": "Very well, littling. Lyra: Wait, really?! Lyron: Why are you dressed like that? Lyra: It's an Earth thing!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_019",
+      "sceneId": "scene_01",
+      "formulaTag": "F12",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_005_masles",
+        "cast_006_ssiwo",
+        "cast_004_lyron"
+      ],
+      "locationId": "loc_005_lyra_quarters",
+      "propIds": [],
+      "narrativeBeat": "JOURNEY MONTAGE across 27 days. Day 3: Lyra paces tiny quarters, three steps forward turn back. Sad face in viewport condensation. Lyron visits: 'Visualize every plain.' Day 10: Collapsed on cargo hold floor, fur damp. Masles teaches combat forms. 'You're pack.' Day 18: Flight deck with Ssiwo. 'Stars like a path home.' Day 27: Hands on viewport, sun brighter. Lyron: 'Stronger than I gave you credit for.'",
+      "isDialogue": true,
+      "dialogueRef": "d_016",
+      "sourceText": "Day 3: pacing. Day 10: cargo hold, Masles combat forms. Day 18: Ssiwo piloting. Day 27: viewport, sun brighter.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_020",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_009_ship_corridor",
+      "propIds": [],
+      "narrativeBeat": "Day 30. Narrow metal corridor. Lyra frozen outside communications room, ears tilted forward, body pressed against wall. Lyron's formal voice and Watanabe's Japanese through doorway. 'Three days for orbital survey.' Words hit like physical blow. Chest tightens, vision narrows, walls crushing. Wild desperate eyes find panel: EMERGENCY ATMOSPHERE DIVER. Tail swishes once. Decisive.",
+      "isDialogue": true,
+      "dialogueRef": "d_020",
+      "sourceText": "Three days. The words hit Lyra like a physical blow. A panel marked: EMERGENCY ATMOSPHERE DIVER. Her tail swishes once. Decisive.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_021",
+      "sceneId": "scene_01",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_010_escape_pod",
+      "propIds": [],
+      "narrativeBeat": "Lyra folds into cramped pod. Trembling fingers initiate launch. Alarms blare, red lights flash. Father's voice on comm: 'Abort immediately!' Pod detaches with violent lurch. Falling \u00e2\u20ac\u201d heat shields flare orange. Pod shakes, screams, burns. Earth rushes up through viewport \u00e2\u20ac\u201d blue-green, growing, alive. For the first time in thirty days, Lyra smiles. Atmosphere swallows her whole.",
+      "isDialogue": true,
+      "dialogueRef": "d_021",
+      "sourceText": "The pod detaches with a violent lurch. Heat shields flare. Earth rushes up. For the first time in thirty days, Lyra smiles.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_022",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_011_crash_site",
+      "propIds": [],
+      "narrativeBeat": "Profound ringing silence after metallic impact. Emergency pod half-buried in shallow crater, heat shields glowing dull angry red, smoke curling from ruptured seams. Scorched earth fanning outward in dark star. Sunlight pouring unfiltered through towering verdant canopy in dappled green and gold. Thick scent of rich soil and blooming flowers.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Silence. A profound, ringing silence after the metallic shriek of impact. The emergency pod lies half-buried in a shallow crater.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_023",
+      "sceneId": "scene_02",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_011_crash_site",
+      "propIds": [],
+      "narrativeBeat": "Pod hatch twists with grunt of effort, swings open with mournful groan. Lyra crawls out \u00e2\u20ac\u201d limbs stiff, clumsy, recalibrating to gravity. Tumbles forward onto grass. Cool damp blades against golden fur. Fingers dig into soil. She pushes up \u00e2\u20ac\u201d four ears swiveling, drinking in symphony of insects, rustling leaves, distant flowing water. Sun warms her face \u00e2\u20ac\u201d she tilts back, closes eyes, feeling real unfiltered light for the first time.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Lyra crawls out. Her fingers dig into the soil. She stands. The sun warms her face. She tilts her head back and closes her eyes.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_024",
+      "sceneId": "scene_02",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_011_crash_site",
+      "propIds": [],
+      "narrativeBeat": "A laugh erupts \u00e2\u20ac\u201d bright, free, from deep in Lyra's chest. Head thrown back. Arms spread wide. She runs \u00e2\u20ac\u201d long legs carrying her across clearing, bare feet springing off soft ground. Spins with arms outstretched, solid unmoving earth beneath her. Joy incarnate.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "A laugh escapes her. She throws her head back. She runs across the clearing, bare feet springing off the soft ground. She spins, arms outstretched.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_025",
+      "sceneId": "scene_02",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_001_watanabe"
+      ],
+      "locationId": "loc_011_crash_site",
+      "propIds": [],
+      "narrativeBeat": "Distant sirens cut through trance. Two officers emerge from foliage \u00e2\u20ac\u201d dark uniforms, faces mixing awe, bewilderment, professional concern. Lyra raises hand in peace gesture. More vehicles arrive. Sleek black sedan \u00e2\u20ac\u201d Dr. Watanabe emerges: grey hair, grey beard, round magnifying glasses, white lab coat. 'We had anticipated a more controlled arrival.'",
+      "isDialogue": true,
+      "dialogueRef": "d_022",
+      "sourceText": "Two officers emerge. Lyra raises a hand. Dr. Watanabe emerges from the sedan. 'We had anticipated a more controlled arrival.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_026",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_012_hotel_room",
+      "propIds": [],
+      "narrativeBeat": "Modest hotel room \u00e2\u20ac\u201d single bed, stark white walls, small lamp. Functional emptiness. Small package on bed. Lyra opens it: sleek black credit card, smartphone, handwritten note. Translator renders Japanese. Press conference tomorrow. Her father's directive \u00e2\u20ac\u201d since she couldn't wait, she announces the delegation. She looks at her outfit: rumpled, stained. She needs new clothes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "A sleek black credit card, a smartphone, and a handwritten note. A press conference. Tomorrow. She looks at her outfit \u00e2\u20ac\u201d rumpled and stained.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_027",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_013_mall",
+      "propIds": [],
+      "narrativeBeat": "Harsh fluorescent light. Sterile racks of garments. Young assistant tries garment after garment on Lyra. Pants won't pass thighs. Skirts can't accommodate tail. Shirts too tight across shoulders, seam strains audibly. Nothing fits. 'Your proportions are just very different.' Lyra's ears droop, tail curls. Assistant brightens: 'I know someone \u00e2\u20ac\u201d Petey.'",
+      "isDialogue": true,
+      "dialogueRef": "d_024",
+      "sourceText": "Pants won't pull past Lyra's thighs. Skirts have no accommodation for her tail. Shirts too tight. 'Your proportions are just very different.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_028",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra"
+      ],
+      "locationId": "loc_014_street",
+      "propIds": [],
+      "narrativeBeat": "Outside mall. Three fashionable girls approach \u00e2\u20ac\u201d selfie request. Lyra's ears perk, tail swishes enthusiastically. Camera flash. Then one grabs her tail. Yanks. 'It's real! Like a fluffy cat tail!' Another tugs an ear. 'Does it shed?' Lyra's smile falters, ears flatten, tail tucks. She pulls away, stammering. Walking away through crowded streets \u00e2\u20ac\u201d every stare, whisper, phone camera a small stinging cut. Ears flattened. Tail tucked. Tears building.",
+      "isDialogue": true,
+      "dialogueRef": "d_025",
+      "sourceText": "One girl grabs Lyra's tail. Yanks. 'It's real! Like a big fluffy cat tail!' Lyra's smile falters. She turns and walks quickly away.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_029",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Old district \u00e2\u20ac\u201d quieter, narrower streets, traditional wooden buildings. Crowds thin. Relief. Then she sees it: nestled between noodle bar and tea house, elegant display window with mannequins in understated elegance \u00e2\u20ac\u201d dark suit, deep blue dress. Above the door: Petey's Tailoring. Warm inviting golden hour light through the display window. Lyra takes a deep breath, trembling hand reaches for the handle. Bell tinkles.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The old district is quieter. She sees it \u00e2\u20ac\u201d a shop with a large, elegant display window. Above the door: Petey's Tailoring.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_030",
+      "sceneId": "scene_02",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Warm air. Comforting scents of wool, cotton, silk, old paper, clean linen. Late afternoon sun through arched windows catching dust motes in golden light. Petey at cutting table, hands moving over fabric \u00e2\u20ac\u201d looks up as bell chimes. His eyes \u00e2\u20ac\u201d warm, intelligent, kind \u00e2\u20ac\u201d meet hers. Breath catches. She stands in doorway, golden fur drinking afternoon sun, luminous amethyst eyes with hope and weariness. Neither speaks. Then she steps inside. Bell tinkles behind her.",
+      "isDialogue": false,
+      "dialogueRef": "d_026",
+      "sourceText": "His eyes \u00e2\u20ac\u201d warm, intelligent, kind \u00e2\u20ac\u201d meet hers. For a moment, neither speaks. She stands in the doorway, golden fur drinking in the afternoon sun.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_031",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Lyra drifts to fabric wall. Fingers ghost over textures \u00e2\u20ac\u201d growing delight, tentative tail swish. Silver charmeuse: 'Like solidified moonlight.' Velvet: 'The deep quiet hum of a starship's engine room.' Petey watches fascinated \u00e2\u20ac\u201d hand moves automatically to sketchbook and charcoal. He draws: graceful line of her back, curve of legs, coiling tail. She turns: 'I am Lyra.' He smiles: 'Petey.' She returns to fabrics. Hand settles on deep crimson silk with certainty: 'This one. It feels like courage.'",
+      "isDialogue": true,
+      "dialogueRef": "d_028",
+      "sourceText": "She touches silver charmeuse: 'Like solidified moonlight.' Velvet: 'The deep quiet hum of a starship's engine room.' Her hand settles on crimson silk: 'This one. It feels like courage.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_032",
+      "sceneId": "scene_02",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Lyra on circular rug in center of room. Petey approaches with soft measuring tape \u00e2\u20ac\u201d professional calm, quiet care. 'This process requires proximity. I will tell you exactly what I'm doing. Your comfort is paramount.' Lyra's tail gives appreciative swish. He starts: shoulders \u00e2\u20ac\u201d tape a whisper against skin, fingers light, precise, never lingering. Notes different shoulder blades, greater fluidity of movement.",
+      "isDialogue": true,
+      "dialogueRef": "d_030",
+      "sourceText": "This process requires some proximity. If at any point you feel uncomfortable, just say the word. Your comfort is paramount.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_033",
+      "sceneId": "scene_02",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Petey moves around her. Measures bust, waist. Graceful spine curve. Tail emerging thick and powerful from its base \u00e2\u20ac\u201d wrapping around waist almost perfectly. Mental note: garment must be constructed around it. He kneels. Waist to floor \u00e2\u20ac\u201d elongated ankles, bone structure creating natural high-heel stance. Why she floats when she walks. Hand brushes calf \u00e2\u20ac\u201d incredibly dense solid muscle beneath deceptively soft fur. 'Your musculature is remarkable.'",
+      "isDialogue": false,
+      "dialogueRef": "d_031",
+      "sourceText": "He kneels. Her ankles are elongated \u00e2\u20ac\u201d the bone structure creating a natural high-heel stance. His hand brushes her calf. Incredibly dense muscle.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_034",
+      "sceneId": "scene_02",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Petey stands, notepad chaotic with measurements. 'This will take more work than usual.' Lyra's face falls \u00e2\u20ac\u201d ears droop, tail curls around legs. 'Oh. Because I'm different.' Petey's heart clenches. Soft but firm: 'No, Lyra. Not because you're different. Because you're unique. Everything about you is a unique design challenge.' Holds her gaze. Quieter: 'Your uniqueness is what makes you so beautiful.' Her head snaps up. Amethyst eyes wide, searching. Finding no mockery. Just a man who sees her. A slow radiant smile \u00e2\u20ac\u201d dawn breaking. Ears rise. Tail gives one slow full swish. Dust motes drift between them in golden light.",
+      "isDialogue": true,
+      "dialogueRef": "d_031",
+      "sourceText": "Not because you're different. Because you're unique. Your uniqueness is what makes you so beautiful. A slow smile \u00e2\u20ac\u201d radiant, breathtaking. A dawn breaking.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_035",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Petey clears throat, flustered, focuses on notepad. Kneels again to measure midsection. Concentration absolute. Then: GRRROWWWL. A low rumbling growl echoes through the quiet shop. Lyra freezes, eyes wide with horror. Deep mortified blush beneath golden fur. Petey looks up bewildered. Realization. A grin breaks across his face. 'Hungry?' Lyra: embarrassed laugh. He grabs jacket from hook. 'Come on. Let me show you something.' 'Show me what?' 'Earth. Or at least, this little corner of it.'",
+      "isDialogue": true,
+      "dialogueRef": "d_034",
+      "sourceText": "GRRROWWWL. Lyra freezes, eyes wide with horror. Petey: 'Hungry?' He grabs his jacket. 'Let me show you something.' 'Earth.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_036",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Paper lanterns cast warm pools of golden light across narrow walkways. Old district transformed at dusk \u00e2\u20ac\u201d vendors calling wares, grills sizzling, chatter filling air. Lavender and rose sky above traditional wooden rooftops. Petey and Lyra step out of shop into cool evening air. Lyra's four ears swivel constantly, eyes wide reflecting warm lantern glow.",
+      "isDialogue": true,
+      "dialogueRef": "d_035",
+      "sourceText": "Paper lanterns cast warm pools of golden light. The old district has transformed \u00e2\u20ac\u201d vendors call their wares, grills sizzle.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_037",
+      "sceneId": "scene_03",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Lyra at market stalls \u00e2\u20ac\u201d marveling at produce pyramids of oranges, glossy eggplants. Fingers hover, not quite touching. Handmade pottery display \u00e2\u20ac\u201d fingertips trace the glaze: 'It's like frozen water. But warm.' Petey watches her sensory poetry applied to everything. His city through her eyes \u00e2\u20ac\u201d a place he's never seen before.",
+      "isDialogue": true,
+      "dialogueRef": "d_036",
+      "sourceText": "She traces the glaze: 'It's like frozen water. But warm.' His city, through her eyes, is a place he has never seen before.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_038",
+      "sceneId": "scene_03",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Lyra's nose twitches. All four ears snap forward simultaneously \u00e2\u20ac\u201d locked on. Body tenses with focused attention. 'What is that smell?' Takoyaki stand: vendor flips golden spherical fritters, steam rising in fragrant curls. 'Octopus balls. A street food classic.' Small paper boats drizzled with sauce, bonito flakes dancing in steam.",
+      "isDialogue": true,
+      "dialogueRef": "d_037",
+      "sourceText": "Her nose twitches. All four ears snap forward simultaneously. 'What is that smell?' Takoyaki stand \u00e2\u20ac\u201d golden spherical fritters, steam rising.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_039",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Lyra bites takoyaki. Eyes close. Tail goes rigid. For one moment \u00e2\u20ac\u201d utterly, completely still. Every nerve processing. 'Lyra?' Eyes snap open blazing with delight. 'It's crispy outside, but inside it's like a cloud made of ocean!' Small blissful sound escapes her throat. Another bite, mouth half-full, ecstatic.",
+      "isDialogue": true,
+      "dialogueRef": "d_038",
+      "sourceText": "She bites. Her eyes close. Her tail goes rigid. 'It's crispy outside, but inside it's like a cloud made of ocean!'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_040",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Continuing through market \u00e2\u20ac\u201d yakitori (smoky char, tail swishes approval), mochi (soft glutinous confusion), taiyaki with red bean paste ('a warm hug made edible'). Then simple wooden bench beneath paper lanterns in quieter section. They sit. Lyra still holds half-eaten taiyaki. Tail curls contentedly. 'This is the first time I've felt welcomed.' Petey adjusts glasses, flustered by her gratitude.",
+      "isDialogue": true,
+      "dialogueRef": "d_039",
+      "sourceText": "Yakitori, mochi, taiyaki. 'Thank you for this. This is the first time I've felt welcomed. Not stared at. Just welcomed.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_041",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Lyra's ears droop slightly. Looks down at hands. Vulnerable, measured: 'I couldn't wait. My species, we're not built for confinement. Every instinct screaming to move, to escape, to breathe.' Tail twitches with memory. Shaky breath. 'But also liberating. The moment I broke atmosphere, I was alive.' Petey: 'That must have been terrifying.' Companionable silence. Market humming gently around them.",
+      "isDialogue": true,
+      "dialogueRef": "d_040",
+      "sourceText": "I couldn't wait. My species, we're not built for confinement. Every instinct screaming to escape. But also liberating.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_042",
+      "sceneId": "scene_03",
+      "formulaTag": "F05",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "Lyra brightens. Explains the Magla Coalition \u00e2\u20ac\u201d ancient species seeded hundreds of thousands of worlds. Variations of themselves across the galaxy. All began to communicate. Coalition born. 'Distant cousins. Separated by time and space, but family nonetheless.' Petey absorbs this \u00e2\u20ac\u201d eyes drift upward to stars emerging above market lanterns. Same stars from his park bench. New meaning.",
+      "isDialogue": true,
+      "dialogueRef": "d_041",
+      "sourceText": "Distant cousins. Separated by time and space, but family nonetheless. Petey's eyes drift to the stars above the lanterns.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_043",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "Small traditional sushi establishment. Low wooden counter, serene atmosphere. Polite host greets with bow. Petey slides onto cushioned stool. But Lyra has stopped mid-step. Four ears locked forward. Body rigid with focus. Pupils dilated. Tail swishing slowly \u00e2\u20ac\u201d predator locked onto prey. Large fish tank built into wall, live fish swimming lazily, scales catching ambient light.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Petey slides onto the stool. But Lyra has stopped. Her four ears are locked forward. Body rigid. A large fish tank built into the wall.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_044",
+      "sceneId": "scene_03",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "In one fluid startlingly fast motion \u00e2\u20ac\u201d Lyra plunges hand into tank. Grabs a fish. Brings to mouth. Sharp teeth sink in with satisfied crunch. Restaurant goes silent. Diners stare \u00e2\u20ac\u201d chopsticks frozen mid-air. Host's eyes go wide. Lyra sits beside Petey, fish clamped in jaws, guileless satisfaction.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Lyra plunges her hand into the tank. Grabs a fish. Bites down. The restaurant goes silent.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_045",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "Petey looks up. This elegant radiant being sitting primly at a sushi counter with a whole raw wiggling fish in her mouth. It breaks him. He bursts out laughing \u00e2\u20ac\u201d deep, uncontrollable, shaking his whole body, bending forward on his stool. 'What?' she asks, muffled by fish. 'You don't just grab the fish. They prepare it for you!'",
+      "isDialogue": true,
+      "dialogueRef": "d_042",
+      "sourceText": "He bursts out laughing. A deep, uncontrollable laugh. 'Lyra \u00e2\u20ac\u201d you don't just grab the fish.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_046",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey",
+        "cast_007_sushi_chef"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "Head chef emerges \u00e2\u20ac\u201d silver hair, pristine white uniform, stern expression. Looks at Lyra. At the fish. Stern expression cracks. Wide delighted grin: 'You have passion. I like you.' Takes fish gently. 'Let me prepare this properly. Next time, please ask first.' Lyra's ears perk, hope returning.",
+      "isDialogue": true,
+      "dialogueRef": "d_044",
+      "sourceText": "The stern expression cracks. 'You have passion. I like you.' He takes the fish. 'Let me prepare this properly.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_047",
+      "sceneId": "scene_03",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey",
+        "cast_007_sushi_chef"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "Culinary procession. Toro \u00e2\u20ac\u201d melting on tongue, Lyra's eyes close, tail goes limp with pleasure. Uni \u00e2\u20ac\u201d briny sweetness, head tilts processing. Amaebi \u00e2\u20ac\u201d ears flutter involuntarily. Unagi \u00e2\u20ac\u201d hand pressed to chest, overwhelmed. 'How do you live here and not eat this every single day?' Other diners listening, smiling. Elderly couple \u00e2\u20ac\u201d woman's eyes glistening.",
+      "isDialogue": true,
+      "dialogueRef": "d_045",
+      "sourceText": "Toro that melts. Uni \u00e2\u20ac\u201d briny sweetness. Amaebi \u00e2\u20ac\u201d ears flutter. Unagi \u00e2\u20ac\u201d hand pressed to chest. 'How do you not eat this every day?'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_048",
+      "sceneId": "scene_03",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey",
+        "cast_007_sushi_chef"
+      ],
+      "locationId": "loc_016_sushi_restaurant",
+      "propIds": [],
+      "narrativeBeat": "Final piece: beautiful otoro glistening on rice. Chef places it with small bow. Lyra looks at it. Then at Petey. Ears tilt \u00e2\u20ac\u201d that thoughtful gesture. Something shifts. Decision made with heart. She picks up the piece with chopsticks \u00e2\u20ac\u201d practiced, improving. Holds it across the narrow space. 'You should have it.' 'Lyra, it's for you.' 'In my culture, offering the last piece is a sign of affection.' Air stills. Lanterns reflected in polished wood. Petey feels cheeks warm. Leans forward. Takes it from her chopsticks with his \u00e2\u20ac\u201d two pairs meeting between two worlds. Intimate precision. He eats. 'Thank you, Lyra.' Her shy radiant smile. Tail's slow contented swish beneath counter.",
+      "isDialogue": true,
+      "dialogueRef": "d_046",
+      "sourceText": "In my culture, offering the last piece is a sign of affection. He takes the piece from her chopsticks with his own. 'Thank you, Lyra.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_049",
+      "sceneId": "scene_03",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_015_evening_market",
+      "propIds": [],
+      "narrativeBeat": "They leave the restaurant. Chef waves from doorway. Market quieter \u00e2\u20ac\u201d vendors packing up, lanterns glowing softly in deepening night. Walking side by side. Connection shifted beyond professional \u00e2\u20ac\u201d something deeper neither has words for. Footsteps falling into rhythm on stone walkway. Paper lanterns casting golden pools they move through, one after another.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "They walk in comfortable silence. Their footsteps fall into rhythm on the stone walkway, paper lanterns casting golden light.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_050",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_012_hotel_room",
+      "propIds": [],
+      "narrativeBeat": "Modest building in quiet neighborhood. They stop at entrance. Lyra turns: 'Thank you, Petey. For everything. For tonight. For seeing me.' Petey adjusts glasses, genuine smile: 'It was my pleasure.' She opens the door.",
+      "isDialogue": true,
+      "dialogueRef": "d_048",
+      "sourceText": "Thank you, Petey. For everything. For seeing me. He adjusts his glasses: 'It was my pleasure.'",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_051",
+      "sceneId": "scene_03",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_003_lyra",
+        "cast_002_petey"
+      ],
+      "locationId": "loc_012_hotel_room",
+      "propIds": [],
+      "narrativeBeat": "For one moment before the door closes, Petey catches a glimpse: stark white walls. Single bed. Small lamp. Nothing else. No personal items, no warmth. A sterile space for a stranger. The door clicks shut. Petey stands staring. The image of the empty room burns in his mind. She is truly alone.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Stark white walls. A single bed. A small lamp. Nothing else. The door clicks shut. She is truly alone.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_052",
+      "sceneId": "scene_03",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Petey walks back through quiet streets. Cardigan pulled tight. Market stalls shuttered, lanterns dimming. His reflection in dark shop windows. Mind racing \u00e2\u20ac\u201d her story, the crash, the mockery, that barren room. A temporary cage for someone whose soul craves freedom. By the time his shop appears \u00e2\u20ac\u201d warm wood, elegant window \u00e2\u20ac\u201d fierce determination has settled.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He thinks of that barren hotel room. A fierce determination has settled in his chest. He unlocks the door.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_053",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Worklamp floods cutting table with warm yellow light. Pattern paper spread across scarred surface. Measurements translated into precise paper templates \u00e2\u20ac\u201d ear apertures, tail gusset, bias cut. Charcoal pencil moves with quiet intensity. Hours compress. Dupioni silk unrolls \u00e2\u20ac\u201d rich deep crimson like spilled sunset. Pattern pieces laid with surgical precision. Snip of shears \u00e2\u20ac\u201d crisp, decisive \u00e2\u20ac\u201d raw material becoming nascent forms.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Pattern paper across the table. The dupioni silk unrolls \u00e2\u20ac\u201d a rich, deep crimson. The snip of his shears, crisp, decisive.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_054",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Sewing machine whirs \u00e2\u20ac\u201d steady companion. Bodice taking shape, boning for structure without restriction. Hidden tail gusset \u00e2\u20ac\u201d discreet marvel of engineering. Collar designed to frame four ears, multiple fittings on mannequin. Invisible zipper blending into clean lines. Dye bath \u00e2\u20ac\u201d crimson and carmine pigments. Seams, darts, precise thread tension. He consults notes, sketches, memory of Lyra \u00e2\u20ac\u201d her posture, gestures, ear tilt, expressive tail. Strong black tea growing cold beside machine.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Sewing machine whirs. Bodice, boning, hidden tail gusset, collar framing ears, invisible zipper. He pours it all into the fabric.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_055",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [
+        "prop_012_crimson_dress"
+      ],
+      "narrativeBeat": "First hint of dawn through shop windows \u00e2\u20ac\u201d soft mauves and greys. Warm lamplight mingles with new cool morning light. The dress hangs on padded hanger \u00e2\u20ac\u201d vibrant crimson splash against muted workshop. Bias-cut flowing silk, hidden tail gusset, ear-framing collar, every line deliberate, every stitch a declaration. Complete.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The dress hangs on a padded hanger. A vibrant splash of crimson against the muted backdrop. Complete.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_056",
+      "sceneId": "scene_03",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Petey sits back. Muscles aching, eyes burning. Cleans glasses one last time \u00e2\u20ac\u201d morning light on lenses. Quiet pride. Means to just rest his eyes. Exhaustion claims him. Slumps forward, head on arms atop cutting table. The dress hangs before him like a crimson guardian. Dawn light catches folds, turning silk to living flame. Cedar and lavender and crimson dye scent. Town stirs outside.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Exhaustion claims him. He slumps forward. The dress hangs like a crimson guardian. Dawn light catches its folds, turning the silk to living flame.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_057",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_002_petey"
+      ],
+      "locationId": "loc_002_petey_shop",
+      "propIds": [],
+      "narrativeBeat": "Wide: the shop breathes around him \u00e2\u20ac\u201d cedar and lavender and crimson dye. Petey sleeps. The dress stands sentinel. Somewhere in a barren hotel room, Lyra sleeps too, unaware. Between a sleeping tailor and a crimson dress, something new has been stitched into being \u00e2\u20ac\u201d fragile, luminous, waiting to be worn. Morning comes. The world turns.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Between a sleeping tailor and a crimson dress, something new has been stitched into being \u00e2\u20ac\u201d fragile, luminous, and waiting to be worn.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    }
+  ],
+  "dialoguePath": "dialogue.json"
+}

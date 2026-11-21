@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_003_ballet_studio",
+  "name": "Ballet Studio",
+  "description": "A sunlit dance studio with tall windows and hardwood floors. A wall of mirrors doubles every movement. Golden rectangles of light pool on the floor. A barre runs along one wall. Soft piano fills the space.",
+  "atmosphere": "Serene, golden, graceful. The light is warm and the air is still except for movement.",
+  "narrativePurpose": "Molly's domain — where she's most herself, alive in beauty and effort",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "Flowing grace, golden warmth, quiet determination"
+  },
+  "directions": {
+    "north": "Wall of mirrors reflecting the studio",
+    "south": "Tall windows, sunlight streaming in",
+    "east": "Ballet barre along the wall",
+    "west": "Entry door, cubbies for bags and shoes",
+    "exterior": null
+  }
+}

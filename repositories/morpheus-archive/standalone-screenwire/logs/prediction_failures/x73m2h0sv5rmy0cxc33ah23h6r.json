@@ -1,0 +1,12 @@
+{
+  "prediction_id": "x73m2h0sv5rmy0cxc33ah23h6r",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Drew's Fanny Pack. Well-worn fanny pack strapped to Drew's hip. Contains quarters, then the ring, then cash for the escape.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:12:33.618915"
+}

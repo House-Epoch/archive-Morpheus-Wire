@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_072",
+  "prompt": "同一场景，保持环境光线一致。清晨，Parking lot in late-morning sun. Dodge Charger gleaming, parked at angle taking up two spaces. Side door of dress shop visible.。Golden sunlight on chrome and paint — triumphant staging。Drew正在greets_molly_struts_poses_loads_car_opens_door_elvis_hip_swivel_slides_in_engine_roars，表情showman_joy，目光at_molly。Molly正在emerges_with_backpack_garment_bag_greets_drew_laughs_at_poses_slides_into_charger，表情radiant_joy，目光at_drew。前景：Drew and Molly face to face, then through windshield。中景：Charger door open, garment bag in back seat。远景：parking lot, White Room exterior, bright sky。engine_roar_at_end。direct_sunlight的强烈的bright_midday_sun光从头顶照射，sharp_shadows_on_asphalt。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_016_white_room_parking.png",
+    "props/generated/prop_010_wedding_dress.png",
+    "props/generated/prop_005_dodge_charger.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_072_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

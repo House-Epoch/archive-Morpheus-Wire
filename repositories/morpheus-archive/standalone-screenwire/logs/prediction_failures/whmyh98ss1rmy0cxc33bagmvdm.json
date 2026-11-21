@@ -1,0 +1,12 @@
+{
+  "prediction_id": "whmyh98ss1rmy0cxc33bagmvdm",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Plastic Diamond Ring. Cheap plastic diamond ring from claw machine. Tiny, weightless, glinting under light. Held like a priceless gem.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:12:33.614901"
+}

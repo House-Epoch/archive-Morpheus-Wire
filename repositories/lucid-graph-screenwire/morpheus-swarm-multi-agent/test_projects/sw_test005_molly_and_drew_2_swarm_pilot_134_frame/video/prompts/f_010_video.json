@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting dancers_gentle_movement. dust_motes_in_sunbeams drifting in the air Background: Wall of mirrors reflecting the entire studio. Mirrors reflecting dancers, cubbies by door, sunlight patterns on floor. Camera: slow_pan_left. Golden sunlight streams through tall studio windows, pooling on hardwood as dancers warm up at the barre, their reflections doubled in the mirror wall Held breath. AUDIO: dancers_gentle_movement, Soft piano score, gentle footfalls on hardwood",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_010_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Golden sunlight streams through tall studio windows, pooling on hardwood as dancers warm up at the barre, their reflections doubled in the mirror wall",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan_left"
+}

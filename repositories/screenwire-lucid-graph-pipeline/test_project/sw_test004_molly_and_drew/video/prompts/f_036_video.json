@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_036",
+  "scene_id": "scene_02",
+  "sequence_index": 36,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, crickets_still_air. clear_night falling Background: night sky, moon, trees in silhouette. Camera: static. Drew stands in blue moonlight below Molly's window, arms spread, quoting Romeo — Molly pushes the window open and leans out grinning. Drew stands_in_moonlight_arms_spread_quoting_romeo, expression showing theatrical_romance (0.9), eyes at_mollys_window. Molly pushes_window_open_leans_out_grinning, expression showing surprised_delight (0.8), leaning, eyes at_drew_below Speaking: \"But soft! What light through yonder window breaks!\" (arms spread wide, theatrical but earnest, quoting Romeo) Building tension. AUDIO: Speaking: \"But soft! What light through yonder window breaks!\" (arms spread wide, theatrical but earnest, quoting Romeo). clear_night, crickets_still_air",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "But soft! What light through yonder window breaks!",
+  "action_summary": "Drew stands in blue moonlight below Molly's window, arms spread, quoting Romeo — Molly pushes the window open and leans out grinning",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

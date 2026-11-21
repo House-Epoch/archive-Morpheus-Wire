@@ -1,0 +1,12 @@
+{
+  "propId": "prop_007_silk_slippers",
+  "name": "Mei's Silk Slippers",
+  "description": "Silk slippers, left on the mat when Mei steps out of them. A deliberate shedding.",
+  "narrativeSignificance": "Transformation marker — shedding the last remnant of her curated courtesan self. Barefoot = free.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_026",
+  "scene_id": "scene_02",
+  "sequence_index": 26,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, hair_cascading_in_stages_slow. jasmine_scent_crossing drifting in the air Background: chamber in soft blur. Camera: slow_drift. Mei pulls blue ribbon \u00e2\u20ac\u201d hair cascades, scent crosses him, body presses against shoulder and ear, holds one beat too long, expression showing seduction as weapon \u00e2\u20ac\u201d calculated vulnerability, leaning. Min Zhu strand of hair brushes cheek, scent crosses face, her body presses his shoulder and ear, expression showing sensory overwhelm \u00e2\u20ac\u201d jasmine, warmth, touch, sitting The moment everything changes. AUDIO: hair_cascading_in_stages_slow",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_026_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_drift"
+}

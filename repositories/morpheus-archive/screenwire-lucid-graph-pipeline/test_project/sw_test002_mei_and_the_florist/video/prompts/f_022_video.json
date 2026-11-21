@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_01",
+  "sequence_index": 22,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_igniting_sequentially Background: paper lanterns igniting in Lu Xian lattice frames. Camera: slow_push. Mei gripping_railing_both_hands_breathing, expression showing terrified_committed The moment everything changes. AUDIO: lanterns_igniting_sequentially",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

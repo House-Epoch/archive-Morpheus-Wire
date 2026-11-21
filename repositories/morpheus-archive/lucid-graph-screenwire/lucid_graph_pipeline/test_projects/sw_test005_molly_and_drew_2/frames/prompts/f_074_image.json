@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_074",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting清晨，A young man's bedroom. Bench press in the corner with modest weights. Posters on walls. Cheap blinds casting stripe shadows. Phone dent in the drywall. Duffel bag on the bed. Closet with the Hawaiian shirt.。Morning light through blinds, the aftermath of a sleepless night, then determination.。Drew身穿hawaiian_shirt，jeans，fanny_pack，aviator_sunglasses正在packs_duffel_dresses_up_finger_guns_mirror，表情manic_excitement。前景：open_duffel_bag_on_bed。中景：Drew in motion, transforming himself。drew_moving_fast。背景：Bedroom, mirror on wall, morning light warming。window_early_light的柔和的warm_morning光从右侧照射。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_012_drew_bedroom.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_074_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

@@ -1,0 +1,21 @@
+/* Local overrides for the cloud Studio mount. Every rule is scoped to .cloud-studio-root so the local shell
+   (src/components/studio, src/index.css, src/components/tour) keeps its own styles. The poured cloud files
+   under studio/ are not edited; this file corrects them from the outside. Imported after ./styles.css. */
+
+/* Room composer below the fold: cloud .st-chat (studio/studio.css) sizes itself as calc(100dvh - 84px),
+   which assumes one 56px bar above it. The local shell adds its own 56px .studio-topbar, so add 56px.
+   The 760px rule (studio/studio.css) sets height:auto; it is mirrored unchanged so mobile keeps flowing. */
+.cloud-studio-root .st-chat { height: calc(100dvh - 140px); }
+@media (max-width: 760px) {
+  .cloud-studio-root .st-chat { height: auto; }
+}
+
+/* List markers: the cloud markdown renderer (studio/chat.css .st-md, studio/*) relies on ul/ol keeping their
+   list-style. Restated here so no reset can strip them. Class names confirmed: st-md (ChatText.tsx), cc-steps (cloud-connectors.css). */
+.cloud-studio-root .st-md ul { list-style: disc; }
+.cloud-studio-root .st-md ol { list-style: decimal; }
+.cloud-studio-root ol.cc-steps { list-style: decimal; }
+
+/* Body line-height leak: the local body sets line-height 1.6 (src/index.css). The cloud source sets none
+   (_cloud-source-readonly/src/styles.css has no body line-height), so the cloud value is the browser default. */
+.cloud-studio-root { line-height: normal; }

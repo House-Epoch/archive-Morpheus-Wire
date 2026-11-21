@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_158",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 破晓微光，Suburban street with long afternoon shadows. Sprinklers ticking on corner lawns. Sidewalks, driveways, a dog on a porch.。Golden hour suburban warmth, sprinkler sounds, distant neighborhood noises。Drew位于画面中央正在drives_away_down_empty_street，表情determined_freedom，目光朝向road_ahead。engine_growl_fading。pre_dawn_sky的柔和的pre_dawn_blue光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 24mm T4.0, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_escape_ref.png",
+    "locations/primary/loc_006_neighborhood_street.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_158_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

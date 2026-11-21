@@ -1,0 +1,19 @@
+{
+  "locationId": "loc_005_street",
+  "name": "The Street",
+  "description": "Pressed-dirt road between Lu Xian brothel and the flower shop. Paper lanterns strung between buildings on hemp cord. Dust, evening light fading to night. Vendor carts along edges. A dog in the far gutter.",
+  "atmosphere": "Gold lantern light on dust, blue darkness above, cool night air, nearly empty, quiet",
+  "narrativePurpose": "The passage from captivity to freedom — the physical space Mei crosses to reach Lin",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dusk",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "quiet, fading dusk",
+    "scene_03": "frenetic freedom, breathless arrival"
+  }
+}

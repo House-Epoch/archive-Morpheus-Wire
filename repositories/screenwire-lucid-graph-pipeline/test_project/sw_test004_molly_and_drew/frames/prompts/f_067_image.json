@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_067",
+  "prompt": "同一场景，保持环境光线一致。清晨，Spare room. Bench press in corner, dumbbells racked, posters of wrestlers and superheroes on walls. Gray morning light through blinds.。Spare, masculine, determined — gray pre-dawn pressing through blinds。Drew正在feeds_work_money_into_fanny_pack_pats_twice_tiptoes_to_door，表情focused_resolve，目光at_money_then_room_then_door。前景：bills feeding into fanny pack, Drew's careful hands。中景：envelope labeled work money。远景：bedroom doorway, dim hallway beyond。first_light_through_blinds的柔和的blue_gray_predawn光从左侧照射，cool_blue_on_hands_and_money。Camera: ARRI Alexa, Cooke S4 100mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_014_drew_bedroom.png",
+    "props/generated/prop_009_work_money.png",
+    "props/generated/prop_002_fanny_pack.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_067_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

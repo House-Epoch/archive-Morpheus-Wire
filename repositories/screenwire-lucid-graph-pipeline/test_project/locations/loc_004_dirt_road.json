@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_004_dirt_road",
+  "name": "The Dirt Road Between",
+  "description": "Narrow merchant street of packed earth. Paper lanterns strung between buildings cast pools of warm orange light separated by stretches of blue dark. Evening dust hangs in the air.",
+  "atmosphere": "Night, paper lanterns creating rhythmic pools of warm light and cool shadow.",
+  "narrativePurpose": "The distance between captivity and love made physical.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_03": "urgent, kinetic, liberating"
+  }
+}

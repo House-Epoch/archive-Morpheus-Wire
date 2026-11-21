@@ -1,0 +1,12 @@
+{
+  "prediction_id": "p5sy3r6x01rmy0cxc1eagxy81m",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u6b63\u5348\u9633\u5149\uff0cWhite everywhere. Wedding dresses hang from racks like sleeping ghosts \u2014 tulle, satin, lace \u2014 catching afternoon light from storefront windows. Air smells of gardenias and new fabric. Front desk with jewelry boxes. Large fitting mirror framed in white molding. Bell over the door.\u3002Bright, airy, sacred. A place where dreams are tried on and taken home. White light suffusing everything.\u3002Drew\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728fists_to_temples_eyes_fly_open_plan\uff0c\u8868\u60c5furious_thinking_to_eureka\uff0c\u76ee\u5149\u671d\u5411Molly\u3002Molly\u4f4d\u4e8e\u753b\u9762\u53f3\u4fa7\u8eab\u7a7fsoft_blouse\uff0cskirt\u6b63\u5728lights_up_suggests_vegas\uff0c\u8868\u60c5excited_hope\uff0c\u76ee\u5149\u671d\u5411Drew\u3002\u80cc\u666f\uff1aDresses around them, light filtering through fabric\u3002\u6563\u5c04\u7684warm_white\u5149\u7ebf\u3002Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:17:35.994669"
+}

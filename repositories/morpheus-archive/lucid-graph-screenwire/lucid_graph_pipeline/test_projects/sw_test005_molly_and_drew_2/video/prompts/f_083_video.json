@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_083",
+  "scene_id": "scene_03",
+  "sequence_index": 23,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting heat_haze. heat_shimmer_off_asphalt drifting in the air Background: White Room shop facade, other parked cars. White Room bridal shop entrance, parked cars, blazing sky. Camera: slow_push. The Charger gleams in the blazing parking lot sun as Drew leans against it in full movie-star pose -- Hawaiian shirt, aviators, toothpick, maximum cool. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) leans_against_charger_posing_movie_star, expression showing maximum_cool_swagger (0.8), leaning Character blocking: Drew: turns from toward_camera to face profile_left; moves from frame_center to frame_right. Building tension. AUDIO: heat_haze, Charger engine ticking, heat, distant traffic",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_083_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "The Charger gleams in the blazing parking lot sun as Drew leans against it in full movie-star pose -- Hawaiian shirt, aviators, toothpick, maximum cool",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_push"
+}

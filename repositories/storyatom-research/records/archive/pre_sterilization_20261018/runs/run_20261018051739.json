@@ -1,0 +1,76 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T05:17:39.321Z",
+  "commit": "80d444a",
+  "branch": "main",
+  "label": "LAYA cast detection — 7 wording variants",
+  "question": "Which single-question wording makes zero-shot LAYA detect cast presence most reliably?",
+  "change": "test/laya_cast.mjs: 245 TPs x 7 variants, one question per call, concurrency 16.",
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 15323,
+      "metrics": {
+        "calls": {
+          "value": 1715
+        },
+        "errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "wall_s": {
+          "value": 15.323,
+          "better": "lower"
+        },
+        "n_person_separation": {
+          "value": 0.222,
+          "better": "higher"
+        },
+        "n_character_separation": {
+          "value": 0.037,
+          "better": "higher"
+        },
+        "n_speaks_separation": {
+          "value": -0.423,
+          "better": "higher"
+        },
+        "n_named_separation": {
+          "value": 0.081,
+          "better": "higher"
+        },
+        "n_fields_separation": {
+          "value": -0.012,
+          "better": "higher"
+        },
+        "c_ab_separation": {
+          "value": -0.201,
+          "better": "higher"
+        },
+        "c_ab_short_separation": {
+          "value": -0.212,
+          "better": "higher"
+        }
+      },
+      "observations": [
+        "n_person: keyed_acc 0.25, separation 0.222, positive_rate 0.224",
+        "n_character: keyed_acc 0.05, separation 0.037, positive_rate 0.11",
+        "n_speaks: keyed_acc 0.1, separation -0.423, positive_rate 0.061",
+        "n_named: keyed_acc 0.1, separation 0.081, positive_rate 0.114",
+        "n_fields: keyed_acc 0.05, separation -0.012, positive_rate 0.086",
+        "c_ab: keyed_acc 0.4, separation -0.201, positive_rate 0.429",
+        "c_ab_short: keyed_acc 0.4, separation -0.212, positive_rate 0.645"
+      ],
+      "artifacts": [
+        "records/.build/laya_cast_rows.json",
+        "records/.build/laya_cast_summary.json"
+      ]
+    },
+    "adjust": {
+      "status": "not_reached"
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018051739"
+}

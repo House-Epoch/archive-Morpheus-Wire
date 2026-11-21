@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_039",
+  "scene_id": "scene_03",
+  "sequence_index": 39,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: warm lantern glow. Camera: subtle_push. Lyra bites the takoyaki — eyes close, tail goes rigid in total processing stillness — then eyes snap open blazing as she declares it 'a cloud made of ocean', taking another ecstatic bite. Lyra bites_takoyaki_eyes_close_tail_rigid_then_blazing_delight, expression showing pure_rapture (1.0). Petey asks_lyra_if_shes_ok_then_warmed_by_her_rapture, expression showing concerned_then_delighted (0.7) Speaking: \"It's crispy outside, but inside it's like a cloud made of ocean!\" (rapturous) The moment everything changes. AUDIO: Speaking: \"It's crispy outside, but inside it's like a cloud made of ocean!\" (rapturous)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "It's crispy outside, but inside it's like a cloud made of ocean!",
+  "action_summary": "Lyra bites the takoyaki — eyes close, tail goes rigid in total processing stillness — then eyes snap open blazing as she declares it 'a cloud made of ocean', taking another ecstatic bite",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_push"
+}

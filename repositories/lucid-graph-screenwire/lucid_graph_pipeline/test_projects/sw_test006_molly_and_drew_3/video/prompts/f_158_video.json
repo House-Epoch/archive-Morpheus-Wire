@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_158",
+  "scene_id": "scene_03",
+  "sequence_index": 158,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, engine_growl_fading Camera: static. Charger straightens out of driveway and pulls away into empty pre-dawn street, engine growling. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt, jeans) positioned at frame center drives_away_down_empty_street, expression showing determined_freedom (0.8), sitting, looking at road_ahead Blocking: Drew start: frame center, facing away, sitting, looking at road_ahead. Building tension. AUDIO: engine_growl_fading",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_158_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Charger straightens out of driveway and pulls away into empty pre-dawn street, engine growling",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

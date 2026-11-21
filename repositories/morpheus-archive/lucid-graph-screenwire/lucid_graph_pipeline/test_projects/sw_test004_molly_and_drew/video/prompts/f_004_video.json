@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_004",
+  "scene_id": "scene_01",
+  "sequence_index": 4,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, grease_sizzle_clatter. cheese_steam_rising drifting in the air Background: kitchen pass-through window. Camera: tracking_right. Drew shouts his burger call, slaps cheese on patties in rapid succession, lines up buns, and slides the loaded tray toward the window. Drew shouts_order_slaps_cheese_lines_buns_slides_tray, expression showing kinetic_joy (0.85) Speaking: \"Seven smash burgers! Coming in hot!\" (shouting over the chaos) Building tension. AUDIO: Speaking: \"Seven smash burgers! Coming in hot!\" (shouting over the chaos). sizzle, clatter",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Seven smash burgers! Coming in hot!",
+  "action_summary": "Drew shouts his burger call, slaps cheese on patties in rapid succession, lines up buns, and slides the loaded tray toward the window",
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "tracking_right"
+}

@@ -1,0 +1,17 @@
+{
+  "frame_id": "f_008",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在folds letter, seals with red wax, hands to Servant Girl with whispered instructions，表情whispered urgency beneath composure。Servant Girl正在steps forward from doorway shadow, takes letter with both hands, bows deep, then departs，表情attentive loyalty, slight nervousness。前景：folded letter with red wax seal。中景：Mei turning, Servant Girl stepping from shadow。远景：corridor beyond doorway。空气中red_wax_smoke_wisp在光线中漂浮。candle_flame_flicker。candle_and_oil_lamp的摇曳的warm_amber光从左侧照射，flickering_on_face_during_whisper。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames/composed/f_007_gen.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_004_servant_girl_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_002_letter.png",
+    "props/generated/prop_004_blue_ribbon.png",
+    "props/generated/prop_005_jade_comb.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_008_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

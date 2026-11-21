@@ -1,0 +1,18 @@
+{
+  "projectId": "sw_lg_002_mei_and_the_florist",
+  "projectName": "Mei and the Florist",
+  "pipeline": "pitch_idea",
+  "stickinessLevel": 5,
+  "stickinessLabel": "Create",
+  "stickinessPermission": "Full creative freedom — source is a seed only. Everything is permitted.",
+  "outputSize": "short",
+  "sceneRange": [3, 3],
+  "mediaType": "live_action",
+  "aspectRatio": "16:9",
+  "style": ["cinematic", "period_drama"],
+  "genre": ["romance", "drama"],
+  "mood": ["intimate", "bittersweet", "hopeful"],
+  "extraDetails": "Set in historical China. The story should feel like a classic Chinese period drama with warm, intimate cinematography. The Go game scene should build tension through Mei's calculated seduction. The parallel timeline of Lin reading the letter intercut with the game is the emotional core. The final shot of Mei at Lin's door should be the most beautiful frame in the film.",
+  "sourceFiles": ["pitch.md"],
+  "createdAt": "2026-04-04T00:00:00Z"
+}

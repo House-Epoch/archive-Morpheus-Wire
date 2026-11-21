@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""sw_edit_image — Edit an existing image via nano-banana-2 with tiered fallback.
+
+Primary path: POST /internal/edit-image using google/nano-banana-2.
+Intermediate fallback: POST /internal/edit-image-nano-pro using google/nano-banana-pro.
+Final fallback: POST /internal/generate-frame-flux using black-forest-labs/flux-2-pro
+                with the source image as a reference image.
+
+Fallback policy:
+- Always try nano-banana-2 first (true image editing with image_input).
+- If failure is model/runtime/service related (MODEL_ERROR, TIMEOUT), try nano-banana-pro.
+- If nano-banana-pro also fails with model/runtime/service error, fall back to Flux 2 Pro
+  with the source image passed as a reference image.
+- If failure is prompt/safety related, do NOT fall back — the agent must repair the prompt.
+
+On safety filter failure, prints structured error with rephrase hints.
+"""
+
+import argparse
+import json
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+SERVER_URL = "http://localhost:8000"
+PRIMARY_ENDPOINT = f"{SERVER_URL}/internal/edit-image"
+NANO_PRO_ENDPOINT = f"{SERVER_URL}/internal/edit-image-nano-pro"
+FALLBACK_ENDPOINT = f"{SERVER_URL}/internal/generate-frame-flux"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Edit an existing image via nano-banana-2 with Flux 2 Pro fallback.")
+    parser.add_argument("--input", required=True, help="Source image path to edit (relative or absolute)")
+    parser.add_argument("--prompt", required=True, help="Edit instruction prompt (describe the changes)")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding")
+    parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    input_abs = args.input if os.path.isabs(args.input) else os.path.join(project_dir, args.input)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    if not os.path.exists(input_abs):
+        print(f"ERROR: Source image not found: {input_abs}")
+        sys.exit(1)
+
+    body = {
+        "input_path": input_abs,
+        "prompt": args.prompt,
+        "image_size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "image_search": args.image_search,
+        "google_search": args.google_search,
+    }
+    if args.seed is not None:
+        body["seed"] = args.seed
+
+    # --- Primary: nano-banana-2 edit ---
+    try:
+        resp = httpx.post(PRIMARY_ENDPOINT, json=body, timeout=180)
+    except httpx.HTTPError as exc:
+        if _should_fallback_http(exc):
+            _announce_fallback("HTTP_ERROR", str(exc))
+            return _call_nano_pro_fallback(args.prompt, input_abs, out_abs, args.size, args.seed)
+        print(f"ERROR: HTTP request failed: {exc}")
+        sys.exit(1)
+
+    if resp.status_code == 502:
+        error_data = _parse_error_data(resp)
+        if error_data.get("fallback_recommended") or error_data.get("failure_type") in {"TIMEOUT", "MODEL_ERROR"}:
+            _announce_fallback(error_data.get("failure_type", "MODEL_ERROR"), error_data.get("error_code", "UNKNOWN"))
+            return _call_nano_pro_fallback(args.prompt, input_abs, out_abs, args.size, args.seed)
+        _print_primary_failure(error_data, args.prompt, out_abs, input_abs)
+        sys.exit(1)
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if _should_fallback_http(exc):
+            _announce_fallback("HTTP_STATUS", f"status={exc.response.status_code}")
+            return _call_nano_pro_fallback(args.prompt, input_abs, out_abs, args.size, args.seed)
+        print(f"ERROR: HTTP request failed: {exc}")
+        sys.exit(1)
+
+    data = resp.json()
+    print(f"SUCCESS: Image edited -> {out_abs}")
+    print(f"  source: {input_abs}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k not in ("output_path", "path", "source"):
+                print(f"  {k}: {v}")
+
+
+def _call_nano_pro_fallback(prompt, input_path, out_path, size, seed):
+    """Intermediate fallback: try nano-banana-pro before falling to flux-2-pro."""
+    body = {
+        "input_path": input_path,
+        "prompt": prompt,
+        "image_size": size,
+        "output_path": out_path,
+        "output_format": "png",
+    }
+    if seed is not None:
+        body["seed"] = seed
+
+    try:
+        resp = httpx.post(NANO_PRO_ENDPOINT, json=body, timeout=180)
+    except httpx.HTTPError as exc:
+        if _should_fallback_http(exc):
+            _announce_fallback("HTTP_ERROR", str(exc), model="flux-2-pro")
+            return _call_flux_fallback(prompt, input_path, out_path, size, seed)
+        raise
+
+    if resp.status_code == 502:
+        error_data = _parse_error_data(resp)
+        if error_data.get("fallback_recommended") or error_data.get("failure_type") in {"TIMEOUT", "MODEL_ERROR"}:
+            _announce_fallback(error_data.get("failure_type", "MODEL_ERROR"), error_data.get("error_code", "UNKNOWN"), model="flux-2-pro")
+            return _call_flux_fallback(prompt, input_path, out_path, size, seed)
+        # Non-fallbackable error on nano-pro (prompt/safety) — report it
+        _print_primary_failure(error_data, prompt, out_path, input_path)
+        sys.exit(1)
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if _should_fallback_http(exc):
+            _announce_fallback("HTTP_STATUS", f"status={exc.response.status_code}", model="flux-2-pro")
+            return _call_flux_fallback(prompt, input_path, out_path, size, seed)
+        raise
+
+    data = resp.json()
+    print(f"SUCCESS: Image edited (nano-banana-pro fallback) -> {out_path}")
+    print(f"  FALLBACK: Used nano-banana-pro")
+    print(f"  source: {input_path}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k not in ("output_path", "path"):
+                print(f"  {k}: {v}")
+    return data
+
+
+def _call_flux_fallback(prompt, input_path, out_path, size, seed):
+    """Final fallback: Flux 2 Pro with the source image as a reference."""
+    body = {
+        "prompt": prompt,
+        "aspect_ratio": size,
+        "output_path": out_path,
+        "output_format": "png",
+        "reference_images": [input_path],
+    }
+    if seed is not None:
+        body["seed"] = seed
+
+    try:
+        resp = httpx.post(FALLBACK_ENDPOINT, json=body, timeout=180)
+        if resp.status_code == 502:
+            error_data = _parse_error_data(resp)
+            _print_flux_failure(error_data, prompt, out_path, input_path)
+            sys.exit(1)
+        resp.raise_for_status()
+        data = resp.json()
+        print(f"SUCCESS: Image edited (Flux 2 Pro fallback) -> {out_path}")
+        print(f"  FALLBACK: Used Flux 2 Pro with source as reference image")
+        print(f"  source: {input_path}")
+        if isinstance(data, dict):
+            for k, v in data.items():
+                if k not in ("output_path", "path"):
+                    print(f"  {k}: {v}")
+        return data
+    except httpx.HTTPError as exc:
+        print(f"FAILED: Flux 2 Pro fallback request failed")
+        print(f"  output_path: {out_path}")
+        print(f"  source: {input_path}")
+        print(f"  error: {exc}")
+        sys.exit(1)
+
+
+def _parse_error_data(resp):
+    try:
+        detail = resp.json().get("detail", {})
+        if isinstance(detail, str):
+            detail = json.loads(detail) if detail.startswith("{") else {"error": detail}
+        return detail
+    except Exception:
+        return {"error": resp.text}
+
+
+def _should_fallback_http(exc):
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return True
+
+
+def _announce_fallback(reason, detail, model="nano-banana-pro"):
+    print(f"FALLBACK: Edit falling back to {model}")
+    print(f"  reason: {reason}")
+    print(f"  detail: {detail}")
+    print(f"  action: Retrying with {model}")
+
+
+def _print_primary_failure(error_data, prompt, out_path, input_path):
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Image edit failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  source: {input_path}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {error_data.get('is_retryable', False)}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if error_data.get("is_retryable"):
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_edit_image again.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this edit and log the failure.")
+
+
+def _print_flux_failure(error_data, prompt, out_path, input_path):
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    prediction_id = error_data.get("prediction_id", "")
+
+    print("FAILED: Image edit failed after all fallbacks")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  source: {input_path}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  fallback_chain: nano-banana-2 -> nano-banana-pro -> flux-2-pro")
+    print("  ACTION_REQUIRED: All fallbacks exhausted. Log the failure and move on.")
+
+
+if __name__ == "__main__":
+    main()

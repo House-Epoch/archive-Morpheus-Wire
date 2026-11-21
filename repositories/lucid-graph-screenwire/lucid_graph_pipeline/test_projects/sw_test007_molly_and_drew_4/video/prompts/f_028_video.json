@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_01",
+  "sequence_index": 28,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Gown racks ahead, jewelry desk behind. Camera: slow_pan. Sales Lady glides in, hand on a customer's elbow, steering them toward the gown racks while Molly watches. Sales Lady (30s, unspecified, female, average build, dark medium hair, medium skin, wearing Professional bridal shop attire — single appearance Scene 1.) positioned at frame center guiding_customers, expression showing professional_warm (0.6), walking, gazing into the distance. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame left, expression showing content (0.5), looking at Sales Lady Blocking: Sales Lady start: frame center, walking, looking into distance. Molly start: frame left, facing profile_right, standing, looking at Sales Lady. AUDIO: Speaking: \"Are we shopping for the big day?\". Voice delivery: professional warmth, measured tempo, normal projection. Ambient audio: Soft retail music",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_028_gen.png",
+  "dialogue_line": "Are we shopping for the big day?",
+  "voice_delivery": "professional warmth, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Sales Lady glides in, hand on a customer's elbow, steering them toward the gown racks while Molly watches",
+  "formula_tag": "F03",
+  "shot_type": "Wide group shot",
+  "camera_motion": "slow_pan"
+}

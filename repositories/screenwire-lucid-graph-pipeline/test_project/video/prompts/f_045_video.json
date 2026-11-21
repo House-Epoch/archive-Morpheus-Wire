@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_045",
+  "scene_id": "scene_03",
+  "sequence_index": 45,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stillness_then_looking_up Background: ceiling \u00e2\u20ac\u201d toward the terrace above. Camera: slow_pull_back. Lin whispers final words, lowers letter, looks up toward ceiling/terrace, lips form silent 'Mei', expression showing whispering reverence \u00e2\u20ac\u201d voice breaks on her name, sitting The moment everything changes. AUDIO: Speaking: \"I ask that you accept me... and treat me like your flowers every day... and teach me how you love. Know I will give everything I have for that opportunity. From the terrace over your shop \u00e2\u20ac\u201d Mei.\". AUDIO: stillness_then_looking_up",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_045_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_pull_back"
+}

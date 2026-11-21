@@ -1,0 +1,89 @@
+{
+  "id": "ts_20261018_042126",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_042126",
+  "purpose": "Tier A baseline: on the full benchmark script, what do LAYA's 12 spec flags (Pass A1+A2) report per 25-token time point, aligned to the seed spec with no regex and no fallbacks?",
+  "opened": "2026-10-18T04:22:09.117Z",
+  "closed": null,
+  "project": "20261018_042126_tier-a-baseline-julie-full-script",
+  "graph_state": "20261018_042209_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T04:22:09.117Z",
+      "type": "session_open",
+      "purpose": "Tier A baseline: on the full benchmark script, what do LAYA's 12 spec flags (Pass A1+A2) report per 25-token time point, aligned to the seed spec with no regex and no fallbacks?",
+      "project": "20261018_042126_tier-a-baseline-julie-full-script",
+      "server_started": true
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T04:22:09.973Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T04:22:11.761Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 4,
+        "byType": {
+          "L6.dialogue": 1,
+          "L6.movement": 1,
+          "L6.sound": 1,
+          "L2.story_time": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_sound",
+            "type": "L6.sound",
+            "label": "sound (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_utterance",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 1
+          },
+          {
+            "id": "flag_movement",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 1
+          },
+          {
+            "id": "flag_story_time",
+            "type": "L2.story_time",
+            "label": "story_time (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 12,
+          "edges": 184,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    }
+  ],
+  "shots": [],
+  "recorded": []
+}

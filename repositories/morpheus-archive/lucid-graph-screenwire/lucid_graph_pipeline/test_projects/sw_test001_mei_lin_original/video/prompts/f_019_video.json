@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_02",
+  "sequence_index": 19,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: silk screen, oil lamps. Camera: static. Mei lifts coin pouch, places on table deliberately, presents the wager, expression showing steady directness — eyes hold his, kneeling. Min Zhu does not move, eyes drop to pouch, expression showing silence, recalculating, sitting The moment everything changes. AUDIO: Speaking: \"I have saved everything I have earned. Every coin from every dance, every evening, every performance. If I defeat you at this board, you match my sum and I purchase my contract from Madame Chou. If you win — I am yours at half the price.\". AUDIO: candle_flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_019_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.0.0",
+  "project_id": "project_fixture",
+  "catalog_revision": "catalog_v1",
+  "story_revision": "story_v1",
+  "look_revision": "look_v1",
+  "entries": [
+    {
+      "entity_id": "cast_mara",
+      "kind": "cast",
+      "display_name": "Mara",
+      "description": "Fictional contract fixture; no actual media attached.",
+      "source_ids": [
+        "cast_mara"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "variant_mara_coat",
+          "component_ids": [
+            "cast_mara"
+          ],
+          "scene_ids": [
+            "scene_01"
+          ],
+          "lane_ids": [
+            "lane_main"
+          ],
+          "checkpoint_ids": [
+            "chr_0001",
+            "chr_0002",
+            "chr_0003"
+          ],
+          "identity_locks": [
+            "Preserve approved identity."
+          ],
+          "availability": "ready",
+          "assets": [
+            {
+              "artifact": {
+                "artifact_id": "asset_mara_identity",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "media_type": "image/png",
+                "durable_uri": "storage://fixture-project/asset_mara_identity"
+              },
+              "role": "identity",
+              "approval": "approved",
+              "look_revision": "look_v1",
+              "width": 1024,
+              "height": 1024,
+              "duration_ms": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entity_id": "cast_guard",
+      "kind": "cast",
+      "display_name": "Guard",
+      "description": "Fictional contract fixture; no actual media attached.",
+      "source_ids": [
+        "cast_guard"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "variant_guard_uniform",
+          "component_ids": [
+            "cast_guard"
+          ],
+          "scene_ids": [
+            "scene_01"
+          ],
+          "lane_ids": [
+            "lane_main"
+          ],
+          "checkpoint_ids": [
+            "chr_0001",
+            "chr_0002",
+            "chr_0003"
+          ],
+          "identity_locks": [
+            "Preserve approved identity."
+          ],
+          "availability": "ready",
+          "assets": [
+            {
+              "artifact": {
+                "artifact_id": "asset_guard_identity",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "media_type": "image/png",
+                "durable_uri": "storage://fixture-project/asset_guard_identity"
+              },
+              "role": "identity",
+              "approval": "approved",
+              "look_revision": "look_v1",
+              "width": 1024,
+              "height": 1024,
+              "duration_ms": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entity_id": "prop_key",
+      "kind": "prop",
+      "display_name": "Brass key",
+      "description": "Fictional contract fixture; no actual media attached.",
+      "source_ids": [
+        "prop_key"
+      ],
+      "context_ids": [],
+      "variants": [
+        {
+          "variant_id": "variant_key_brass",
+          "component_ids": [
+            "prop_key"
+          ],
+          "scene_ids": [
+            "scene_01"
+          ],
+          "lane_ids": [
+            "lane_main"
+          ],
+          "checkpoint_ids": [
+            "chr_0001",
+            "chr_0002",
+            "chr_0003"
+          ],
+          "identity_locks": [
+            "Preserve approved identity."
+          ],
+          "availability": "ready",
+          "assets": [
+            {
+              "artifact": {
+                "artifact_id": "asset_key_identity",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "media_type": "image/png",
+                "durable_uri": "storage://fixture-project/asset_key_identity"
+              },
+              "role": "state",
+              "approval": "approved",
+              "look_revision": "look_v1",
+              "width": 1024,
+              "height": 1024,
+              "duration_ms": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

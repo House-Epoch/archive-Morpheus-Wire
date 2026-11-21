@@ -1,0 +1,44 @@
+{
+  "concurrency": 1,
+  "summary": {
+    "llama3.2:1b": {
+      "time_points": 20,
+      "calls": 40,
+      "errors": 0,
+      "wall_s": 10.5,
+      "calls_per_s": 3.82,
+      "latency_ms_p50": 163,
+      "latency_ms_p95": 768,
+      "runaways": 7,
+      "items": 126,
+      "by_label": {
+        "PERSON": 26,
+        "PROP": 35,
+        "LOCATION": 64,
+        "ACTION": 1
+      },
+      "not_in_slice": 79,
+      "format_error_lines": 464
+    },
+    "phi4-mini": {
+      "time_points": 20,
+      "calls": 40,
+      "errors": 0,
+      "wall_s": 13.4,
+      "calls_per_s": 2.99,
+      "latency_ms_p50": 239,
+      "latency_ms_p95": 1397,
+      "runaways": 3,
+      "items": 354,
+      "by_label": {
+        "PERSON": 123,
+        "LOCATION": 75,
+        "PROP": 82,
+        "ACTION": 37,
+        "DIALOGUE": 37
+      },
+      "not_in_slice": 241,
+      "format_error_lines": 3
+    }
+  }
+}

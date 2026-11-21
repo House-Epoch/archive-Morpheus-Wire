@@ -1,0 +1,16 @@
+{
+  "castId": "cast_006_ssiwo",
+  "name": "Ssiwo",
+  "physicalDescription": "Nmeemba alien — tall with smooth shimmering purple skin, four arms that move with hypnotic fluidity across control panels, multifaceted eyes, long stretched purple hands",
+  "personality": "Calm, melodic, professional",
+  "role": "supporting",
+  "arcSummary": "Detached professional -> Encouraging mentor to Lyra",
+  "relationships": [],
+  "wardrobe": "Pilot uniform suited for a four-armed Nmeemba, functional and fitted",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Calm melodic delivery; professional precision; knowing observation"
+}

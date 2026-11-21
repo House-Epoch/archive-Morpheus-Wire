@@ -1,0 +1,13 @@
+{
+  "propId": "prop_004_blue_ribbon",
+  "name": "Blue Hair Ribbon",
+  "description": "A blue silk ribbon threaded through Mei's hair like a river through stone. Part of her formal courtesan appearance.",
+  "narrativeSignificance": "Symbol of Mei's composed identity. Pulled free during the seduction of Min Zhu — her hair cascading becomes the pivot of the game. Absent in Scene 3 — the old self shed.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

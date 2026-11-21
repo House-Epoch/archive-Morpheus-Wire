@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@storyatom/graph-navigator": ["../../story-atom/display/graph-navigator/src/index.ts"],
+      "@storyatom/source-view": ["../../story-atom/display/source-view/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

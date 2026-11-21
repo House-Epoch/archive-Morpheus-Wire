@@ -1,0 +1,29 @@
+{
+  "chain_index": 7,
+  "scene_id": "scene_01",
+  "location_id": "loc_005_white_room",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 12 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Inside the shop, Molly spins tiny pirouettes between dress racks and the tall mirror — slow, delicate, lost in a daydream. White gowns flutter as she passes\". Frame 2: \"Drew stands in doorway, bouquet at his side, grin growing slow and helpless as he watches Molly spin\". Frame 3: \"Molly finishes a spin, studies her reflection, sees Drew in the mirror behind her, gasps\". Frame 4: \"Two-shot: Drew speaks softly, awed. Molly's expression melts\". Frame 5: \"Drew presents bouquet with both hands, tiny bow. Molly takes them, presses face into petals\". Frame 6: \"Drew steps closer, dead serious. Molly giggles, ducks head, bouquet to chest\". Frame 7: \"Drew fidgets, shifts weight, hands move to fanny pack and back. Voice drops\". Frame 8: \"Drew drops to one knee on bridal shop carpet — without ceremony, without grace, with pure sincerity. Molly's hand goes to her mouth, eyes wide\". Frame 9: \"Close on Molly — eyes flooding with tears, voice cracking, laughing and crying\". Frame 10: \"ECU on hands: Drew gently slides plastic ring onto Molly's finger\". Frame 11: \"They rise into each other and kiss — sweet and clumsy. Molly lifts her left foot off the ground behind her like a fairy tale\". Frame 12: \"Pull back: Staff and customers freeze, then burst into applause. Whistles. Two kids in love in their own little world\".\nCharacters: Molly, 27 female, Professional bridal shop attire — modest dress or blouse, practical flats; Drew, late 20s male, Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip; Sales Lady, 30s female, Professional bridal shop attire — single appearance Scene 1\nSetting: The White Room (Bridal Shop INT): Bright, soft-lit bridal shop. White everywhere — gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching light. Bell over door. Three-panel mirror. Dense clothing racks of white satin, tulle, lace\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_009_sales_lady_ref.png",
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_07_f_030_to_f_041_storyboard.png",
+  "frame_ids": [
+    "f_030",
+    "f_031",
+    "f_032",
+    "f_033",
+    "f_034",
+    "f_035",
+    "f_036",
+    "f_037",
+    "f_038",
+    "f_039",
+    "f_040",
+    "f_041"
+  ],
+  "frame_count": 12
+}

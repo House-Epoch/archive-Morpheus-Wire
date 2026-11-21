@@ -1,0 +1,102 @@
+{
+  "version": "opstead-profiles.v1",
+  "actors": {
+    "Claret": {
+      "runtime": "agy",
+      "concerns": [
+        "contract audit",
+        "context hygiene",
+        "existing field references",
+        "implementation"
+      ],
+      "default_role": "builder",
+      "roster_alias": "claret"
+    },
+    "Kimi": {
+      "runtime": "kimi",
+      "concerns": [
+        "front-end review",
+        "front-end contract analysis",
+        "RFC contribution"
+      ],
+      "default_role": "reviewer",
+      "roster_alias": "kimi"
+    },
+    "Luna": {
+      "runtime": "grok",
+      "concerns": [
+        "existing actor profile"
+      ],
+      "default_role": "participant",
+      "planning_round_default": "sitting_out",
+      "roster_alias": "luna"
+    },
+    "Maomao": {
+      "runtime": "claude",
+      "concerns": [
+        "goal alignment",
+        "task and topic framing",
+        "architecture",
+        "front-end design and evaluation",
+        "worktree management",
+        "separation of concerns"
+      ],
+      "default_role": "lead",
+      "roster_alias": "maomao"
+    },
+    "Moxxi": {
+      "runtime": "muse",
+      "concerns": [
+        "research",
+        "documentation and record-making",
+        "canonical context maintenance",
+        "implementation"
+      ],
+      "default_role": "builder",
+      "roster_alias": "moxxi"
+    },
+    "Roxy": {
+      "runtime": "codex",
+      "concerns": [
+        "hidden assumptions",
+        "appropriate coupling and decoupling",
+        "deterministic and probabilistic boundaries",
+        "debugging and edge cases",
+        "empirical spike validation"
+      ],
+      "default_role": "architect",
+      "roster_alias": "roxy"
+    }
+  },
+  "room_profiles": {
+    "ordinary-room": {
+      "effort": "low",
+      "weight": "lightest_suitable",
+      "purpose": "conversation",
+      "max_rounds": 2,
+      "closing_rounds": 1
+    },
+    "red-room": {
+      "effort": "high",
+      "weight": "heavy_suitable",
+      "purpose": "rfc",
+      "max_rounds": 2,
+      "closing_rounds": 1
+    },
+    "implementation": {
+      "effort": "normal",
+      "weight": "lightest_capable",
+      "purpose": "build",
+      "max_rounds": 1,
+      "closing_rounds": 0
+    }
+  },
+  "generated_actor_source": "profile_cards/actors/*.json and profile_cards/concerns/*.json",
+  "metadata": {
+    "created_by": "Roxy",
+    "changed_by": "Roxy",
+    "created_at": "2026-11-16T11:09:08Z",
+    "changed_at": "2026-11-16T11:09:08Z",
+    "decision_ref": "luna:Luna/Plans/PLAN-1001-Opstead-Operating-Ecosystem/03_plan.md"
+  }
+}

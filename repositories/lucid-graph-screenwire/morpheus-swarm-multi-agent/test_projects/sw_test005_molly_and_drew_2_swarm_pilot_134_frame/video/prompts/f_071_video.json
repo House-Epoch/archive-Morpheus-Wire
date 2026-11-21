@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_071",
+  "scene_id": "scene_03",
+  "sequence_index": 11,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dresses swaying gently around them, cocoon of white. Camera: subtle_drift. Drew grabs Molly's hands and declares his love with his whole body shaking -- she matches him with quiet fierce certainty, both of them trembling between the white dresses. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame left grabs_hands_declares_love_whole_body_shaking, expression showing fierce_desperate_love (1.0), looking at Molly. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) positioned at frame right receives_declaration_says_it_back, expression showing fierce_love_tears (1.0), looking at Drew Blocking: Drew start: frame left, facing profile_right, standing, looking at Molly. Molly start: frame right, facing profile_left, standing, looking at Drew. Drew end: frame center, facing toward_camera, standing, looking at Molly. Molly end: frame right, facing profile_left, standing, looking at Drew. The moment everything changes. AUDIO: Speaking: \"This is our life, Molly, and I am in love with you! IN LOVE!!! I'm in love with you too, Drew.\". Voice delivery: grabbing her hands, whole body vibrating, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, intimate distance. Ambient audio: Near silence",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_071_gen.png",
+  "dialogue_line": "This is our life, Molly, and I am in love with you! IN LOVE!!! I'm in love with you too, Drew.",
+  "voice_delivery": "grabbing her hands, whole body vibrating, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew grabs Molly's hands and declares his love with his whole body shaking -- she matches him with quiet fierce certainty, both of them trembling between the white dresses",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

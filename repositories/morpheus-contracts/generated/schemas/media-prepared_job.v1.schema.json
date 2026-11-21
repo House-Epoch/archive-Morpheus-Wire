@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-prepared_job.v1.schema.json",
+  "title": "media.prepared_job/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.prepared_job/1"
+    },
+    "jobId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "type": "string",
+      "const": "higgsfield"
+    },
+    "modelId": {
+      "type": "string",
+      "enum": [
+        "nano_banana_2_1",
+        "seedance_2_5",
+        "text2speech_v2"
+      ]
+    },
+    "shotPacketId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "audioReferenceAssetIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "mutedClip": {
+      "type": "boolean"
+    },
+    "requestDigestSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "contract",
+    "jobId",
+    "projectId",
+    "provider",
+    "modelId",
+    "shotPacketId",
+    "requestDigestSha256"
+  ]
+}

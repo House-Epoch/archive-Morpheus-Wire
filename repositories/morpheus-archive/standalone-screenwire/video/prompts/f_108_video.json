@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_108",
+  "scene_id": "scene_03",
+  "sequence_index": 108,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, music_blasting Camera: static. Tyler squints at Drew, raising voice over blasting music to ask where he's going. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame left squints_raises_voice_over_music, expression showing curious_amusement (0.5), looking at Drew. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame right grips_handlebars_on_bike, expression showing determined_resolve (0.8), looking at Tyler Blocking: Tyler start: frame left, facing toward_camera, standing, looking at Drew. Drew start: frame right, facing profile_left, standing, looking at Tyler. Drew end: frame center, facing toward_camera, standing, looking at Tyler. Held breath. AUDIO: Speaking: \"Where are you going?\". Voice delivery: raising voice over music, squinting, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, shouting projection, wide distance. Ambient audio: music_blasting",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_108_gen.png",
+  "dialogue_line": "Where are you going?",
+  "voice_delivery": "raising voice over music, squinting, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, shouting projection, wide distance",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler squints at Drew, raising voice over blasting music to ask where he's going",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_02",
+  "sequence_index": 51,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition stillness_then_trembling. last_incense_wisps drifting in the air Background: finished go board, cold tea, dead incense. Camera: slow_push. Mei hands_flat_on_table_trembling_composure_breaking, expression showing shaking_exhale_overwhelmed_FREE, sitting Resolution settling. AUDIO: stillness_then_trembling",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_push"
+}

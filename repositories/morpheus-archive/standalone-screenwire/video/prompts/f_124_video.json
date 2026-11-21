@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_124",
+  "scene_id": "scene_03",
+  "sequence_index": 124,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, fabric_rustling_faint_voice Camera: handheld. Drew's stage whisper floats from between racks — Molly freezes, head tilting, confused. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center stops_head_tilts_hearing_voice, expression showing confused_recognition (0.6), looking at dress_racks. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing Work outfit: sweatband, grease-streaked apron over work shirt, jeans, fanny pack on hip, sneakers) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Molly start: frame center, facing three_quarter, standing, looking at dress_racks. Drew start: frame center, standing, looking into distance. Molly end: frame center, facing toward_camera, standing, looking at between_racks. Building tension. AUDIO: Speaking: \"Pssst... Molly.\". Voice delivery: stage whisper, from somewhere in the racks, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, close distance. Ambient audio: fabric_rustling_faint_voice",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_124_gen.png",
+  "dialogue_line": "Pssst... Molly.",
+  "voice_delivery": "stage whisper, from somewhere in the racks, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, close distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew's stage whisper floats from between racks — Molly freezes, head tilting, confused",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

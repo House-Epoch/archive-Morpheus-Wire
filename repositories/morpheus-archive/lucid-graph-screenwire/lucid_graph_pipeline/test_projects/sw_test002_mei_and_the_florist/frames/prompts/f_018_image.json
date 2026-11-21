@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_018",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Upper floor chamber of Lu Xian brothel. Carved vanity, jade combs in porcelain dish, bronze mirror, silk draping, lacquered dresser with brass handles. A bed with lantern beside it. Lattice screens carve the room into strips of gold and shadow.。Amber lantern light through lattice screens, incense smoke threading upward, distant pipa music and laughter from below。Mei站立，表情watching。Lian正在bowing_slipping_letter_in_sleeve_exiting，表情obedient_anxious。中景：Lian moving to door, bowing。远景：sliding door, corridor beyond。柔和的warm_amber光线。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_005_lian_ref.png",
+    "locations/primary/loc_001_mei_chamber.png",
+    "props/generated/prop_002_letter.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_018_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: dark control room. Camera: slow_push. The oscilloscope waveform shifts and blossoms — prime numbers 2, 3, 5, 7, 11, 13 emerging clean and unmistakable from chaotic static. Dr. Watanabe, expression showing dawning_disbelief (0.8) Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The oscilloscope waveform shifts and blossoms — prime numbers 2, 3, 5, 7, 11, 13 emerging clean and unmistakable from chaotic static",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "slow_push"
+}

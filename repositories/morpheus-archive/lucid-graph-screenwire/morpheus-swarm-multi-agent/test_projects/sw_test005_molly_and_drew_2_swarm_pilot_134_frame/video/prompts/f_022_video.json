@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_01",
+  "sequence_index": 22,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Mirror showing both their reflections, dresses behind. Camera: static. Molly catches Drew's reflection in the mirror behind her, gasps with hand to chest, spins to face him as he grins helplessly in the doorway with flowers. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center gasps_hand_to_chest_sees_drew_in_mirror, expression showing startled_delight (0.7), looking at Drew. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing work_shirt, jeans) positioned at frame center stands_in_doorway_grin_growing, expression showing captivated_adoration (0.8), looking at Molly Blocking: Molly start: frame center, facing away, standing, looking at Drew. Drew start: frame center, facing toward_camera, standing, looking at Molly. Molly end: frame left, facing profile_right, standing, looking at Drew. Drew end: frame right, facing profile_left, standing, looking at Molly. Building tension. AUDIO: Speaking: \"Drew! You scared me!\". Voice delivery: gasping, hand to chest, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_022_gen.png",
+  "dialogue_line": "Drew! You scared me!",
+  "voice_delivery": "gasping, hand to chest, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, close distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly catches Drew's reflection in the mirror behind her, gasps with hand to chest, spins to face him as he grins helplessly in the doorway with flowers",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

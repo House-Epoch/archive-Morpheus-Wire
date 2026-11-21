@@ -1,0 +1,45 @@
+{
+  "name": "@storyatom/story-atom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Story Atom: script and direct agent authoring -> authoritative story graph via MCP, plus embeddable display components (graph navigator, source view).",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "exports": {
+    "./service": "./service/sa/index.mjs",
+    "./skill": "./skill/SKILL.md",
+    "./navigator": "./display/graph-navigator/dist/graph-navigator.js",
+    "./v2-store": "./src/v2-store/index.mjs",
+    "./v2-comprehension": "./src/v2-comprehension/index.mjs",
+    "./navigator/browser": "./dist/navigator/graph-navigator.js",
+    "./navigator/browser.css": "./dist/navigator/graph-navigator.css"
+  },
+  "bin": {
+    "story-atom": "./service/server.mjs"
+  },
+  "scripts": {
+    "serve": "node service/server.mjs",
+    "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
+    "build": "npm --prefix display/graph-navigator run build && npm --prefix display/graph-navigator run build:module",
+    "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
+    "test": "node --test --test-concurrency=4 \"test/**/*.test.mjs\"",
+    "test:v2-store": "node --test tests/v2-store.test.mjs",
+    "test:v2-comprehension": "node --test tests/v2-comprehension.test.mjs",
+    "test:v2": "node --test tests/v2-store.test.mjs tests/v2-comprehension.test.mjs"
+  },
+  "workspaces": [
+    "display/graph-navigator",
+    "display/source-view"
+  ],
+  "dependencies": {
+    "@morpheus/contracts": "file:../morpheus-contracts",
+    "gpt-tokenizer": "^4.1.0",
+    "pdfjs-dist": "6.4.299",
+    "postgres": "^4.1.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10"
+  }
+}

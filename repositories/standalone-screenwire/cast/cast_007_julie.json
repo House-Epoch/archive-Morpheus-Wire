@@ -1,0 +1,28 @@
+{
+  "castId": "cast_007_julie",
+  "name": "Julie",
+  "physicalDescription": "Woman in her 50s, calm demeanor, brown hair disheveled from sleep. Steady eyes, patient posture.",
+  "personality": "Patient, empathetic, grounded",
+  "role": "supporting",
+  "arcSummary": "Quiet supporter -> the moral compass who challenges Greg",
+  "relationships": [
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "detail": "Married, growing apart over Molly"
+    },
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "detail": "Mother â€” supportive, empathetic"
+    }
+  ],
+  "wardrobe": "Robe over sleepwear throughout. Bare feet or slippers.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 9,
+  "voiceNotes": "Calm, steady voice. Doesn't raise volume â€” raises clarity. When she speaks, the room listens.",
+  "stateVariants": {}
+}

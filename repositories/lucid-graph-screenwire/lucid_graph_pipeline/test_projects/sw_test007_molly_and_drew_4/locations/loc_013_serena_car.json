@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_013_serena_car",
+  "name": "Serena's Car (INT)",
+  "description": "Dark car interior. Dashboard glow on faces. Steering wheel gripped. Claustrophobic.",
+  "atmosphere": "Suffocating silence with weight and edges. Porch light buzzing. Moth on windshield.",
+  "narrativePurpose": "Devastating confrontation — Drew cannot understand the severity",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "heavy, suffocating, heartbreaking"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

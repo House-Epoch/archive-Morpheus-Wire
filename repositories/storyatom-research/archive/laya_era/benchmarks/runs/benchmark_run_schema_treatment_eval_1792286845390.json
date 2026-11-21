@@ -1,0 +1,171 @@
+{
+  "test_run_id": "run_schema_treatment_eval_1792286845390",
+  "timestamp": "2026-10-18T01:27:25.390Z",
+  "status": "PASSED",
+  "stage": "LAYA_SCHEMA_TREATMENT_EVAL",
+  "total_duration_ms": 1185,
+  "clinical_entry": {
+    "question": "What are the empirical results of providing LAYA with full in-context schema treatments and typed criteria dictionaries vs bare baseline classification? What is proficient vs what should be ruled out?",
+    "test_conditions": "Screenplay excerpts from \"There's Something About Julie\" tested across 5 conditions on Boundless SystemOne (convaiinnovations/laya): bare level classification, deep isolated schema enums, and a unified 4-head sieve.",
+    "empirical_results": {
+      "test1_dialogue": {
+        "baseline": {
+          "condition": "1A_Baseline_Bare_Classification",
+          "latency_ms": 235,
+          "status": 200,
+          "answers": {
+            "story_level": {
+              "type": "choice",
+              "choice": "L1",
+              "confidence": 0.1162,
+              "probabilities": {
+                "L1": 0.3904,
+                "L2": 0.152,
+                "L3": 0.0306,
+                "L4": 0.1183,
+                "L5": 0.1848,
+                "L6": 0.1239
+              }
+            },
+            "category": {
+              "type": "choice",
+              "choice": "PLOT",
+              "confidence": 0.0163,
+              "probabilities": {
+                "CHAR": 0.1956,
+                "LOC": 0.2124,
+                "PROP": 0.2567,
+                "PLOT": 0.3353
+              }
+            }
+          }
+        },
+        "full_schema": {
+          "condition": "1B_Full_Schema_Treatment",
+          "latency_ms": 121,
+          "status": 422,
+          "answers": {}
+        }
+      },
+      "test2_wardrobe_clue": {
+        "baseline": {
+          "condition": "2A_Baseline_Bare_Classification",
+          "latency_ms": 152,
+          "status": 200,
+          "answers": {
+            "story_level": {
+              "type": "choice",
+              "choice": "L4",
+              "confidence": 0.1122,
+              "probabilities": {
+                "L1": 0.1503,
+                "L2": 0.2887,
+                "L3": 0.062,
+                "L4": 0.3227,
+                "L5": 0.1275,
+                "L6": 0.0488
+              }
+            },
+            "category": {
+              "type": "choice",
+              "choice": "PLOT",
+              "confidence": 0.0121,
+              "probabilities": {
+                "CHAR": 0.1796,
+                "LOC": 0.2684,
+                "PROP": 0.25,
+                "PLOT": 0.3019
+              }
+            }
+          }
+        },
+        "full_schema": {
+          "condition": "2B_Full_Schema_Treatment",
+          "latency_ms": 250,
+          "status": 200,
+          "answers": {
+            "schema_enum": {
+              "type": "choice",
+              "choice": "PERSPECTIVE_FILTER",
+              "confidence": 0.0443,
+              "probabilities": {
+                "GOAL_AND_MOTIVE": 0.2025,
+                "INTERPERSONAL_CONFLICT": 0.1806,
+                "WARDROBE_AND_STATE": 0.1691,
+                "RELATIONSHIP_DYNAMIC": 0.1063,
+                "PERSPECTIVE_FILTER": 0.3415
+              }
+            },
+            "noul_check": {
+              "type": "noul",
+              "noul": 0.6396
+            },
+            "priority_score": {
+              "type": "score",
+              "score": 1.2374,
+              "confidence": 0.1815,
+              "legend": {
+                "0": "Surface banter or transitional filler",
+                "1": "Supporting context and atmospheric depth",
+                "2": "Critical spine mutation or pivotal reveal"
+              },
+              "probabilities": {
+                "0": 0.0909,
+                "1": 0.5808,
+                "2": 0.3283
+              }
+            }
+          }
+        }
+      },
+      "test3_unified_sieve": {
+        "condition": "3_Unified_MultiHead_Sieve",
+        "latency_ms": 427,
+        "status": 200,
+        "answers": {
+          "story_level": {
+            "type": "choice",
+            "choice": "L5",
+            "confidence": 0.0067,
+            "probabilities": {
+              "L4": 0.2935,
+              "L5": 0.3894,
+              "L6": 0.3171
+            }
+          },
+          "fine_grained_enum": {
+            "type": "choice",
+            "choice": "PROP_FORENSIC_CLUE",
+            "confidence": 0.0719,
+            "probabilities": {
+              "WARDROBE_AND_STATE": 0.1875,
+              "PROP_FORENSIC_CLUE": 0.4364,
+              "DIALOGUE_LINE": 0.2451,
+              "SENSORY_AMBIENCE": 0.131
+            }
+          },
+          "is_forensic_clue": {
+            "type": "noul",
+            "noul": 0.2113
+          },
+          "priority_score": {
+            "type": "score",
+            "score": 1.3045,
+            "confidence": 0.0766,
+            "legend": {
+              "0": "Routine transitional surface action",
+              "1": "Contextual character and atmospheric depth",
+              "2": "Critical narrative reveal or major canon pivot"
+            },
+            "probabilities": {
+              "0": 0.1559,
+              "1": 0.3836,
+              "2": 0.4605
+            }
+          }
+        }
+      }
+    },
+    "findings": "Documenting exact delta and proficiency analysis."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_069",
+  "scene_id": "scene_03",
+  "sequence_index": 69,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: kitchen window, morning light. Camera: static. Tyler in mechanic uniform reaches for the key hook and finds it empty — calls out to Serena who suggests checking his car. Tyler reaches_for_empty_key_hook_calls_for_mom, expression showing casual_confusion (0.3), eyes at_empty_hook. Serena offscreen_voice_suggests_checking_car, expression showing casual_unsuspecting (0.2) Speaking: \"Mom! Seen my keys?\" (hand hovering over empty key hook, confused and calling out) Held breath. AUDIO: Speaking: \"Mom! Seen my keys?\" (hand hovering over empty key hook, confused and calling out)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Mom! Seen my keys?",
+  "action_summary": "Tyler in mechanic uniform reaches for the key hook and finds it empty — calls out to Serena who suggests checking his car",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

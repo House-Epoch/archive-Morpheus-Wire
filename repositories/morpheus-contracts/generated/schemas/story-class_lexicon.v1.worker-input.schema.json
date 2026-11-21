@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-class_lexicon.v1.schema.json#worker_input",
+  "title": "story.class_lexicon/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.class_lexicon/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "combinedPrefixDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "lexiconRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "canonicalName": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "displayLabel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entityClass": {
+            "type": "string",
+            "enum": [
+              "character",
+              "location",
+              "prop",
+              "creature",
+              "faction_cohort",
+              "other"
+            ]
+          },
+          "scopedAliases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "scopeTpRange": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "pattern": "^tp_[0-9]{4,}$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^tp_[0-9]{4,}$"
+                    }
+                  ],
+                  "items": false
+                }
+              },
+              "required": [
+                "alias"
+              ]
+            }
+          },
+          "baseAppearance": {
+            "type": "string"
+          },
+          "evidenceTps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^tp_[0-9]{4,}$"
+            }
+          }
+        },
+        "required": [
+          "entityId",
+          "canonicalName",
+          "displayLabel",
+          "entityClass",
+          "scopedAliases",
+          "baseAppearance",
+          "evidenceTps"
+        ]
+      }
+    },
+    "knownFacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "factId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "subjectEntityId": {
+            "type": "string",
+            "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "predicate": {
+            "type": "string",
+            "minLength": 1
+          },
+          "objectTarget": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "entity",
+                  "card",
+                  "literal"
+                ]
+              },
+              "refOrValue": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "refOrValue"
+            ]
+          },
+          "temporalScope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uncertainty": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidenceTps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^tp_[0-9]{4,}$"
+            }
+          }
+        },
+        "required": [
+          "factId",
+          "subjectEntityId",
+          "predicate",
+          "objectTarget",
+          "temporalScope",
+          "evidenceTps"
+        ]
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "sourceId",
+    "sourceSha256",
+    "combinedPrefixDigest",
+    "lexiconRevision",
+    "entities",
+    "knownFacts"
+  ]
+}

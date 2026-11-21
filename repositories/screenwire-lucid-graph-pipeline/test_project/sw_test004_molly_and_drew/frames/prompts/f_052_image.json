@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_052",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Family living room with couch, balcony overlook from second floor, staircase visible. Space for pacing. Hallway exit.。Dim, charged with argument — the family battleground。Greg正在bends_picks_up_ring_stares_at_it_delivers_sterilization_line_walks_away，表情hollow_resolve，目光at_ring_in_palm。Julie正在eyes_plead_then_hand_covers_mouth_eyes_close_alone，表情devastated_silence，目光at_greg_then_closed。前景：plastic ring in Greg's palm。中景：Julie on couch, hand to mouth。远景：Greg's back receding into dark hallway。single_lamp的柔和的warm_single_lamp_fading光从左侧照射，deepening_shadows_as_greg_walks_away。Camera: ARRI Alexa, Cooke S4 100mm T2.0 to 35mm T4.0, Kodak 5207 250D. Character-object interaction. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_003_greg_ref.png",
+    "cast/composites/cast_004_julie_ref.png",
+    "locations/primary/loc_012_molly_house_living.png",
+    "props/generated/prop_001_plastic_ring.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_052_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_003",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 午后斜阳，Commercial diner kitchen. Fluorescent strip lighting. Grease-slick steel surfaces, flat-top grill center stage, fryer baskets, ticket wheel spinning, pickup window to the front. Steam and smoke rising constantly。Intense kitchen energy — clattering pans, hissing fryers, shouted orders, sizzling meat。中景：ticket wheel spinning。空气中steam在光线中漂浮。screen door swing。背景：Screen door foreground, ticket wheel midground, kitchen glow beyond。foreground: screen door。midground: ticket wheel。fluorescent的散射的mixed光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 35mm T4, Kodak 5207 250D. Movement through space, doorway framing. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations\\primary\\loc_002_snow_white_int.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_003_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

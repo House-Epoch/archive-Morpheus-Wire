@@ -1,0 +1,45 @@
+# Optional local topology. Explicit variables prevent unrelated .env secrets
+# from being forwarded into the containers. No DB or paid service is created.
+x-common: &common
+ image: mw2:local
+ build:
+  context: ..
+  dockerfile: Dockerfile
+ init: true
+ restart: "no"
+ stop_grace_period: 90s
+x-worker-environment: &worker-environment
+ NODE_ENV: production
+ DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+ SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+ SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+ SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+ OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+ MESHY_API_KEY: ${MESHY_API_KEY:-}
+ XAI_API_KEY: ${XAI_API_KEY:-}
+ REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
+ MW2_RELEASE: ${MW2_RELEASE:-local}
+ PORT: 3000
+services:
+ api:
+  <<: *common
+  environment:
+   <<: *worker-environment
+   MW2_SERVICE: api
+   MW2_WORKER_DISABLED: "true"
+   SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set SUPABASE_PUBLISHABLE_KEY}
+   PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Set exact PUBLIC_APP_URL}
+  ports: ["127.0.0.1:3000:3000"]
+ worker:
+  <<: *common
+  environment:
+   <<: *worker-environment
+   MW2_SERVICE: worker
+ render-worker:
+  <<: *common
+  # Chrome's sandbox needs kernel support. This capability is scoped to the
+  # renderer container; do not run the entire topology in privileged mode.
+  cap_add: [SYS_ADMIN]
+  environment:
+   <<: *worker-environment
+   MW2_SERVICE: render-worker

@@ -1,0 +1,1400 @@
+{
+  "scenario": "lantern",
+  "started_at": "2026-09-20T09:06:31.017Z",
+  "steps": [
+    {
+      "step": "initial_reading",
+      "operation": {
+        "id": "8ea823e7-3ef7-43eb-9e03-c6887ab42ef4",
+        "operation_type": "knowledge.analyze",
+        "status": "succeeded",
+        "error_code": null,
+        "created_at": "2026-09-20T09:06:33.986Z",
+        "updated_at": "2026-09-20T09:09:34.992Z",
+        "result": {
+          "mode": "initial",
+          "events": 7,
+          "entities": 10,
+          "conflicts": 4,
+          "dialogues": 2,
+          "state_changes": 19,
+          "notebook_pages": 13,
+          "source_coverage": {
+            "chunks": 1,
+            "sources": 1,
+            "sections": 1,
+            "candidates": 2,
+            "story_pages": 0,
+            "scene_headings": 0
+          },
+          "contract_version": "4",
+          "knowledge_run_id": "161db17c-7ac0-4ea6-bc62-7a84647c71f6",
+          "dialogue_candidates": 0,
+          "excluded_candidates": 0,
+          "notebook_iterations": 1,
+          "uncertain_candidates": 0,
+          "classified_candidates": 2,
+          "entities_bound_to_existing": 0
+        },
+        "knowledge_contract_version": "4",
+        "resume_eligible": false,
+        "estimated_cost_usd": "0.446397"
+      }
+    },
+    {
+      "step": "bible_after_first",
+      "summary": {
+        "entities": [
+          {
+            "name": "Gray cap",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Worn by Leon"
+            ],
+            "capability": "attachable"
+          },
+          {
+            "name": "Leon Pike",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Person identified by the witness as exiting the warehouse",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Night of reported events (unknown)"
+            ],
+            "states": [
+              "Reported exit appearance"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "Reported speech is brief and directive.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Everything here is witness-reported; presence and actions are not independently verified.",
+              "core_traits": [
+                "directive"
+              ],
+              "motivations": [],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "Blue lantern",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Carried by Leon",
+              "Uninspected by recorder"
+            ],
+            "capability": "movable"
+          },
+          {
+            "name": "Warehouse clock",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Struck ten",
+              "Uninspected by recorder"
+            ],
+            "capability": "stateful"
+          },
+          {
+            "name": "Unnamed recorder",
+            "kind": "cast",
+            "status": "unresolved",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Recorder framing the witness statement",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Morning-after recording (unknown)"
+            ],
+            "states": [],
+            "voice": {
+              "pace": "",
+              "notes": "Editorial framing rather than dialogue.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Supplies metadata, one direct observation, and explicit non-inspections.",
+              "core_traits": [
+                "documentary",
+                "limited",
+                "noncommittal"
+              ],
+              "motivations": [],
+              "temperament": "Procedural",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "Ada Rook",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Witness; harbor mechanic",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Recorded statement (unknown)"
+            ],
+            "states": [
+              "Wet left sleeve"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "Compact, sequential reporting.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Nearly all event details tied to her observations are witness-claimed.",
+              "core_traits": [
+                "practical",
+                "observational",
+                "precise"
+              ],
+              "motivations": [],
+              "temperament": "Restrained",
+              "emotional_tendencies": "Focuses on timing, place, and actions rather than speculation."
+            }
+          },
+          {
+            "name": "East door lock",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Reported unlocked",
+              "Uninspected by recorder"
+            ],
+            "capability": "stateful"
+          },
+          {
+            "name": "Lantern Harbor",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Warehouse blackout context"
+            ],
+            "areas": [
+              "Warehouse Nine",
+              "Harbor crane"
+            ]
+          },
+          {
+            "name": "Warehouse Nine",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Night of reported events"
+            ],
+            "areas": [
+              "East door",
+              "East wall",
+              "Warehouse clock reference point"
+            ]
+          },
+          {
+            "name": "Harbor crane",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Last winter repair context",
+              "Instruction reference point"
+            ],
+            "areas": []
+          }
+        ],
+        "events": [
+          {
+            "seq": 0,
+            "title": "Recorder frames Ada's statement the morning after the blackout",
+            "time": "the morning after the warehouse blackout",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada's statement is recorded.",
+                "to_state_key": "recorded_statement",
+                "from_state_key": null
+              },
+              {
+                "aspect": "other",
+                "entity_id": "6e35eb7a-5edb-46a9-8498-70c5143df933",
+                "entity_key": "recorder",
+                "description": "The recorder is present in the recording frame that morning.",
+                "to_state_key": "recording_morning",
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 1,
+            "title": "Ada places herself outside Warehouse Nine",
+            "time": "at ten last night, as reported by Ada",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada is outside Warehouse Nine by her account.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "title": "Ada reports Leon exiting the east door carrying a blue lantern",
+            "time": "ten last night, by Ada's account",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "219ea6fb-7863-4733-9bb2-4f4693323283",
+                "entity_key": "leon_pike",
+                "description": "Leon moves out through Warehouse Nine's east door by Ada's report.",
+                "to_state_key": "warehouse_exit",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "219ea6fb-7863-4733-9bb2-4f4693323283",
+                "entity_key": "leon_pike",
+                "description": "Leon is reported as carrying the blue lantern in his right hand.",
+                "to_state_key": "reported_night",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "2201e8a1-9874-4c0a-afab-1274283be95c",
+                "entity_key": "blue_lantern",
+                "description": "The blue lantern is in Leon's possession by Ada's account.",
+                "to_state_key": "carried_by_leon",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "1a10278c-e99a-4d2d-b80f-7a29203c80eb",
+                "entity_key": "gray_cap",
+                "description": "The gray cap is worn by Leon by Ada's account.",
+                "to_state_key": "worn_by_leon",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada states that she knows Leon from prior work repairing the harbor crane together last winter.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "title": "Ada ties Leon's exit to ten chimes and reports the east door shut without a key",
+            "time": "just as Leon stepped outside, according to Ada",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "5492ee36-6dbe-4af9-b72b-eef6ae982cd2",
+                "entity_key": "warehouse_clock",
+                "description": "The warehouse clock is reported striking ten.",
+                "to_state_key": "striking_ten",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "b6322141-65b4-4f8b-9ef2-ef51ccaf8bbd",
+                "entity_key": "east_door_lock",
+                "description": "Ada reports that the east door was unlocked.",
+                "to_state_key": "reported_unlocked",
+                "from_state_key": null
+              },
+              {
+                "aspect": "other",
+                "entity_id": "f50f7e26-bb75-410b-826b-3fba04702987",
+                "entity_key": "warehouse_nine",
+                "description": "The east door changes from open to shut when Leon pulls it closed, by Ada's account.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "title": "Leon tells Ada to wait by the crane and Ada stays by the east wall instead",
+            "time": "after Leon stepped outside and before the lights went out, by Ada's sequence",
+            "certainty": "inferred",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada remains beside the east wall rather than moving to the crane, by her account.",
+                "to_state_key": null,
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada receives Leon's reported instruction to wait by the crane.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "title": "The lights go out and Ada reports seeing no one else leave",
+            "time": "a moment later, by Ada's account",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "ed4cf97a-21dd-4f0f-a8f9-31ce2a6001ed",
+                "entity_key": "lantern_harbor",
+                "description": "The account reaches the blackout moment when the lights go out.",
+                "to_state_key": "blackout_context",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada reports that she did not observe any other person leaving.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "title": "Recorder notes Ada's wet sleeve and uninspected items",
+            "time": "after the statement was recorded",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "The recorder observes Ada with a wet left sleeve.",
+                "to_state_key": "wet_left_sleeve",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "2201e8a1-9874-4c0a-afab-1274283be95c",
+                "entity_key": "blue_lantern",
+                "description": "The recorder does not inspect the lantern.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "5492ee36-6dbe-4af9-b72b-eef6ae982cd2",
+                "entity_key": "warehouse_clock",
+                "description": "The recorder does not inspect the clock.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "b6322141-65b4-4f8b-9ef2-ef51ccaf8bbd",
+                "entity_key": "east_door_lock",
+                "description": "The recorder does not inspect the door lock.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              }
+            ]
+          }
+        ],
+        "dialogues": [
+          {
+            "text": "Leon said, 'Wait by the crane.' I stayed beside the east wall instead. The lights went out a moment later. I never saw anyone else leave.",
+            "speaker": "Ada Rook",
+            "candidate": false,
+            "event": "Recorder frames Ada's statement the morning after the blackout"
+          },
+          {
+            "text": "I was outside Warehouse Nine at ten last night. Leon Pike came out of its east door carrying a blue lantern in his right hand. I know Leon; we repaired the harbor crane together last winter. He wore his usual gray cap.\n\n",
+            "speaker": "Ada Rook",
+            "candidate": false,
+            "event": "Recorder frames Ada's statement the morning after the blackout"
+          }
+        ],
+        "findings": [
+          {
+            "kind": "uncertainty",
+            "description": "The section explicitly states that Ada's account is not independently verified."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "The recorder did not inspect the lantern, the clock, or the door lock, leaving those physical details unverified beyond Ada's account."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "Ada reports that she never saw anyone else leave, which is an observational limit rather than proof that no one else left."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "Ada's wet left sleeve is observed, but its cause is not explained."
+          }
+        ],
+        "claims": 9,
+        "relationships": [
+          "Ada Rook â†’ Leon Pike: prior_acquaintance",
+          "Leon Pike â†’ Gray cap: wearing",
+          "Ada Rook â†’ Harbor crane: worked_on",
+          "Leon Pike â†’ Blue lantern: carrying"
+        ],
+        "notebook": [
+          {
+            "kind": "cast",
+            "title": "Ada Rook",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "leon_pike",
+              "harbor_crane"
+            ],
+            "words": 420
+          },
+          {
+            "kind": "cast",
+            "title": "Leon Pike",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "warehouse_nine",
+              "harbor_crane",
+              "blue_lantern",
+              "gray_cap"
+            ],
+            "words": 412
+          },
+          {
+            "kind": "cast",
+            "title": "Unnamed recorder",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "blue_lantern",
+              "warehouse_clock",
+              "east_door_lock"
+            ],
+            "words": 376
+          },
+          {
+            "kind": "chronology",
+            "title": "Chronology: Lantern Harbor / Ada’s statement",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "leon_pike",
+              "recorder",
+              "lantern_harbor",
+              "warehouse_nine",
+              "harbor_crane",
+              "blue_lantern",
+              "warehouse_clock",
+              "east_door_lock",
+              "gray_cap"
+            ],
+            "words": 546
+          },
+          {
+            "kind": "location",
+            "title": "Harbor crane",
+            "iteration": 1,
+            "links": [
+              "lantern_harbor",
+              "warehouse_nine",
+              "ada_rook",
+              "leon_pike"
+            ],
+            "words": 329
+          },
+          {
+            "kind": "location",
+            "title": "Lantern Harbor",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "harbor_crane",
+              "ada_rook",
+              "leon_pike"
+            ],
+            "words": 354
+          },
+          {
+            "kind": "location",
+            "title": "Warehouse Nine",
+            "iteration": 1,
+            "links": [
+              "lantern_harbor",
+              "ada_rook",
+              "leon_pike",
+              "warehouse_clock",
+              "east_door_lock",
+              "harbor_crane"
+            ],
+            "words": 377
+          },
+          {
+            "kind": "open_questions",
+            "title": "Open questions and evidentiary limits",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "leon_pike",
+              "recorder",
+              "warehouse_nine",
+              "harbor_crane",
+              "blue_lantern",
+              "warehouse_clock",
+              "east_door_lock"
+            ],
+            "words": 479
+          },
+          {
+            "kind": "prop",
+            "title": "Blue lantern",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "warehouse_nine",
+              "recorder"
+            ],
+            "words": 297
+          },
+          {
+            "kind": "prop",
+            "title": "East door lock",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "ada_rook",
+              "leon_pike",
+              "recorder"
+            ],
+            "words": 325
+          },
+          {
+            "kind": "prop",
+            "title": "Gray cap",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "harbor_crane"
+            ],
+            "words": 280
+          },
+          {
+            "kind": "prop",
+            "title": "Warehouse clock",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "ada_rook",
+              "leon_pike",
+              "recorder"
+            ],
+            "words": 325
+          },
+          {
+            "kind": "tone_and_style",
+            "title": "Tone and style",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "recorder",
+              "warehouse_nine",
+              "blue_lantern",
+              "warehouse_clock",
+              "east_door_lock",
+              "gray_cap",
+              "harbor_crane"
+            ],
+            "words": 392
+          }
+        ],
+        "approval": {
+          "status": "none",
+          "snapshot_hash": "b569f000bbd6feb891b19d7262014bea7c2ceb2f07805e674b0e3899c6a8522c",
+          "blockers": [
+            "project_style_required"
+          ],
+          "open_items": 4,
+          "scope": {
+            "identities": 10,
+            "events": 7,
+            "dialogues": 2,
+            "open_findings": 4,
+            "candidate_dialogues": 0,
+            "unreviewed_identities": 0,
+            "style_revision_id": null
+          },
+          "latest": null
+        }
+      }
+    },
+    {
+      "step": "incremental_reading",
+      "operation": {
+        "id": "0e747351-5278-490e-b3ca-26c5da704f6c",
+        "operation_type": "knowledge.analyze",
+        "status": "blocked",
+        "error_code": "v3_validation_failed:v4_emit_c0001:unresolved_location",
+        "created_at": "2026-09-20T09:09:56.020Z",
+        "updated_at": "2026-09-20T09:12:33.932Z",
+        "result": null,
+        "knowledge_contract_version": "4",
+        "resume_eligible": false,
+        "estimated_cost_usd": "0.397891"
+      }
+    },
+    {
+      "step": "bible_after_incremental",
+      "summary": {
+        "entities": [
+          {
+            "name": "Gray cap",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Worn by Leon"
+            ],
+            "capability": "attachable"
+          },
+          {
+            "name": "Leon Pike",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Person identified by the witness as exiting the warehouse",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Night of reported events (unknown)"
+            ],
+            "states": [
+              "Reported exit appearance"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "Reported speech is brief and directive.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Everything here is witness-reported; presence and actions are not independently verified.",
+              "core_traits": [
+                "directive"
+              ],
+              "motivations": [],
+              "temperament": "",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "Blue lantern",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Carried by Leon",
+              "Uninspected by recorder"
+            ],
+            "capability": "movable"
+          },
+          {
+            "name": "Warehouse clock",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Struck ten",
+              "Uninspected by recorder"
+            ],
+            "capability": "stateful"
+          },
+          {
+            "name": "Unnamed recorder",
+            "kind": "cast",
+            "status": "unresolved",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Recorder framing the witness statement",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Morning-after recording (unknown)"
+            ],
+            "states": [],
+            "voice": {
+              "pace": "",
+              "notes": "Editorial framing rather than dialogue.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Supplies metadata, one direct observation, and explicit non-inspections.",
+              "core_traits": [
+                "documentary",
+                "limited",
+                "noncommittal"
+              ],
+              "motivations": [],
+              "temperament": "Procedural",
+              "emotional_tendencies": ""
+            }
+          },
+          {
+            "name": "Ada Rook",
+            "kind": "cast",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "cast",
+            "core": {
+              "gender": "",
+              "species": "",
+              "role_in_story": "Witness; harbor mechanic",
+              "race_ethnicity": "",
+              "physical_baseline": ""
+            },
+            "age_branches": [
+              "Recorded statement (unknown)"
+            ],
+            "states": [
+              "Wet left sleeve"
+            ],
+            "voice": {
+              "pace": "",
+              "notes": "Compact, sequential reporting.",
+              "pitch": "",
+              "rhythm": "",
+              "timbre": "",
+              "cadence": "",
+              "mannerisms": []
+            },
+            "psychology": {
+              "fears": [],
+              "notes": "Nearly all event details tied to her observations are witness-claimed.",
+              "core_traits": [
+                "practical",
+                "observational",
+                "precise"
+              ],
+              "motivations": [],
+              "temperament": "Restrained",
+              "emotional_tendencies": "Focuses on timing, place, and actions rather than speculation."
+            }
+          },
+          {
+            "name": "East door lock",
+            "kind": "prop",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "prop",
+            "states": [
+              "Reported unlocked",
+              "Uninspected by recorder"
+            ],
+            "capability": "stateful"
+          },
+          {
+            "name": "Lantern Harbor",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Warehouse blackout context"
+            ],
+            "areas": [
+              "Warehouse Nine",
+              "Harbor crane"
+            ]
+          },
+          {
+            "name": "Warehouse Nine",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Night of reported events"
+            ],
+            "areas": [
+              "East door",
+              "East wall",
+              "Warehouse clock reference point"
+            ]
+          },
+          {
+            "name": "Harbor crane",
+            "kind": "location",
+            "status": "established",
+            "origin": "analysis",
+            "aliases": [],
+            "dossier_kind": "location",
+            "states": [
+              "Last winter repair context",
+              "Instruction reference point"
+            ],
+            "areas": []
+          }
+        ],
+        "events": [
+          {
+            "seq": 0,
+            "title": "Recorder frames Ada's statement the morning after the blackout",
+            "time": "the morning after the warehouse blackout",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada's statement is recorded.",
+                "to_state_key": "recorded_statement",
+                "from_state_key": null
+              },
+              {
+                "aspect": "other",
+                "entity_id": "6e35eb7a-5edb-46a9-8498-70c5143df933",
+                "entity_key": "recorder",
+                "description": "The recorder is present in the recording frame that morning.",
+                "to_state_key": "recording_morning",
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 1,
+            "title": "Ada places herself outside Warehouse Nine",
+            "time": "at ten last night, as reported by Ada",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada is outside Warehouse Nine by her account.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "title": "Ada reports Leon exiting the east door carrying a blue lantern",
+            "time": "ten last night, by Ada's account",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "219ea6fb-7863-4733-9bb2-4f4693323283",
+                "entity_key": "leon_pike",
+                "description": "Leon moves out through Warehouse Nine's east door by Ada's report.",
+                "to_state_key": "warehouse_exit",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "219ea6fb-7863-4733-9bb2-4f4693323283",
+                "entity_key": "leon_pike",
+                "description": "Leon is reported as carrying the blue lantern in his right hand.",
+                "to_state_key": "reported_night",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "2201e8a1-9874-4c0a-afab-1274283be95c",
+                "entity_key": "blue_lantern",
+                "description": "The blue lantern is in Leon's possession by Ada's account.",
+                "to_state_key": "carried_by_leon",
+                "from_state_key": null
+              },
+              {
+                "aspect": "possession",
+                "entity_id": "1a10278c-e99a-4d2d-b80f-7a29203c80eb",
+                "entity_key": "gray_cap",
+                "description": "The gray cap is worn by Leon by Ada's account.",
+                "to_state_key": "worn_by_leon",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada states that she knows Leon from prior work repairing the harbor crane together last winter.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "title": "Ada ties Leon's exit to ten chimes and reports the east door shut without a key",
+            "time": "just as Leon stepped outside, according to Ada",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "5492ee36-6dbe-4af9-b72b-eef6ae982cd2",
+                "entity_key": "warehouse_clock",
+                "description": "The warehouse clock is reported striking ten.",
+                "to_state_key": "striking_ten",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "b6322141-65b4-4f8b-9ef2-ef51ccaf8bbd",
+                "entity_key": "east_door_lock",
+                "description": "Ada reports that the east door was unlocked.",
+                "to_state_key": "reported_unlocked",
+                "from_state_key": null
+              },
+              {
+                "aspect": "other",
+                "entity_id": "f50f7e26-bb75-410b-826b-3fba04702987",
+                "entity_key": "warehouse_nine",
+                "description": "The east door changes from open to shut when Leon pulls it closed, by Ada's account.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "title": "Leon tells Ada to wait by the crane and Ada stays by the east wall instead",
+            "time": "after Leon stepped outside and before the lights went out, by Ada's sequence",
+            "certainty": "inferred",
+            "state_changes": [
+              {
+                "aspect": "location",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada remains beside the east wall rather than moving to the crane, by her account.",
+                "to_state_key": null,
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada receives Leon's reported instruction to wait by the crane.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "title": "The lights go out and Ada reports seeing no one else leave",
+            "time": "a moment later, by Ada's account",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "other",
+                "entity_id": "ed4cf97a-21dd-4f0f-a8f9-31ce2a6001ed",
+                "entity_key": "lantern_harbor",
+                "description": "The account reaches the blackout moment when the lights go out.",
+                "to_state_key": "blackout_context",
+                "from_state_key": null
+              },
+              {
+                "aspect": "knowledge",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "Ada reports that she did not observe any other person leaving.",
+                "to_state_key": null,
+                "from_state_key": null
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "title": "Recorder notes Ada's wet sleeve and uninspected items",
+            "time": "after the statement was recorded",
+            "certainty": "established",
+            "state_changes": [
+              {
+                "aspect": "appearance_state",
+                "entity_id": "83daa454-04b9-4766-8c9b-c1909063bbdb",
+                "entity_key": "ada_rook",
+                "description": "The recorder observes Ada with a wet left sleeve.",
+                "to_state_key": "wet_left_sleeve",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "2201e8a1-9874-4c0a-afab-1274283be95c",
+                "entity_key": "blue_lantern",
+                "description": "The recorder does not inspect the lantern.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "5492ee36-6dbe-4af9-b72b-eef6ae982cd2",
+                "entity_key": "warehouse_clock",
+                "description": "The recorder does not inspect the clock.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              },
+              {
+                "aspect": "condition",
+                "entity_id": "b6322141-65b4-4f8b-9ef2-ef51ccaf8bbd",
+                "entity_key": "east_door_lock",
+                "description": "The recorder does not inspect the door lock.",
+                "to_state_key": "uninspected",
+                "from_state_key": null
+              }
+            ]
+          }
+        ],
+        "dialogues": [
+          {
+            "text": "Leon said, 'Wait by the crane.' I stayed beside the east wall instead. The lights went out a moment later. I never saw anyone else leave.",
+            "speaker": "Ada Rook",
+            "candidate": false,
+            "event": "Recorder frames Ada's statement the morning after the blackout"
+          },
+          {
+            "text": "I was outside Warehouse Nine at ten last night. Leon Pike came out of its east door carrying a blue lantern in his right hand. I know Leon; we repaired the harbor crane together last winter. He wore his usual gray cap.\n\n",
+            "speaker": "Ada Rook",
+            "candidate": false,
+            "event": "Recorder frames Ada's statement the morning after the blackout"
+          }
+        ],
+        "findings": [
+          {
+            "kind": "uncertainty",
+            "description": "The section explicitly states that Ada's account is not independently verified."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "The recorder did not inspect the lantern, the clock, or the door lock, leaving those physical details unverified beyond Ada's account."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "Ada reports that she never saw anyone else leave, which is an observational limit rather than proof that no one else left."
+          },
+          {
+            "kind": "uncertainty",
+            "description": "Ada's wet left sleeve is observed, but its cause is not explained."
+          }
+        ],
+        "claims": 9,
+        "relationships": [
+          "Ada Rook â†’ Leon Pike: prior_acquaintance",
+          "Leon Pike â†’ Gray cap: wearing",
+          "Ada Rook â†’ Harbor crane: worked_on",
+          "Leon Pike â†’ Blue lantern: carrying"
+        ],
+        "notebook": [
+          {
+            "kind": "cast",
+            "title": "Ada Rook",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "harbor_crane",
+              "warehouse_nine",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 302
+          },
+          {
+            "kind": "cast",
+            "title": "Leon Pike",
+            "iteration": 1,
+            "links": [
+              "ada_rook",
+              "lantern_harbor",
+              "recorder",
+              "gray_cap",
+              "harbor_crane",
+              "warehouse_nine",
+              "east_door_lock",
+              "warehouse_clock",
+              "red_lantern",
+              "chronology_lantern_harbor_statements"
+            ],
+            "words": 400
+          },
+          {
+            "kind": "cast",
+            "title": "Unnamed recorder",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 224
+          },
+          {
+            "kind": "chronology",
+            "title": "Chronology — Lantern Harbor statements (Leon section)",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "harbor_crane",
+              "lantern_harbor",
+              "warehouse_nine",
+              "warehouse_clock",
+              "east_door_lock",
+              "red_lantern",
+              "gray_cap",
+              "recorder",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 437
+          },
+          {
+            "kind": "location",
+            "title": "Harbor crane",
+            "iteration": 1,
+            "links": [
+              "lantern_harbor",
+              "leon_pike",
+              "ada_rook",
+              "gray_cap",
+              "warehouse_nine",
+              "chronology_lantern_harbor_statements"
+            ],
+            "words": 284
+          },
+          {
+            "kind": "location",
+            "title": "Lantern Harbor",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "harbor_crane",
+              "leon_pike",
+              "chronology_lantern_harbor_statements",
+              "tone_and_style_lantern_harbor"
+            ],
+            "words": 267
+          },
+          {
+            "kind": "location",
+            "title": "Warehouse Nine",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "east_door_lock",
+              "warehouse_clock",
+              "harbor_crane",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 355
+          },
+          {
+            "kind": "open_questions",
+            "title": "Open questions — Lantern Harbor (Leon section)",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "warehouse_nine",
+              "east_door_lock",
+              "warehouse_clock",
+              "gray_cap",
+              "harbor_crane",
+              "red_lantern",
+              "recorder"
+            ],
+            "words": 323
+          },
+          {
+            "kind": "prop",
+            "title": "East door lock",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "leon_pike",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 254
+          },
+          {
+            "kind": "prop",
+            "title": "Gray cap",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "harbor_crane",
+              "chronology_lantern_harbor_statements"
+            ],
+            "words": 210
+          },
+          {
+            "kind": "prop",
+            "title": "Red lantern",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "recorder",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 247
+          },
+          {
+            "kind": "prop",
+            "title": "Warehouse clock",
+            "iteration": 1,
+            "links": [
+              "warehouse_nine",
+              "leon_pike",
+              "chronology_lantern_harbor_statements",
+              "open_questions_lantern_harbor"
+            ],
+            "words": 227
+          },
+          {
+            "kind": "tone_and_style",
+            "title": "Tone and style — Lantern Harbor witness statement (Leon)",
+            "iteration": 1,
+            "links": [
+              "leon_pike",
+              "ada_rook",
+              "recorder",
+              "lantern_harbor",
+              "warehouse_nine",
+              "harbor_crane"
+            ],
+            "words": 288
+          }
+        ],
+        "approval": {
+          "status": "none",
+          "snapshot_hash": "b569f000bbd6feb891b19d7262014bea7c2ceb2f07805e674b0e3899c6a8522c",
+          "blockers": [
+            "project_style_required"
+          ],
+          "open_items": 4,
+          "scope": {
+            "identities": 10,
+            "events": 7,
+            "dialogues": 2,
+            "open_findings": 4,
+            "candidate_dialogues": 0,
+            "unreviewed_identities": 0,
+            "style_revision_id": null
+          },
+          "latest": null
+        }
+      }
+    }
+  ],
+  "project_id": "7eacad46-b04c-446b-973f-a5228ce54d7e",
+  "finished_at": "2026-09-20T09:12:43.045Z"
+}

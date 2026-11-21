@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_062",
+  "scene_id": "scene_03",
+  "sequence_index": 62,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: deep shop interior, warm amber glow. Camera: static. Lin standing_in_doorway_letter_at_chest, expression showing open_wondering The moment everything changes.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

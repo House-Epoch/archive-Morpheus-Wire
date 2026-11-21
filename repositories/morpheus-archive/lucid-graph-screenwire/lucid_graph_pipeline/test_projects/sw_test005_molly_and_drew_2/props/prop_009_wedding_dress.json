@@ -1,0 +1,12 @@
+{
+  "propId": "prop_009_wedding_dress",
+  "name": "Molly's Wedding Dress",
+  "description": "A wedding dress taken from The White Room. White fabric that catches the sun and glows. Folded carefully over Molly's arm.",
+  "narrativeSignificance": "Hope made physical — from the shop where they proposed, now their ticket to the future.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_molly"
+  ]
+}

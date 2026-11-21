@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Story Atom · Graph Navigator (demo)</title>
+<link rel="stylesheet" href="graph-navigator.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #e2e8f0; font: 12px 'Segoe UI', sans-serif; }
+  .app { display: grid; grid-template-rows: 40px 1fr; height: 100%; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid #1e293b; background: #0a0f1d; }
+  .top b { letter-spacing: 1px; } .top .note { color: #f59e0b; font-size: 11px; } .top .stat { color: #94a3b8; margin-left: auto; }
+  .top button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+  .body { display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
+  .source { overflow: auto; padding: 12px 14px; border-right: 1px solid #1e293b; white-space: pre-wrap; font: 11.5px/1.5 Consolas, monospace; color: #64748b; }
+  .source .tp { display: block; border-left: 3px solid transparent; padding-left: 8px; margin-left: -11px; cursor: pointer; }
+  .source .tp.on { color: #cbd5e1; border-left-color: #38bdf8; background: rgba(56,189,248,.06); }
+  .source .tp.sel { border-left-color: #f59e0b; }
+  .source .tpn { color: #38bdf8; font-weight: 700; }
+</style></head>
+<body><div class="app">
+  <div class="top"><b>STORY ATOM · GRAPH NAVIGATOR</b><span id="proj"></span><span class="note" id="note"></span>
+    <button id="replay">Replay intake</button><span class="stat" id="stat"></span></div>
+  <div class="body"><div class="source" id="source"></div><div id="nav"></div></div>
+</div>
+<script src="graph-navigator.js"></script>
+<script src="demo/julie_graph.js"></script>
+<script>
+  const G = window.DEMO_GRAPH;
+  document.getElementById('proj').textContent = G.project.name;
+  document.getElementById('note').textContent = G.project.note || '';
+
+  // source pane: each time point's text is its own highlighted block
+  const srcEl = document.getElementById('source');
+  const head = G.source.text.slice(0, G.timepoints[0]?.start || 0);
+  srcEl.innerHTML = `<span>${esc(head)}</span>` + G.timepoints.map(t =>
+    `<span class="tp" data-i="${t.index}"><span class="tpn">[${t.index + 1}]</span> ${esc(G.source.text.slice(t.start, t.end))}\n</span>`).join('');
+  function esc(s) { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+  const tpEls = [...srcEl.querySelectorAll('.tp')];
+
+  const nav = new GraphNavigator(document.getElementById('nav'), {
+    onWindow: ([lo, hi]) => {
+      tpEls.forEach((el, i) => el.classList.toggle('on', i >= lo && i <= hi));
+      tpEls[lo]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      stat();
+    },
+    onSelect: n => tpEls.forEach((el, i) => el.classList.toggle('sel', !!n && n.type === 'TIME_POINT' && n.index === i)),
+  });
+  srcEl.addEventListener('click', ev => { const t = ev.target.closest('.tp'); if (t) nav.setWindow(Number(t.dataset.i)); });
+  function stat() { document.getElementById('stat').textContent = `${nav.nodes.size - nav.tps.length} nodes · ${nav.edges.length} edges · ${nav.tps.length} time points`; }
+
+  nav.load(G); stat();
+
+  // progressive intake: stream the graph one time point at a time, the way the live pipeline will
+  document.getElementById('replay').onclick = async () => {
+    nav.load({ timepoints: [], nodes: [], edges: [] });
+    const nodeById = new Map(G.nodes.map(n => [n.id, n]));
+    const tpIds = new Set(G.timepoints.map(t => t.id));
+    for (const t of G.timepoints) {
+      nav.addTimepoint(t); nav.setWindow(t.index, Math.min(6, t.index + 1));
+      const touching = G.edges.filter(e => e.target === t.id || e.source === t.id);
+      for (const e of touching) {
+        const other = e.source === t.id ? e.target : e.source;
+        if (!nav.nodes.has(other)) nav.addNode(nodeById.get(other));
+        nav.addEdge(e);
+        // bring in that node's non-time-point links whose other end already exists
+        for (const e2 of G.edges) if ((e2.source === other || e2.target === other) && !tpIds.has(e2.source) && !tpIds.has(e2.target)
+          && nav.nodes.has(e2.source) && nav.nodes.has(e2.target) && !nav.edges.some(x => x.source === e2.source && x.target === e2.target)) nav.addEdge(e2);
+        stat(); await new Promise(r => setTimeout(r, 25));
+      }
+    }
+  };
+</script>
+</body></html>

@@ -1,0 +1,35 @@
+{
+  "castId": "cast_002_molly",
+  "name": "Molly",
+  "physicalDescription": "Petite young woman in her late 20s with long light-brown hair and a face that radiates warmth. Dancer's grace even in everyday movement. Eyes that show every feeling.",
+  "personality": "Warm, dreamy, resilient",
+  "role": "protagonist",
+  "arcSummary": "Sheltered romantic → courageous rebel",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "romantic_partner",
+      "detail": "Fiancé — accepted proposal, wears plastic ring"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "father_daughter",
+      "detail": "Daughter of Greg, he's trying to control her life"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "mother_daughter",
+      "detail": "Daughter of Julie, who supports her more quietly"
+    }
+  ],
+  "wardrobe": "Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Sweet, giggly, warm. Earnest and direct. Can shift to devastating defiance when pushed. Hums to herself.",
+  "stateVariants": {}
+}

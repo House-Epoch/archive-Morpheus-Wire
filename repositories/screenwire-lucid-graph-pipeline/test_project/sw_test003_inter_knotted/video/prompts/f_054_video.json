@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_054",
+  "scene_id": "scene_03",
+  "sequence_index": 54,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting sewing_machine_whirring. fabric_dust drifting in the air Background: mannequin with dress taking shape. Camera: varied_drift. Sewing machine whirs as Petey shapes the bodice with boning, crafts the hidden tail gusset, designs the ear-framing collar — consulting sketches and memory, pouring love into every stitch as cold tea sits forgotten. Petey hunched_over_sewing_machine_stitching_bodice_gusset_collar, expression showing devoted_concentration (0.9), hunched Building tension. AUDIO: sewing_machine_whirring",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Sewing machine whirs as Petey shapes the bodice with boning, crafts the hidden tail gusset, designs the ear-framing collar — consulting sketches and memory, pouring love into every stitch as cold tea sits forgotten",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "varied_drift"
+}

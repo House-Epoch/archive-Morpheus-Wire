@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_03",
+  "sequence_index": 53,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, faint_traffic_hum Background: blinds with gray light, wrestler posters on walls. Camera: static. Drew finishes a bench press set in gray morning light, arms trembling, sits up sweating and breathing hard. Drew finishes_bench_press_set_sits_up_sweating, expression showing frustrated_desperation (0.6), sitting, eyes unfocused Held breath. AUDIO: faint_traffic_hum",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew finishes a bench press set in gray morning light, arms trembling, sits up sweating and breathing hard",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

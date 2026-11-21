@@ -1,0 +1,140 @@
+/* Wallet and Generation popovers in the studio header. */
+.st-balances .st-spin { display: inline-block; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid rgba(155, 170, 255, 0.25); border-top-color: #8df0ff; animation: st-bal-spin 0.8s linear infinite; }
+@keyframes st-bal-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-balances .st-spin { animation-duration: 2.4s; } }
+
+/* Status dots: calm colours, never red. */
+.st-balances .st-dot.is-connected { background: #b5f1d1; }
+.st-balances .st-dot.is-unavailable { background: #ffc46b; }
+.st-balances .st-dot.is-disconnected, .st-balances .st-dot.is-unknown { background: #7d879f; }
+.st-balances .st-hstate { color: rgba(214, 226, 255, 0.85); }
+
+/* One header style for both panels. */
+.st-balances .st-popover { padding: 14px; gap: 8px; }
+.st-balances .st-pop-head { padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid rgba(155, 170, 255, 0.12); min-height: 32px; }
+.st-balances .st-pop-title { margin: 0; font-size: 14px; font-weight: 600; color: #f4f6fa; }
+.st-balances .st-pop-close { margin: -4px -6px -4px 0; }
+.st-balances .st-wallet { max-height: min(560px, 85dvh); }
+
+/* Wallet. */
+.st-balances .st-popover p.st-low { padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 196, 107, 0.3); background: rgba(255, 196, 107, 0.08); color: #ffc46b; }
+.st-balances .st-ledger.is-all { max-height: 300px; overflow-y: auto; padding-right: 4px; }
+.st-balances .st-ledger li { flex: none; }
+.st-balances .st-amt.is-hold { color: #ffc46b; }
+.st-balances .st-link { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: #8df0ff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.st-balances .st-link:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+
+/* Request credits. */
+.st-balances .st-request { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.st-balances .st-request .cc-btn-quiet:disabled { opacity: 0.55; cursor: default; }
+
+/* Generation. */
+.st-balances .st-popover p.st-muted b { font-weight: 600; color: #f4f6fa; }
+.st-balances .st-popover p.st-hstatus.is-unavailable b { color: #ffc46b; }
+.st-balances .st-popover p.st-hstatus.is-connected b { color: #b5f1d1; }
+.st-balances .st-popover p.st-hstatus.is-disconnected b, .st-balances .st-popover p.st-hstatus.is-unknown b { color: rgba(214, 226, 255, 0.85); }
+.st-balances .st-popover .st-checked { margin-top: 2px; color: rgba(200, 210, 240, 0.88); }
+
+/* Pill: the subject always stays ("Video · paused"). */
+.st-balances .st-hstate.is-unavailable { color: #f4c26b; }
+.st-balances .st-hstate.is-connected { color: #b5f1d1; }
+.st-balances .st-hstate.is-disconnected, .st-balances .st-hstate.is-unknown { color: rgba(214, 226, 255, 0.85); }
+
+/* Anchor both popovers to the right edge of the header group, so they never reach the room tabs on the left. */
+@media (min-width: 561px) {
+  div.st-balances { position: relative; }
+  div.st-balances > span.st-pop { position: static; }
+  div.st-balances .st-popover { top: calc(100% + 6px); right: 0; left: auto; }
+}
+
+/* Small screens: keep the subject, trim the pill. */
+@media (max-width: 560px) {
+  .st-balances .st-hname { display: inline; }
+  .st-balances > .st-pop .st-pill { padding: 0 8px; font-size: 11px; gap: 4px; }
+}
+
+/* Secondary lines in both popovers: >= 4.5:1 on the dark panel. */
+.st-balances .st-popover .st-muted, .st-balances .st-popover small, .st-balances .st-popover .st-pop-note, .st-balances .st-popover .st-checked { color: rgba(200, 210, 240, 0.88); }
+
+/* Pressed state while a popover is open, the same for both pills. */
+.st-balances .st-pill[aria-expanded="true"] { border-color: rgba(155, 170, 255, 0.5); background: rgba(155, 170, 255, 0.14); color: #f4f6fa; }
+
+/* Pill status chip: readable at every size. */
+.st-balances .st-pill .st-hstate { font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
+.st-balances .st-pill .st-hstate.is-unavailable { color: #f4c26b; }
+.st-balances .st-pill .st-hstate.is-connected { color: #b5f1d1; }
+.st-balances .st-pill .st-hstate.is-disconnected, .st-balances .st-pill .st-hstate.is-unknown { color: #e6ecfa; }
+
+/* Credits pill while loading. */
+.st-balances .st-pill-skel { display: block; width: 56px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(155, 170, 255, 0.12), rgba(155, 170, 255, 0.28), rgba(155, 170, 255, 0.12)); background-size: 200% 100%; animation: st-bal-shimmer 1.4s ease-in-out infinite; }
+@keyframes st-bal-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .st-balances .st-pill-skel { animation: none; } }
+
+/* Bottom sheet on phones: keep content off the screen edge. */
+@media (max-width: 560px) {
+  .st-balances .st-popover { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+}
+
+/* Ledger: spend is a neutral muted grey (>= 4.5:1); credits added keep their green. */
+.st-balances .st-ledger .st-amt.is-spend { color: #aeb7cc; }
+
+/* Bottom sheet drag handle (visual only). */
+@media (max-width: 560px) {
+  .st-balances .st-wallet::before { content: ""; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: rgba(200, 210, 240, 0.35); pointer-events: none; }
+  .st-balances .st-wallet { padding-top: 22px; }
+}
+
+/* Payer picker: one pill naming who pays, with that balance. */
+.st-balances .st-pill.st-payer { gap: 8px; padding: 0 10px 0 8px; }
+.st-balances .st-payer-logo { width: 18px; height: 18px; flex: none; border-radius: 5px; object-fit: contain; background: rgba(255, 255, 255, 0.06); padding: 2px; }
+.st-balances .st-payer-name { color: #e6ecfa; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.st-balances .st-pill .st-payer-amt { font-size: 12px; font-weight: 600; color: #b5f1d1; white-space: nowrap; }
+.st-balances .st-pill .st-payer-amt.is-off { color: rgba(214, 226, 255, 0.85); }
+.st-balances .st-payer-amt::before { content: "·"; margin-right: 6px; color: rgba(170, 186, 230, 0.6); }
+.st-balances .st-payer-chev { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.75; transition: transform 0.15s ease; }
+.st-balances .st-pill[aria-expanded="true"] .st-payer-chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .st-balances .st-payer-chev { transition: none; } }
+
+.st-balances .st-payer-menu { width: 300px; padding: 8px; gap: 2px; }
+.st-balances .st-payer-menu .st-pop-label { margin: 4px 8px 6px; }
+.st-balances .st-payer-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-balances .st-payer-item:hover { background: rgba(155, 170, 255, 0.08); }
+.st-balances .st-payer-item:focus-visible { outline: 2px solid #8df0ff; outline-offset: -2px; }
+.st-balances .st-payer-item.is-chosen { border-color: rgba(155, 170, 255, 0.28); background: rgba(155, 170, 255, 0.1); }
+.st-balances .st-payer-item .st-payer-logo { width: 28px; height: 28px; border-radius: 8px; padding: 4px; }
+.st-balances .st-payer-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.st-balances .st-payer-text b { font-size: 13px; font-weight: 600; color: #f4f6fa; }
+.st-balances .st-popover .st-payer-text small { font-size: 12px; color: rgba(200, 210, 240, 0.88); }
+.st-balances .st-popover .st-payer-text small.is-on { color: #b5f1d1; }
+.st-balances .st-payer-tick { width: 18px; height: 18px; flex: none; fill: none; stroke: #8df0ff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-balances .st-payer-cta { flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(141, 240, 255, 0.35); color: #8df0ff; font-size: 11.5px; font-weight: 600; }
+.st-balances .st-payer-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 8px 8px 2px; border-top: 1px solid rgba(155, 170, 255, 0.12); }
+
+/* Back-from-sign-in notice, next to the pill. */
+.st-balances { position: relative; }
+.st-balances .st-pay-notice { position: absolute; top: calc(100% + 6px); right: 0; z-index: 19; display: flex; align-items: center; gap: 8px; max-width: 340px; margin: 0; padding: 8px 8px 8px 12px; border-radius: 10px; border: 1px solid rgba(155, 170, 255, 0.2); background: #0d1224; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); font-size: 12.5px; color: #e6ecfa; }
+.st-balances .st-pay-notice.is-on { border-color: rgba(181, 241, 209, 0.4); }
+.st-balances .st-pay-notice.is-wait { border-color: rgba(255, 196, 107, 0.4); }
+.st-balances .st-pay-notice.is-bad { border-color: rgba(255, 140, 140, 0.45); }
+.st-balances .st-pay-notice .st-pop-close { margin: 0; flex: none; }
+
+/* Top-up and payment step (inside the shared connect dialog). */
+.st-topup { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 4px 0 14px; }
+.st-topup-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(155, 170, 255, 0.18); background: rgba(155, 170, 255, 0.04); color: #e6ecfa; font: inherit; cursor: pointer; text-align: left; }
+.st-topup-opt b { font-size: 18px; font-weight: 700; color: #f4f6fa; }
+.st-topup-opt small { font-size: 12px; color: rgba(200, 210, 240, 0.88); }
+.st-topup-opt:hover { border-color: rgba(155, 170, 255, 0.35); }
+.st-topup-opt.is-chosen { border-color: #8df0ff; background: rgba(141, 240, 255, 0.08); box-shadow: inset 0 0 0 1px #8df0ff; }
+.st-topup-opt:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+.st-pay-sum { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 12px; border-bottom: 1px solid rgba(155, 170, 255, 0.12); color: rgba(200, 210, 240, 0.88); font-size: 13px; }
+.st-pay-sum b { color: #f4f6fa; font-size: 16px; }
+.st-pay-soon { margin: 14px 0; padding: 14px; border-radius: 12px; border: 1px dashed rgba(155, 170, 255, 0.3); background: rgba(155, 170, 255, 0.04); }
+.st-pay-soon b { display: block; margin-bottom: 4px; color: #f4f6fa; font-size: 13.5px; }
+.st-pay-soon p { margin: 0; font-size: 12.5px; color: rgba(200, 210, 240, 0.88); }
+
+@media (max-width: 560px) {
+  .st-balances .st-payer-name { display: none; }
+  .st-balances .st-payer-amt::before { content: none; }
+  .st-balances .st-pay-notice { position: fixed; top: 56px; left: 12px; right: 12px; max-width: none; }
+}
+.st-balances .st-pill .st-payer-amt.is-low { color: #ffc46b; }

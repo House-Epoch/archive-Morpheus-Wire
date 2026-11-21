@@ -1,0 +1,17 @@
+{
+  "castId": "cast_007_katie",
+  "name": "Katie",
+  "physicalDescription": "Young woman, Tyler's girlfriend, warm and sweet",
+  "personality": "Tyler's girlfriend, warm",
+  "role": "background",
+  "arcSummary": "",
+  "relationships": [],
+  "wardrobe": "Casual loungewear — on the couch with Tyler",
+  "firstAppearance": null,
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "",
+  "stateVariants": {}
+}

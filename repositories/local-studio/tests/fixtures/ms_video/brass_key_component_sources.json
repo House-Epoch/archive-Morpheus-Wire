@@ -1,0 +1,428 @@
+[
+  {
+    "authored_by": "cast_agent",
+    "body": "",
+    "fields": {
+      "band": "adult",
+      "build": "average build",
+      "cid": "age_clerk_adult",
+      "edges": [
+        {
+          "to": "cast_clerk",
+          "type": "belongs_to"
+        }
+      ],
+      "face": "round face, eyes on task",
+      "hair": "light brown, short",
+      "height": "average adult male height",
+      "marks": "none",
+      "tags": {
+        "authored_by": "cast_agent",
+        "kind": "declare",
+        "wave": "2"
+      }
+    },
+    "locked": [],
+    "object_id": "age_clerk_adult",
+    "scope": null,
+    "stale": false,
+    "stale_reason": "",
+    "wave": "2"
+  },
+  {
+    "authored_by": "cast_agent",
+    "body": "",
+    "fields": {
+      "band": "adult",
+      "build": "average build",
+      "cid": "age_ivo_adult",
+      "edges": [
+        {
+          "to": "cast_ivo",
+          "type": "belongs_to"
+        }
+      ],
+      "face": "square face with direct gaze",
+      "hair": "brown, short and neat",
+      "height": "average adult male height",
+      "marks": "none",
+      "tags": {
+        "authored_by": "cast_agent",
+        "kind": "declare",
+        "wave": "2"
+      }
+    },
+    "locked": [],
+    "object_id": "age_ivo_adult",
+    "scope": null,
+    "stale": false,
+    "stale_reason": "",
+    "wave": "2"
+  },
+  {
+    "authored_by": "cast_agent",
+    "body": "",
+    "fields": {
+      "band": "adult",
+      "build": "average build",
+      "cid": "age_mara_adult",
+      "edges": [
+        {
+          "to": "cast_mara",
+          "type": "belongs_to"
+        }
+      ],
+      "face": "oval face with even features",
+      "hair": "dark brown, straight, worn at shoulder length",
+      "height": "average adult female height",
+      "marks": "none",
+      "tags": {
+        "authored_by": "cast_agent",
+        "kind": "declare",
+        "wave": "2"
+      }
+    },
+    "locked": [],
+    "object_id": "age_mara_adult",
+    "scope": null,
+    "stale": false,
+    "stale_reason": "",
+    "wave": "2"
+  },
+  {
+    "authored_by": "prop_agent",
+    "body": "",
+    "fields": {
+      "appearance": "small brass key with round blue tag held in right hand",
+      "cause": "taken by Ivo and retained after Mara exits",
+      "cid": "mode_brass_key_held",
+      "edges": [
+        {
+          "to": "prop_brass_key",
+          "type": "belongs_to"
+        }
+      ],
+      "name": "held",
+      "tags": {
+        "authored_by": "prop_agent",
+        "kind": "declare",
+        "wave": "2"
+      }
+    },
+    "locked": [],
+    "object_id": "mode_brass_key_held",
+    "scope": null,
+    "stale": false,
+    "stale_reason": "",
+    "wave": "2"
+  },
+  {
+    "authored_by": "prop_agent",
+    "body": "",
+    "fields": {
+      "appearance": "small brass key with round blue tag resting on wooden counter under single warm lamp",
+      "cause": "placed by Mara between the two adults",
+      "cid": "mode_brass_key_on_counter",
+      "edges": [
+        {
+          "to": "prop_brass_key",
+          "type": "belongs_to"
+        }
+      ],
+      "name": "on_counter",
+      "tags": {
+        "authored_by": "prop_agent",
+        "kind": "declare",
+        "wave": "2"
+      }
+    },
+    "locked": [],
+    "object_id": "mode_brass_key_on_counter",
+    "scope": null,
+    "stale": false,
+    "stale_reason": "",
+    "wave": "2"
+  },
+  {
+    "authored_by": "states_agent",
+    "body": "",
+    "fields": {
+      "age_id": "age_clerk_adult",
+      "applies": [
+        "chr_0002",
+        "chr_0009"
+      ],
+      "carried": [],
+      "cast_id": "cast_clerk",
+      "cause": "stacks cups behind Ivo as background activity -- chr_0002, chr_0009",
+      "cid": "state_clerk_working_at_counter",
+      "condition": "",
+      "dress_source": "stated",
+      "edges": [
+        {
+          "to": "cast_clerk",
+          "type": "belongs_to"
+        },
+        {
+          "evidence": "working register from source description",
+          "span": [
+            7,
+            7
+          ],
+          "to": "cul_harbour_idiom",
+          "type": "cites"
+        },
+        {
+          "to": "chr_0002",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0009",
+          "type": "applies_over"
+        }
+      ],
+      "first_shown": "r0007",
+      "kind": "wardrobe",
+      "lane": "lane_1",
+      "name": "working at the counter",
+      "tags": {
+        "authored_by": "states_agent",
+        "dress_source": "stated",
+        "kind": "compose",
+        "scope": "full-feature",
+        "wave": "3.5"
+      },
+      "wardrobe": {
+        "bottoms": "trousers",
+        "culture_id": "cul_harbour_idiom",
+        "footware": "boots for standing at counter",
+        "headware": "bare-headed",
+        "register": "working",
+        "top": "cream apron over shirt"
+      }
+    },
+    "locked": [],
+    "object_id": "state_clerk_working_at_counter",
+    "scope": "feature-length",
+    "stale": false,
+    "stale_reason": "",
+    "wave": "3.5"
+  },
+  {
+    "authored_by": "states_agent",
+    "body": "",
+    "fields": {
+      "age_id": "age_ivo_adult",
+      "applies": [
+        "chr_0001",
+        "chr_0002",
+        "chr_0003",
+        "chr_0004",
+        "chr_0005",
+        "chr_0006",
+        "chr_0007"
+      ],
+      "carried": [],
+      "cast_id": "cast_ivo",
+      "cause": "standing at right end of harbor counter during key exchange -- chr_0001 to chr_0007",
+      "cid": "state_ivo_dusk_counter_exchange",
+      "dress_source": "cultural",
+      "edges": [
+        {
+          "to": "cast_ivo",
+          "type": "belongs_to"
+        },
+        {
+          "evidence": "formal register with red scarf",
+          "span": [
+            6,
+            6
+          ],
+          "to": "cul_harbour_idiom",
+          "type": "cites"
+        },
+        {
+          "to": "chr_0001",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0002",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0003",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0004",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0005",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0006",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0007",
+          "type": "applies_over"
+        }
+      ],
+      "kind": "wardrobe",
+      "lane": "lane_1",
+      "name": "dusk counter exchange",
+      "wardrobe": {
+        "bottoms": "trousers",
+        "culture_id": "cul_harbour_idiom",
+        "footware": "boots",
+        "headware": "bare-headed",
+        "register": "formal",
+        "top": "red scarf at neck over coat"
+      }
+    },
+    "locked": [],
+    "object_id": "state_ivo_dusk_counter_exchange",
+    "scope": "feature-length",
+    "stale": false,
+    "stale_reason": "",
+    "wave": "3.5"
+  },
+  {
+    "authored_by": "states_agent",
+    "body": "",
+    "fields": {
+      "age_id": "age_ivo_adult",
+      "applies": [
+        "chr_0008",
+        "chr_0011"
+      ],
+      "carried": [
+        "prop_brass_key"
+      ],
+      "cast_id": "cast_ivo",
+      "cause": "takes brass key in right hand and remains holding it -- chr_0008, chr_0011",
+      "cid": "state_ivo_dusk_counter_holding_key",
+      "dress_source": "cultural",
+      "edges": [
+        {
+          "to": "cast_ivo",
+          "type": "belongs_to"
+        },
+        {
+          "evidence": "formal register with red scarf",
+          "span": [
+            6,
+            6
+          ],
+          "to": "cul_harbour_idiom",
+          "type": "cites"
+        },
+        {
+          "to": "chr_0008",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0011",
+          "type": "applies_over"
+        }
+      ],
+      "kind": "wardrobe",
+      "lane": "lane_1",
+      "name": "dusk counter holding key",
+      "wardrobe": {
+        "bottoms": "trousers",
+        "culture_id": "cul_harbour_idiom",
+        "footware": "boots",
+        "headware": "bare-headed",
+        "register": "formal",
+        "top": "red scarf at neck over coat"
+      }
+    },
+    "locked": [],
+    "object_id": "state_ivo_dusk_counter_holding_key",
+    "scope": "feature-length",
+    "stale": false,
+    "stale_reason": "",
+    "wave": "3.5"
+  },
+  {
+    "authored_by": "states_agent",
+    "body": "",
+    "fields": {
+      "age_id": "age_mara_adult",
+      "applies": [
+        "chr_0001",
+        "chr_0003",
+        "chr_0004",
+        "chr_0006",
+        "chr_0007",
+        "chr_0010"
+      ],
+      "carried": [],
+      "cast_id": "cast_mara",
+      "cause": "Source states blue coat at arrival; no change occurs across the exchange and exit.",
+      "cid": "state_mara_harbor_exchange",
+      "condition": "",
+      "dress_source": "stated",
+      "edges": [
+        {
+          "to": "cast_mara",
+          "type": "belongs_to"
+        },
+        {
+          "evidence": "working register supplies matching everyday garments",
+          "span": [
+            5,
+            10
+          ],
+          "to": "cul_harbour_idiom",
+          "type": "cites"
+        },
+        {
+          "to": "chr_0001",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0003",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0004",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0006",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0007",
+          "type": "applies_over"
+        },
+        {
+          "to": "chr_0010",
+          "type": "applies_over"
+        }
+      ],
+      "first_shown": "r0005",
+      "kind": "wardrobe",
+      "lane": "lane_1",
+      "name": "harbor exchange",
+      "wardrobe": {
+        "bottoms": "trousers under coat",
+        "culture_id": "cul_harbour_idiom",
+        "footware": "boots for quay walking",
+        "headware": "bare-headed",
+        "register": "everyday",
+        "top": "blue coat"
+      }
+    },
+    "locked": [],
+    "object_id": "state_mara_harbor_exchange",
+    "scope": "feature-length",
+    "stale": false,
+    "stale_reason": "",
+    "wave": "3.5"
+  }
+]

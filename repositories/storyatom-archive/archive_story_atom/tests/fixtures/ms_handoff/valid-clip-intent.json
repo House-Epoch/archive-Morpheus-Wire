@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.0",
+  "clip_id": "clip_0001",
+  "scene_id": "scene_01",
+  "chr_ids": [
+    "chr_0002"
+  ],
+  "lane_id": "lane_main",
+  "narrative_purpose": "Let recognition register without advancing to taking or concealing the key.",
+  "required_start_facts": [
+    "Mara looks toward the brass key on the table."
+  ],
+  "required_progression": [
+    "Recognition becomes readable."
+  ],
+  "required_end_facts": [
+    "The key remains on the table; Mara has not reached for it."
+  ],
+  "required_variant_ids": [
+    "variant_mara_coat",
+    "variant_key_brass"
+  ],
+  "eligible_variant_ids": [
+    "variant_mara_coat",
+    "variant_key_brass"
+  ],
+  "offscreen_entity_ids": [
+    "cast_guard"
+  ],
+  "selection_mode": "exact",
+  "required_frame_ids": [
+    "frame_0002"
+  ],
+  "opening_frame_id": "frame_0002",
+  "constraints": [
+    "Do not depict chr_0003 or the concealment."
+  ],
+  "locks": [
+    {
+      "pointer": "/base_design/dialogue_timing",
+      "source_id": "chr_0002",
+      "reason": "This authored reaction interval has no speech."
+    }
+  ],
+  "base_design": {
+    "operation": "image_to_video",
+    "selected_frame_ids": [
+      "frame_0002"
+    ],
+    "references": [
+      {
+        "binding_id": "opening",
+        "artifact_id": "asset_frame_0002",
+        "variant_id": null,
+        "role": "opening_anchor",
+        "reason": "Animate the accepted reaction frame."
+      }
+    ],
+    "target_duration_ms": 5000,
+    "start_condition": "Mara looks toward the key.",
+    "end_condition": "Recognition settles; no reaching yet.",
+    "camera_motion": "Hold with subtle motivated approach.",
+    "performance": "Restrained recognition.",
+    "dialogue_timing": [],
+    "transition": "cut"
+  },
+  "allowed_changes": [
+    "operation",
+    "references",
+    "camera_motion",
+    "performance"
+  ],
+  "look_snapshot_id": "look_scene_01_v1",
+  "delivery_plan_id": "delivery_clip_0001",
+  "audio_plan_id": null
+}

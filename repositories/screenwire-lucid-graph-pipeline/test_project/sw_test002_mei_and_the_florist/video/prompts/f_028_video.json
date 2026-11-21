@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_02",
+  "sequence_index": 28,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei touching_coin_pouch_sliding_toward_board, expression showing composed_presenting_terms, sitting. Min Zhu, expression showing intrigued Building tension. AUDIO: Speaking: \"A game, Master Zhu. A simple wager. If you win, I am yours — at half what Madame Chou would ask. Your reputation as a man who finds value where others overpay remains intact.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

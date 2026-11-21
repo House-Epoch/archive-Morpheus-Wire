@@ -1,0 +1,10 @@
+﻿# Umbrella repo: only submodules + docs are tracked. Everything else here is local scratch.
+/*
+!/.gitignore
+!/.gitmodules
+!/README.md
+!/AGENTS.md
+!/morpheus-cloud-mcp
+!/morpheuswire-cloud-sdk
+!/morpheuswire-homepage
+!/morpheuswire-local-electron

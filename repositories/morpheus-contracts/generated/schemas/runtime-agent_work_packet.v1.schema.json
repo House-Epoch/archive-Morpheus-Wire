@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/runtime-agent_work_packet.v1.schema.json",
+  "title": "runtime.agent_work_packet/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "runtime.agent_work_packet/1"
+    },
+    "packetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "concierge",
+        "orchestrator",
+        "worker",
+        "engine"
+      ]
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 1
+    },
+    "jobScopedTools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "allowedWriteFacets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "skillBindingRefs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "packetId",
+    "projectId",
+    "runId",
+    "role",
+    "objective",
+    "jobScopedTools"
+  ]
+}

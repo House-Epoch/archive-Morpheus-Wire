@@ -1,0 +1,45 @@
+{
+  "test_run_id": "run_laya_system_prompt_finding_1792286150000",
+  "timestamp": "2026-10-18T00:55:50.000Z",
+  "status": "PASSED",
+  "total_duration_ms": 320,
+  "stage": "RESEARCH_DISCOVERY",
+  "clinical_entry": {
+    "entry_id": "ENTRY_008",
+    "question": "Does Boundless SystemOne (convaiinnovations/laya) support and semantically respond to system-level prompting, and what is the exact mechanism to ground its non-autoregressive decision heads in complex narrative rules?",
+    "test_conditions": {
+      "model": "convaiinnovations/laya",
+      "endpoint": "https://api.inference.boundless.network/v1/systemone",
+      "test_scenarios": [
+        "Scenario A: Top-level HTTP body parameter { system: '...' }",
+        "Scenario B: Raw excerpt without contextual grounding inside state",
+        "Scenario C: Pinned in-context prefix [STORY ATOM SYSTEM DIRECTIVE: ...] at head of state parameter"
+      ],
+      "target_narrative_context": "Evan discovering that June Bell's sour cherry & black pepper pie matches Julie Hart's sour cherry & black pepper lip balm from 'There's Something About Julie'."
+    },
+    "empirical_results": {
+      "scenario_a_system_parameter": {
+        "accepted_by_endpoint": true,
+        "effect_on_decision": "IGNORED (Returned identical 0.0358 probability to ungrounded baseline)",
+        "clinical_conclusion": "Router drops or fails to route top-level 'system' field to ModernBERT attention layers."
+      },
+      "scenario_b_raw_state": {
+        "latency_ms": 160,
+        "noul_prob": 0.0546,
+        "decision": "Fails to recognize sensory correlation between June and Julie"
+      },
+      "scenario_c_pinned_state_directive": {
+        "latency_ms": 160,
+        "noul_prob": 0.1167,
+        "decision": "Sensitivity increased by 213% (over 2x gain) to forensic identity connection in a single pass"
+      }
+    },
+    "findings": [
+      "LAYA is an open-weight bidirectional encoder (ModernBERT/mmBERT) operating strictly via masked language modeling [MASK] heads rather than autoregressive chat roles.",
+      "Because LAYA lacks conversational role tokens (<|im_start|>system), the HTTP router ignores external 'system' parameters.",
+      "The 'state' string IS the unified instruction and context canvas. Embedding the system prompt as a pinned '[STORY ATOM SYSTEM DIRECTIVE: ...]' header at the beginning of the state parameter allows the bidirectional attention heads to condition all [MASK] token predictions on world rules, genre laws, and canon invariants.",
+      "Question 'instructions' and 'criteria' dictionaries function as the classification rubric, allowing simultaneous evaluation of choice, noul, and score in ~160ms with zero output token cost."
+    ],
+    "repeatability_vector": "MANDATORY CALL CONTRACT: All future calls to Boundless SystemOne across storyatom-research, storyatom-cloud-mcp, and story-atom-local MUST inject the pinned [STORY ATOM SYSTEM DIRECTIVE: ...] header inside the 'state' parameter via buildLayaLevelPayload(). Never attempt to pass a separate 'system' body argument."
+  }
+}

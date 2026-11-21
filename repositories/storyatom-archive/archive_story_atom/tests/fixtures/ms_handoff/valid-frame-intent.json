@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "frame_id": "frame_0002",
+  "scene_id": "scene_01",
+  "ordinal": 2,
+  "chr_ids": [
+    "chr_0002"
+  ],
+  "evt_ids": [
+    "evt_0002"
+  ],
+  "beat_ids": [
+    "beat_0001"
+  ],
+  "story_time": {
+    "lane_id": "lane_main",
+    "checkpoint_chr_id": "chr_0002",
+    "phase": "during"
+  },
+  "narrative_purpose": "Reveal Mara noticing the key while the guard remains unaware.",
+  "required_variant_ids": [
+    "variant_mara_coat",
+    "variant_key_brass"
+  ],
+  "eligible_variant_ids": [
+    "variant_mara_coat",
+    "variant_guard_uniform",
+    "variant_key_brass"
+  ],
+  "offscreen_entity_ids": [
+    "cast_guard"
+  ],
+  "dialogue_ids": [],
+  "required_actions": [
+    "Mara notices the brass key on the table."
+  ],
+  "constraints": [
+    "The key remains on the table until chr_0003."
+  ],
+  "look_snapshot_id": "look_scene_01_v1",
+  "locks": [
+    {
+      "pointer": "/story_time",
+      "source_id": "chr_0002",
+      "reason": "Do not reveal concealment yet."
+    }
+  ],
+  "allowed_changes": [
+    "shot_size",
+    "angle",
+    "lens_intent",
+    "camera_height",
+    "composition",
+    "focus",
+    "performance",
+    "reference_selection"
+  ],
+  "base_shot": {
+    "shot_size": "medium",
+    "angle": "Eye-level three-quarter view",
+    "lens_intent": "Natural perspective with shallow separation",
+    "camera_height": "At seated eye height",
+    "camera_axis": "Preserve Mara screen-left of the table",
+    "composition": "Mara and the table in a medium view; keep the key readable.",
+    "focus": "Mara eyes and recognizable key silhouette",
+    "action": "Mara notices the key, which remains on the table",
+    "performance": "Small eye movement and restrained recognition",
+    "motion_phase": "Recognition before reaching"
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/studio-user_connection.v1.schema.json",
+  "title": "studio.user_connection/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "studio.user_connection/1"
+    },
+    "connection_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "owner_auth_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "higgsfield_api_key",
+        "higgsfield_connector",
+        "anthropic_api_key",
+        "openai_api_key",
+        "cli_subscription"
+      ]
+    },
+    "auth_mode": {
+      "type": "string",
+      "enum": [
+        "api_key",
+        "oauth_connector",
+        "cli_subscription"
+      ]
+    },
+    "connected": {
+      "type": "boolean"
+    },
+    "key_hint_last4": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 4,
+      "pattern": "^[A-Za-z0-9]{1,4}$"
+    },
+    "cli_command_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "connected",
+        "disconnected",
+        "expired",
+        "error",
+        "unverified"
+      ]
+    },
+    "last_verified_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "label": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "contract",
+    "connection_id",
+    "owner_auth_id",
+    "provider",
+    "auth_mode",
+    "connected",
+    "key_hint_last4",
+    "cli_command_ref",
+    "status",
+    "last_verified_at"
+  ]
+}

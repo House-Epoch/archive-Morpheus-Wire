@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_048",
+  "scene_id": "scene_03",
+  "sequence_index": 48,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: paper lanterns reflected in counter, quiet restaurant. Camera: slow_push. Lyra picks up the final otoro with practiced chopsticks and offers it across the space — 'a sign of affection' — Petey leans forward, takes it from her chopsticks with intimate precision, two pairs meeting between two worlds. Lyra picks_up_otoro_with_chopsticks_holds_across_gap_offers_to_petey, expression showing tender_vulnerable_affection (1.0), sitting, eyes holding_petey_gaze. Petey cheeks_warm_leans_forward_takes_otoro_from_her_chopsticks_with_intimate_precision, expression showing moved_tender (0.9), sitting, eyes holding_lyra_gaze. Sushi Chef places_final_otoro_with_small_bow, expression showing warm_respect (0.5) Speaking: \"In my culture, offering the last piece is a sign of affection.\" (barely above whisper, soft vulnerable) The moment everything changes. AUDIO: Speaking: \"In my culture, offering the last piece is a sign of affection.\" (barely above whisper, soft vulnerable)",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "In my culture, offering the last piece is a sign of affection.",
+  "action_summary": "Lyra picks up the final otoro with practiced chopsticks and offers it across the space — 'a sign of affection' — Petey leans forward, takes it from her chopsticks with intimate precision, two pairs meeting between two worlds",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

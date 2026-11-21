@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_099",
+  "scene_id": "scene_03",
+  "sequence_index": 99,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew grabs phone from nightstand, types rapidly with both thumbs, stares at screen — no response. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center grabs_phone_types_waits, expression showing hopeful_anxious (0.5), sitting, looking at phone Blocking: Drew start: frame center, facing three_quarter, sitting, looking at phone. Drew end: frame center, facing toward_camera, sitting, looking at phone. Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_099_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew grabs phone from nightstand, types rapidly with both thumbs, stares at screen — no response",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

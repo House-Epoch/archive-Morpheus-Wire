@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_044",
+  "scene_id": "scene_03",
+  "sequence_index": 44,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: restaurant interior. Camera: fast_whip. Lyra's hand plunges into the fish tank in one startlingly fast motion — she grabs a fish and bites down with sharp teeth as the entire restaurant freezes in stunned silence. Lyra plunges_hand_into_tank_grabs_fish_bites_with_sharp_teeth_sits_with_guileless_satisfaction, expression showing instinctive_satisfaction (0.9), sitting. Petey watches_lyra_grab_fish_in_disbelief, expression showing shock (0.8), sitting The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra's hand plunges into the fish tank in one startlingly fast motion — she grabs a fish and bites down with sharp teeth as the entire restaurant freezes in stunned silence",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "fast_whip"
+}

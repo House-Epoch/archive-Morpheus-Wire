@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_048",
+  "scene_id": "scene_02",
+  "sequence_index": 48,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition moth_settled_wings_folded. incense_smoke_lazy_spiral drifting in the air Camera: static. Mei, sitting. Min Zhu setting_down_last_stone_concession, expression showing defeated_stunned, sitting Resolution settling. AUDIO: moth_settled_wings_folded",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

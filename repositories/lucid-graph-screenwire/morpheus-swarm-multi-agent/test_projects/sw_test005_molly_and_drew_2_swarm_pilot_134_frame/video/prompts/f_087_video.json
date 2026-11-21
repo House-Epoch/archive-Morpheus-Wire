@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_087",
+  "scene_id": "scene_03",
+  "sequence_index": 27,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Charger interior, dashboard, sunlight through windshield. Camera: subtle_vibration. Drew grabs the gear shift inside the Charger, shares one look of shared courage with Molly, drops his aviators into place, and the engine ROARS. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) positioned at frame left grabs_gear_shift_engine_roars, expression showing fierce_joy (1.0), sitting, looking at Molly. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) positioned at frame right looks_at_drew_shared_courage, expression showing brave_excitement (0.9), sitting, looking at Drew Blocking: Drew start: frame left, facing profile_right, sitting, looking at Molly. Molly start: frame right, facing profile_left, sitting, looking at Drew. Drew end: sitting, looking at road_ahead. Molly end: sitting, looking at road_ahead. The moment everything changes. AUDIO: Engine revving, growling",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_087_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew grabs the gear shift inside the Charger, shares one look of shared courage with Molly, drops his aviators into place, and the engine ROARS",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_vibration"
+}

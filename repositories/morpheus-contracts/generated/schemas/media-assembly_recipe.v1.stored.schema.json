@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-assembly_recipe.v1.schema.json#stored",
+  "title": "media.assembly_recipe/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.assembly_recipe/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outputWorkspaceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "medium": {
+      "type": "string",
+      "enum": [
+        "film_cut",
+        "trailer",
+        "comic_book",
+        "storyboard",
+        "music_video"
+      ]
+    },
+    "presentationPlanRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fpsNumerator": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fpsDenominator": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trackId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video",
+              "audio_master",
+              "voice_line",
+              "sound_effect",
+              "comic_overlay",
+              "title_graphic"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "itemId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "startSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endSeconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "assetId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "itemId",
+                "startSeconds",
+                "endSeconds",
+                "assetId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "trackId",
+          "kind",
+          "items"
+        ]
+      }
+    },
+    "input_fingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "output_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "out_of_date": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "outputWorkspaceId",
+    "medium",
+    "presentationPlanRevision",
+    "fpsNumerator",
+    "fpsDenominator",
+    "tracks",
+    "input_fingerprint",
+    "output_hash",
+    "out_of_date"
+  ]
+}

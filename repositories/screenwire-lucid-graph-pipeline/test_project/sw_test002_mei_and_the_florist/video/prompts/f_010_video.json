@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition gentle_breeze_on_petals Camera: static. Lin binding_wilting_stem_to_stake, expression showing focused_tender, kneeling Building tension. AUDIO: gentle_breeze_on_petals",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

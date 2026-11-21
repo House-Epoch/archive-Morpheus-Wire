@@ -1,0 +1,120 @@
+{
+  "manifest_version": "r0.v1",
+  "generated_at": "2026-11-17T04:44:30-07:00",
+  "purpose": "Read-only R0 documentation baseline manifest of local and hosted Supabase schemas prior to v2 5-schema cutover. Zero hosted SQL mutations performed.",
+  "source_documents": [
+    "domains/business/Projects/MorpheusWire/Plans/PLAN-022-Story-House-Process-And-Generation/specs/database-migration.md"
+  ],
+  "hosted_baselines_read_only": {
+    "morpheus_wire": {
+      "project_ref": "kvxxkubbdhexasypmvil",
+      "postgres_version": "17.11",
+      "mutated": false,
+      "user_tables_total": 80,
+      "schemas": {
+        "public": { "table_count": 73 },
+        "legacy_mwcp": { "table_count": 7 }
+      },
+      "routines_count": 86,
+      "triggers_distinct_count": 63,
+      "trigger_event_rows_count": 117,
+      "applied_migrations_count": 47,
+      "auth_users_count": 8,
+      "storage": {
+        "total_objects": 26739,
+        "buckets": {
+          "mwcp-media": 26706,
+          "studio-attachments": 33,
+          "studio-cache": 0
+        }
+      },
+      "documented_row_counts": {
+        "sh_observations": 395646,
+        "sa_nodes": 235715,
+        "sa_flags": 103324,
+        "sa_time_points": 68709,
+        "sa_edges": 25817,
+        "sa_runs": 23608,
+        "mwcp_media": 13896,
+        "sa_provider_tasks": 10213,
+        "sa_users": 0
+      }
+    },
+    "spatiallang": {
+      "project_ref": "iozeexkqizcefbaxrdyl",
+      "postgres_version": "17.6",
+      "mutated": false,
+      "user_tables_total": 19,
+      "schemas": {
+        "public": {
+          "table_count": 19,
+          "documented_tables": [
+            "profiles",
+            "worlds",
+            "world_versions",
+            "boards",
+            "jobs",
+            "spatial_* (14 tables)"
+          ]
+        }
+      },
+      "core_routines_count": 4,
+      "applied_migrations_count": 8,
+      "auth_users_count": 24,
+      "storage": {
+        "bucket_count": 3,
+        "total_objects": 19
+      },
+      "documented_row_counts": {
+        "spatial_job_events": 333,
+        "spatial_jobs": 32,
+        "spatial_world_versions": 28,
+        "spatial_sources": 19,
+        "spatial_artifacts": 19
+      }
+    }
+  },
+  "local_baseline_pre_v2": {
+    "container_name": "supabase_db_morpheuswire",
+    "host": "127.0.0.1",
+    "port": 56322,
+    "postgres_version": "17.6",
+    "existing_schemas_count": 14,
+    "public_tables_count": 19,
+    "public_tables_preserved": [
+      "cards",
+      "edges",
+      "gate_clients",
+      "gate_codes",
+      "gate_grants",
+      "gate_requests",
+      "gate_tokens",
+      "gate_users",
+      "intake",
+      "jobs",
+      "ledger_events",
+      "mock_supplier_jobs",
+      "projects",
+      "revisions",
+      "runs",
+      "supplier_clients",
+      "supplier_connections",
+      "supplier_pending",
+      "takes"
+    ],
+    "storage_buckets_before_v2": [],
+    "v2_target_schemas": [
+      "story_private",
+      "spatial_private",
+      "media_private",
+      "runtime_private",
+      "studio_private"
+    ],
+    "v2_target_private_buckets": [
+      "morpheus-sources",
+      "morpheus-assets",
+      "morpheus-deliveries",
+      "morpheus-shadow"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes drifting in the air Background: arched windows with afternoon light. Camera: static. Title card 'THREE YEARS LATER' transitions to a TV screen where a news anchor announces the delegation, then reveals the warm interior of Petey's tailor shop. Petey standing_at_table_listening_to_news, expression showing routine_calm (0.3) Speaking: \"Thirty days until the first official extraterrestrial delegation arrives.\" (authoritative, practiced) Held breath. AUDIO: Speaking: \"Thirty days until the first official extraterrestrial delegation arrives.\" (authoritative, practiced)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Thirty days until the first official extraterrestrial delegation arrives.",
+  "action_summary": "Title card 'THREE YEARS LATER' transitions to a TV screen where a news anchor announces the delegation, then reveals the warm interior of Petey's tailor shop",
+  "formula_tag": "F17",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

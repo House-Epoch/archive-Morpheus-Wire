@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/domain-write_fence_receipt.v1.schema.json",
+  "title": "domain.write_fence_receipt/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "domain.write_fence_receipt/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "boundaryId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "active_implementation": {
+      "type": "string",
+      "enum": [
+        "v2_primary",
+        "candidate"
+      ]
+    },
+    "store_generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lifecycle_state": {
+      "type": "string",
+      "enum": [
+        "active",
+        "quiescing",
+        "deleting",
+        "deleted"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "boundaryId",
+    "active_implementation",
+    "store_generation",
+    "epoch",
+    "lifecycle_state"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@storyatom/source-view",
+  "version": "0.1.0",
+  "description": "Embeddable Story Atom Source View: source text with colour-coded time-point divisions",
+  "type": "module",
+  "main": "./dist/source-view.js",
+  "module": "./dist/source-view.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/source-view.js" },
+    "./style.css": "./dist/source-view.css"
+  },
+  "files": ["dist", "src"],
+  "sideEffects": ["*.css"],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly --declaration --noEmit false --rootDir src --outDir dist",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
+  }
+}

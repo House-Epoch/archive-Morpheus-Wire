@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses, storefront light. Camera: static. Molly beams at entering customers, her face opening with genuine warmth as she welcomes them from behind the counter. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) positioned at frame center greets_customers_warmly, expression showing warm_welcoming (0.6), looking at customers Blocking: Molly start: frame center, facing toward_camera, standing, looking at customers. Molly end: frame center, facing profile_left, standing, looking at mirror_reflection. Held breath. AUDIO: Speaking: \"Hi ladies! Welcome to The White Room!\". Voice delivery: warmly, whole face opening, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_020_gen.png",
+  "dialogue_line": "Hi ladies! Welcome to The White Room!",
+  "voice_delivery": "warmly, whole face opening, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, close distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly beams at entering customers, her face opening with genuine warmth as she welcomes them from behind the counter",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

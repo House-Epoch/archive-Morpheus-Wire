@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_015",
+  "prompt": "同一场景，保持环境光线一致。，Small cramped quarters aboard the Starlight Weaver. False window displaying looping sakura-lined road. Half-moon cushion, ceiling projector playing Earth novella. Earth magazines scattered messily across floor. Cold metal floor, monotonous engine drone.。Cramped, restless energy. False comfort of holographic Earth imagery. Increasingly claustrophobic.。Lyra正在pleads_cracking_voice_flops_back_tail_thumps_angrily，表情cracking_desperation，目光at_dark_screen_then_ceiling。Commander Lyron正在commands_stay_then_softens_littleling，表情firm_then_softening。前景：Lyra's tear-forming eyes。中景：dark comm screen。远景：ceiling projector with novella playing。false_window_and_ceiling_projector的柔和的warm_artificial_fading_to_dim光环境光均匀照射，soft_shadows_as_screen_dims。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_015_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

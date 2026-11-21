@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/media-submit_prepared.v1.schema.json",
+  "title": "media.submit_prepared/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "media.submit_prepared/1"
+    },
+    "packetId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "packetDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "image",
+        "video",
+        "storyboard",
+        "comic_page"
+      ]
+    },
+    "connectionProvider": {
+      "type": "string",
+      "enum": [
+        "higgsfield_api_key",
+        "higgsfield_connector"
+      ]
+    },
+    "approvalToken": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retry": {
+      "type": "boolean"
+    },
+    "submissionRequestId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "contract",
+    "packetId",
+    "packetDigest",
+    "kind"
+  ],
+  "if": {
+    "properties": {
+      "retry": {
+        "const": true
+      }
+    },
+    "required": [
+      "retry"
+    ]
+  },
+  "then": {
+    "required": [
+      "submissionRequestId"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "submissionRequestId"
+      ]
+    }
+  }
+}

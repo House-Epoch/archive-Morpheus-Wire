@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_061",
+  "scene_id": "scene_03",
+  "sequence_index": 61,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: street beyond, bare feet, dusty kimono hem in spilled light. Camera: static. Mei standing_in_spilled_light, expression showing waiting. Lin sliding_latch_pulling_door_open, expression showing anticipation_trembling The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

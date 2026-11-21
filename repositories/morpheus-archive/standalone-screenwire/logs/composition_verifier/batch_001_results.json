@@ -1,0 +1,72 @@
+[
+  {
+    "frame_id": "f_010",
+    "success": true,
+    "stdout": "SUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_010_gen.png\n  reference_images: 2\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_010_gen.png\n  seed: None\n  prediction_id: h59xrcjamnrmr0cxc25vwqyxam\n",
+    "stderr": "",
+    "out_path": "frames/composed/f_010_gen.png"
+  },
+  {
+    "frame_id": "f_005",
+    "success": true,
+    "stdout": "SUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_005_gen.png\n  reference_images: 2\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_005_gen.png\n  seed: None\n  prediction_id: tm4bk42atnrmt0cxc25rknk44w\n",
+    "stderr": "",
+    "out_path": "frames/composed/f_005_gen.png"
+  },
+  {
+    "frame_id": "f_002",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_002_gen.png\n  reference_images: 1\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_002_gen.png"
+  },
+  {
+    "frame_id": "f_003",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_003_gen.png\n  reference_images: 1\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_003_gen.png"
+  },
+  {
+    "frame_id": "f_007",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_007_gen.png\n  reference_images: 3\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_007_gen.png"
+  },
+  {
+    "frame_id": "f_009",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_009_gen.png\n  reference_images: 2\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_009_gen.png"
+  },
+  {
+    "frame_id": "f_004",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_004_gen.png\n  reference_images: 2\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_004_gen.png"
+  },
+  {
+    "frame_id": "f_006",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_006_gen.png\n  reference_images: 2\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_006_gen.png"
+  },
+  {
+    "frame_id": "f_008",
+    "success": true,
+    "stdout": "FALLBACK: Primary frame generation failed on nano-banana-2\n  reason: MODEL_ERROR\n  detail: UNKNOWN\n  action: Retrying with Flux 2 Pro using the same prompt and reference images\nSUCCESS: Frame generated -> C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames/composed/f_008_gen.png\n  reference_images: 3\n  success: True\n  path: C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frame",
+    "stderr": "",
+    "out_path": "frames/composed/f_008_gen.png"
+  },
+  {
+    "frame_id": "f_001",
+    "success": false,
+    "stdout": "",
+    "stderr": "Command '['py', 'C:\\\\Users\\\\thriv\\\\Documents\\\\screenwire-backend\\\\lucid_graph_pipeline\\\\skills\\\\sw_generate_frame', '--prompt', '3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 午后斜阳，Bustling drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families with milkshakes and fries. Asphalt parking lot baking in the sun.。Warm sunlight, cheerful bustle, sizzle and clatter from within。前景：picnic table with family，paper boats of fries。中景：Server scribbling order at weathered table。远景：Snow White sign towering above, clear sky。空气中heat_shimmer在光线中漂浮。kids_running_sprinklers_ticking。背景：Bustling parking lot, families at tables, neon sign tower against clear sky。foreground: picnic table with family。midground: server at tables, other customers。direct_afternoon_sun的强烈的warm_golden光从头顶照射，short_sharp_shadows。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。', '--size', 'landscape_16_9', '--ref-images', 'locations/primary/loc_001_snow_white_ext.png', '--out', 'frames/composed/f_001_gen.png']' timed out after 120 seconds",
+    "out_path": "frames/composed/f_001_gen.png"
+  }
+]

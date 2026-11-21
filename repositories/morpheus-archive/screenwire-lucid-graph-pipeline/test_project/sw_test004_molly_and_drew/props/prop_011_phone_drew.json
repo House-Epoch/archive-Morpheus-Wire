@@ -1,0 +1,12 @@
+{
+  "propId": "prop_011_phone_drew",
+  "name": "Drew's Phone",
+  "description": "Drew's smartphone. Used for texting and FaceTime. Thrown at wall in frustration.",
+  "narrativeSignificance": "Communication lifeline severed — Molly can't respond, Drew's desperation grows",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

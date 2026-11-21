@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_074",
+  "scene_id": "scene_02",
+  "sequence_index": 74,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, insects_around_porch_light_headlights_sweeping Background: Dark house, dark windows. Dark suburban driveway, porch light buzzing, silence after engine cuts. Headlights sweeping then cutting to darkness. Camera: static. Dead quiet night street — Serena's car pulls into driveway, headlights sweep, engine cuts to silence Release, exhale. AUDIO: insects_around_porch_light_headlights_sweeping, Engine cutting, silence, porch light buzz, insects",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_074_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Dead quiet night street — Serena's car pulls into driveway, headlights sweep, engine cuts to silence",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

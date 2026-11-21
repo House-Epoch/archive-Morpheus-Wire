@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_123",
+  "scene_id": "scene_03",
+  "sequence_index": 123,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, fabric_brushing_rustling Camera: tracking. Molly moves through dense dress racks, white fabric brushing her shoulders. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center glides_past_dress_rack_fabric_brushing, expression showing quiet_melancholy (0.6), walking, looking at path_ahead Blocking: Molly start: frame center, facing profile_right, walking, looking at path_ahead. Molly end: frame center, facing three_quarter, standing, looking at dress_racks. Held breath. AUDIO: fabric_brushing_rustling",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_123_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly moves through dense dress racks, white fabric brushing her shoulders",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking"
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/studio-project_location.v1.schema.json",
+  "title": "studio.project_location/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "studio.project_location/1"
+    },
+    "projectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "destination": {
+      "type": "string",
+      "enum": [
+        "overview",
+        "story",
+        "scenes",
+        "references",
+        "production",
+        "delivery",
+        "activity"
+      ]
+    },
+    "outputWorkspaceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "storySceneId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "shotId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "entityId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "assetId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lens": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "focused",
+        "detailed",
+        "narrative",
+        "list",
+        "timeline",
+        null
+      ]
+    },
+    "conversationId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "projectId",
+    "destination"
+  ]
+}

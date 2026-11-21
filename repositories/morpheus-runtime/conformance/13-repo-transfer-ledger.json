@@ -1,0 +1,885 @@
+{
+  "ledgerVersion": "1.0.0",
+  "plan": "PLAN-022",
+  "goalVersion": 9,
+  "taskId": "T-18",
+  "beadId": "luna-mzk0.14",
+  "conformanceGate": "T43",
+  "generatedAt": "2026-11-17T12:45:00Z",
+  "summary": {
+    "totalExternalRepositories": 13,
+    "closedRepositories": 13,
+    "status": "all_13_closed_with_verified_morpheus_implementations_and_passing_tests",
+    "codeCopiedFromExternalRepos": false,
+    "callmeshNote": "CallMesh is a maintained vendor fork (vendor/callmesh pinned SHA d4c0027a09a5d41623d7646aa6160fb560089f16) governed separately by specs/callmesh-engine-fork.md and T41, distinct from the 13 pattern/research repositories below."
+  },
+  "morpheusBaseline": {
+    "morpheus-contracts": {
+      "path": "D:\\Luna Portal\\Repos\\morpheus-contracts",
+      "branch": "main",
+      "commitSha": "6a687eb042ae86aa010f5760c2834f4395fcc88c",
+      "verifiedTestCommand": "npm test",
+      "verifiedResult": "17 passed, 0 failed"
+    },
+    "morpheus-skills": {
+      "path": "D:\\Luna Portal\\Repos\\morpheus-skills",
+      "branch": "main",
+      "commitSha": "2bf299084ae0bffaf1b3f9d2fb218dc2d5750c0a",
+      "verifiedTestCommand": "npm test",
+      "verifiedResult": "13 passed, 0 failed"
+    },
+    "morpheus-runtime": {
+      "path": "D:\\Luna Portal\\Repos\\morpheus-runtime",
+      "branch": "main",
+      "baselineCommitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
+      "verifiedTestCommand": "node --test tests/boundary-lint.test.mjs tests/callmesh-port.test.mjs tests/db-conformance.test.mjs tests/policy-and-outbox.test.mjs tests/runtime-door-and-hooks.test.mjs tests/wave5-chaos-e2e.test.mjs",
+      "verifiedResult": "37 passed, 0 failed (34 baseline + 3 wave5-chaos-e2e)"
+    },
+    "story-atom": {
+      "path": "D:\\Luna Portal\\Repos\\story-atom",
+      "branch": "main",
+      "commitSha": "9fc63afea60b73fc592ed673a98ef751d6e4a6d0",
+      "verifiedTestCommand": "node --test tests/v2-comprehension.test.mjs tests/v2-store.test.mjs",
+      "verifiedResult": "10 passed, 0 failed"
+    },
+    "SpatialLang": {
+      "path": "D:\\Luna Portal\\Worktrees\\morpheus-v2-spatiallang",
+      "branch": "feat/plan-022-v2",
+      "commitSha": "472a96a353a963ab407eca626c9ce92a6ebdc43d",
+      "verifiedTestCommand": "node --test tests/v2-engine.test.mjs",
+      "verifiedResult": "7 passed, 0 failed"
+    },
+    "morpheus-media": {
+      "path": "D:\\Luna Portal\\Repos\\morpheus-media",
+      "branch": "main",
+      "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+      "verifiedTestCommand": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs",
+      "verifiedResult": "24 passed, 0 failed"
+    },
+    "cloud-studio": {
+      "path": "D:\\Luna Portal\\Repos\\cloud-studio",
+      "branch": "main",
+      "commitSha": "c9f808e7fb06ae338c34dc40b411fa0388d90962",
+      "verifiedTestCommand": "node --test tests/v2-ia-and-vault.test.mjs",
+      "verifiedResult": "7 passed, 0 failed"
+    }
+  },
+  "repositories": [
+    {
+      "index": 1,
+      "repoId": "OpenMontage",
+      "originUrl": "https://github.com/OpenMontageInc/OpenMontage.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/OpenMontage.md",
+      "sourceRevision": "2e003e65fa99a0f329478a2c1cdcf26bc481933a",
+      "license": "GNU AGPL-3.0 (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "BaseTool execution tier/idempotency/cache-key descriptors",
+        "Declarative pipeline/operation manifest driving CLI, MCP & skill discovery",
+        "Output-bound checkpoint validation & stage prerequisites",
+        "save_job / poll / download reconciliation via persistent requestId & needs_check_at without duplicate dispatch"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-contracts",
+          "commitSha": "e7925e74aca208bd6f434037d08e1fdea7be341f",
+          "files": [
+            "src/registry/namespaces.mjs",
+            "src/registry/model-registry.mjs"
+          ],
+          "symbols": [
+            "CONTRACT_DEFINITIONS",
+            "CONTRACT_BY_ID",
+            "ModelRegistry",
+            "validateModelSelection"
+          ]
+        },
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
+          "files": [
+            "src/hosts/catalog.mjs",
+            "src/application/runs/store.mjs",
+            "src/application/runs/runs.mjs"
+          ],
+          "symbols": [
+            "OPERATION_CATALOG",
+            "buildToolDescriptors",
+            "buildWorkflowDefinitions",
+            "startRun",
+            "completeStepAttempt"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/queue-runner.mjs",
+            "src/v2/higgsfield-port.mjs",
+            "src/v2/media-store.mjs"
+          ],
+          "symbols": [
+            "createQueueRunner",
+            "createHiggsfieldProviderPort",
+            "createMediaStore"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-core.test.mjs",
+          "result": "6 passed, 0 failed (reconciles accept-then-lost by requestId without duplicate dispatch, persists needs_check_at)"
+        },
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/wave5-chaos-e2e.test.mjs",
+          "result": "3 passed, 0 failed (uncertain provider attempt reconciled via needs_check_at with zero duplicate submit)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected importing OpenMontage's multi-provider matrix (pinned strictly to Higgsfield-only ModelRegistry: nano_banana_2_1, seedance_2_5, text2speech_v2)",
+        "Rejected silent clamping on invalid scene positions/camera/durations",
+        "Rejected silent fallback TTS model recasting",
+        "Rejected blocking poll loops in public CLI/MCP door"
+      ]
+    },
+    {
+      "index": 2,
+      "repoId": "estella",
+      "originUrl": "https://github.com/esengine/estella",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/estella.md",
+      "sourceRevision": "0b388e35dbd15ba2dfaba3cdd6faaa9683139d8d",
+      "license": "Apache-2.0 (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "AgentToolContribution.effect taxonomy enforced at dispatcher/gateway boundary",
+        "Shared authoritative write command door across HTTP, SDK, CLI, MCP, and Studio",
+        "Independent stored/graph/readback verification via mutation receipts & domain_command_receipts"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
+          "files": [
+            "src/hosts/dispatcher.mjs",
+            "src/hosts/catalog.mjs",
+            "src/hosts/http.mjs",
+            "src/hosts/mcp.mjs",
+            "src/hosts/cli.mjs",
+            "src/hosts/sdk.mjs"
+          ],
+          "symbols": [
+            "createRuntimeDispatcher",
+            "MORPHEUS_SURFACES",
+            "OPERATION_CATALOG",
+            "startHttpServer",
+            "createMcpHost",
+            "runCli",
+            "createRuntimeClient"
+          ]
+        },
+        {
+          "repo": "story-atom",
+          "commitSha": "b96ee7683e9f4d7b2a25f7c27c85c6b0e8a16b02",
+          "files": [
+            "src/v2-store/postgres-store.mjs"
+          ],
+          "symbols": [
+            "createStoryV2Store"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/runtime-door-and-hooks.test.mjs",
+          "result": "6 passed, 0 failed (T23/T24 16-surface parity across HTTP/SDK/CLI/MCP)"
+        },
+        {
+          "repo": "story-atom",
+          "command": "node --test tests/v2-store.test.mjs",
+          "result": "5 passed, 0 failed (atomic commit + JCS idempotency + stale revision rejection)"
+        }
+      ],
+      "explicitOmissions": [
+        "Private desktop submodule (esengine/estella-editor) was absent in source checkout and never relied upon",
+        "Did not replace SpatialLang with Estella ECS or import its 167-tool catalog"
+      ]
+    },
+    {
+      "index": 3,
+      "repoId": "hyperframes",
+      "originUrl": "https://github.com/heygen-com/hyperframes",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/hyperframes.md",
+      "sourceRevision": "8a13b2cafaea14b19ff3275cab6f156845e1537c",
+      "license": "Apache-2.0 (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Canonical half-open [start, end) interval timing without competing derived truth",
+        "Explicit unresolved-reference and timing conflict diagnostics",
+        "Common preview transport/readiness & mutable timing propagation across Story Atom, ShotPacket, Flipbook, and Studio"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-contracts",
+          "commitSha": "e7925e74aca208bd6f434037d08e1fdea7be341f",
+          "files": [
+            "src/validators/structural.mjs"
+          ],
+          "symbols": [
+            "validateContiguousHalfOpenIntervals",
+            "validateStructural"
+          ]
+        },
+        {
+          "repo": "story-atom",
+          "commitSha": "2f2010075d2b57f9aa375b4f741c24db0de8f890",
+          "files": [
+            "src/v2-comprehension/time-anchors.mjs"
+          ],
+          "symbols": [
+            "resolveTimeAnchors",
+            "patchTimePoint",
+            "applyWorkspaceTpOverrides",
+            "computeTimelineCoordinates"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/assembly/recipe-compiler.mjs",
+            "src/v2/assembly/comic-flipbook.mjs"
+          ],
+          "symbols": [
+            "compileShotPacket",
+            "compileAssemblyRecipe",
+            "buildComicFlipbookManifest"
+          ]
+        },
+        {
+          "repo": "cloud-studio",
+          "commitSha": "c9f808e7fb06ae338c34dc40b411fa0388d90962",
+          "files": [
+            "src/studio/v2/TimeAnchorControls.tsx",
+            "src/studio/v2/ComicFlipbookPlayer.tsx"
+          ],
+          "symbols": [
+            "TimeAnchorControls",
+            "ComicFlipbookPlayer"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-contracts",
+          "command": "npm test",
+          "result": "17 passed, 0 failed (contiguous half-open [start, end) intervals reject gaps/overlaps)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs",
+          "result": "18 passed, 0 failed (mutable tp.duration_seconds intervals + multi-medium recipes)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected HyperFrames hosted Pro features, telemetry beacons, asset-generation defaults, and embedding a second Studio shell"
+      ]
+    },
+    {
+      "index": 4,
+      "repoId": "openfilm",
+      "originUrl": "https://github.com/openfilm/openfilm.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/openfilm.md",
+      "sourceRevision": "b353d10e756b6d37eff27384175ba117e9921adf",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Pure frame/time sampling function sample(handle, at) decoupled from wall clock",
+        "Content-addressed SHA-256 asset identity & resumable chunk/receipt commits (zero 1 MiB mtime shortcut)",
+        "Ordered range selection projections (trailers/cuts) over accepted media without mutating story truth",
+        "Bounded redacted failure/problems reporting & progressive skill discovery"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "SpatialLang",
+          "commitSha": "472a96a353a963ab407eca626c9ce92a6ebdc43d",
+          "files": [
+            "src/engine/scene.ts",
+            "src/engine/index.ts"
+          ],
+          "symbols": [
+            "sampleScene",
+            "createSpatialEngine"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "2fe22d04c81e193ebde9d821f5e764e08074797d",
+          "files": [
+            "src/v2/asset-store.mjs",
+            "src/v2/assembly/recipe-compiler.mjs"
+          ],
+          "symbols": [
+            "createAssetStore",
+            "sha256Hex",
+            "compileAssemblyRecipe"
+          ]
+        },
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "e8e6336d6a1a4e5e6840c6f3e0c25c42e8a05a1b",
+          "files": [
+            "src/observability/trace-and-report.mjs"
+          ],
+          "symbols": [
+            "buildFailureReport",
+            "sanitizeTelemetryPayload"
+          ]
+        },
+        {
+          "repo": "morpheus-skills",
+          "commitSha": "2bf299084ae0bffaf1b3f9d2fb218dc2d5750c0a",
+          "files": [
+            "src/foundry/progressive-loader.mjs"
+          ],
+          "symbols": [
+            "createFoundryRegistry",
+            "PROGRESSIVE_LAYERS"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "SpatialLang",
+          "command": "node --test tests/v2-engine.test.mjs",
+          "result": "7 passed, 0 failed (sample(handle, at) sequential/reverse/shuffled parity)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-core.test.mjs tests/v2-comic-assembly.test.mjs",
+          "result": "11 passed, 0 failed (T15 SHA-256 content identity + trailer/film_cut/music_video recipes)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected OpenFilm's 1 MiB size/mtime/inode shortcut in favor of full SHA-256 content hashes",
+        "Rejected local PID lease files in favor of Postgres domain_write_fences & job_attempts lease tokens",
+        "Rejected browser HTML document rendering in favor of SpatialLang + Story Atom"
+      ]
+    },
+    {
+      "index": 5,
+      "repoId": "motionmaxxing",
+      "originUrl": "https://github.com/Tejashmakwana/motionmaxxing",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/motionmaxxing.md",
+      "sourceRevision": "8c8ec0f2a6f6c9a0da15cd24f7b1298ab298368c",
+      "license": "Apache-2.0 (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Random-seek equivalence property test (cold-forward vs reverse vs random-shuffle sample(handle, at))",
+        "Deterministic motion/dead-frame gating separated from subjective taste judgment",
+        "Bounded progressive skill retrieval with explicit provenance & contract metadata"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "SpatialLang",
+          "commitSha": "472a96a353a963ab407eca626c9ce92a6ebdc43d",
+          "files": [
+            "src/engine/scene.ts",
+            "src/engine/checks.ts",
+            "src/engine/index.ts"
+          ],
+          "symbols": [
+            "sampleScene",
+            "runSpatialCheck",
+            "auditZeroDeadFrames",
+            "getCheckReportDiagnostics"
+          ]
+        },
+        {
+          "repo": "morpheus-skills",
+          "commitSha": "2bf299084ae0bffaf1b3f9d2fb218dc2d5750c0a",
+          "files": [
+            "src/foundry/progressive-loader.mjs",
+            "catalog/playbooks.json"
+          ],
+          "symbols": [
+            "createFoundryRegistry",
+            "computeSkillReleaseDigest"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "SpatialLang",
+          "command": "node --test tests/v2-engine.test.mjs",
+          "result": "7 passed, 0 failed (Motionmaxxing invariant: sequential, reversed, shuffled seeks match identically)"
+        },
+        {
+          "repo": "morpheus-skills",
+          "command": "npm test",
+          "result": "13 passed, 0 failed (progressive playbook discovery & T25 qualification)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected Motionmaxxing's brand-film taste bans, end-card quotas, one-hero policy, and GSAP/Chrome/ElevenLabs runtime stack"
+      ]
+    },
+    {
+      "index": 6,
+      "repoId": "mesh-avatar-studio",
+      "originUrl": "https://github.com/shinshin86/mesh-avatar-studio",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/mesh-avatar-studio.md",
+      "sourceRevision": "406714b8dafc7cdd02d0924c16f7ffed881dbdbe",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Versioned WorldBundleV2 manifest validation rejecting path traversal, symlinks & undeclared files",
+        "Staged isolated bundle compilation with atomic pointer swap preserving prior good bundle on fault",
+        "Windows EBUSY resilient directory cleanup (cleanup_pending queue + retry)"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "SpatialLang",
+          "commitSha": "472a96a353a963ab407eca626c9ce92a6ebdc43d",
+          "files": [
+            "src/engine/bundle.ts",
+            "src/hosts/node/world-bundle-staging.ts",
+            "src/core/job_manager.ts"
+          ],
+          "symbols": [
+            "validateWorldBundle",
+            "isSafeBundleLogicalPath",
+            "stageAndCommitWorldBundle",
+            "readCurrentBundlePointer",
+            "JobManager"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "SpatialLang",
+          "command": "node --test tests/v2-engine.test.mjs",
+          "result": "7 passed, 0 failed (WorldBundleV2 traversal/symlink rejection, prior bundle preserved on fault, JobManager cleanup_pending)"
+        },
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/wave5-chaos-e2e.test.mjs",
+          "result": "3 passed, 0 failed (interrupted WorldBundleV2 swap preserves prior pointer)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected 2D mesh-avatar rigging/triangle-jitter subsystem and head-and-shoulders editorial assumptions"
+      ]
+    },
+    {
+      "index": 7,
+      "repoId": "openjutsu",
+      "originUrl": "https://github.com/D3voz/openjutsu",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/openjutsu.md",
+      "sourceRevision": "7fe118bb5a61fcfac0148e1bfea3dd29884dbf26",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Separation of identity/look preparation (CleanOriginal + DeliveryDerivative) from motion/blocking guidance",
+        "Explicit requested vs realized duration preservation before visual dispatch",
+        "Role-scoped reference slot binding & preflight pruning before provider submission"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-media",
+          "commitSha": "a58a162508c7cc2ad6b2a69f90cc69cf2d55d7b3",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/references/exif-and-stapling.mjs",
+            "src/v2/higgsfield-port.mjs"
+          ],
+          "symbols": [
+            "compileShotPacket",
+            "buildOrderedReferenceSlots",
+            "createDeliveryDerivative",
+            "createHiggsfieldProviderPort"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-shot-packet.test.mjs",
+          "result": "13 passed, 0 failed (EXIF-1 stapling, CleanOriginal immutability, 5-group slot order, role-scoped ShotPacket)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected ComfyUI custom-node packs, local GPU Comfy stack, and universal strict pose/expression transfer default"
+      ]
+    },
+    {
+      "index": 8,
+      "repoId": "comfy-openjutsu",
+      "originUrl": "https://github.com/Comfy-Org/comfy-openjutsu",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/comfy-openjutsu.md",
+      "sourceRevision": "70ec62df0eda7c58697ea3ac2050588513651583",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Pure deterministic ShotPacket request compilation inspectable prior to paid submission",
+        "Symbolic ordered reference slot compilation (Image1..ImageN, style_sheet last)",
+        "Strict separation of pure request compiler from MediaProviderPort submit execution"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-contracts",
+          "commitSha": "e7925e74aca208bd6f434037d08e1fdea7be341f",
+          "files": [
+            "src/validators/structural.mjs",
+            "src/registry/model-registry.mjs"
+          ],
+          "symbols": [
+            "validateFiveGroupSlotOrder",
+            "FIVE_GROUP_SLOT_ORDER",
+            "ModelRegistry"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "a58a162508c7cc2ad6b2a69f90cc69cf2d55d7b3",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/higgsfield-port.mjs"
+          ],
+          "symbols": [
+            "compileShotPacket",
+            "buildOrderedReferenceSlots",
+            "createHiggsfieldProviderPort"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-contracts",
+          "command": "npm test",
+          "result": "17 passed, 0 failed (5-group slot order & Higgsfield-only ModelRegistry)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-shot-packet.test.mjs",
+          "result": "13 passed, 0 failed (deterministic pure ShotPacket compilation decoupled from submit)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected numeric Comfy node IDs, strict performance-preservation prompt default, hosted-only Comfy deployment, and non-Nano-Banana image defaults"
+      ]
+    },
+    {
+      "index": 9,
+      "repoId": "take-one",
+      "originUrl": "https://github.com/talsiach/take-one.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/take-one.md",
+      "sourceRevision": "43fd27b8878241deb50a5884a154b173272b858f",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Pure frame-time sampling invariance & state-leak detection",
+        "Voice integrity & strict transcript/tail-gap checks (S-14 strict Whisper comparator)",
+        "Immutable artifact-bound 9-dimension ReviewReceipt pinning (input_fingerprint, output_sha256) & honest not_run reporting",
+        "Named role handoffs where room prose cannot self-approve or commit canonical state"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "SpatialLang",
+          "commitSha": "472a96a353a963ab407eca626c9ce92a6ebdc43d",
+          "files": [
+            "src/engine/scene.ts",
+            "src/engine/checks.ts"
+          ],
+          "symbols": [
+            "sampleScene",
+            "runSpatialCheck"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/validators/perceivable.mjs"
+          ],
+          "symbols": [
+            "compareDialogueStrict",
+            "evaluateDialogueAlignmentS14",
+            "buildNineDimReviewReceipt",
+            "mergeCorrectionCards"
+          ]
+        },
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "979761dcf8bc745666e1d364be85b5c08556e35e",
+          "files": [
+            "src/agent-host/port.mjs"
+          ],
+          "symbols": [
+            "buildRoomWorkPacket",
+            "evaluateRoomPostAuthority"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-comic-assembly.test.mjs",
+          "result": "5 passed, 0 failed (S-14 strict Whisper comparator + 9-dim ReviewReceipt hash pin)"
+        },
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/callmesh-port.test.mjs",
+          "result": "8 passed, 0 failed (room prose authority blocking)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected Take One's prose-driven runtime orchestration, dated model assertions, and mandatory still-before-video constraint (previs_video_guided remains first-class)"
+      ]
+    },
+    {
+      "index": 10,
+      "repoId": "cinematic-skill",
+      "originUrl": "https://github.com/Moh4696/cinematic-skill.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/cinematic-skill.md",
+      "sourceRevision": "bf435561c6203f90f971300efe952b68b5ec3417",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Audio-led cue references & explicit timing_source / duration_source provenance (model_estimate vs measured_audio)",
+        "Dependency-invalidating retiming when measured audio replaces estimated duration",
+        "Strict skill metadata & catalog packaging linter"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "story-atom",
+          "commitSha": "2f2010075d2b57f9aa375b4f741c24db0de8f890",
+          "files": [
+            "src/v2-comprehension/time-anchors.mjs"
+          ],
+          "symbols": [
+            "resolveTimeAnchors",
+            "DURATION_SOURCES",
+            "TIME_ANCHOR_MODES"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/validators/perceivable.mjs"
+          ],
+          "symbols": [
+            "resolveShotTimeAnchors",
+            "evaluateDialogueAlignmentS14"
+          ]
+        },
+        {
+          "repo": "morpheus-skills",
+          "commitSha": "2bf299084ae0bffaf1b3f9d2fb218dc2d5750c0a",
+          "files": [
+            "src/foundry/lexicon-linter.mjs"
+          ],
+          "symbols": [
+            "lintPlaybookCatalog",
+            "lintSkillMetadata"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "story-atom",
+          "command": "node --test tests/v2-comprehension.test.mjs",
+          "result": "5 passed, 0 failed (Dual Time-Anchor Resolver: opus_context | supplied_audio | audio_first_tts)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs",
+          "result": "18 passed, 0 failed (dependencyDigest invalidation on TP duration edit + S-14 alignment)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected Cinematic Skill's letter-fraction word-timing estimate in favor of measured audio & Whisper ASR alignment",
+        "Rejected 2D Skia/Python renderer and macOS/Linux RAM heuristic"
+      ]
+    },
+    {
+      "index": 11,
+      "repoId": "stickman-video-director",
+      "originUrl": "https://github.com/kaomei/stickman-video-director.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/stickman-video-director.md",
+      "sourceRevision": "8f6772aa859a8712e502f06954a6207b20e32f4e",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "5-block Prompt Economy separating ROLE/CONTRACT/BOUNDARY/INPUTS/OUTPUT & Image-Over-Text delineation",
+        "Explicit reference-role labeling without forced start-frame assumption",
+        "Canonical JCS input/output fingerprinting bound to immutable ReviewReceipt"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-skills",
+          "commitSha": "1baf79350bd3bd5376a89fb35dfb5a5918d55d09",
+          "files": [
+            "src/prompt-economy/compiler.mjs",
+            "src/prompt-economy/conflict-alerts.mjs"
+          ],
+          "symbols": [
+            "compilePromptEconomy",
+            "inspectImageOverTextProse",
+            "detectPromptAndWardrobeConflicts"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/validators/perceivable.mjs"
+          ],
+          "symbols": [
+            "compileShotPacket",
+            "buildNineDimReviewReceipt"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-skills",
+          "command": "npm test",
+          "result": "13 passed, 0 failed (5-block compiler, Image-Over-Text prose check, WHERE/HOW conflict alerts)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-shot-packet.test.mjs tests/v2-comic-assembly.test.mjs",
+          "result": "18 passed, 0 failed (Smart Baseline Reuse + ReviewReceipt fingerprint pinning)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected A/B stickman mode quotas, four-beat quotas, and prose-only style boundary checks"
+      ]
+    },
+    {
+      "index": 12,
+      "repoId": "claude-make-an-anime",
+      "originUrl": "https://github.com/makevoid/claude-make-an-anime.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/claude-make-an-anime.md",
+      "sourceRevision": "adc1a76eb4e77df47f42160c2c166350a76ad849",
+      "license": "MIT (pattern-only; zero code copied)",
+      "adaptedMechanisms": [
+        "Single execution dispatcher powering HTTP, SDK, CLI, and MCP",
+        "Pre-submission incompatible input capability checks & @Audio / audio_references binding",
+        "Request fingerprinting, durable receipt/resume without duplicate POST, and single-winner lease claims"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
+          "files": [
+            "src/hosts/dispatcher.mjs",
+            "src/application/runs/store.mjs",
+            "src/application/runs/runs.mjs"
+          ],
+          "symbols": [
+            "createRuntimeDispatcher",
+            "startRun",
+            "startStepAttempt",
+            "completeStepAttempt"
+          ]
+        },
+        {
+          "repo": "morpheus-media",
+          "commitSha": "216ec4962c21bd8de8d5c063d689c82304771bf7",
+          "files": [
+            "src/v2/shot-packet/compiler.mjs",
+            "src/v2/media-store.mjs",
+            "src/v2/queue-runner.mjs"
+          ],
+          "symbols": [
+            "compileShotPacket",
+            "createMediaStore",
+            "createQueueRunner"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/runtime-door-and-hooks.test.mjs",
+          "result": "6 passed, 0 failed (unified 16-surface dispatcher & crash-safe runs)"
+        },
+        {
+          "repo": "morpheus-media",
+          "command": "node --test tests/v2-core.test.mjs tests/v2-shot-packet.test.mjs",
+          "result": "19 passed, 0 failed (single-winner lease, requestId reconciliation, audio_references)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected Ruby/Rake runtime and non-Nano-Banana image defaults",
+        "Replaced simple pending/running/accepted states with explicit dispatch_uncertain, needs_check_at, and RetryEpisode caps"
+      ]
+    },
+    {
+      "index": 13,
+      "repoId": "awesome-claude-video-skills",
+      "originUrl": "https://github.com/zhuyansen/awesome-claude-video-skills.git",
+      "sourceEvidenceCard": "PLAN-022/research/repositories/evidence/awesome-claude-video-skills.md",
+      "sourceRevision": "6598a98dc8e808243f6e750f42e981d59ff599ab",
+      "license": "CC0-1.0 (pattern-only; zero third-party skills bulk-imported)",
+      "adaptedMechanisms": [
+        "Versioned, provenance-aware skill catalog (18 playbooks) with progressive discovery",
+        "Fresh-seat black-box T25 qualification harness comparing profile behavior cleanly without human handholding",
+        "Auditable research-to-implementation transfer ledger (this document)"
+      ],
+      "status": "implemented_and_verified",
+      "implementations": [
+        {
+          "repo": "morpheus-skills",
+          "commitSha": "2bf299084ae0bffaf1b3f9d2fb218dc2d5750c0a",
+          "files": [
+            "catalog/playbooks.json",
+            "src/foundry/progressive-loader.mjs",
+            "src/foundry/qualification-harness.mjs"
+          ],
+          "symbols": [
+            "createFoundryRegistry",
+            "runFreshSeatBlackBoxTrial",
+            "runT25QualificationSuite"
+          ]
+        },
+        {
+          "repo": "morpheus-runtime",
+          "commitSha": "e977b14fb0eb26191206929da5e590145aa4e524",
+          "files": [
+            "conformance/13-repo-transfer-ledger.json",
+            "tests/wave5-chaos-e2e.test.mjs"
+          ],
+          "symbols": [
+            "13-repo-transfer-ledger",
+            "wave5-chaos-e2e"
+          ]
+        }
+      ],
+      "testReceipts": [
+        {
+          "repo": "morpheus-skills",
+          "command": "npm test",
+          "result": "13 passed, 0 failed (18 versioned playbooks + T25 fresh-seat black-box qualification suite)"
+        },
+        {
+          "repo": "morpheus-runtime",
+          "command": "node --test tests/wave5-chaos-e2e.test.mjs",
+          "result": "3 passed, 0 failed (T34/T35/T41/T43 integrated closure)"
+        }
+      ],
+      "explicitOmissions": [
+        "Rejected GitHub stars, SAFE/CAUTION badges, or bulk catalog import as execution or quality authority"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_056",
+  "scene_id": "scene_03",
+  "sequence_index": 56,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: gray bedroom, blinds, posters. Camera: slow_push. Drew sits motionless on the bench, hands between knees — camera pushes in as his jaw works, then his head snaps up with a new fire in his eyes. Drew sits_motionless_hands_between_knees_jaw_works_head_snaps_up_with_idea, expression showing crushed_then_resolve (0.8), sitting, eyes downward_then_forward Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew sits motionless on the bench, hands between knees — camera pushes in as his jaw works, then his head snaps up with a new fire in his eyes",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

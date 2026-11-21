@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_057",
+  "scene_id": "scene_03",
+  "sequence_index": 57,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting birds_beginning_town_waking. dust_motes_in_golden_dawn drifting in the air Background: full shop interior — fabric bolts, arched windows, strengthening morning. Camera: very_slow_pull_back. The camera pulls back to reveal the full tableau — sleeping tailor at his table, crimson dress catching strengthening dawn, the shop breathing cedar and lavender around them both as morning comes. Petey sleeping_slumped_over_cutting_table, expression showing sleeping_devotion (0.3), hunched Resolution settling. AUDIO: birds_beginning_town_waking",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The camera pulls back to reveal the full tableau — sleeping tailor at his table, crimson dress catching strengthening dawn, the shop breathing cedar and lavender around them both as morning comes",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "very_slow_pull_back"
+}

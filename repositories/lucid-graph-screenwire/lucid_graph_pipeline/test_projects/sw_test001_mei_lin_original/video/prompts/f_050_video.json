@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_03",
+  "sequence_index": 50,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stool_scraping_stone_too_loud Background: door at far end of shop. Camera: static. Lin startles at knock, letter slips to table, stares at door, grips table, stands \u00e2\u20ac\u201d stool scraping, expression showing startled wonder, sitting Building tension. AUDIO: stool_scraping_stone_too_loud",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_050_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

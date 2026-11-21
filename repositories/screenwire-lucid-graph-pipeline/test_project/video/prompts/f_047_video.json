@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_03",
+  "sequence_index": 47,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, feet_slapping_dirt_percussive. dust_clouds_from_bare_feet_hanging_in_lantern_light drifting in the air. clear falling Background: dark street receding behind. Camera: tracking_alongside. Mei runs barefoot, dust kicking up, kimono flowing, hair streaming, face wild with hope and terror, sharp breaths visible in cool air, expression showing terror, joy, reckless hope \u00e2\u20ac\u201d everything at once, running Building tension. AUDIO: clear, feet_slapping_dirt_percussive",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_047_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_alongside"
+}

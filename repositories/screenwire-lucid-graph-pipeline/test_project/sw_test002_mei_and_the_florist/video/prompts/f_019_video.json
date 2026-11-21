@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_01",
+  "sequence_index": 19,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: subtle_drift. Mei turning_coin_pouch_thumb_on_stitching, expression showing weight_of_commitment Release, exhale.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

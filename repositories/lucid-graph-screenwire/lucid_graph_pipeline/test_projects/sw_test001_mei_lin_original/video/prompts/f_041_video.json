@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_03",
+  "sequence_index": 41,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, flame_steady. damp_earth_scent drifting in the air Background: shop, lantern glow. Camera: static. Lin reads on, hand drifts to table edge, fingers curl around wood, expression showing growing warmth, tremor of feeling, sitting Building tension. AUDIO: Speaking: \"I do not know what my future brings to me... or if you will ever meet me.\". AUDIO: flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_041_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

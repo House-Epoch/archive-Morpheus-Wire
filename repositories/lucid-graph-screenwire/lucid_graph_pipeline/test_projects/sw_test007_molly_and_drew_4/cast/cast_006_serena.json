@@ -1,0 +1,41 @@
+{
+  "castId": "cast_006_serena",
+  "name": "Serena",
+  "physicalDescription": "40s-50s female, average build, medium-long brown hair, tired expression, nurse scrubs",
+  "personality": "Exhausted, caring, conflicted",
+  "role": "supporting",
+  "arcSummary": "Background caretaker to the one who picks up the pieces",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "detail": "Mother"
+    },
+    {
+      "target": "cast_005_tyler",
+      "type": "kinship",
+      "detail": "Mother"
+    }
+  ],
+  "wardrobe": "Nurse scrubs wrinkled from long shift, hair wrapped in damp towel on first entrance. Towel removed for driving scene.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Strained, quiet intensity. Nurse fatigue in voice. The scoff-laugh that is not a laugh. Final line delivered flat and devastating.",
+  "stateVariants": {
+    "home_towel": {
+      "stateTag": "home_towel",
+      "description": "Nurse scrubs wrinkled from long shift, hair wrapped in damp towel, frazzled expression, nursing shoes",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_006_serena_home_towel_ref.png",
+      "triggerFrame": null
+    },
+    "driving": {
+      "stateTag": "driving",
+      "description": "Same nurse scrubs, towel removed, hair down and damp, tired strained expression",
+      "derivedFrom": "home_towel",
+      "imagePath": "cast/composites/cast_006_serena_driving_ref.png",
+      "triggerFrame": null
+    }
+  }
+}

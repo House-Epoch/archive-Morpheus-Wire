@@ -1,0 +1,42 @@
+requirement,owner,destination,status
+C01,lead,apps + platform packages,not_started
+C02,library + project-canon,RECORD_REGISTRY ownership levels,schema_started
+C03,contracts,ids.ts,schema_started
+C04,harness,packages/harness,not_started
+C05,knowledge,dialogue.publish + assertCanonicalDialogue,schema_started
+C06,knowledge,Entity descriptive_payload,schema_started
+C07,project-canon,ProjectSettings + MediaStyle,schema_started
+C08,media + spatial,AgePlateRequest + LocationRecipe,schema_started
+C09,contracts,time.ts,schema_started
+C10,spatial,packages/spatial,not_started
+C11,spatial,packages/spatial,not_started
+C12,operations,APPROVAL_GATES,schema_started
+C13,output,output.render_animatic,catalog_only
+C14,output,native video audio plus user-imported editable audio tracks; no Suno,user_scope_revision_contract_started
+C15,providers,REQUESTED_CAPABILITIES,gated
+C16,output,comic.plan_pages,catalog_only
+C17,output,Composition,catalog_only
+C18,operations,lifecycle + DependencyEdge,schema_started
+C19,ui,apps/web,not_started
+C20,ui,apps/web,not_started
+C21,ui + spatial,apps/web,not_started
+C22,production,moment.capture,catalog_only
+C23,production,Production record,schema_started
+C24,ui,packages/ui,not_started
+C25,ui,project.delete,catalog_only
+C26,platform,WP03/WP10,not_started
+C27,identity,permission resolver WP02,not_started
+C28,platform,mcp.grant,catalog_only
+C29,ledger,ledger.reserve/grant,catalog_only
+C30,business,gate X07,gated
+C31,business,gate X07,gated
+C32,business,COST-MODEL.md,not_started
+C33,worker,apps/worker,not_started
+C34,admin,apps/web admin,not_started
+C35,ledger,WP10,not_started
+C36,platform,WP10,not_started
+C37,consent,legal.accept,catalog_only
+C38,training,WP11,gated
+C39,retention,WP11/WP12,not_started
+X01,provider-owner,REQUESTED_CAPABILITIES,gated
+X11,lead,empty repo / no migration needed yet,open

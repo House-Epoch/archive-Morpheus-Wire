@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_061",
+  "scene_id": "scene_02",
+  "sequence_index": 61,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, crickets_night_stillness Camera: static. Molly leans on windowsill half-laughing, Drew grins helplessly from below — tender exchange about not sleeping. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas) positioned at frame top leans_on_sill_half_laughing_then_softens, expression showing amused_then_tender (0.8), leaning, looking at Drew. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame bottom looks_up_helpless_grin, expression showing helpless_adoration (0.9), looking at Molly Blocking: Molly start: frame top, facing downward, leaning, looking at Drew. Drew start: frame bottom, facing upward, standing, looking at Molly. Molly end: frame center, standing, looking into distance. Drew end: frame center, facing upward_then_spinning, standing, looking at Molly. Building tension. AUDIO: Speaking: \"Drew?! What are you doing? I couldn't sleep. I can't stop thinking about you, Molly. Me too, Drew.\". Voice delivery: leaning on sill, half-laughing, half-alarmed, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection, far distance. Ambient audio: crickets_night_stillness",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_061_gen.png",
+  "dialogue_line": "Drew?! What are you doing? I couldn't sleep. I can't stop thinking about you, Molly. Me too, Drew.",
+  "voice_delivery": "leaning on sill, half-laughing, half-alarmed, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection, far distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly leans on windowsill half-laughing, Drew grins helplessly from below — tender exchange about not sleeping",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

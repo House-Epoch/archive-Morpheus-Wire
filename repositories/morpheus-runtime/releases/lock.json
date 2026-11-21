@@ -1,0 +1,388 @@
+{
+  "lockVersion": "1.0.0",
+  "plan": "PLAN-022",
+  "goalVersion": 9,
+  "generatedAt": "2026-11-17T05:00:00-07:00",
+  "contracts": {
+    "packageName": "@morpheus/contracts",
+    "version": "1.0.0",
+    "goalVersion": 9,
+    "namespaceCount": 70,
+    "pinnedSha": "6a687eb042ae86aa010f5760c2834f4395fcc88c",
+    "modelRegistry": {
+      "provider": "higgsfield",
+      "retiredProviders": [
+        "replicate"
+      ],
+      "models": {
+        "image": "nano_banana_2_1",
+        "video": "seedance_2_5",
+        "tts": "text2speech_v2"
+      },
+      "jcsSha256": "f7d894dbd88fb0ad8de3c39604c4a9156a68f56e4c9e36e8fdc8145d94545227"
+    }
+  },
+  "dependencyDirection": {
+    "layers": [
+      [
+        "@morpheus/contracts"
+      ],
+      [
+        "@morpheus/runtime",
+        "@morpheus/skills",
+        "@storyatom/story-atom",
+        "@spatiallang/engine",
+        "@morpheus/media"
+      ],
+      [
+        "morpheus-homepage (Studio composition)"
+      ]
+    ],
+    "forbidSiblingRelativeImports": true,
+    "forbidCycles": true,
+    "forbidStage2SaRoot": true,
+    "forbidSyncSdkCore": true,
+    "scope": "Installed application package dependencies. API/SDK/CLI/MCP are Runtime exports. Domain ports are supplied by Studio at composition; CallMesh is a vendored Runtime engine. Repository target versions below remain the locked planning baseline."
+  },
+  "repositories": {
+    "morpheus-contracts": {
+      "repoId": "morpheus-contracts",
+      "packageName": "@morpheus/contracts",
+      "legacyPackageNames": [],
+      "targetVersion": "1.0.0",
+      "pinnedSha": "6a687eb042ae86aa010f5760c2834f4395fcc88c",
+      "shaPolicy": "exact",
+      "ownedSchema": null,
+      "allowedSchemas": [],
+      "forbiddenSchemas": [
+        "story_private",
+        "media_private",
+        "spatial_private",
+        "studio_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [],
+      "requiredExports": [
+        ".",
+        "./catalog",
+        "./types"
+      ],
+      "owns": [
+        "wire schemas",
+        "event/error catalog",
+        "Higgsfield ModelRegistry",
+        "BYO UserConnection DTO",
+        "RFC 8785 JCS digest",
+        "conformance fixtures"
+      ],
+      "mustNeverOwn": [
+        "runtime state",
+        "business SQL",
+        "plaintext secrets",
+        "UI"
+      ]
+    },
+    "morpheus-skills": {
+      "repoId": "morpheus-skills",
+      "packageName": "@morpheus/skills",
+      "legacyPackageNames": [],
+      "targetVersion": "1.0.0",
+      "pinnedSha": "1baf79350bd3bd5376a89fb35dfb5a5918d55d09",
+      "shaPolicy": "exact",
+      "ownedSchema": null,
+      "allowedSchemas": [],
+      "forbiddenSchemas": [
+        "story_private",
+        "media_private",
+        "spatial_private",
+        "studio_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts"
+      ],
+      "requiredExports": [
+        ".",
+        "./prompt-economy",
+        "./conflict-alerts"
+      ],
+      "owns": [
+        "prompt-economy compiler",
+        "5-block prompt templates",
+        "conflict-alert builder",
+        "skill playbooks"
+      ],
+      "mustNeverOwn": [
+        "runtime tool dispatch",
+        "schema authority",
+        "business SQL",
+        "plaintext secrets"
+      ]
+    },
+    "morpheus-runtime": {
+      "repoId": "morpheus-runtime",
+      "packageName": "@morpheus/runtime",
+      "legacyPackageNames": [],
+      "targetVersion": "1.0.0",
+      "baselineSha": "4135905fccde87f3cb3420ae79d0f69fcd7c181a",
+      "shaPolicy": "baseline_or_descendant",
+      "ownedSchema": "runtime_private",
+      "allowedSchemas": [
+        "runtime_private"
+      ],
+      "scopedAdapterSchemas": {
+        "src/security/byo-vault.mjs": [
+          "studio_private"
+        ],
+        "src/policy/": [
+          "runtime_private",
+          "media_private"
+        ]
+      },
+      "migrationOwnedSchemas": [
+        "story_private",
+        "spatial_private",
+        "media_private",
+        "runtime_private",
+        "studio_private"
+      ],
+      "forbiddenSchemas": [],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts",
+        "@morpheus/skills",
+        "@morpheus/story-atom",
+        "@morpheus/media",
+        "@spatiallang/engine"
+      ],
+      "requiredExports": [
+        ".",
+        "./policy",
+        "./observability",
+        "./security/byo-vault"
+      ],
+      "owns": [
+        "composition lock",
+        "byo-vault",
+        "8-flag policy engine",
+        "domain_effect_permits",
+        "OTel trace/report",
+        "durable runs/steps/attempts"
+      ],
+      "mustNeverOwn": [
+        "competing story graph",
+        "user credit-budget ledger",
+        "forged receipts"
+      ],
+      "scopedTestSchemas": {
+        "tests/project-access-and-storage.sql": [
+          "story_private"
+        ]
+      },
+      "scopedTestSchemaReasons": {
+        "tests/project-access-and-storage.sql": "Disposable-database RLS integration fixture only; no application, sibling fixture, or prefix-match exemption."
+      }
+    },
+    "story-atom": {
+      "repoId": "story-atom",
+      "packageName": "@morpheus/story-atom",
+      "legacyPackageNames": [
+        "@storyatom/story-atom"
+      ],
+      "targetVersion": "2.0.0",
+      "baseSha": "4faded6d35813a2cccb5332de633b01ee7ebca6f",
+      "shaPolicy": "base_or_descendant",
+      "ownedSchema": "story_private",
+      "allowedSchemas": [
+        "story_private"
+      ],
+      "forbiddenSchemas": [
+        "media_private",
+        "spatial_private",
+        "studio_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts",
+        "@morpheus/skills"
+      ],
+      "requiredExports": [
+        "."
+      ],
+      "owns": [
+        "story_private",
+        "class_lexicon",
+        "dual_link_index",
+        "time_points",
+        "presentation_plan",
+        "two_step_comprehension"
+      ],
+      "mustNeverOwn": [
+        "provider jobs",
+        "AssetStore SQL",
+        "global run scheduler",
+        "Studio chats"
+      ]
+    },
+    "morpheus-media": {
+      "repoId": "morpheus-media",
+      "packageName": "@morpheus/media",
+      "legacyPackageNames": [
+        "morpheus-cloud-mcp"
+      ],
+      "targetVersion": "2.0.0",
+      "baseSha": "4f8525336b5822bb4805c8b7e7effd00b351483a",
+      "shaPolicy": "base_or_descendant",
+      "ownedSchema": "media_private",
+      "allowedSchemas": [
+        "media_private"
+      ],
+      "forbiddenSchemas": [
+        "story_private",
+        "spatial_private",
+        "studio_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts",
+        "@morpheus/skills",
+        "@morpheus/runtime"
+      ],
+      "requiredExports": [
+        "."
+      ],
+      "owns": [
+        "media_private",
+        "private Storage buckets",
+        "Higgsfield MediaProviderPort",
+        "ShotPacket",
+        "comic correction layer",
+        "animated flipbook",
+        "assembly_recipe"
+      ],
+      "mustNeverOwn": [
+        "canonical story facts",
+        "user prefs/keys SQL",
+        "global scheduler"
+      ]
+    },
+    "SpatialLang": {
+      "repoId": "SpatialLang",
+      "packageName": "@spatiallang/engine",
+      "legacyPackageNames": [
+        "spatiallang"
+      ],
+      "targetVersion": "2.0.0",
+      "baseSha": "99ed93170f36346368c84e607bd16a20bfd860f3",
+      "shaPolicy": "base_or_descendant",
+      "ownedSchema": "spatial_private",
+      "allowedSchemas": [
+        "spatial_private"
+      ],
+      "forbiddenSchemas": [
+        "story_private",
+        "media_private",
+        "studio_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts"
+      ],
+      "requiredExports": [
+        "."
+      ],
+      "owns": [
+        "spatial_private",
+        "@spatiallang/engine",
+        "WorldBundleV2",
+        "sample()",
+        "CheckReport",
+        "Zero Dead Frames"
+      ],
+      "mustNeverOwn": [
+        "story DB",
+        "provider keys",
+        "media catalog",
+        "cross-product scheduler"
+      ]
+    },
+    "cloud-studio": {
+      "repoId": "cloud-studio",
+      "packageName": "@morpheus/studio",
+      "legacyPackageNames": [
+        "morpheus-homepage"
+      ],
+      "targetVersion": "2.0.0",
+      "baseSha": "72e1e955df08a6aa7d163a755133b05b441d59e0",
+      "shaPolicy": "base_or_descendant",
+      "ownedSchema": "studio_private",
+      "allowedSchemas": [
+        "studio_private"
+      ],
+      "forbiddenSchemas": [
+        "story_private",
+        "media_private",
+        "spatial_private",
+        "runtime_private"
+      ],
+      "allowPublicBusinessDdl": false,
+      "allowedWorkspaceDependencies": [
+        "@morpheus/contracts",
+        "@morpheus/runtime"
+      ],
+      "requiredExports": [
+        "."
+      ],
+      "owns": [
+        "studio_private",
+        "conversations",
+        "user_connections UI",
+        "user_preferences",
+        "5-layer design system",
+        "comic overlay UI",
+        "flipbook player"
+      ],
+      "mustNeverOwn": [
+        "direct story/media SQL",
+        "credit-budget/billing UI",
+        "hidden tools",
+        "authored timeline truth"
+      ]
+    }
+  },
+  "engines": {
+    "callmesh": {
+      "repoId": "callmesh",
+      "pinnedSha": "d4c0027a09a5d41623d7646aa6160fb560089f16",
+      "portInterface": "AgentSessionPort",
+      "owns": [
+        "model-seat sessions",
+        "room transport",
+        "OS process lifecycle"
+      ],
+      "mustNeverOwn": [
+        "DB credentials",
+        "BYO provider keys",
+        "story commits"
+      ]
+    }
+  },
+  "v2PrivateSchemas": [
+    "story_private",
+    "spatial_private",
+    "media_private",
+    "runtime_private",
+    "studio_private"
+  ],
+  "v2PrivateBuckets": [
+    "morpheus-sources",
+    "morpheus-assets",
+    "morpheus-deliveries",
+    "morpheus-shadow"
+  ]
+}

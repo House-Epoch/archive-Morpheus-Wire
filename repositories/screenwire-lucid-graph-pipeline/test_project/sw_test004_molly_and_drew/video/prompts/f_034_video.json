@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_034",
+  "scene_id": "scene_02",
+  "sequence_index": 34,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: living room soft focus. Camera: slow_drift_over_shoulder. Serena questions if Molly's parents know — Drew steamrolls into a group hug, camera drifts to find Serena's conflicted face over his shoulder, eyes open and jaw tight. Drew steamrolls_past_question_grabs_everyone_for_group_hug, expression showing oblivious_joy (1.0). Tyler squeezes_in_group_hug, expression showing enthusiastic_squeeze (0.85). Serena asks_about_mollys_parents_pulled_into_group_hug_face_conflicted_over_shoulder, expression showing deep_conflict_masked (0.8), eyes distant_conflicted. Katie laughs_in_group_hug, expression showing laughing_warmth (0.7) Speaking: \"Do Molly's parents know about this?!\" (trying to compose herself, alarm breaking through) Release, exhale. AUDIO: Speaking: \"Do Molly's parents know about this?!\" (trying to compose herself, alarm breaking through)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Do Molly's parents know about this?!",
+  "action_summary": "Serena questions if Molly's parents know — Drew steamrolls into a group hug, camera drifts to find Serena's conflicted face over his shoulder, eyes open and jaw tight",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_drift_over_shoulder"
+}

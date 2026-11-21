@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_054",
+  "scene_id": "scene_03",
+  "sequence_index": 54,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_streaking_servant_dodging Background: long corridor diminishing, amber and rose lights. Camera: tracking_follow_speed. Mei running_bare_feet_on_floorboards, expression showing wild_freedom, running Building tension. AUDIO: lanterns_streaking_servant_dodging",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_follow_speed"
+}

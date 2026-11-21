@@ -1,0 +1,34 @@
+{
+  "assignment_id": "wave_3_enrichment__chunk_scene_001",
+  "wave": "wave_3_enrichment",
+  "role": "enricher",
+  "chunk": {
+    "chunk_id": "chunk_scene_001",
+    "label": "scene_01_draft",
+    "source_path": "creative_output\\scenes\\scene_01_draft.md",
+    "source_kind": "scene_draft",
+    "scene_id": null,
+    "scene_number": 1,
+    "location_id": null,
+    "cast_ids": [],
+    "prop_ids": [],
+    "frame_ids": [],
+    "dialogue_ids": [],
+    "excerpt": "SCENE 1 — THE RING AND THE YES INT. SNOW WHITE DRIVE-IN — ARCADE — NIGHT The arcade hums in two colors: magenta and cyan. Pinball bumpers chirp somewhere off-frame. A floor fan stirs the smell of fryer grease and stale popcorn under the hush of a place that has just emptied out. The camera glides low across the carpet, past a row of dim cabinets, and finds DREW. Sweatband still hugging his forehead, vest off and slung over a stool, work shirt clinging in damp half-moons under"
+  },
+  "prompt_template": "agent_prompts/swarm/wave_3_enricher.md",
+  "graph_slice_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live\\graph\\swarm\\graph_slices\\chunk_scene_001.json",
+  "expected_output_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live\\graph\\swarm\\waves\\wave_3_enrichment\\candidate_ops\\chunk_scene_001.jsonl",
+  "compatibility_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live\\graph\\swarm\\compatibility\\baseline_contract.json",
+  "notes": [
+    "Enrich only after structure is stable.",
+    "Use the canonical graph slice as the source of truth.",
+    "Emit additive candidate operations only."
+  ],
+  "payload": {
+    "project_dir": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live",
+    "graph_workspace": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live\\graph\\swarm",
+    "preserve_contracts": true,
+    "write_mode": "sidecar_only"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_059",
+  "scene_id": "scene_03",
+  "sequence_index": 59,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei raising_fist_toward_door_trembling, expression showing terrified_hope The moment everything changes.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

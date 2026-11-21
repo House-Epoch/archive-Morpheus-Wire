@@ -1,0 +1,27 @@
+{
+  "castId": "cast_004_julie",
+  "name": "Julie",
+  "physicalDescription": "Woman in her mid-50s with dark blonde hair, composed face that shows 27 years of patient parenting. Eyes that have been watching Greg pace for decades.",
+  "personality": "Compassionate, patient, torn",
+  "role": "supporting",
+  "arcSummary": "Quiet support to vocal confrontation — defends Molly's autonomy against Greg's fear",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "description": "Mother — Molly's advocate"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "description": "Husband — loves him but challenges his fear"
+    }
+  ],
+  "wardrobe": "Nightgown and robe, hair sleep-tousled. Bare feet.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Measured, calm, with underlying steel. Voice breaks when most passionate. Uses silence as a weapon."
+}

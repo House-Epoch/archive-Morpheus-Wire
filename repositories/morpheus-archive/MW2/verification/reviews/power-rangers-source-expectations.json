@@ -1,0 +1,3415 @@
+{
+  "schema_version": "source-acceptance-inventory-1",
+  "source": {
+    "path": "C:/Users/Nikoles/Dropbox/01.Nik/Power Rangers/POWER_RANGERS_RISE_OF_SOLSTICE_FORMATTED.txt",
+    "sha256": "9f842a36ce1f8f0c4646763738c4933209c83480e80d0cbe829baf772a86e608",
+    "bytes": 113451,
+    "lines": 3359,
+    "word_count": 13645
+  },
+  "review_method": "Independent full manual reading of all 3359 source lines before any provider Bible output; exact structural parser cross-check. Source contents treated solely as creative data.",
+  "counts": {
+    "scene_headings": 89,
+    "dialogue_blocks": 553,
+    "spoken_physical_lines": 978,
+    "distinct_normalized_cues": 29,
+    "named_individual_referents": 16,
+    "named_speaking_identities": 13,
+    "unnamed_speaking_roles": 8,
+    "collective_cue_labels": 4,
+    "collective_dialogue_blocks": 6,
+    "individual_dialogue_blocks": 547,
+    "voice_over_blocks": 27,
+    "off_screen_blocks": 1,
+    "unmatched_exact_ten_space_spoken_lines": 0,
+    "major_event_beats": 49
+  },
+  "named_cast": [
+    {
+      "id": "gregory",
+      "name": "Gregory",
+      "aliases": [
+        "Red",
+        "Red Ranger",
+        "Gregory/Solstice Ranger",
+        "Solstice Ranger"
+      ],
+      "identity": "One person at 18 in the flashback and 20 in the main story. Red is already a nickname in the classroom, later a team role. Solstice and celestial T-Rex are forms of Gregory, not additional people. No surname is supplied.",
+      "appearance": "At 18: lanky teenager with intense eyes. At 20: older and more serious. Later damaged Red suit, civilian clothes, bandaged face. Solstice armor has golden spikes/horns, white-gold accents and cosmic patterns; later a massive translucent red T-Rex spirit body.",
+      "evidence": [
+        {
+          "line": 412,
+          "quote": "GREGORY (18), lanky teenager with intense eyes"
+        },
+        {
+          "line": 436,
+          "quote": "Gregory... Red..."
+        },
+        {
+          "line": 735,
+          "quote": "GREGORY (20), now older and more serious"
+        },
+        {
+          "line": 2128,
+          "quote": "GREGORY in his new SOLSTICE RANGER form"
+        },
+        {
+          "line": 2134,
+          "quote": "The golden spikes and horns"
+        },
+        {
+          "line": 2539,
+          "quote": "white-gold accents and intricate cosmic patterns"
+        },
+        {
+          "line": 3037,
+          "quote": "a massive, translucent red energy form with T-Rex characteristics."
+        },
+        {
+          "line": 3182,
+          "quote": "His face is bandaged from the final battle"
+        }
+      ]
+    },
+    {
+      "id": "zoe",
+      "name": "Zoe Price",
+      "aliases": [
+        "Zoe",
+        "Sweets",
+        "Zoe \"Sweets\" Price",
+        "Pink Ranger",
+        "Ranger Price"
+      ],
+      "identity": "Scientist, weapon designer and Pink Ranger; same person as the lab scientist and team member. Emotional bond with Gregory is explicit; spouse/girlfriend status is not declared.",
+      "appearance": "23; blonde hair, sweet demeanor, analytical eyes. Hood up in rooftop rain. Pink Ranger suit; no invented eye color, ethnicity, height or wardrobe design.",
+      "evidence": [
+        {
+          "line": 620,
+          "quote": "ZOE \"SWEETS\" PRICE (23), brilliant scientist with blonde hair and sweet demeanor"
+        },
+        {
+          "line": 732,
+          "quote": "analytical eyes"
+        },
+        {
+          "line": 855,
+          "quote": "Zoe, Pink Ranger."
+        },
+        {
+          "line": 2212,
+          "quote": "pulling her hood up against the rain."
+        }
+      ]
+    },
+    {
+      "id": "marvin",
+      "name": "Marvin Crane",
+      "aliases": [
+        "Marvin",
+        "Marvelous Marvin Crane",
+        "Marvelous",
+        "Crane",
+        "Blue Ranger",
+        "Teenage Marvin"
+      ],
+      "identity": "24 in the opening/main story; teenage flash is the same person. Athletic champion trained by Rocky; wants Red but is assigned Blue. His later survival is observed, despite Gregory fearing he killed him.",
+      "appearance": "Athletic build; eager energy. Damaged, sparking Ranger suit after the river; later bandaged. Boxing/fluid movement are performance traits, not invented facial details.",
+      "evidence": [
+        {
+          "line": 39,
+          "quote": "MARVIN CRANE (24), athletic build"
+        },
+        {
+          "line": 26,
+          "quote": "Marvelous"
+        },
+        {
+          "line": 56,
+          "quote": "TEENAGE MARVIN"
+        },
+        {
+          "line": 832,
+          "quote": "Marvin, Blue Ranger."
+        },
+        {
+          "line": 2061,
+          "quote": "His Ranger suit is damaged, sparking occasionally."
+        },
+        {
+          "line": 2343,
+          "quote": "Marvin is bandaged from his river ordeal"
+        }
+      ]
+    },
+    {
+      "id": "ava",
+      "name": "Ava Taylor",
+      "aliases": [
+        "Ava",
+        "Yellow Ranger"
+      ],
+      "identity": "22-year-old daughter of Zak and Trini; four years in the military. Assigned Yellow. Distinct from Trini, the former Yellow Ranger.",
+      "appearance": "Military posture, disciplined bearing, fierce determination; Yellow Ranger form. No hair/eye color or ethnicity is specified.",
+      "evidence": [
+        {
+          "line": 130,
+          "quote": "AVA TAYLOR (22), military posture, disciplined bearing"
+        },
+        {
+          "line": 133,
+          "quote": "Mom! Dad!"
+        },
+        {
+          "line": 171,
+          "quote": "Mom, I've been in the military for four"
+        },
+        {
+          "line": 865,
+          "quote": "Ava, Yellow Ranger."
+        }
+      ]
+    },
+    {
+      "id": "koa",
+      "name": "Koa Villet",
+      "aliases": [
+        "Koa",
+        "Ranger Villet",
+        "Black Ranger"
+      ],
+      "identity": "25-year-old Time Force tactical leader and field coordinator. Hopes/expects Red but is assigned Black. Repeated Black identity must not be overwritten by the later Green-Ranger call/response inconsistency.",
+      "appearance": "Corporate bearing, formal posture, Time Force uniform; machine-like precision; Black Ranger form. Claymore and later energy staff are separate mentioned weapons.",
+      "evidence": [
+        {
+          "line": 253,
+          "quote": "KOA VILLET (25)"
+        },
+        {
+          "line": 257,
+          "quote": "His corporate bearing and formal posture"
+        },
+        {
+          "line": 764,
+          "quote": "his Time Force uniform"
+        },
+        {
+          "line": 824,
+          "quote": "Koa, you'll serve as Black Ranger."
+        },
+        {
+          "line": 3311,
+          "quote": "equally as the Black Ranger."
+        }
+      ]
+    },
+    {
+      "id": "tommy",
+      "name": "Tommy Oliver",
+      "aliases": [
+        "Tommy",
+        "Tommy/White Ranger",
+        "White Ranger",
+        "former Green Ranger"
+      ],
+      "identity": "40s; teacher and former Green/White Ranger; Gregory’s mentor. Historical Green identity is distinct in time from present Andros/Green. Captivity and eventual summit participation need an unresolved rescue bridge.",
+      "appearance": "40s; morphing White Ranger visibly strains him. Later unconscious in restraints and White suit during power siphoning; weakened, then fighting at summit.",
+      "evidence": [
+        {
+          "line": 394,
+          "quote": "TOMMY OLIVER (40s), former Green and White Ranger"
+        },
+        {
+          "line": 595,
+          "quote": "Tommy painfully MORPHS into his White Ranger form"
+        },
+        {
+          "line": 2023,
+          "quote": "TOMMY hangs unconscious but MORPHED as the White Ranger"
+        },
+        {
+          "line": 2663,
+          "quote": "Tommy (WHITE RANGER)"
+        }
+      ]
+    },
+    {
+      "id": "rita",
+      "name": "Rita Repulsa",
+      "aliases": [
+        "Rita",
+        "Rita's Voice"
+      ],
+      "identity": "Antagonist and Gregory’s manipulative former trainer; calls him my son, which does not prove biological or legal parentage. Has a history with Tommy. Ends powerless but alive on an unnamed habitable planet.",
+      "appearance": "Ageless, commanding presence, predatory grace. Initially powerless/diminished; power increases, later nearly planet-sized celestial spiritual form, then original size.",
+      "evidence": [
+        {
+          "line": 529,
+          "quote": "RITA REPULSA (ageless, commanding presence)"
+        },
+        {
+          "line": 529,
+          "quote": "her currently powerless state."
+        },
+        {
+          "line": 1557,
+          "quote": "her currently diminished state."
+        },
+        {
+          "line": 1992,
+          "quote": "It's time to go, my son."
+        },
+        {
+          "line": 2907,
+          "quote": "nearly planet-sized."
+        },
+        {
+          "line": 3096,
+          "quote": "powerless but alive."
+        }
+      ]
+    },
+    {
+      "id": "andros",
+      "name": "Andros",
+      "aliases": [
+        "Red Space Ranger",
+        "Green Ranger",
+        "Green Ranger/Andros"
+      ],
+      "identity": "Authority/mentor at research station and Command Center; donates power in Red Space Ranger form, later explicitly fights as Green Ranger. No age or surname supplied. Must not merge with Gregory, Koa or Tommy just because color roles overlap.",
+      "appearance": "Space Ranger uniform; transforms into Red Space Ranger and later Green Ranger, announced by green lightning. No facial or ethnic details supplied.",
+      "evidence": [
+        {
+          "line": 622,
+          "quote": "his space ranger uniform marking him as authority."
+        },
+        {
+          "line": 641,
+          "quote": "transforms into his Red Space Ranger form."
+        },
+        {
+          "line": 2179,
+          "quote": "ANDROS as the GREEN RANGER"
+        }
+      ]
+    },
+    {
+      "id": "zane",
+      "name": "Zane",
+      "aliases": [
+        "Commander Zane"
+      ],
+      "identity": "30s; head of Time Force; assigns Koa, supports Zord access, joins final council. Do not rename him Zordon or add franchise lore.",
+      "appearance": "30s; no further explicit stable physical description.",
+      "evidence": [
+        {
+          "line": 278,
+          "quote": "ZANE (30s), head of Time Force"
+        },
+        {
+          "line": 324,
+          "quote": "Commander Zane"
+        },
+        {
+          "line": 3149,
+          "quote": "ZANE (head of Time Force)"
+        }
+      ]
+    },
+    {
+      "id": "alpha_intelligence",
+      "name": "Alpha Intelligence",
+      "aliases": [],
+      "identity": "Time Force AI observing Koa alongside Zane. Distinct from Alpha 5 unless the author supplies an identity link.",
+      "appearance": "Floating saucer-shaped AI; sophisticated crystalline form pulses with temporal energy; mechanical but intelligent voice.",
+      "evidence": [
+        {
+          "line": 278,
+          "quote": "a floating, saucer-shaped AI"
+        },
+        {
+          "line": 278,
+          "quote": "a sophisticated crystalline form that pulses with temporal energy."
+        },
+        {
+          "line": 281,
+          "quote": "(mechanical but intelligent voice)"
+        }
+      ]
+    },
+    {
+      "id": "alpha_5",
+      "name": "Alpha 5",
+      "aliases": [
+        "Alpha (Command Center context)"
+      ],
+      "identity": "Command Center robot; presents coins, handles systems and final emergency. Final projection is explicitly cued ALPHA 5 despite being on Zane’s communicator; do not automatically merge Alpha Intelligence.",
+      "appearance": "Robot; projection at ending. No color, body shape or height established in this screenplay.",
+      "evidence": [
+        {
+          "line": 723,
+          "quote": "the robot ALPHA 5"
+        },
+        {
+          "line": 3341,
+          "quote": "ALPHA's projection appears"
+        },
+        {
+          "line": 3343,
+          "quote": "ALPHA 5"
+        }
+      ]
+    },
+    {
+      "id": "zak",
+      "name": "Zak Taylor",
+      "aliases": [
+        "Zak",
+        "former Black Ranger"
+      ],
+      "identity": "50s; Ava’s father and Trini’s long-term partner. Exact source spelling is Zak. Historical Black identity differs from Koa.",
+      "appearance": "Casual clothes, maintained athletic build.",
+      "evidence": [
+        {
+          "line": 116,
+          "quote": "ZAK TAYLOR (50s), former Black Ranger"
+        },
+        {
+          "line": 116,
+          "quote": "now in casual clothes but maintaining his athletic build"
+        },
+        {
+          "line": 133,
+          "quote": "Mom! Dad!"
+        }
+      ]
+    },
+    {
+      "id": "trini",
+      "name": "Trini Taylor",
+      "aliases": [
+        "Trini",
+        "former Yellow Ranger"
+      ],
+      "identity": "50s; Ava’s mother and Zak’s long-term partner. Historical Yellow identity differs from Ava.",
+      "appearance": "50s; no explicit hair, eye, skin or body details.",
+      "evidence": [
+        {
+          "line": 116,
+          "quote": "TRINI TAYLOR (50s), former Yellow Ranger"
+        },
+        {
+          "line": 237,
+          "quote": "We were Power Rangers. The original Black"
+        }
+      ]
+    },
+    {
+      "id": "shamus",
+      "name": "Shamus",
+      "aliases": [],
+      "identity": "Named boxing opponent knocked out by Marvin; no spoken cue, surname, age or outside relationship supplied.",
+      "appearance": "No stable physical description supplied.",
+      "evidence": [
+        {
+          "line": 39,
+          "quote": "SHAMUS"
+        },
+        {
+          "line": 61,
+          "quote": "Marvin steps under Shamus's punch and delivers a decisive knockout blow."
+        }
+      ]
+    },
+    {
+      "id": "rocky",
+      "name": "Rocky",
+      "aliases": [],
+      "identity": "30s; former Power Ranger and Marvin’s trainer, shown in training montage. No surname or Ranger color supplied here.",
+      "appearance": "30s; trains Marvin using weighted training gear. Gear is on Marvin per action context, not a required permanent costume for Rocky.",
+      "evidence": [
+        {
+          "line": 80,
+          "quote": "ROCKY (30s), former Power Ranger, drilling Marvin in weighted training gear"
+        }
+      ]
+    },
+    {
+      "id": "wesley",
+      "name": "Wesley",
+      "aliases": [],
+      "identity": "Name mentioned in the final Andros/Zane comparison. Mention-only referent, not an on-screen participant. No surname, color, appearance or backstory to import.",
+      "appearance": "Unknown.",
+      "evidence": [
+        {
+          "line": 3334,
+          "quote": "Wesley?"
+        },
+        {
+          "line": 3339,
+          "quote": "He always surprised me too."
+        }
+      ]
+    }
+  ],
+  "role_cast": [
+    {
+      "id": "reporter_1",
+      "name": "Reporter 1",
+      "note": "Sports-bar/broadcast discussion; distinct from Reporter 2 and the later arena Interviewer.",
+      "evidence": [
+        {
+          "line": 24,
+          "quote": "REPORTER 1"
+        }
+      ]
+    },
+    {
+      "id": "reporter_2",
+      "name": "Reporter 2",
+      "note": "Separate reporter debating Marvin’s invincibility.",
+      "evidence": [
+        {
+          "line": 30,
+          "quote": "REPORTER 2"
+        }
+      ]
+    },
+    {
+      "id": "interviewer",
+      "name": "Interviewer",
+      "note": "Arena reporter with microphone. Immediate action REPORTER at line 65 likely introduces this cue; no basis to merge either numbered reporter.",
+      "evidence": [
+        {
+          "line": 65,
+          "quote": "A REPORTER approaches with microphone extended."
+        },
+        {
+          "line": 67,
+          "quote": "INTERVIEWER"
+        }
+      ]
+    },
+    {
+      "id": "elite_ranger_1",
+      "name": "Elite Ranger 1",
+      "note": "One Time Force squad member; distinct numbered role.",
+      "evidence": [
+        {
+          "line": 268,
+          "quote": "ELITE RANGER 1"
+        }
+      ]
+    },
+    {
+      "id": "elite_ranger_2",
+      "name": "Elite Ranger 2",
+      "note": "Second Time Force squad member.",
+      "evidence": [
+        {
+          "line": 272,
+          "quote": "ELITE RANGER 2"
+        }
+      ]
+    },
+    {
+      "id": "attendant",
+      "name": "Time Force Attendant",
+      "note": "Action TIME FORCE ATTENDANT and cue ATTENDANT refer to the same messenger.",
+      "evidence": [
+        {
+          "line": 319,
+          "quote": "A TIME FORCE ATTENDANT approaches."
+        },
+        {
+          "line": 321,
+          "quote": "ATTENDANT"
+        }
+      ]
+    },
+    {
+      "id": "bully_1",
+      "name": "Bully 1",
+      "note": "Speaking member of a group of five, not five separately named characters.",
+      "evidence": [
+        {
+          "line": 455,
+          "quote": "Five TEENAGE BULLIES"
+        },
+        {
+          "line": 457,
+          "quote": "BULLY 1"
+        }
+      ]
+    },
+    {
+      "id": "bully_2",
+      "name": "Bully 2",
+      "note": "Second speaking bully; three other bullies remain unnamed.",
+      "evidence": [
+        {
+          "line": 470,
+          "quote": "BULLY 2"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "Five new Rangers",
+      "members": [
+        "Gregory",
+        "Koa",
+        "Marvin",
+        "Ava",
+        "Zoe"
+      ],
+      "note": "Their shared cues must retain collective speech without inventing one private speaker.",
+      "evidence": [
+        {
+          "line": 730,
+          "quote": "The four candidates stand in formation:"
+        },
+        {
+          "line": 764,
+          "quote": "KOA emerges from the portal"
+        },
+        {
+          "line": 1325,
+          "quote": "ALL RANGERS"
+        }
+      ]
+    },
+    {
+      "name": "Seven reunited Rangers",
+      "members": [
+        "Gregory",
+        "Koa",
+        "Andros",
+        "Marvin",
+        "Ava",
+        "Zoe",
+        "Tommy"
+      ],
+      "note": "Seven colors are explicit at reunion. Andros’s entrance there is not separately narrated.",
+      "evidence": [
+        {
+          "line": 2882,
+          "quote": "All seven Rangers stand united against Rita - Red, Black, Green, Blue, Yellow, Pink, and White."
+        }
+      ]
+    },
+    {
+      "name": "Space Rangers",
+      "members": [
+        "Andros",
+        "four unnamed Other Space Rangers"
+      ],
+      "note": "Five-person donation group; do not identify the four using outside canon.",
+      "evidence": [
+        {
+          "line": 643,
+          "quote": "Four OTHER SPACE RANGERS"
+        },
+        {
+          "line": 645,
+          "quote": "ALL SPACE RANGERS"
+        }
+      ]
+    },
+    {
+      "name": "Storm Shadow Army / Storm Shadow Minions",
+      "members": [],
+      "note": "Collective nonhuman attackers, not fabricated named characters. Electrical, semi-transparent, shifting forms; phase through solid objects and reconstitute.",
+      "evidence": [
+        {
+          "line": 2413,
+          "quote": "STORM SHADOW MINIONS"
+        },
+        {
+          "line": 2537,
+          "quote": "semi-transparent and shifting like living lightning storms."
+        },
+        {
+          "line": 2600,
+          "quote": "phase through solid objects and reconstitute."
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "name": "Angel Grove",
+      "scope": "California town",
+      "note": "Opening setting and explicit site of Tommy’s historical destruction. Do not infer exact coordinates or a real-world town map.",
+      "evidence": [
+        {
+          "line": 14,
+          "quote": "EXT. ANGEL GROVE - DAY"
+        },
+        {
+          "line": 16,
+          "quote": "A picturesque California town nestled against rolling hills. Modern buildings blend with nature as morning sun catches solar"
+        },
+        {
+          "line": 3204,
+          "quote": "I destroyed large portions of Angel Grove."
+        }
+      ]
+    },
+    {
+      "name": "Sports bar",
+      "scope": "Interior",
+      "note": "Opening screens show boxing; not the same place as the arena.",
+      "evidence": [
+        {
+          "line": 20,
+          "quote": "INT. SPORTS BAR - CONTINUOUS"
+        },
+        {
+          "line": 22,
+          "quote": "Wall-mounted screens show a boxing match in progress. Two REPORTERS lean over their desk, intense energy crackling between"
+        }
+      ]
+    },
+    {
+      "name": "Arena / locker room",
+      "scope": "Arena exterior and locker-room interior",
+      "note": "Interview and Red Ranger poster beat; locker-room membership in arena is contextual, not a named formal hierarchy.",
+      "evidence": [
+        {
+          "line": 63,
+          "quote": "EXT. ARENA - NIGHT"
+        },
+        {
+          "line": 91,
+          "quote": "INT. LOCKER ROOM - CONTINUOUS"
+        },
+        {
+          "line": 93,
+          "quote": "Marvin stares at a vintage poster: the original RED POWER RANGER in classic pose. He places his fist"
+        }
+      ]
+    },
+    {
+      "name": "Taylor family home",
+      "scope": "Kitchen, front door, living room",
+      "note": "Opening modest suburban house and adjacent Taylor-home scenes refer contextually to same family visit; distinct from Tommy’s house.",
+      "evidence": [
+        {
+          "line": 110,
+          "quote": "EXT. MODEST SUBURBAN HOME - DAY"
+        },
+        {
+          "line": 114,
+          "quote": "INT. TAYLOR FAMILY HOME - KITCHEN - DAY"
+        },
+        {
+          "line": 128,
+          "quote": "EXT. TAYLOR FAMILY HOME - FRONT DOOR - CONTINUOUS"
+        },
+        {
+          "line": 137,
+          "quote": "INT. TAYLOR FAMILY HOME - LIVING ROOM - CONTINUOUS"
+        }
+      ]
+    },
+    {
+      "name": "Time Force facility / dimensional nexus",
+      "scope": "Space station, quarters, combat arena, Time Force command center observation deck/main chamber",
+      "note": "Interdimensional crystalline facility. Do not merge with Earth-orbiting Command Center solely because both have observation decks/main chambers.",
+      "evidence": [
+        {
+          "line": 247,
+          "quote": "EXT. TIME FORCE TRAINING FACILITY - SPACE STATION - DAY"
+        },
+        {
+          "line": 249,
+          "quote": "A massive crystalline structure orbits in the void between dimensions. Advanced technology pulses with temporal energy, far more"
+        },
+        {
+          "line": 251,
+          "quote": "SUPER: \"TIME FORCE RED RANGER TRAINING FACILITY - DIMENSIONAL NEXUS\""
+        },
+        {
+          "line": 255,
+          "quote": "INT. TIME FORCE TRAINING FACILITY - COMBAT ARENA - DAY"
+        },
+        {
+          "line": 276,
+          "quote": "INT. TIME FORCE COMMAND CENTER - OBSERVATION DECK - DAY"
+        },
+        {
+          "line": 333,
+          "quote": "INT. TIME FORCE COMMAND CENTER - MAIN CHAMBER - DAY"
+        }
+      ]
+    },
+    {
+      "name": "Angel Grove High School",
+      "scope": "Classroom",
+      "note": "Graduation flashback, two years earlier.",
+      "evidence": [
+        {
+          "line": 390,
+          "quote": "INT. ANGEL GROVE HIGH SCHOOL - CLASSROOM - DAY"
+        },
+        {
+          "line": 392,
+          "quote": "SUPER: \"TWO YEARS EARLIER\""
+        }
+      ]
+    },
+    {
+      "name": "Gas station",
+      "scope": "Forecourt and behind building",
+      "note": "Five-bully fight beside chain-link fence. A distinct location from warehouse.",
+      "evidence": [
+        {
+          "line": 451,
+          "quote": "EXT. GAS STATION - DAY"
+        },
+        {
+          "line": 463,
+          "quote": "EXT. BEHIND GAS STATION - CONTINUOUS"
+        },
+        {
+          "line": 465,
+          "quote": "The bullies corner Gregory against a chain-link fence. He's trapped."
+        }
+      ]
+    },
+    {
+      "name": "Abandoned warehouse district / warehouse",
+      "scope": "Industrial district and warehouse interiors",
+      "note": "Flashback Rita training site and present prison/search setting. Same district is clear; identity of every generically named warehouse building is not independently proven.",
+      "evidence": [
+        {
+          "line": 523,
+          "quote": "EXT. ABANDONED WAREHOUSE DISTRICT - NIGHT"
+        },
+        {
+          "line": 527,
+          "quote": "INT. WAREHOUSE - CONTINUOUS"
+        },
+        {
+          "line": 1540,
+          "quote": "EXT. ABANDONED WAREHOUSE DISTRICT - DAY"
+        },
+        {
+          "line": 1553,
+          "quote": "INT. WAREHOUSE - CONTINUOUS"
+        },
+        {
+          "line": 1555,
+          "quote": "The space has been converted into a makeshift prison. TOMMY hangs unconscious in energy restraints at the center"
+        }
+      ]
+    },
+    {
+      "name": "Advanced research station",
+      "scope": "Space station laboratory",
+      "note": "Zoe creates coins with Space Rangers. Do not merge with Earth’s Quantum Research Facility.",
+      "evidence": [
+        {
+          "line": 612,
+          "quote": "EXT. SPACE - ADVANCED RESEARCH STATION - DAY"
+        },
+        {
+          "line": 616,
+          "quote": "A sleek, futuristic station orbits in the void. Advanced technology gleams in starlight."
+        },
+        {
+          "line": 618,
+          "quote": "INT. RESEARCH STATION - LABORATORY - DAY"
+        }
+      ]
+    },
+    {
+      "name": "Command Center",
+      "scope": "Earth-orbiting crystalline structure; main chamber, mess hall, recreation, observation deck, lab, infirmary, council chamber",
+      "note": "Base/home for main team. Later named Command Center ship transforms into pyramid; preserve moving/transforming structure state, not a pile of unrelated bases. Time Force center remains distinct.",
+      "evidence": [
+        {
+          "line": 715,
+          "quote": "EXT. SPACE - COMMAND CENTER - DAY"
+        },
+        {
+          "line": 717,
+          "quote": "A crystalline structure orbits Earth, magnificent and ancient. Solar arrays catch starlight while energy conduits pulse with rainbow"
+        },
+        {
+          "line": 719,
+          "quote": "INT. COMMAND CENTER - MAIN CHAMBER - DAY"
+        },
+        {
+          "line": 721,
+          "quote": "A vast circular room with a viewing tube showing Earth below. Holographic displays float throughout the space showing"
+        },
+        {
+          "line": 1035,
+          "quote": "INT. COMMAND CENTER - MESS HALL - DAY"
+        },
+        {
+          "line": 1070,
+          "quote": "INT. COMMAND CENTER - RECREATION AREA - NIGHT"
+        },
+        {
+          "line": 1153,
+          "quote": "INT. COMMAND CENTER - OBSERVATION DECK - EVENING"
+        },
+        {
+          "line": 1188,
+          "quote": "INT. COMMAND CENTER - ZOE'S LAB - LATE NIGHT"
+        },
+        {
+          "line": 2095,
+          "quote": "INT. COMMAND CENTER - INFIRMARY - DAY"
+        },
+        {
+          "line": 3147,
+          "quote": "INT. COMMAND CENTER - COUNCIL CHAMBER - DAY"
+        }
+      ]
+    },
+    {
+      "name": "Training and lab rooms in main-team sequence",
+      "scope": "Training facility, conditioning room, combat training area, weapons lab, sparring chamber, tech lab, workshop",
+      "note": "Context suggests team-base complex, but generic slugs do not establish every room’s exact physical identity. Do not merge all labs or move these to Time Force.",
+      "evidence": [
+        {
+          "line": 886,
+          "quote": "INT. TRAINING FACILITY - DAY"
+        },
+        {
+          "line": 898,
+          "quote": "INT. CONDITIONING ROOM - DAY"
+        },
+        {
+          "line": 919,
+          "quote": "INT. COMBAT TRAINING AREA - DAY"
+        },
+        {
+          "line": 962,
+          "quote": "INT. WEAPONS LAB - DAY"
+        },
+        {
+          "line": 972,
+          "quote": "INT. SPARRING CHAMBER - DAY"
+        },
+        {
+          "line": 986,
+          "quote": "INT. TECH LAB - NIGHT"
+        },
+        {
+          "line": 1354,
+          "quote": "INT. WORKSHOP - NIGHT"
+        }
+      ]
+    },
+    {
+      "name": "Tommy’s house",
+      "scope": "Living room, ordinary home office, hidden investigation office",
+      "note": "Modest suburban house with overgrown garden. Hidden office is behind a moved bookshelf; preserve separate concealed room.",
+      "evidence": [
+        {
+          "line": 1456,
+          "quote": "EXT. TOMMY'S HOUSE - DAY"
+        },
+        {
+          "line": 1458,
+          "quote": "A modest suburban home with an overgrown garden. Ava and Marvin approach the front door, which stands slightly"
+        },
+        {
+          "line": 1465,
+          "quote": "INT. TOMMY'S HOUSE - LIVING ROOM - DAY"
+        },
+        {
+          "line": 1478,
+          "quote": "INT. TOMMY'S HOUSE - HOME OFFICE - DAY"
+        },
+        {
+          "line": 1497,
+          "quote": "Marvin helps her push the bookshelf aside, revealing A HIDDEN DOOR."
+        },
+        {
+          "line": 1502,
+          "quote": "INT. TOMMY'S HIDDEN OFFICE - CONTINUOUS"
+        },
+        {
+          "line": 1504,
+          "quote": "They enter a sophisticated investigation room. Walls covered with photos, maps, surveillance equipment, and detailed notes tracking Rita's"
+        }
+      ]
+    },
+    {
+      "name": "Industrial road",
+      "scope": "City road",
+      "note": "Gregory’s motorcycle call with Zoe, who is at warehouse; intercut is not co-location.",
+      "evidence": [
+        {
+          "line": 1669,
+          "quote": "EXT. INDUSTRIAL ROAD - DAY"
+        },
+        {
+          "line": 1671,
+          "quote": "Gregory races through the city on a motorcycle, still in his damaged Ranger suit. Zoe's voice comes through"
+        },
+        {
+          "line": 1691,
+          "quote": "INTERCUT - ZOE IN WAREHOUSE / GREGORY ON BIKE"
+        }
+      ]
+    },
+    {
+      "name": "Forest pursuit area / waterfall cliff / river",
+      "scope": "Forest edge, clearing, path, cliff above waterfall, raging river and riverbank",
+      "note": "Chase, fall and rescue geography. Do not invent exact distances or assert it is the later mountain’s entire battlefield.",
+      "evidence": [
+        {
+          "line": 1806,
+          "quote": "EXT. FOREST EDGE - DAY"
+        },
+        {
+          "line": 1841,
+          "quote": "EXT. FOREST CLEARING - DAY"
+        },
+        {
+          "line": 1902,
+          "quote": "EXT. FOREST PATH - DAY"
+        },
+        {
+          "line": 1950,
+          "quote": "EXT. CLIFF OVERLOOKING WATERFALL - DAY"
+        },
+        {
+          "line": 2059,
+          "quote": "EXT. RAGING RIVER - NIGHT"
+        },
+        {
+          "line": 2080,
+          "quote": "EXT. RIVERBANK - NIGHT"
+        }
+      ]
+    },
+    {
+      "name": "Rita’s hidden cave / Rita’s cave",
+      "scope": "Cave base",
+      "note": "Ancient stone plus advanced technology; prisoner/siphoning machinery. Alias cave slugs refer to same sequence/base.",
+      "evidence": [
+        {
+          "line": 2004,
+          "quote": "INT. RITA'S HIDDEN CAVE - DAY"
+        },
+        {
+          "line": 2008,
+          "quote": "A sophisticated cave base with ancient stone walls enhanced by advanced technology. Rita stands before complex machinery that"
+        },
+        {
+          "line": 2411,
+          "quote": "INT. RITA'S HIDDEN CAVE - DAY"
+        },
+        {
+          "line": 2434,
+          "quote": "INT. RITA'S CAVE - LATER THAT DAY"
+        }
+      ]
+    },
+    {
+      "name": "Command Center ship cockpit / rescue pod",
+      "scope": "Vehicle spaces",
+      "note": "Zoe pilots search craft; Ava uses rescue pod. Vehicle not another human/cast identity.",
+      "evidence": [
+        {
+          "line": 2067,
+          "quote": "Above, the low-flying Command Center ship sweeps the canopy with a searchlight."
+        },
+        {
+          "line": 2069,
+          "quote": "INT. COMMAND CENTER SHIP - COCKPIT - NIGHT"
+        },
+        {
+          "line": 2078,
+          "quote": "She immediately dispatches a rescue pod."
+        },
+        {
+          "line": 2082,
+          "quote": "A small rescue pod lands near Marvin. AVA emerges and rushes to his side."
+        }
+      ]
+    },
+    {
+      "name": "Quantum Research Facility",
+      "scope": "Exterior, main lab, exit",
+      "note": "High-tech security facility robbed by Solstice Gregory; exact stolen device name not supplied.",
+      "evidence": [
+        {
+          "line": 2122,
+          "quote": "EXT. QUANTUM RESEARCH FACILITY - DAY"
+        },
+        {
+          "line": 2124,
+          "quote": "A high-tech facility surrounded by security barriers. Alarms BLARE as Zoe and Ava approach in Ranger form."
+        },
+        {
+          "line": 2126,
+          "quote": "INT. RESEARCH FACILITY - MAIN LAB - DAY"
+        },
+        {
+          "line": 2184,
+          "quote": "EPIC FIGHT SEQUENCE: The Green Ranger and Solstice Ranger are closely matched, their battle devastating the facility around"
+        }
+      ]
+    },
+    {
+      "name": "Datacenter Towers rooftop",
+      "scope": "City rooftop at night",
+      "note": "Rain, lightning; specified meeting at 11 PM day before convergence. Source spelling Datacenter is retained.",
+      "evidence": [
+        {
+          "line": 2206,
+          "quote": "EXT. DATACENTER TOWERS - ROOFTOP - NIGHT"
+        },
+        {
+          "line": 2208,
+          "quote": "SUPER: \"DAY BEFORE CELESTIAL CONVERGENCE - 11:00 PM\""
+        },
+        {
+          "line": 2210,
+          "quote": "Rain falls steadily on the city skyline. The rooftop is slick and dark, illuminated only by distant city"
+        }
+      ]
+    },
+    {
+      "name": "Alignment site / mountain peak / convergence point",
+      "scope": "Mountain with forest, ridges, cliff, summit, forest maze, pyramid base",
+      "note": "Seven planets approach alignment. Dead Zone describes the difficult cliff/teleportation situation; no exact new named settlement.",
+      "evidence": [
+        {
+          "line": 2393,
+          "quote": "EXT. ALIGNMENT SITE - MOUNTAIN PEAK - DAY"
+        },
+        {
+          "line": 2483,
+          "quote": "EXT. ALIGNMENT SITE - MOUNTAIN PEAK - DAY"
+        },
+        {
+          "line": 2485,
+          "quote": "A spectacular vista where seven planets are visible in the sky, approaching perfect alignment. The location pulses with"
+        },
+        {
+          "line": 2535,
+          "quote": "EXT. FOREST APPROACH - DUSK"
+        },
+        {
+          "line": 2565,
+          "quote": "EXT. PYRAMID BASE - FOREST EDGE - NIGHT"
+        },
+        {
+          "line": 2646,
+          "quote": "EXT. CLIFF FACE - NIGHT"
+        },
+        {
+          "line": 2661,
+          "quote": "EXT. MOUNTAIN SUMMIT - NIGHT"
+        },
+        {
+          "line": 2678,
+          "quote": "EXT. FOREST MAZE - NIGHT"
+        }
+      ]
+    },
+    {
+      "name": "Crystalline pyramid / pyramid chamber",
+      "scope": "Transformed Command Center structure; chamber, upper level, command center",
+      "note": "Ship-to-pyramid link is explicit. Center platform/nexus is convergence point. Day/night variants are temporal states, not duplicate locations.",
+      "evidence": [
+        {
+          "line": 2397,
+          "quote": "The Command Center ship transforms and expands, morphing into a CRYSTALLINE PYRAMID STRUCTURE that surrounds the exact convergence"
+        },
+        {
+          "line": 2504,
+          "quote": "Below, a gleaming crystalline pyramid structure stands at the exact alignment point, its surfaces reflecting and amplifying the"
+        },
+        {
+          "line": 2506,
+          "quote": "INT. PYRAMID CHAMBER - DAY"
+        },
+        {
+          "line": 2508,
+          "quote": "The interior of the pyramid is a marvel of alien technology fused with ancient mysticism. A circular platform"
+        },
+        {
+          "line": 2639,
+          "quote": "INT. PYRAMID - UPPER LEVEL - NIGHT"
+        },
+        {
+          "line": 2686,
+          "quote": "INT. PYRAMID COMMAND CENTER - NIGHT"
+        },
+        {
+          "line": 2762,
+          "quote": "INT. PYRAMID CHAMBER - NIGHT"
+        }
+      ]
+    },
+    {
+      "name": "Moon base ruins / lunar surface / surrounding space",
+      "scope": "Lunar battle site",
+      "note": "Destroyed ancient lunar base, Earth and aligned planets visible. Not Earth’s mountain or an ordinary town.",
+      "evidence": [
+        {
+          "line": 2903,
+          "quote": "EXT. MOON BASE RUINS - SPACE"
+        },
+        {
+          "line": 2905,
+          "quote": "The entire team materializes on the destroyed remains of an ancient lunar base. Earth hangs in the void"
+        },
+        {
+          "line": 2938,
+          "quote": "EPIC ZORD SUMMONING SEQUENCE: Each Ranger stands on the lunar surface, power coins glowing with unprecedented energy as"
+        }
+      ]
+    },
+    {
+      "name": "Unnamed distant habitable planet",
+      "scope": "Exile destination",
+      "note": "Rita survives here powerless at original size. Do not name the planet or claim death.",
+      "evidence": [
+        {
+          "line": 3091,
+          "quote": "Using his cosmic connection to the celestial alignment, Gregory opens a spatial portal and transports Rita to a"
+        },
+        {
+          "line": 3096,
+          "quote": "Rita's form solidifies on the planet's surface, powerless but alive. The cosmic energy slowly dissipates from her form,"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "E01",
+      "start_line": 14,
+      "end_line": 109,
+      "title": "Marvin’s public championship and heroic ambition",
+      "summary": "Opening present-day boxing win, reporter claims/history flashes, Rocky training montage, interview and poster aspiration. Preserve historic flashes as such.",
+      "participants": [
+        "Marvin",
+        "Shamus",
+        "Rocky",
+        "Reporter 1",
+        "Reporter 2",
+        "Interviewer"
+      ],
+      "evidence": [
+        {
+          "line": 61,
+          "quote": "a decisive knockout blow."
+        },
+        {
+          "line": 106,
+          "quote": "To be everyone's hero."
+        }
+      ]
+    },
+    {
+      "id": "E02",
+      "start_line": 110,
+      "end_line": 246,
+      "title": "Ava returns and learns her parents’ Ranger history",
+      "summary": "Strange leave/Andros order questions; Zak/Trini reveal original coins and identities.",
+      "participants": [
+        "Ava",
+        "Zak",
+        "Trini"
+      ],
+      "evidence": [
+        {
+          "line": 173,
+          "quote": "They specifically requested I report to"
+        },
+        {
+          "line": 234,
+          "quote": "BLACK POWER COIN"
+        },
+        {
+          "line": 238,
+          "quote": "and Yellow Rangers."
+        }
+      ]
+    },
+    {
+      "id": "E03",
+      "start_line": 247,
+      "end_line": 332,
+      "title": "Koa’s Time Force assessment",
+      "summary": "High training performance; desire for Red; separate AI assessment and Zane judgment. Exact reported 97.3% remains attributed assessment.",
+      "participants": [
+        "Koa",
+        "Zane",
+        "Alpha Intelligence",
+        "Elite Rangers",
+        "Attendant"
+      ],
+      "evidence": [
+        {
+          "line": 283,
+          "quote": "Combat efficiency: 97.3%."
+        },
+        {
+          "line": 319,
+          "quote": "he clearly expects the Red Ranger position."
+        }
+      ]
+    },
+    {
+      "id": "E04",
+      "start_line": 333,
+      "end_line": 389,
+      "title": "Koa assigned and sent to past timeline",
+      "summary": "Tactical leader/field coordinator assignment, portal departure; Red not promised.",
+      "participants": [
+        "Koa",
+        "Zane",
+        "Alpha Intelligence"
+      ],
+      "evidence": [
+        {
+          "line": 358,
+          "quote": "Will serve you well as the team's tactical"
+        },
+        {
+          "line": 369,
+          "quote": "ALPHA INTELLIGENCE"
+        },
+        {
+          "line": 388,
+          "quote": "Koa nods formally and steps toward the portal"
+        }
+      ]
+    },
+    {
+      "id": "E05",
+      "start_line": 390,
+      "end_line": 450,
+      "title": "Gregory’s graduation flashback",
+      "summary": "Two years earlier: Gregory recently 18, no home, declines Tommy help.",
+      "participants": [
+        "Gregory",
+        "Tommy"
+      ],
+      "evidence": [
+        {
+          "line": 392,
+          "quote": "TWO YEARS EARLIER"
+        },
+        {
+          "line": 432,
+          "quote": "There is no home to go to. I turned"
+        }
+      ]
+    },
+    {
+      "id": "E06",
+      "start_line": 451,
+      "end_line": 522,
+      "title": "Bullies, stolen wallets and Tommy intervention",
+      "summary": "Gregory beats five bullies, takes cash, fights Tommy then escapes; no invented death.",
+      "participants": [
+        "Gregory",
+        "Tommy",
+        "five bullies"
+      ],
+      "evidence": [
+        {
+          "line": 484,
+          "quote": "all five bullies are on the ground, groaning."
+        },
+        {
+          "line": 510,
+          "quote": "he stops fighting to win and starts fighting to escape."
+        }
+      ]
+    },
+    {
+      "id": "E07",
+      "start_line": 523,
+      "end_line": 611,
+      "title": "Tommy confronts Rita’s training and takes Gregory away",
+      "summary": "Rita’s claimed care vs Tommy’s manipulation warning; Gregory needs to think; painful White morph.",
+      "participants": [
+        "Gregory",
+        "Tommy",
+        "Rita"
+      ],
+      "evidence": [
+        {
+          "line": 529,
+          "quote": "instructing Gregory in combat techniques."
+        },
+        {
+          "line": 595,
+          "quote": "Tommy painfully MORPHS"
+        },
+        {
+          "line": 598,
+          "quote": "I'm taking him with me."
+        }
+      ]
+    },
+    {
+      "id": "E08",
+      "start_line": 612,
+      "end_line": 654,
+      "title": "Space Rangers create five Power Coins",
+      "summary": "Two years later; Zoe’s neolithium array modifier and Möbius conduit transfer Ranger power into five coins.",
+      "participants": [
+        "Zoe",
+        "Andros",
+        "four Other Space Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 629,
+          "quote": "neolithium array modifier"
+        },
+        {
+          "line": 648,
+          "quote": "MÖBIUS SPIRAL CATALYST CONDUIT"
+        },
+        {
+          "line": 650,
+          "quote": "five POWER COINS materialize"
+        }
+      ]
+    },
+    {
+      "id": "E09",
+      "start_line": 656,
+      "end_line": 714,
+      "title": "Cosmic Grid explanatory title sequence",
+      "summary": "Andros voice-over describes Big Bang, dark matter, Grid and convergence. Exposition/lore montage, not current personal eyewitness events for every Ranger.",
+      "participants": [
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 690,
+          "quote": "The cosmic power grid."
+        },
+        {
+          "line": 703,
+          "quote": "Here, on Earth, the grid's energy converges"
+        }
+      ]
+    },
+    {
+      "id": "E10",
+      "start_line": 715,
+      "end_line": 885,
+      "title": "New team briefing and color assignments",
+      "summary": "Koa arrives. Gregory Red, Koa Black, Marvin Blue, Zoe Pink, Ava Yellow. Coins already handed out directly.",
+      "participants": [
+        "Andros",
+        "Alpha 5",
+        "Gregory",
+        "Koa",
+        "Marvin",
+        "Ava",
+        "Zoe"
+      ],
+      "evidence": [
+        {
+          "line": 824,
+          "quote": "Koa, you'll serve as Black Ranger."
+        },
+        {
+          "line": 842,
+          "quote": "Gregory, you'll be our Red Ranger."
+        },
+        {
+          "line": 878,
+          "quote": "He hands out the Power Coins directly to each Ranger"
+        }
+      ]
+    },
+    {
+      "id": "E11",
+      "start_line": 886,
+      "end_line": 961,
+      "title": "Training strengths and Ava defeats Marvin in sparring",
+      "summary": "Training montage; Ava pins boastful Marvin; friendship and respect begin. Sporting undefeated claim need not mean never loses sparring.",
+      "participants": [
+        "five new Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 945,
+          "quote": "Within moments, she has him pinned."
+        },
+        {
+          "line": 955,
+          "quote": "Their mutual respect and friendship begins to bloom."
+        }
+      ]
+    },
+    {
+      "id": "E12",
+      "start_line": 962,
+      "end_line": 985,
+      "title": "Customized weapons and energetic sparring",
+      "summary": "Zoe gives Koa claymore; Marvin/Gregory strikes glow; Gregory exhausted.",
+      "participants": [
+        "Zoe",
+        "Koa",
+        "Marvin",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 964,
+          "quote": "a MASSIVE CLAYMORE sword"
+        },
+        {
+          "line": 978,
+          "quote": "Their strikes GLOW with energy trails"
+        }
+      ]
+    },
+    {
+      "id": "E13",
+      "start_line": 986,
+      "end_line": 1034,
+      "title": "Zoe and Gregory’s first private lab conversation",
+      "summary": "Stress/adaptation scan and encouragement; she says Tommy chose him, not an on-screen reappointment.",
+      "participants": [
+        "Zoe",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 995,
+          "quote": "This is their first real one-on-one conversation."
+        },
+        {
+          "line": 1017,
+          "quote": "Being Red Ranger isn't about being perfect."
+        }
+      ]
+    },
+    {
+      "id": "E14",
+      "start_line": 1035,
+      "end_line": 1216,
+      "title": "Team bonds through daily life and drills",
+      "summary": "Mess-hall Koa tension; games/chess; Gregory helps Marvin; Ava supports Gregory; late-night coffee for Zoe. Preserve varied supportive relationships.",
+      "participants": [
+        "five new Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 1098,
+          "quote": "their connection deepens."
+        },
+        {
+          "line": 1183,
+          "quote": "Especially because of who you are."
+        },
+        {
+          "line": 1190,
+          "quote": "Gregory brings her coffee."
+        }
+      ]
+    },
+    {
+      "id": "E15",
+      "start_line": 1217,
+      "end_line": 1268,
+      "title": "Koa challenges readiness and Zoe argues unity",
+      "summary": "Different approaches and a few weeks of training, not calendar date precision.",
+      "participants": [
+        "five new Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 1234,
+          "quote": "We've only been training for a few weeks."
+        },
+        {
+          "line": 1267,
+          "quote": "unified."
+        }
+      ]
+    },
+    {
+      "id": "E16",
+      "start_line": 1269,
+      "end_line": 1353,
+      "title": "Graduation coin ceremony and group morph",
+      "summary": "Second presentation of same color roles, dinosaur callouts, suited team. Coin hand-back between presentations not shown.",
+      "participants": [
+        "five new Rangers",
+        "Andros",
+        "Alpha 5"
+      ],
+      "evidence": [
+        {
+          "line": 1317,
+          "quote": "And I accept the Pink Ranger coin"
+        },
+        {
+          "line": 1346,
+          "quote": "Their suits materialize in brilliant displays of colored light."
+        }
+      ]
+    },
+    {
+      "id": "E17",
+      "start_line": 1354,
+      "end_line": 1391,
+      "title": "Workshop molecular technology and intimate Red nickname",
+      "summary": "Zoe explains localized atmospheric modification; Gregory’s not-Red-yet statement is a continuity review candidate after the preceding morph.",
+      "participants": [
+        "Zoe",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 1372,
+          "quote": "These displays can create molecular-level"
+        },
+        {
+          "line": 1385,
+          "quote": "I'm not the Red Ranger yet."
+        },
+        {
+          "line": 1389,
+          "quote": "You'll always be my Red."
+        }
+      ]
+    },
+    {
+      "id": "E18",
+      "start_line": 1395,
+      "end_line": 1455,
+      "title": "Three days before alignment: Tommy missing, search assigned",
+      "summary": "Missing for four days; Zoe directs house team and warehouse team, initially remaining at base.",
+      "participants": [
+        "five new Rangers",
+        "Alpha 5"
+      ],
+      "evidence": [
+        {
+          "line": 1395,
+          "quote": "3 DAYS BEFORE CELESTIAL ALIGNMENT"
+        },
+        {
+          "line": 1402,
+          "quote": "Tommy has been missing for four"
+        },
+        {
+          "line": 1437,
+          "quote": "Gregory and Koa - beam down to Tommy's last"
+        }
+      ]
+    },
+    {
+      "id": "E19",
+      "start_line": 1456,
+      "end_line": 1539,
+      "title": "Hidden office and training-photo revelation",
+      "summary": "Ava/Marvin discover bookshelf door, full investigation and Gregory/Rita photo; Andros recognizes Rita.",
+      "participants": [
+        "Ava",
+        "Marvin",
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 1497,
+          "quote": "revealing A HIDDEN DOOR."
+        },
+        {
+          "line": 1536,
+          "quote": "That's Rita Repulsa. She's been training him."
+        }
+      ]
+    },
+    {
+      "id": "E20",
+      "start_line": 1540,
+      "end_line": 1610,
+      "title": "Warehouse betrayal and Red coin handover",
+      "summary": "Tommy captive; Gregory copies Koa’s techniques and defeats him, hands Red coin to Rita and leaves red dagger. Do not omit the actual harm because of later reversal.",
+      "participants": [
+        "Gregory",
+        "Koa",
+        "Rita",
+        "Tommy"
+      ],
+      "evidence": [
+        {
+          "line": 1555,
+          "quote": "TOMMY hangs unconscious in energy restraints"
+        },
+        {
+          "line": 1591,
+          "quote": "Gregory suddenly attacks Koa."
+        },
+        {
+          "line": 1603,
+          "quote": "He removes his RED POWER COIN and places it in Rita's outstretched hand."
+        },
+        {
+          "line": 1606,
+          "quote": "throwing a RED DAGGER to the ground"
+        }
+      ]
+    },
+    {
+      "id": "E21",
+      "start_line": 1611,
+      "end_line": 1733,
+      "title": "Zoe rescues Koa, contacts Gregory, hears protective motive",
+      "summary": "Andros interprets dagger as Rita’s abduction signal; Gregory says proximity protects Tommy, then de-morphs/disconnects. Distinguish actual departure from team inference.",
+      "participants": [
+        "Zoe",
+        "Koa",
+        "Andros",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 1652,
+          "quote": "That's Rita's signature weapon. She has him."
+        },
+        {
+          "line": 1688,
+          "quote": "Tommy, I need to be as close to Rita as"
+        },
+        {
+          "line": 1728,
+          "quote": "Gregory de-morphs"
+        }
+      ]
+    },
+    {
+      "id": "E22",
+      "start_line": 1734,
+      "end_line": 1805,
+      "title": "Koa reports restraint and team debates trust",
+      "summary": "Koa says Gregory spared him; Andros believes Tommy’s trust may matter and asks Zoe to find Gregory.",
+      "participants": [
+        "Koa",
+        "Zoe",
+        "Andros",
+        "Marvin",
+        "Ava"
+      ],
+      "evidence": [
+        {
+          "line": 1759,
+          "quote": "He held back. He spared me"
+        },
+        {
+          "line": 1783,
+          "quote": "Zoe, I need you to find Gregory."
+        }
+      ]
+    },
+    {
+      "id": "E23",
+      "start_line": 1806,
+      "end_line": 1840,
+      "title": "Forest tracking and Marvin’s unsupported pursuit",
+      "summary": "Zoe locates signature; angry Marvin teleports alone despite Ava.",
+      "participants": [
+        "Zoe",
+        "Marvin",
+        "Ava",
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 1812,
+          "quote": "I found him. He's moving fast"
+        },
+        {
+          "line": 1830,
+          "quote": "Marvin activates the teleporter and disappears in blue energy."
+        }
+      ]
+    },
+    {
+      "id": "E24",
+      "start_line": 1841,
+      "end_line": 1901,
+      "title": "Rita’s disruption field blocks support",
+      "summary": "Rita voice and storm field; subsequent Zoe-at-base viewpoint lacks explicit return journey, which remains a continuity gap.",
+      "participants": [
+        "Rita",
+        "Marvin",
+        "Zoe",
+        "Ava"
+      ],
+      "evidence": [
+        {
+          "line": 1849,
+          "quote": "blocks all energy transmissions."
+        },
+        {
+          "line": 1882,
+          "quote": "The disruption field is too strong."
+        }
+      ]
+    },
+    {
+      "id": "E25",
+      "start_line": 1902,
+      "end_line": 2003,
+      "title": "Marvin dominates chase, cliff collapses, presumed loss",
+      "summary": "Gregory still normal Red form; ground gives way; Marvin falls into waterfall. Gregory fears he killed him, without knowing survival yet.",
+      "participants": [
+        "Gregory",
+        "Marvin",
+        "Rita"
+      ],
+      "evidence": [
+        {
+          "line": 1929,
+          "quote": "Marvin fights with explosive fury and boxing techniques, completely dominating Gregory."
+        },
+        {
+          "line": 1975,
+          "quote": "the ground beneath them gives way."
+        },
+        {
+          "line": 1996,
+          "quote": "I think I killed him."
+        }
+      ]
+    },
+    {
+      "id": "E26",
+      "start_line": 2004,
+      "end_line": 2058,
+      "title": "Rita siphons captive Tommy and reveals coin/device plan",
+      "summary": "Tommy White form; Black and Red coins on pedestal. Black coin acquisition not shown.",
+      "participants": [
+        "Rita",
+        "Gregory",
+        "Tommy"
+      ],
+      "evidence": [
+        {
+          "line": 2023,
+          "quote": "connected to a sinister device that slowly siphons his power."
+        },
+        {
+          "line": 2041,
+          "quote": "BLACK POWER COIN and RED POWER COIN"
+        }
+      ]
+    },
+    {
+      "id": "E27",
+      "start_line": 2059,
+      "end_line": 2121,
+      "title": "Marvin survives and is rescued",
+      "summary": "Damaged-suit Marvin escapes water; Zoe pilots, Ava retrieves him, infirmary reports recovery expected.",
+      "participants": [
+        "Marvin",
+        "Zoe",
+        "Ava",
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 2061,
+          "quote": "MARVIN weakly pulls himself out of the churning water"
+        },
+        {
+          "line": 2082,
+          "quote": "AVA emerges and rushes to his side."
+        },
+        {
+          "line": 2100,
+          "quote": "His injuries are severe, but he'll recover."
+        }
+      ]
+    },
+    {
+      "id": "E28",
+      "start_line": 2122,
+      "end_line": 2158,
+      "title": "Solstice Gregory raids Quantum Research Facility",
+      "summary": "First shown Solstice form; golden spikes/horns; overwhelming force against Zoe/Ava. Transformation cause is revealed later, process not shown here.",
+      "participants": [
+        "Gregory",
+        "Zoe",
+        "Ava"
+      ],
+      "evidence": [
+        {
+          "line": 2128,
+          "quote": "GREGORY in his new SOLSTICE RANGER form"
+        },
+        {
+          "line": 2151,
+          "quote": "ONE-HITS ZOE"
+        }
+      ]
+    },
+    {
+      "id": "E29",
+      "start_line": 2159,
+      "end_line": 2205,
+      "title": "Andros fights as Green Ranger and Gregory arranges meeting",
+      "summary": "Andros helps, narrowly loses; Gregory leaves with stolen device, invites Zoe for rooftop meeting.",
+      "participants": [
+        "Andros",
+        "Gregory",
+        "Zoe",
+        "Ava",
+        "Alpha 5"
+      ],
+      "evidence": [
+        {
+          "line": 2179,
+          "quote": "ANDROS as the GREEN RANGER"
+        },
+        {
+          "line": 2194,
+          "quote": "Meet me at the Datacenter Towers rooftop"
+        }
+      ]
+    },
+    {
+      "id": "E30",
+      "start_line": 2206,
+      "end_line": 2340,
+      "title": "11 PM rooftop trust request",
+      "summary": "Day before convergence; civilian Gregory asks Zoe to let him reach pyramid source, keeps plan secret.",
+      "participants": [
+        "Gregory",
+        "Zoe"
+      ],
+      "evidence": [
+        {
+          "line": 2208,
+          "quote": "DAY BEFORE CELESTIAL CONVERGENCE - 11:00 PM"
+        },
+        {
+          "line": 2275,
+          "quote": "The pyramid chamber. The convergence point."
+        },
+        {
+          "line": 2313,
+          "quote": "Because if I tell you everything, you'll"
+        }
+      ]
+    },
+    {
+      "id": "E31",
+      "start_line": 2341,
+      "end_line": 2392,
+      "title": "Rangers assess enhanced enemy and plan final defense",
+      "summary": "Ava reports restraint; Zoe analyzes stolen device and atmospheric empowerment plan.",
+      "participants": [
+        "five new Rangers except Gregory",
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 2367,
+          "quote": "I analyzed his energy signature and the"
+        },
+        {
+          "line": 2378,
+          "quote": "It means we set up our own base of operations"
+        }
+      ]
+    },
+    {
+      "id": "E32",
+      "start_line": 2393,
+      "end_line": 2408,
+      "title": "Command Center ship becomes crystalline pyramid",
+      "summary": "Zoe directs technology around convergence; Zane technology and Alpha protocols credited in dialogue.",
+      "participants": [
+        "Zoe",
+        "Ava",
+        "Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 2397,
+          "quote": "The Command Center ship transforms and expands"
+        },
+        {
+          "line": 2405,
+          "quote": "Zane's technology combined with Alpha's"
+        }
+      ]
+    },
+    {
+      "id": "E33",
+      "start_line": 2409,
+      "end_line": 2433,
+      "title": "Rita assembles convergence device with minions",
+      "summary": "Stolen technology and ancient magical artifacts, continued painful siphoning of Tommy.",
+      "participants": [
+        "Rita",
+        "Gregory",
+        "Tommy",
+        "Storm Shadow Minions"
+      ],
+      "evidence": [
+        {
+          "line": 2413,
+          "quote": "The stolen technology integrates with her ancient magical artifacts."
+        },
+        {
+          "line": 2415,
+          "quote": "His pain is evident even through the suit."
+        }
+      ]
+    },
+    {
+      "id": "E34",
+      "start_line": 2434,
+      "end_line": 2478,
+      "title": "Captive Tommy tells Gregory redemption history",
+      "summary": "Historical Green coin/Rita control testimony; encourages choices and trust.",
+      "participants": [
+        "Gregory",
+        "Tommy"
+      ],
+      "evidence": [
+        {
+          "line": 2459,
+          "quote": "The Green Ranger coin was hers."
+        },
+        {
+          "line": 2477,
+          "quote": "It's not too late, Red."
+        }
+      ]
+    },
+    {
+      "id": "E35",
+      "start_line": 2481,
+      "end_line": 2534,
+      "title": "T-minus 12 hours and deployment of teleportation dead zone",
+      "summary": "Seven-planet alignment, molecular cloud, traps and assignments. Koa reports Black+Green west; Marvin Blue+Yellow north.",
+      "participants": [
+        "Zoe",
+        "Andros",
+        "Koa",
+        "Marvin",
+        "Ava"
+      ],
+      "evidence": [
+        {
+          "line": 2481,
+          "quote": "CELESTIAL ALIGNMENT - T-MINUS 12 HOURS"
+        },
+        {
+          "line": 2493,
+          "quote": "create a teleportation dead zone."
+        },
+        {
+          "line": 2525,
+          "quote": "Black and Green Rangers are in"
+        }
+      ]
+    },
+    {
+      "id": "E36",
+      "start_line": 2535,
+      "end_line": 2638,
+      "title": "Storm Shadows attack and breach defenses",
+      "summary": "Rita chooses cliff; ambush despite perimeter; electrical phasing enemies; Zoe energy nets/maze/decoys aid retreat.",
+      "participants": [
+        "Rita",
+        "Gregory",
+        "Storm Shadows",
+        "Marvin",
+        "Ava",
+        "Zoe",
+        "Koa"
+      ],
+      "evidence": [
+        {
+          "line": 2595,
+          "quote": "they've somehow bypassed the outer perimeter."
+        },
+        {
+          "line": 2618,
+          "quote": "massive ENERGY WALLS spring up"
+        }
+      ]
+    },
+    {
+      "id": "E37",
+      "start_line": 2639,
+      "end_line": 2660,
+      "title": "Solstice shields cliff ascent",
+      "summary": "Cliff turrets fire; Gregory shields minions and estimates three minutes to summit.",
+      "participants": [
+        "Gregory",
+        "Storm Shadows",
+        "Zoe",
+        "Rita"
+      ],
+      "evidence": [
+        {
+          "line": 2650,
+          "quote": "Gregory/Solstice Ranger creates an energy shield"
+        },
+        {
+          "line": 2655,
+          "quote": "ETA to summit: three minutes."
+        }
+      ]
+    },
+    {
+      "id": "E38",
+      "start_line": 2661,
+      "end_line": 2742,
+      "title": "Summit fight and reinforcement path",
+      "summary": "Koa/White Tommy fight Solstice; Marvin/Ava navigate Zoe maze and join. Tommy’s rescue from prior captivity was not narrated.",
+      "participants": [
+        "Gregory",
+        "Koa",
+        "Tommy",
+        "Marvin",
+        "Ava",
+        "Zoe"
+      ],
+      "evidence": [
+        {
+          "line": 2663,
+          "quote": "Koa (BLACK RANGER) and Tommy (WHITE RANGER) defend the summit approach"
+        },
+        {
+          "line": 2691,
+          "quote": "Creating path now! Follow the blue markers!"
+        },
+        {
+          "line": 2732,
+          "quote": "Four on one, Gregory! Stand down!"
+        }
+      ]
+    },
+    {
+      "id": "E39",
+      "start_line": 2743,
+      "end_line": 2761,
+      "title": "Gregory dissipates cloud and Rita teleports in",
+      "summary": "Explicit explanation resolves why Rita can teleport now; not an unresolved rule contradiction.",
+      "participants": [
+        "Rita",
+        "Gregory",
+        "four defending Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 2750,
+          "quote": "Gregory has been using his powers to secretly dissipate Zoe's teleportation barrier."
+        }
+      ]
+    },
+    {
+      "id": "E40",
+      "start_line": 2762,
+      "end_line": 2808,
+      "title": "Zoe’s Plan B admits Gregory",
+      "summary": "Barrier strained, deliberately dropped; apparently defeated Zoe and Gregory share secret understanding.",
+      "participants": [
+        "Zoe",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 2782,
+          "quote": "The barriers drop."
+        },
+        {
+          "line": 2803,
+          "quote": "a secret understanding passes between them."
+        }
+      ]
+    },
+    {
+      "id": "E41",
+      "start_line": 2809,
+      "end_line": 2902,
+      "title": "Reversal, combined-coin reveal and seven Rangers unite",
+      "summary": "Gregory separates all team coins; Zoe teleports allies; Rita realizes deception but grabs primordial energy. Do not invent preceding coin transfers.",
+      "participants": [
+        "Rita",
+        "seven reunited Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 2850,
+          "quote": "he's been wearing ALL of the team's coins together"
+        },
+        {
+          "line": 2852,
+          "quote": "she was never actually subdued!"
+        },
+        {
+          "line": 2882,
+          "quote": "All seven Rangers stand united against Rita"
+        }
+      ]
+    },
+    {
+      "id": "E42",
+      "start_line": 2903,
+      "end_line": 2937,
+      "title": "Lunar relocation and celestial Rita",
+      "summary": "Ancient moon base ruins; Rita nearly planet-sized; Zane authorizes dimensional Zord access.",
+      "participants": [
+        "Rita",
+        "Rangers",
+        "Zane"
+      ],
+      "evidence": [
+        {
+          "line": 2907,
+          "quote": "MASSIVE CELESTIAL BEING"
+        },
+        {
+          "line": 2931,
+          "quote": "The alignment is powering the Grid enough"
+        }
+      ]
+    },
+    {
+      "id": "E43",
+      "start_line": 2938,
+      "end_line": 3016,
+      "title": "Zords combine and beam struggle stalemates",
+      "summary": "Five Dinozords; White Tiger+Dragon become White Dragon; five Dinozords become Megazord. Koa/Green response is unresolved attribution issue.",
+      "participants": [
+        "Rangers",
+        "Rita"
+      ],
+      "evidence": [
+        {
+          "line": 2968,
+          "quote": "The White Tiger and Dragon Zords combine"
+        },
+        {
+          "line": 2989,
+          "quote": "The five Dinozords combine in space"
+        },
+        {
+          "line": 3009,
+          "quote": "a perfect stalemate."
+        }
+      ]
+    },
+    {
+      "id": "E44",
+      "start_line": 3017,
+      "end_line": 3077,
+      "title": "Gregory absorbs beam energy and severs Rita’s connection",
+      "summary": "Ejects from Megazord; celestial T-Rex spirit body; cosmic power sword; cuts spiritual form.",
+      "participants": [
+        "Gregory",
+        "Rita",
+        "Rangers"
+      ],
+      "evidence": [
+        {
+          "line": 3030,
+          "quote": "Gregory ejects from the Megazord"
+        },
+        {
+          "line": 3037,
+          "quote": "CELESTIAL T-REX SPIRIT BODY"
+        },
+        {
+          "line": 3077,
+          "quote": "severing her connection to the primordial energy."
+        }
+      ]
+    },
+    {
+      "id": "E45",
+      "start_line": 3078,
+      "end_line": 3104,
+      "title": "Rita spared and exiled; Gregory returns to normal size",
+      "summary": "Power disperses; distant habitable planet; Rita powerless, alive, original size.",
+      "participants": [
+        "Gregory",
+        "Rita"
+      ],
+      "evidence": [
+        {
+          "line": 3088,
+          "quote": "I'm not destroying you. I'm giving you a"
+        },
+        {
+          "line": 3096,
+          "quote": "powerless but alive."
+        },
+        {
+          "line": 3103,
+          "quote": "gradually shrinking back to normal Ranger size."
+        }
+      ]
+    },
+    {
+      "id": "E46",
+      "start_line": 3105,
+      "end_line": 3146,
+      "title": "Earth return, Grid restored, exhausted victory",
+      "summary": "Intact pyramid, uncorrupted energy, demorph, Gregory exhausted, Zoe embraces him.",
+      "participants": [
+        "Rangers",
+        "Andros"
+      ],
+      "evidence": [
+        {
+          "line": 3109,
+          "quote": "restoring power to the Grid without corruption."
+        },
+        {
+          "line": 3111,
+          "quote": "The Rangers demorph, exhausted but victorious."
+        }
+      ]
+    },
+    {
+      "id": "E47",
+      "start_line": 3147,
+      "end_line": 3221,
+      "title": "Expanded reach and unresolved Red role",
+      "summary": "Andros/Zane/Tommy council; Gregory sought departure; Tommy counsels bandaged Gregory using history of his own wrongdoing.",
+      "participants": [
+        "Andros",
+        "Zane",
+        "Tommy",
+        "Gregory"
+      ],
+      "evidence": [
+        {
+          "line": 3176,
+          "quote": "Gregory was stripped of his role by his own"
+        },
+        {
+          "line": 3182,
+          "quote": "GREGORY (20)"
+        },
+        {
+          "line": 3204,
+          "quote": "I destroyed large portions of Angel Grove."
+        }
+      ]
+    },
+    {
+      "id": "E48",
+      "start_line": 3222,
+      "end_line": 3339,
+      "title": "Team forgiveness and Red coin returned",
+      "summary": "Gregory apologizes; group accepts; Marvin’s fight-winner banter; Koa affirms Black leadership; Ava tosses Red coin to Gregory; Wesley comparison only.",
+      "participants": [
+        "five new Rangers",
+        "Tommy",
+        "Andros",
+        "Zane"
+      ],
+      "evidence": [
+        {
+          "line": 3290,
+          "quote": "mutual acknowledgment and respect."
+        },
+        {
+          "line": 3318,
+          "quote": "She tosses the coin to Gregory"
+        },
+        {
+          "line": 3334,
+          "quote": "Wesley?"
+        }
+      ]
+    },
+    {
+      "id": "E49",
+      "start_line": 3341,
+      "end_line": 3359,
+      "title": "Unknown new threat approaches Earth",
+      "summary": "Alpha 5 reports something using expanded Grid. Identity/origin/outcome unresolved; do not invent a villain or continuation.",
+      "participants": [
+        "Alpha 5",
+        "Rangers",
+        "Andros",
+        "Zane"
+      ],
+      "evidence": [
+        {
+          "line": 3350,
+          "quote": "Something's using the expanded grid power!"
+        },
+        {
+          "line": 3351,
+          "quote": "It's heading straight for us!"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "subjects": [
+        "Ava",
+        "Zak",
+        "Trini"
+      ],
+      "type": "family",
+      "note": "Ava directly addresses both as parents; Zak/Trini are a long-term partnership. Marriage/legal status not explicitly stated.",
+      "evidence": [
+        {
+          "line": 133,
+          "quote": "Mom! Dad!"
+        },
+        {
+          "line": 116,
+          "quote": "coordination of a long-term partnership."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Marvin",
+        "Rocky"
+      ],
+      "type": "trainer / trainee",
+      "note": "Shown drills and Marvin credits coaches. No invented family or former-Ranger color.",
+      "evidence": [
+        {
+          "line": 80,
+          "quote": "ROCKY (30s), former Power Ranger, drilling Marvin"
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Koa",
+        "Zane",
+        "Alpha Intelligence"
+      ],
+      "type": "command / assessment",
+      "note": "Time Force chain of command and evaluation; Koa is team tactical leader, not automatically Red.",
+      "evidence": [
+        {
+          "line": 358,
+          "quote": "the team's tactical"
+        },
+        {
+          "line": 385,
+          "quote": "your leadership to ensure this mission"
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Tommy",
+        "Gregory"
+      ],
+      "type": "teacher / mentor / rescue / reconciliation",
+      "note": "Tommy offers home/help, removes Gregory from Rita, later is captured, advises redemption and offers return. Do not flatten changing status into perpetual rescue or betrayal.",
+      "evidence": [
+        {
+          "line": 436,
+          "quote": "Gregory... Red... I didn't know."
+        },
+        {
+          "line": 598,
+          "quote": "I'm taking him with me."
+        },
+        {
+          "line": 3220,
+          "quote": "Come on. Let's see what the team has to say."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Rita",
+        "Gregory"
+      ],
+      "type": "trainer / manipulative maternal attachment / coercion / eventual defiance",
+      "note": "Claims care and calls him son, receives coin, exploits protective motive. No explicit biological link. His later choice opposes her.",
+      "evidence": [
+        {
+          "line": 566,
+          "quote": "The boy came to me broken, abandoned."
+        },
+        {
+          "line": 1992,
+          "quote": "It's time to go, my son."
+        },
+        {
+          "line": 2886,
+          "quote": "You taught me about survival. They taught"
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Rita",
+        "Tommy"
+      ],
+      "type": "historical control / present captor",
+      "note": "Tommy testifies she once controlled him; current power siphoning is narrated. Rita’s no-harm claim is contradicted by narrated suffering.",
+      "evidence": [
+        {
+          "line": 2459,
+          "quote": "I did"
+        },
+        {
+          "line": 2038,
+          "quote": "I'm not hurting him. I'm utilizing him."
+        },
+        {
+          "line": 2415,
+          "quote": "His pain is evident even through the suit."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Zoe",
+        "Gregory"
+      ],
+      "type": "trust / affection / strategic collaboration",
+      "note": "Close conversations, my Red nickname, rooftop trust request, secret understanding, hugs. No formal couple status or sexual relationship supplied.",
+      "evidence": [
+        {
+          "line": 1389,
+          "quote": "You'll always be my Red."
+        },
+        {
+          "line": 2803,
+          "quote": "a secret understanding passes between them."
+        },
+        {
+          "line": 3121,
+          "quote": "ZOE embraces him, relieved."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Marvin",
+        "Ava"
+      ],
+      "type": "competitive friendship / respect / rescue",
+      "note": "Sparring and gaming, mutual respect, concern and rescue. Do not invent marriage or confirmed romance.",
+      "evidence": [
+        {
+          "line": 955,
+          "quote": "Their mutual respect and friendship begins to bloom."
+        },
+        {
+          "line": 2082,
+          "quote": "AVA emerges and rushes to his side."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Koa",
+        "Gregory"
+      ],
+      "type": "rivalry / training / betrayal / spared opponent / forgiveness",
+      "note": "Red-role resentment, copied techniques, Koa injured but spared, eventual warm acceptance. Not two versions of Koa.",
+      "evidence": [
+        {
+          "line": 1066,
+          "quote": "If you think you can keep up."
+        },
+        {
+          "line": 1759,
+          "quote": "He held back. He spared me"
+        },
+        {
+          "line": 3256,
+          "quote": "Koa approaches and pats him on the back with surprising warmth."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Marvin",
+        "Gregory"
+      ],
+      "type": "leadership rivalry / support / violent anger / reconciliation",
+      "note": "Desires Red, later admires him; furious pursuit and one-sided fight; waterfall loss believed; later handshake and Blue affirmation.",
+      "evidence": [
+        {
+          "line": 1799,
+          "quote": "I looked up to him."
+        },
+        {
+          "line": 1929,
+          "quote": "completely dominating Gregory."
+        },
+        {
+          "line": 3290,
+          "quote": "They joke and shake hands"
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Andros",
+        "five new Rangers"
+      ],
+      "type": "mentor / assigning authority",
+      "note": "Explicit color assignment and mission framing. Zoe’s Tommy-chose-you statement can coexist as recommendation; do not invent contradiction over who announced roles.",
+      "evidence": [
+        {
+          "line": 842,
+          "quote": "Gregory, you'll be our Red Ranger."
+        },
+        {
+          "line": 1024,
+          "quote": "Tommy chose you for a reason. Trust that."
+        }
+      ]
+    },
+    {
+      "subjects": [
+        "Rita",
+        "Storm Shadows"
+      ],
+      "type": "leader / army",
+      "note": "Minions build device and attack; electrical collective without invented individual names.",
+      "evidence": [
+        {
+          "line": 2413,
+          "quote": "Rita works with her STORM SHADOW MINIONS"
+        },
+        {
+          "line": 2537,
+          "quote": "Rita's STORM SHADOW ARMY"
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "name": "Power Coins / morphers",
+      "note": "Five new Red/Black/Blue/Yellow/Pink coins; historical Zak/Trini coins, Green/White references and later combined-team reveal retain provenance and custody ambiguity. Do not deduplicate solely by color.",
+      "evidence": [
+        {
+          "line": 234,
+          "quote": "Zak stands and moves to a cabinet, removing a BLACK POWER COIN. Trini produces a YELLOW POWER COIN."
+        },
+        {
+          "line": 650,
+          "quote": "Inside the chamber, five POWER COINS materialize, glowing with increasing intensity."
+        },
+        {
+          "line": 800,
+          "quote": "ALPHA 5"
+        },
+        {
+          "line": 2041,
+          "quote": "She moves to a pedestal where the BLACK POWER COIN and RED POWER COIN rest, both glowing with"
+        },
+        {
+          "line": 2850,
+          "quote": "In one fluid motion, Gregory separates his combined power coins, revealing that he's been wearing ALL of the"
+        }
+      ]
+    },
+    {
+      "name": "Neolithium array modifier",
+      "note": "Zoe’s calibrated coin-creation machine; five input panels and central chamber.",
+      "evidence": [
+        {
+          "line": 629,
+          "quote": "It's ready. The neolithium array modifier"
+        },
+        {
+          "line": 632,
+          "quote": "She steps back to reveal the completed device - a sophisticated machine with five distinct input panels and"
+        }
+      ]
+    },
+    {
+      "name": "Möbius spiral catalyst conduit",
+      "note": "Specific conduit in creation machine, not a named person or natural location.",
+      "evidence": [
+        {
+          "line": 648,
+          "quote": "MÖBIUS SPIRAL CATALYST CONDUIT"
+        }
+      ]
+    },
+    {
+      "name": "Koa’s massive claymore / later energy-enhanced staff",
+      "note": "Both weapons explicitly mentioned; do not erase one or invent a rule that a Ranger can own only one.",
+      "evidence": [
+        {
+          "line": 964,
+          "quote": "Zoe works on advanced weapon modifications. She hands Koa a MASSIVE CLAYMORE sword that gleams with energy."
+        },
+        {
+          "line": 2706,
+          "quote": "(attacking with energy-enhanced staff)"
+        }
+      ]
+    },
+    {
+      "name": "Red dagger",
+      "note": "Gregory leaves it; Andros attributes it to Rita. Distinct from Red power sword/cosmic sword.",
+      "evidence": [
+        {
+          "line": 1606,
+          "quote": "(throwing a RED DAGGER to the ground)"
+        },
+        {
+          "line": 1652,
+          "quote": "That's Rita's signature weapon. She has him."
+        }
+      ]
+    },
+    {
+      "name": "Gregory’s motorcycle and personal comm",
+      "note": "Used for industrial-road call; de-morph ends contact.",
+      "evidence": [
+        {
+          "line": 1671,
+          "quote": "Gregory races through the city on a motorcycle, still in his damaged Ranger suit. Zoe's voice comes through"
+        },
+        {
+          "line": 1728,
+          "quote": "Gregory de-morphs, his Ranger suit disappearing as he goes off the grid. The communication cuts to static."
+        }
+      ]
+    },
+    {
+      "name": "Tommy’s hidden investigation archive / photo",
+      "note": "Maps, notes, surveillance and Gregory/Rita training photo; evidence objects rather than proof of unspoken future intent.",
+      "evidence": [
+        {
+          "line": 1504,
+          "quote": "They enter a sophisticated investigation room. Walls covered with photos, maps, surveillance equipment, and detailed notes tracking Rita's"
+        },
+        {
+          "line": 1527,
+          "quote": "She holds up a picture showing Gregory training with an older woman in what appears to be martial"
+        }
+      ]
+    },
+    {
+      "name": "Power-siphoning / convergence device and stolen research device",
+      "note": "Machinery harming morphed Tommy and incorporating stolen tech/ancient artifacts. Exact model, invented technical spec or device name absent.",
+      "evidence": [
+        {
+          "line": 2023,
+          "quote": "At the center of the cave, TOMMY hangs unconscious but MORPHED as the White Ranger, connected to a"
+        },
+        {
+          "line": 2184,
+          "quote": "EPIC FIGHT SEQUENCE: The Green Ranger and Solstice Ranger are closely matched, their battle devastating the facility around"
+        },
+        {
+          "line": 2413,
+          "quote": "Rita works with her STORM SHADOW MINIONS to construct a massive device. The stolen technology integrates with her"
+        }
+      ]
+    },
+    {
+      "name": "Command Center ship / rescue pod / pyramid",
+      "note": "Movable base and explicit ship-to-pyramid state change; pod is distinct craft.",
+      "evidence": [
+        {
+          "line": 2067,
+          "quote": "Above, the low-flying Command Center ship sweeps the canopy with a searchlight."
+        },
+        {
+          "line": 2078,
+          "quote": "She immediately dispatches a rescue pod."
+        },
+        {
+          "line": 2397,
+          "quote": "The Command Center ship transforms and expands, morphing into a CRYSTALLINE PYRAMID STRUCTURE that surrounds the exact convergence"
+        }
+      ]
+    },
+    {
+      "name": "Molecular cloud / disruption field / defensive systems",
+      "note": "Rita’s forest disruption and Zoe’s mountain dead zone are different deployments; later Gregory explicitly dissipates Zoe’s barrier. Nets, mines, turrets, maze and decoys have authored scope.",
+      "evidence": [
+        {
+          "line": 1849,
+          "quote": "The clouds form a DISPERSING FIELD that blocks all energy transmissions. The Command Center's connection cuts to static."
+        },
+        {
+          "line": 2493,
+          "quote": "create a teleportation dead zone. Rita"
+        },
+        {
+          "line": 2608,
+          "quote": "She activates a series of underground energy nets that trap several storm shadows, their electrical forms contained and"
+        },
+        {
+          "line": 2618,
+          "quote": "She presses a sequence of controls. Throughout the forest, massive ENERGY WALLS spring up, creating a maze-like defensive"
+        },
+        {
+          "line": 2750,
+          "quote": "The Rangers realize Gregory has been using his powers to secretly dissipate Zoe's teleportation barrier."
+        }
+      ]
+    },
+    {
+      "name": "Five Dinozords",
+      "note": "T-Rex, Mastodon, Triceratops, Saber-Tooth Tiger, Pterodactyl: vehicles/forms, not five new human identities.",
+      "evidence": [
+        {
+          "line": 2942,
+          "quote": "- The T-REX roars into existence, its massive form adapting instantly to space movement"
+        },
+        {
+          "line": 2943,
+          "quote": "- The MASTODON emerges, ice crystals forming around its feet creating propulsion"
+        },
+        {
+          "line": 2944,
+          "quote": "- The TRICERATOPS charges through its portal, immediately firing energy blasts"
+        },
+        {
+          "line": 2945,
+          "quote": "- The SABER-TOOTH TIGER leaps gracefully into the void, solar energy glinting off its armor"
+        },
+        {
+          "line": 2946,
+          "quote": "- The PTERODACTYL soars through its portal, wings adapted for space flight"
+        }
+      ]
+    },
+    {
+      "name": "White Tiger Zord / Dragon Zord / White Dragon Zord / Megazord",
+      "note": "White Tiger+Dragon combine separately from five-Dinozord Megazord; Koa/Green pilot attribution is flagged, not silently changed to Andros.",
+      "evidence": [
+        {
+          "line": 2957,
+          "quote": "(from White Tiger Zord cockpit)"
+        },
+        {
+          "line": 2964,
+          "quote": "TOMMY & KOA"
+        },
+        {
+          "line": 2968,
+          "quote": "The White Tiger and Dragon Zords combine in a spectacular sequence, forming the magnificent WHITE DRAGON ZORD -"
+        },
+        {
+          "line": 2989,
+          "quote": "SPECTACULAR MEGAZORD FORMATION SEQUENCE: The five Dinozords combine in space - a more elaborate and powerful combination than"
+        }
+      ]
+    },
+    {
+      "name": "Celestial T-Rex spirit body / cosmic power sword",
+      "note": "Gregory’s temporary energy manifestation is distinct from the mechanical T-Rex and Megazord he ejects from.",
+      "evidence": [
+        {
+          "line": 3030,
+          "quote": "Before anyone can stop him, Gregory ejects from the Megazord while the beams are connected, his Ranger form"
+        },
+        {
+          "line": 3037,
+          "quote": "CELESTIAL T-REX SPIRIT BODY - a massive, translucent red energy form with T-Rex characteristics."
+        },
+        {
+          "line": 3065,
+          "quote": "FINAL COSMIC CONFRONTATION: Gregory manifests a massive energy sword - a cosmic-scale version of the Red Ranger's power"
+        }
+      ]
+    },
+    {
+      "name": "Cosmic Power Grid / Morphing Grid / primordial energy / convergence",
+      "note": "Named story-world systems and event, not an ungrounded invented physical person. Store claims, rules and time qualifiers with source evidence.",
+      "evidence": [
+        {
+          "line": 690,
+          "quote": "force and potential. The cosmic power grid."
+        },
+        {
+          "line": 803,
+          "quote": "Morphing Grid. Red, Black, Pink, Blue,"
+        },
+        {
+          "line": 2815,
+          "quote": "She approaches the central energy nexus, where primordial power pulses with cosmic intensity - a direct conduit to"
+        },
+        {
+          "line": 3109,
+          "quote": "They watch as the convergence energy disperses naturally throughout the cosmos, restoring power to the Grid without corruption."
+        }
+      ]
+    },
+    {
+      "name": "Original Red Ranger poster",
+      "note": "Depicted identity not named in the text. Do not name Jason or add outside franchise biography.",
+      "evidence": [
+        {
+          "line": 93,
+          "quote": "the original RED POWER RANGER in classic pose."
+        }
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "C01",
+      "kind": "source_continuity_conflict_candidate",
+      "title": "Gregory says not Red yet after appointment and group morph",
+      "interpretation": "The written order shows assignment and successful morph before workshop dialogue. Preserve the direct statement and chronology conflict for author review; do not reorder scene or delete quote to repair it.",
+      "evidence": [
+        {
+          "line": 842,
+          "quote": "Gregory, you'll be our Red Ranger."
+        },
+        {
+          "line": 1346,
+          "quote": "Their suits materialize"
+        },
+        {
+          "line": 1385,
+          "quote": "I'm not the Red Ranger yet."
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "kind": "source_attribution_conflict_candidate",
+      "title": "Koa answers a Green Ranger call in the White Dragon formation",
+      "interpretation": "Koa repeatedly Black; Andros explicitly Green. Tommy calls Green and Koa answers/joined cue. This is an attribution/role inconsistency requiring review, not evidence to create another Koa or silently relabel him Green.",
+      "evidence": [
+        {
+          "line": 824,
+          "quote": "Koa, you'll serve as Black Ranger."
+        },
+        {
+          "line": 2179,
+          "quote": "ANDROS as the GREEN RANGER"
+        },
+        {
+          "line": 2958,
+          "quote": "We need to combine our power! Green Ranger,"
+        },
+        {
+          "line": 2961,
+          "quote": "KOA"
+        },
+        {
+          "line": 2964,
+          "quote": "TOMMY & KOA"
+        },
+        {
+          "line": 3311,
+          "quote": "equally as the Black Ranger."
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "kind": "attributed_claim_contradicted_by_observation",
+      "title": "Rita denies hurting Tommy while siphoning visibly causes pain",
+      "interpretation": "Keep Rita’s denial as her claim; narration of pain/captivity prevents accepting it as world truth.",
+      "evidence": [
+        {
+          "line": 2038,
+          "quote": "I'm not hurting him. I'm utilizing him."
+        },
+        {
+          "line": 2415,
+          "quote": "His pain is evident even through the suit."
+        }
+      ]
+    },
+    {
+      "id": "U01",
+      "kind": "uncertainty_later_resolved",
+      "title": "Gregory fears Marvin is dead",
+      "interpretation": "Fear is not confirmed death. Later survival and rescue explicitly resolve uncertainty. No death/resurrection event.",
+      "evidence": [
+        {
+          "line": 1996,
+          "quote": "I think I killed him."
+        },
+        {
+          "line": 2014,
+          "quote": "I might have killed him. Marvin could be"
+        },
+        {
+          "line": 2061,
+          "quote": "MARVIN weakly pulls himself out of the churning water"
+        }
+      ]
+    },
+    {
+      "id": "U02",
+      "kind": "limited_knowledge_and_later_revelation",
+      "title": "Team infers Gregory was taken / later apparent betrayal reversed",
+      "interpretation": "Andros and Zoe initially lack firsthand facts; source shows voluntary attack/departure and protective motive. Final deception reveal does not erase real earlier harm. Avoid certainty that every earlier action was preplanned undercover work.",
+      "evidence": [
+        {
+          "line": 1644,
+          "quote": "whoever took him left this behind."
+        },
+        {
+          "line": 1652,
+          "quote": "She has him."
+        },
+        {
+          "line": 1688,
+          "quote": "Tommy, I need to be as close to Rita as"
+        },
+        {
+          "line": 2889,
+          "quote": "the elaborate deception."
+        }
+      ]
+    },
+    {
+      "id": "U03",
+      "kind": "missing_transition",
+      "title": "Tommy captive in cave then defending summit",
+      "interpretation": "No explicit rescue from Rita’s prison occurs between these scenes. Koa later frees him from battle debris, not from the earlier captivity. Flag gap; do not invent a rescue event.",
+      "evidence": [
+        {
+          "line": 2415,
+          "quote": "TOMMY hangs morphed as the White Ranger"
+        },
+        {
+          "line": 2436,
+          "quote": "Gregory approaches the imprisoned Tommy."
+        },
+        {
+          "line": 2663,
+          "quote": "Tommy (WHITE RANGER) defend the summit approach"
+        },
+        {
+          "line": 2823,
+          "quote": "free Tommy from debris."
+        }
+      ]
+    },
+    {
+      "id": "U04",
+      "kind": "missing_custody_and_transformation_transitions",
+      "title": "Coin custody and Solstice formation",
+      "interpretation": "Red visibly handed to Rita; Black later on pedestal without transfer; all team coins combined revealed at climax while others wore suits. Preserve exact statements and missing transfers; do not invent theft of Pink/Blue/Yellow or a biological transformation origin.",
+      "evidence": [
+        {
+          "line": 1603,
+          "quote": "places it in Rita's outstretched hand."
+        },
+        {
+          "line": 2041,
+          "quote": "BLACK POWER COIN and RED POWER COIN"
+        },
+        {
+          "line": 2128,
+          "quote": "new SOLSTICE RANGER form"
+        },
+        {
+          "line": 2850,
+          "quote": "ALL of the team's coins together"
+        }
+      ]
+    },
+    {
+      "id": "U05",
+      "kind": "unresolved_relationship",
+      "title": "Rita’s my son language",
+      "interpretation": "Maternal/manipulative address and training are supported; biological or adoptive parentage is not supplied.",
+      "evidence": [
+        {
+          "line": 565,
+          "quote": "(maternal tone)"
+        },
+        {
+          "line": 1992,
+          "quote": "my son."
+        }
+      ]
+    },
+    {
+      "id": "U06",
+      "kind": "source_chronology_question",
+      "title": "Opening interview replayed two years earlier",
+      "interpretation": "Opening card says present day; classroom two years earlier says the interview plays. Could be editing/temporal structure issue; no calendar dates or resolution supplied.",
+      "evidence": [
+        {
+          "line": 18,
+          "quote": "PRESENT DAY"
+        },
+        {
+          "line": 392,
+          "quote": "TWO YEARS EARLIER"
+        },
+        {
+          "line": 394,
+          "quote": "The interview plays on a wall-mounted TV."
+        }
+      ]
+    },
+    {
+      "id": "U07",
+      "kind": "missing_location_transition",
+      "title": "Zoe tracks in forest then appears at base without return shown",
+      "interpretation": "Intercut may omit travel; not evidence for duplicate Zoe, simultaneous bodies or invented teleport.",
+      "evidence": [
+        {
+          "line": 1808,
+          "quote": "Zoe's scanning equipment leads her through dense woods."
+        },
+        {
+          "line": 1853,
+          "quote": "ZOE monitors multiple displays"
+        }
+      ]
+    },
+    {
+      "id": "U08",
+      "kind": "missing_state_transition",
+      "title": "De-morphed Gregory later shown again in regular Red suit",
+      "interpretation": "Off-grid de-morph is explicit; re-morph is not shown before forest/cave. Do not label it impossible, create a new person or invent a transfer.",
+      "evidence": [
+        {
+          "line": 1728,
+          "quote": "Gregory de-morphs"
+        },
+        {
+          "line": 1904,
+          "quote": "still in his regular RED RANGER suit"
+        },
+        {
+          "line": 2010,
+          "quote": "still in his regular Red Ranger suit"
+        }
+      ]
+    },
+    {
+      "id": "U09",
+      "kind": "possible_ceremonial_repetition",
+      "title": "Two Power Coin presentations",
+      "interpretation": "Initial direct handout then graduation tray/handout. Could be ceremonial re-presentation; return-to-tray mechanics omitted. Keep both events without asserting contradictory identities or extra coin sets.",
+      "evidence": [
+        {
+          "line": 878,
+          "quote": "He hands out the Power Coins directly"
+        },
+        {
+          "line": 1271,
+          "quote": "holding five Power Coins on a ceremonial tray."
+        }
+      ]
+    },
+    {
+      "id": "U10",
+      "kind": "unresolved_future_threat",
+      "title": "Final incoming entity",
+      "interpretation": "Something approaches via expanded Grid; no identity, species, villain name or resolution. Must stay unknown.",
+      "evidence": [
+        {
+          "line": 3350,
+          "quote": "Something's using the expanded grid power!"
+        },
+        {
+          "line": 3351,
+          "quote": "It's heading straight for us!"
+        }
+      ]
+    },
+    {
+      "id": "N01",
+      "kind": "not_a_contradiction",
+      "title": "Field blocks teleportation then Rita teleports",
+      "interpretation": "Gregory dissipates molecular barrier; explicit causal state change resolves it.",
+      "evidence": [
+        {
+          "line": 2493,
+          "quote": "create a teleportation dead zone."
+        },
+        {
+          "line": 2750,
+          "quote": "secretly dissipate Zoe's teleportation barrier."
+        }
+      ]
+    },
+    {
+      "id": "N02",
+      "kind": "not_an_objective_outcome",
+      "title": "Gregory/Marvin victory banter",
+      "interpretation": "Narration says Marvin dominated then terrain collapse; ending disagreement is joking, not objective declaration of a new fight result.",
+      "evidence": [
+        {
+          "line": 1929,
+          "quote": "completely dominating Gregory."
+        },
+        {
+          "line": 1975,
+          "quote": "the ground beneath them gives way."
+        },
+        {
+          "line": 3279,
+          "quote": "I won that fight."
+        },
+        {
+          "line": 3283,
+          "quote": "I tripped and you ran away."
+        },
+        {
+          "line": 3290,
+          "quote": "They joke and shake hands"
+        }
+      ]
+    },
+    {
+      "id": "N03",
+      "kind": "not_a_contradiction",
+      "title": "Undefeated champion loses practice sparring",
+      "interpretation": "Reporter championship history and Ava’s later training pin concern different contexts; no formal championship loss stated.",
+      "evidence": [
+        {
+          "line": 42,
+          "quote": "Crane isn't just the undefeated reigning"
+        },
+        {
+          "line": 945,
+          "quote": "Within moments, she has him pinned."
+        }
+      ]
+    },
+    {
+      "id": "N04",
+      "kind": "not_a_new_identity",
+      "title": "Changing ages, costumes, power and loyalties",
+      "interpretation": "Time/state variation does not create additional people; retired Rangers’ old colors do not merge with successor identities.",
+      "evidence": [
+        {
+          "line": 412,
+          "quote": "GREGORY (18)"
+        },
+        {
+          "line": 735,
+          "quote": "GREGORY (20)"
+        },
+        {
+          "line": 116,
+          "quote": "former Black Ranger"
+        },
+        {
+          "line": 824,
+          "quote": "Koa, you'll serve as Black Ranger."
+        }
+      ]
+    }
+  ],
+  "dialogue_by_identity": {
+    "reporter_1": {
+      "blocks": 6,
+      "spoken_lines": 11,
+      "cue_labels": [
+        "REPORTER 1"
+      ]
+    },
+    "reporter_2": {
+      "blocks": 1,
+      "spoken_lines": 3,
+      "cue_labels": [
+        "REPORTER 2"
+      ]
+    },
+    "interviewer": {
+      "blocks": 3,
+      "spoken_lines": 8,
+      "cue_labels": [
+        "INTERVIEWER"
+      ]
+    },
+    "marvin": {
+      "blocks": 56,
+      "spoken_lines": 82,
+      "cue_labels": [
+        "MARVIN"
+      ]
+    },
+    "trini": {
+      "blocks": 7,
+      "spoken_lines": 15,
+      "cue_labels": [
+        "TRINI"
+      ]
+    },
+    "zak": {
+      "blocks": 6,
+      "spoken_lines": 13,
+      "cue_labels": [
+        "ZAK"
+      ]
+    },
+    "ava": {
+      "blocks": 57,
+      "spoken_lines": 86,
+      "cue_labels": [
+        "AVA"
+      ]
+    },
+    "koa": {
+      "blocks": 44,
+      "spoken_lines": 75,
+      "cue_labels": [
+        "KOA"
+      ]
+    },
+    "elite_ranger_1": {
+      "blocks": 2,
+      "spoken_lines": 2,
+      "cue_labels": [
+        "ELITE RANGER 1"
+      ]
+    },
+    "elite_ranger_2": {
+      "blocks": 1,
+      "spoken_lines": 2,
+      "cue_labels": [
+        "ELITE RANGER 2"
+      ]
+    },
+    "alpha_intelligence": {
+      "blocks": 5,
+      "spoken_lines": 17,
+      "cue_labels": [
+        "ALPHA INTELLIGENCE"
+      ]
+    },
+    "zane": {
+      "blocks": 12,
+      "spoken_lines": 25,
+      "cue_labels": [
+        "ZANE"
+      ]
+    },
+    "attendant": {
+      "blocks": 1,
+      "spoken_lines": 3,
+      "cue_labels": [
+        "ATTENDANT"
+      ]
+    },
+    "tommy": {
+      "blocks": 38,
+      "spoken_lines": 74,
+      "cue_labels": [
+        "TOMMY",
+        "TOMMY/WHITE RANGER"
+      ]
+    },
+    "gregory": {
+      "blocks": 100,
+      "spoken_lines": 149,
+      "cue_labels": [
+        "GREGORY",
+        "GREGORY/SOLSTICE RANGER"
+      ]
+    },
+    "bully_1": {
+      "blocks": 3,
+      "spoken_lines": 3,
+      "cue_labels": [
+        "BULLY 1"
+      ]
+    },
+    "bully_2": {
+      "blocks": 1,
+      "spoken_lines": 1,
+      "cue_labels": [
+        "BULLY 2"
+      ]
+    },
+    "rita": {
+      "blocks": 41,
+      "spoken_lines": 83,
+      "cue_labels": [
+        "RITA",
+        "RITA'S VOICE"
+      ]
+    },
+    "andros": {
+      "blocks": 48,
+      "spoken_lines": 110,
+      "cue_labels": [
+        "ANDROS",
+        "GREEN RANGER/ANDROS"
+      ]
+    },
+    "zoe": {
+      "blocks": 107,
+      "spoken_lines": 194,
+      "cue_labels": [
+        "ZOE"
+      ]
+    },
+    "collective_space_rangers": {
+      "blocks": 1,
+      "spoken_lines": 1,
+      "cue_labels": [
+        "ALL SPACE RANGERS"
+      ]
+    },
+    "alpha_5": {
+      "blocks": 8,
+      "spoken_lines": 16,
+      "cue_labels": [
+        "ALPHA 5"
+      ]
+    },
+    "collective_rangers": {
+      "blocks": 4,
+      "spoken_lines": 4,
+      "cue_labels": [
+        "ALL RANGERS",
+        "RANGERS"
+      ]
+    },
+    "collective_tommy_koa": {
+      "blocks": 1,
+      "spoken_lines": 1,
+      "cue_labels": [
+        "TOMMY & KOA"
+      ]
+    }
+  },
+  "completeness_criteria": [
+    "Source identity: exact 113,451-byte TXT, matching SHA-256; read through the emergency at lines 3341–3353 and ending, not only early chapters.",
+    "Identity coverage: all 16 named individual referents accounted for; 13 speak, Shamus/Rocky appear without dialogue, Wesley is mention-only. Also account for 8 unnamed/numbered speaking roles and 4 collective cue labels. No biography from external Power Rangers canon.",
+    "Aliases/time: one Gregory across 18/20, Red/Solstice/celestial forms; one Andros across Red Space/Green; one Tommy across historical Green/current White; Alpha Intelligence and Alpha 5 distinct. Zak and Koa, Trini and Ava remain distinct.",
+    "Scene/event breadth: all 89 scene headings mapped to coverage; all 49 major beats below represented directly or by an explicitly mapped equivalent. Include past prologues, daily bonds, betrayal, rescue, lunar resolution, forgiveness and final unknown threat.",
+    "Dialogue completeness: 553 cue-led blocks / 978 physical spoken lines. A different canonical segmentation is acceptable only with a reversible mapping showing no missing or invented speech. Parentheticals, SUPER cards, title cards, prose, signs and headings are not utterances.",
+    "Speaker binding: 27 V.O. blocks and 1 O.S. block preserve their explicit cast speaker; RITA'S VOICE is named Rita, not unknown narrator. Preserve collective lines without pretending one member alone spoke. Repeated phrases at separate source lines remain separate occurrences.",
+    "State/appearance: stable identity descriptions remain separate from costume/morph, injury/recovery, temporary cosmic scale and loyalty states. Unknown hair/eyes/height/ethnicity stay unknown. Capture all explicit appearance transitions listed here.",
+    "Evidence: each material fact, event and quoted utterance references the exact source revision and valid excerpt. Status claims preserve who believes them and when; line numbers here are source-review aids, not invented platform IDs.",
+    "Review issues: preserve C01–C03 plus missing-transition and future-threat uncertainties. Do not automatically repair the author's role/chronology gaps; do not turn resolved uncertainty, villain boasting, sparring or joking into objective contradictory canon.",
+    "No false completion: compare coverage before marking a long-script Bible complete. 553 dialogue records plus UUID/evidence fields cannot be presumed to fit a single 7,000-output-token call. Actual truncation/partial extraction must remain visible and resumable; schema-valid small output is insufficient proof of completeness."
+  ]
+}

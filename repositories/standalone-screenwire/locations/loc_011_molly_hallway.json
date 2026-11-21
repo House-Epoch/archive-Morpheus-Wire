@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_011_molly_hallway",
+  "name": "Molly's House â€” Upstairs Hallway",
+  "description": "Dark narrow hallway. Family photos on walls barely visible. Light leaking from under Molly's door at far end. Carpet muffling footsteps.",
+  "atmosphere": "Dark, tense, faint light and giggling from behind a door",
+  "narrativePurpose": "Greg's approach â€” building dread before the bust",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "creeping dread, investigative tension"
+  },
+  "directions": {
+    "north": "Stairs down to living room/master bedroom",
+    "south": "Molly's bedroom door with light underneath",
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

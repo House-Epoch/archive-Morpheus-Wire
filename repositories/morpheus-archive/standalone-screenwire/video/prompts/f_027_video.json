@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_01",
+  "sequence_index": 27,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dresses_fluttering_on_hangers Camera: subtle_drift. Molly spins in tiny pirouettes between dress racks and three-panel mirror, lost in a daydream, reflections multiplied. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center spinning_tiny_pirouettes_daydreaming, expression showing dreamy_contentment (0.6), looking at mirror Blocking: Molly start: frame center, facing profile_left, standing, looking at mirror. Molly end: frame right, facing profile_left, standing, looking at mirror. Building tension. AUDIO: dresses_fluttering_on_hangers",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_027_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly spins in tiny pirouettes between dress racks and three-panel mirror, lost in a daydream, reflections multiplied",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

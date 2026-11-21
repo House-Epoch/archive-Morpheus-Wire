@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_005",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 同一场景，保持环境光线一致。夜色深沉，Commercial diner kitchen. Fluorescent strip lighting. Grease-slick steel surfaces, flat-top grill center stage, fryer baskets, ticket wheel spinning, pickup window to the front. Steam and smoke rising constantly。Intense kitchen energy — clattering pans, hissing fryers, shouted orders, sizzling meat。Drew位于画面中央身穿sweatband，grease-streaked apron，work shirt正在shouting order，表情triumphant，目光望向远方。空气中grease smoke在光线中漂浮。背景：Smoke and steel out of focus behind Drew。fluorescent strips的强烈的cool fluorescent光从头顶照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames\\composed\\f_004_gen.png",
+    "cast\\composites\\cast_001_drew_work_ref.png",
+    "locations\\primary\\loc_002_snow_white_int.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_005_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

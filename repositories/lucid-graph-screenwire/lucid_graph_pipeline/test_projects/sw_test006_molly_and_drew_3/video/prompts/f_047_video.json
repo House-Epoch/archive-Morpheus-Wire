@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_02",
+  "sequence_index": 47,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_in. Drew bounces on toes repeating news — Tyler sits confused, palms up demanding clarification. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center bouncing_on_toes_shouting, expression showing explosive_elation (1.0), looking at Tyler. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing Home casual: t-shirt, jeans. Car wax scene: shirtless, shorts. Work: grease-stained mechanic uniform.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Drew start: frame center, facing toward_camera, standing, looking at Tyler. Tyler start: frame center, standing, looking into distance. Drew end: frame center, facing toward_camera, standing, looking at Tyler. Building tension. AUDIO: Speaking: \"She said YES!!! Yes to what?!\". Voice delivery: louder, bouncing on his toes, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_047_gen.png",
+  "dialogue_line": "She said YES!!! Yes to what?!",
+  "voice_delivery": "louder, bouncing on his toes, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew bounces on toes repeating news — Tyler sits confused, palms up demanding clarification",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "push_in"
+}

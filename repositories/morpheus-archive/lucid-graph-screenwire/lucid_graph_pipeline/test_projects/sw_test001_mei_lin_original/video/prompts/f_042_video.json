@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_042",
+  "scene_id": "scene_03",
+  "sequence_index": 42,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stone_CLICK_sharp Background: chamber, game board. Camera: static. The moment everything changes. AUDIO: stone_CLICK_sharp",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_042_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F13",
+  "shot_type": "Close-up or medium",
+  "camera_motion": "static"
+}

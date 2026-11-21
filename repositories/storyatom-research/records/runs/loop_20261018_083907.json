@@ -1,0 +1,217 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T08:46:54.112Z",
+  "commit": "47ccd76",
+  "branch": "story-atom-v2-reasoning",
+  "run_id": "loop_20261018_083907",
+  "label": "lean temporal + graph repair",
+  "question": "How much clean, connected graph does this pipeline produce from the raw source, and at what time and cost per stage?",
+  "change": "Lean pass A: one call per 25-word time point, only story_time / character / location / dialogue (+ spoken_by). Pass B: graph repair over ~1000-token windows — character merges with cited evidence and dialogue owners only.",
+  "mode": "schema",
+  "model": "codex-mcp-client 0.162.0",
+  "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+  "source_sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+  "time_points": 172,
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 437280,
+      "node_counts": {
+        "L4.characters": 15,
+        "L6.dialogue": 147,
+        "L4.locations": 14,
+        "L2.story_time": 17
+      },
+      "edge_count": 147,
+      "metrics": {
+        "jobs": {
+          "value": 172,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 436019,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 2535,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 30104,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 2535,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 88883,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 193,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 29,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 147,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 1,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 11.6,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 98.6,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 1.1,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "172 jobs accepted, 0 rejected; wall 437 s, agent 436 s",
+        "Slowest jobs: A_point T_0047..T_0047 30104 ms · A_point T_0080..T_0080 5678 ms · A_point T_0030..T_0030 4386 ms",
+        "Duplicate candidates (name-token overlap, unverified): location_last_light_bar ~ location_last_light_bar_kitchen_back_hall"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_083907/stages/pregraph.json"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 29652,
+      "node_counts": {
+        "L4.characters": 13,
+        "L6.dialogue": 147,
+        "L4.locations": 14,
+        "L2.story_time": 17
+      },
+      "edge_count": 148,
+      "metrics": {
+        "jobs": {
+          "value": 6,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 29594,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 4932,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 8062,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 172,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 699,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 191,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 27,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 148,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 1,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 10.4,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 1.1,
+          "unit": "nodes"
+        },
+        "character_merges": {
+          "value": 1,
+          "unit": "merges"
+        },
+        "ids_added": {
+          "value": 0,
+          "unit": "nodes"
+        },
+        "ids_dropped": {
+          "value": 2,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "6 jobs accepted, 0 rejected; wall 30 s, agent 30 s",
+        "Slowest jobs: B_window T_0121..T_0150 8062 ms · B_window T_0151..T_0172 6977 ms · B_window T_0001..T_0030 4286 ms",
+        "Duplicate candidates (name-token overlap, unverified): location_last_light_bar ~ location_last_light_bar_kitchen_back_hall",
+        "vs temporal pass: 0 node ids added, 2 dropped/merged away"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_083907/stages/adjust.json"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  }
+}

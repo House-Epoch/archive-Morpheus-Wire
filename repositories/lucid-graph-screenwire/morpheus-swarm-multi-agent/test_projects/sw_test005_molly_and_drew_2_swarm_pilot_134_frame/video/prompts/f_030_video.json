@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_01",
+  "sequence_index": 30,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting gentle_sway. dust_motes_in_golden_light drifting in the air Background: White dresses, golden afternoon light, stillness. Camera: slow_push. The world goes quiet around Drew and Molly as they sway gently in their embrace, the white dresses standing guard, afternoon light holding everything still. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center swaying_holding_molly_eyes_closed, expression showing serene_perfect_joy (0.9), looking at Molly. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center face_in_drews_chest_swaying, expression showing serene_perfect_love (0.9), looking at Drew Blocking: Drew start: frame center, standing, looking at Molly. Molly start: frame center, standing, looking at Drew. Resolution settling. AUDIO: gentle_sway",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_030_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "The world goes quiet around Drew and Molly as they sway gently in their embrace, the white dresses standing guard, afternoon light holding everything still",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

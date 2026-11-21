@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheus.local/schemas/story-prop_progression.v1.schema.json#worker_input",
+  "title": "story.prop_progression/1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "story.prop_progression/1"
+    },
+    "progressionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "propEntityId": {
+      "type": "string",
+      "pattern": "^ent_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "fromStateCardRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "toStateCardRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "triggerTpId": {
+      "type": "string",
+      "pattern": "^tp_[0-9]{4,}$"
+    }
+  },
+  "required": [
+    "contract",
+    "progressionId",
+    "propEntityId",
+    "fromStateCardRef",
+    "toStateCardRef",
+    "triggerTpId"
+  ]
+}

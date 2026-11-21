@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_001",
+  "prompt": "黄昏暮色，The upper terrace of the Lu Xian brothel, overlooking the narrow street below. Carved wooden railing draped with translucent silk curtains that lift and fall with afternoon wind. Overlooks Lin's flower shop.。Golden hour light filtered through bamboo slats. Evening jasmine. The gap between Mei's world above and Lin's world below.。Mei正在implied presence on terrace，表情unseen — establishing only。前景：silk_curtains。中景：carved wooden balustrade of Lu Xian upper floor。远景：narrow street below — noodle vendor, children, dog。空气中dust_motes_in_golden_light在光线中漂浮。silk_curtains_lifting_and_falling。golden_hour_sun的柔和的warm_golden光从左侧照射，long_warm_shadows_on_rooftops。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 木纹裂缝，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_002_terrace.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

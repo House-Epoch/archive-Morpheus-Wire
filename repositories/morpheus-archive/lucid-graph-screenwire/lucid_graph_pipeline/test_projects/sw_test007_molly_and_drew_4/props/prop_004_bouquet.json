@@ -1,0 +1,13 @@
+{
+  "propId": "prop_004_bouquet",
+  "name": "Bouquet of Flowers",
+  "description": "Slightly wild bouquet — grocery-store daisies and something purple. Held at angle in fist.",
+  "narrativeSignificance": "Romantic gesture. Given to Molly at the bridal shop.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_013",
+  "scene_id": "scene_01",
+  "sequence_index": 13,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, arcade_hum_electronic_bleeps Background: vintage arcade cabinets shifting color on walls. Camera: static. Drew works the arcade claw machine with surgical precision in shifting colored light — claw descends, grips, lifts — he cracks open the capsule to find a bouncy ball and tosses it over his shoulder. Drew works_claw_machine_joystick_surgical_precision_cracks_capsule, expression showing focused_determination (0.7), eyes through_glass Speaking: \"Still not it. Come on. Come on...\" (tossing bouncy ball over shoulder without looking) Building tension. AUDIO: Speaking: \"Still not it. Come on. Come on...\" (tossing bouncy ball over shoulder without looking). arcade_hum",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Still not it. Come on. Come on...",
+  "action_summary": "Drew works the arcade claw machine with surgical precision in shifting colored light — claw descends, grips, lifts — he cracks open the capsule to find a bouncy ball and tosses it over his shoulder",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}
